@@ -1,1 +1,1 @@
-{"id": "01JDX00045", "at": "2026-11-22T14:00:45Z", "stream": "DEC-0020", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
+{"id": "01JDX00046", "at": "2026-11-22T14:00:46Z", "stream": "DEC-0021", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0021-daemon.md"}}
