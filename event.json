@@ -1,1 +1,1 @@
-{"id": "01JDX00013", "at": "2026-11-22T13:13:00Z", "stream": "DEC-0004", "kind": "decision.accepted", "actor": "human:ely", "payload": {"note": "accepted in conversation on 2026-11-22"}}
+{"id": "01JDX00014", "at": "2026-11-22T14:00:14Z", "stream": "DEC-0005", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0005-public-name.md"}}
