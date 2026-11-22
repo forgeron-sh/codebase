@@ -1,1 +1,1 @@
-{"id": "01JDX00061", "at": "2026-11-22T14:01:01Z", "stream": "DEC-0028", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
+{"id": "01JDX00062", "at": "2026-11-22T14:01:02Z", "stream": "DEC-0029", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0029-fleet-data-location.md"}}
