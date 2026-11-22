@@ -22,7 +22,7 @@ own; aqua runtime; proto plugins
 
 ## Reversibility and revisit
 
-Reversibility: M. Revisit when: BN-09 shows maintenance burden.
+Reversibility: M. Revisit when: bench:NED-0012 shows maintenance burden.
 
 ## Source
 

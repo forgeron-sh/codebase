@@ -18,7 +18,7 @@ Not enumerated in the study.
 
 ## Recommendation
 
-**attestations + minisign + SBOM + reproducible-rebuild job; dist pending BN-20** [X61][X62]
+**attestations + minisign + SBOM + reproducible-rebuild job; dist pending bench:NED-0023** [X61][X62]
 
 ## Reversibility and revisit
 

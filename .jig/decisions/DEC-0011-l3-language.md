@@ -20,11 +20,11 @@ Starlark, Rhai, WASM, JS
 
 ## Recommendation
 
-**Starlark** (`cargo:starlark`), later; BN-02; hypothesis assess
+**Starlark** (`cargo:starlark`), later; bench:NED-0005; hypothesis assess
 
 ## Reversibility and revisit
 
-Reversibility: H. Revisit when: BN-02.
+Reversibility: H. Revisit when: bench:NED-0005.
 
 ## Source
 

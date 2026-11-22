@@ -20,11 +20,11 @@ CEL, Starlark-only, regorus, none
 
 ## Recommendation
 
-**CEL** (`covers = ["cargo:cel"]`), evidence pending BN-01; hypothesis ring trial
+**CEL** (`covers = ["cargo:cel"]`), evidence pending bench:NED-0004; hypothesis ring trial
 
 ## Reversibility and revisit
 
-Reversibility: H. Revisit when: BN-01 verdict.
+Reversibility: H. Revisit when: bench:NED-0004 verdict.
 
 ## Source
 
