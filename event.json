@@ -1,1 +1,1 @@
-{"id": "01JDX00093", "at": "2026-11-22T14:01:33Z", "stream": "INI-0003", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/initiatives/INI-0003-toolchains-and-runner-without-a-cache.md"}}
+{"id": "01JDX00094", "at": "2026-11-22T14:01:34Z", "stream": "INI-0004", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/initiatives/INI-0004-local-cache-behind-a-gate.md"}}
