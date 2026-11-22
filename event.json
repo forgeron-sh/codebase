@@ -1,1 +1,1 @@
-{"id": "01JDX00017", "at": "2026-11-22T14:00:17Z", "stream": "DEC-0006", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
+{"id": "01JDX00018", "at": "2026-11-22T14:00:18Z", "stream": "DEC-0007", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0007-duplicate-or-read-native-manifests.md"}}
