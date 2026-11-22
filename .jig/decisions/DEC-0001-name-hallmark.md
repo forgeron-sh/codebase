@@ -1,7 +1,7 @@
 +++
 id = "DEC-0001"
 title = "The product is called Hallmark; the CLI is `hallmark`"
-kind = "naming"
+kind = "process"
 supersedes = []
 enforced_by = []
 advisory = true

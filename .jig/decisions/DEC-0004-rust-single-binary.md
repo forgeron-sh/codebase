@@ -1,7 +1,7 @@
 +++
 id = "DEC-0004"
 title = "Hallmark is one static Rust binary with strict lints"
-kind = "stack"
+kind = "architecture"
 supersedes = []
 enforced_by = []
 advisory = true
