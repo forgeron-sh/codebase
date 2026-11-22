@@ -1,1 +1,1 @@
-{"id": "01JDX00067", "at": "2026-11-22T14:01:07Z", "stream": "DEC-0031", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
+{"id": "01JDX00068", "at": "2026-11-22T14:01:08Z", "stream": "DEC-0032", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0032-version-pinning-rule.md"}}
