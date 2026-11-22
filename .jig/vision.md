@@ -1,0 +1,7 @@
+# Vision
+
+A repository has a shape: the files it must carry, the kinds of project it holds, who may depend on whom, which licence covers which folder, which toolchains are pinned. Today that shape lives in people's heads and in scripts copied from repository to repository, so it drifts.
+
+Hallmark is the contract of a repository. A `hallmark.toml` says what the repository must be; Hallmark creates it that way, verifies it stays that way, updates it when the standard changes, and, in time, runs its tasks and caches their results with no other tool installed. It works the same for TypeScript, Rust, Python, Go and whatever comes next.
+
+It succeeds when a new repository is born conformant in one command, when a drifting one says exactly what is wrong and how to fix it, and when a fleet of repositories can be kept on one standard without anyone copying files by hand.
