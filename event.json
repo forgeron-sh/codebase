@@ -1,1 +1,1 @@
-{"id": "01JDX00032", "at": "2026-11-22T14:00:32Z", "stream": "DEC-0014", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0014-update-algorithm.md"}}
+{"id": "01JDX00033", "at": "2026-11-22T14:00:33Z", "stream": "DEC-0014", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
