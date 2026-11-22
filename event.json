@@ -1,1 +1,1 @@
-{"id": "01JDX00040", "at": "2026-11-22T14:00:40Z", "stream": "DEC-0018", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0018-toolchain-ownership.md"}}
+{"id": "01JDX00041", "at": "2026-11-22T14:00:41Z", "stream": "DEC-0018", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
