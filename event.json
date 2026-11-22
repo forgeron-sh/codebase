@@ -1,1 +1,1 @@
-{"id": "01JDX00009", "at": "2026-11-22T12:09:00Z", "stream": "DEC-0004", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
+{"id": "01JDX00010", "at": "2026-11-22T13:10:00Z", "stream": "DEC-0001", "kind": "decision.accepted", "actor": "human:ely", "payload": {"note": "accepted in conversation on 2026-11-22"}}
