@@ -1,1 +1,1 @@
-{"id": "01JDX00098", "at": "2026-11-22T14:01:38Z", "stream": "INI-0008", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/initiatives/INI-0008-sandbox-and-plugins.md"}}
+{"id":"01M825K4WP0JPWNM4PKBW44ZVZ","at":"2026-11-22T17:41:49.078Z","stream":"DEC-0044","kind":"created","actor":"agent:claude@d16551f0-0576-462a-be26-ce3c57ba3b3c","payload":{"path":".jig/decisions/DEC-0044-the-product-is-called-codebase-the-cli-is-cb.md"}}
