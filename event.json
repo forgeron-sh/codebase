@@ -1,1 +1,1 @@
-{"id": "01JDX00008", "at": "2026-11-22T12:08:00Z", "stream": "DEC-0004", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0004-rust-single-binary.md"}}
+{"id": "01JDX00009", "at": "2026-11-22T12:09:00Z", "stream": "DEC-0004", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
