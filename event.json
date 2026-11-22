@@ -1,1 +1,1 @@
-{"id": "01JDX00090", "at": "2026-11-22T14:01:30Z", "stream": "DEC-0043", "kind": "created", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {"path": ".jig/decisions/DEC-0043-ownership-of-task-execution-across-the-group.md"}}
+{"id": "01JDX00091", "at": "2026-11-22T14:01:31Z", "stream": "DEC-0043", "kind": "decision.proposed", "actor": "agent:claude-sonnet-5-5@s-hallmark1", "payload": {}}
