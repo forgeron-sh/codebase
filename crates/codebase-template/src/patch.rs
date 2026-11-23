@@ -2,12 +2,14 @@
 //! file. The file is edited, not regenerated, so that comments, key order and layout of the
 //! other keys survive (DEC-0048: `toml_edit` for TOML, `jsonc-parser` for JSON).
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use jsonc_parser::ParseOptions;
 use jsonc_parser::cst::{CstInputValue, CstNode, CstObject, CstRootNode};
-use toml_edit::{DocumentMut, Item, Table, Value as TomlValue};
+use toml_edit::{Decor, DocumentMut, Item, Table, Value as TomlValue};
 
 use crate::error::{Result, TemplateError, codes};
-use crate::layer::{Merge, PatchSpec, PatchTarget};
+use crate::layer::{Merge, PatchFormat, PatchSpec, PatchTarget};
 
 fn failure(file: &str, what: String, fix: &str) -> TemplateError {
     TemplateError::new(
@@ -328,4 +330,423 @@ fn json(file: &str, path: &str, merge: Merge, base: Option<&str>, patch: &str) -
         out.push('\n');
     }
     Ok(out)
+}
+
+// ----- The three-way merge of the patched keys (design/04 section 5.2, MIS-0011) -----
+
+/// A key that both sides changed to different values. `None` is a key that is absent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyConflict {
+    /// The dotted path of the key.
+    pub key: String,
+    /// The value in the working tree.
+    pub yours: Option<String>,
+    /// The value the new layers set.
+    pub theirs: Option<String>,
+}
+
+/// The result of [`merge_keys`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KeyMerge {
+    /// The file with the keys merged; the other lines are the working tree's, byte for byte.
+    pub text: String,
+    /// The keys changed on both sides.
+    pub conflicts: Vec<KeyConflict>,
+    /// The keys the new layers no longer patch and that were edited locally: they stay.
+    pub kept: Vec<String>,
+}
+
+/// One format of file, as far as the key merge needs it.
+trait Document: Sized {
+    type Leaf: Clone;
+    fn parse(file: &str, text: &str) -> Result<Self>;
+    /// The values at or under `key` (a table or an object is walked, anything else is a value).
+    fn leaves(&self, key: &[String]) -> BTreeMap<Vec<String>, Self::Leaf>;
+    fn same(a: &Self::Leaf, b: &Self::Leaf) -> bool;
+    fn show(leaf: &Self::Leaf) -> String;
+    fn set(&mut self, file: &str, path: &[String], leaf: &Self::Leaf) -> Result<()>;
+    fn remove(&mut self, file: &str, path: &[String]) -> Result<()>;
+    fn print(&self) -> String;
+}
+
+fn same_option<D: Document>(a: Option<&D::Leaf>, b: Option<&D::Leaf>) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => D::same(a, b),
+        (Some(_), None) | (None, Some(_)) => false,
+    }
+}
+
+fn apply_change<D: Document>(
+    document: &mut D,
+    file: &str,
+    path: &[String],
+    leaf: Option<&D::Leaf>,
+) -> Result<()> {
+    match leaf {
+        Some(leaf) => document.set(file, path, leaf),
+        None => document.remove(file, path),
+    }
+}
+
+fn merge_document<D: Document>(
+    file: &str,
+    keys: &[String],
+    o: Option<&str>,
+    w: &str,
+    n: Option<&str>,
+    take_theirs: bool,
+) -> Result<KeyMerge> {
+    let old = D::parse(file, o.unwrap_or(""))?;
+    let new = D::parse(file, n.unwrap_or(""))?;
+    let mut working = D::parse(file, w)?;
+    let mut conflicts = Vec::new();
+    let mut kept = Vec::new();
+    let mut edited = false;
+    let mut done: BTreeSet<Vec<String>> = BTreeSet::new();
+    let wanted: BTreeSet<Vec<String>> = keys
+        .iter()
+        .map(|key| segments(key).into_iter().map(str::to_owned).collect())
+        .collect();
+    for key in &wanted {
+        let from_old = old.leaves(key);
+        let from_new = new.leaves(key);
+        let from_working = working.leaves(key);
+        let paths: BTreeSet<&Vec<String>> = from_old.keys().chain(from_new.keys()).collect();
+        for path in paths {
+            if !done.insert(path.clone()) {
+                continue;
+            }
+            let (ov, wv, nv) = (
+                from_old.get(path),
+                from_working.get(path),
+                from_new.get(path),
+            );
+            let name = path.join(".");
+            if same_option::<D>(wv, ov) {
+                if !same_option::<D>(nv, ov) {
+                    apply_change(&mut working, file, path, nv)?;
+                    edited = true;
+                }
+            } else if nv.is_none() && ov.is_some() {
+                // Gone upstream and edited locally: it stays, and the update says so.
+                if wv.is_some() {
+                    kept.push(name);
+                }
+            } else if same_option::<D>(nv, ov) || same_option::<D>(nv, wv) {
+                // Unchanged upstream, or the same change on both sides.
+            } else {
+                conflicts.push(KeyConflict {
+                    key: name,
+                    yours: wv.map(D::show),
+                    theirs: nv.map(D::show),
+                });
+                if take_theirs {
+                    apply_change(&mut working, file, path, nv)?;
+                    edited = true;
+                }
+            }
+        }
+    }
+    Ok(KeyMerge {
+        text: if edited {
+            working.print()
+        } else {
+            w.to_owned()
+        },
+        conflicts,
+        kept,
+    })
+}
+
+/// Merges the keys that layers patch into a native file, key by key (design/04 section 5.2).
+///
+/// `keys` are the dotted paths of the patches of the old and of the new layers, `o` and `n`
+/// the files they rendered (`None` for a file that was not rendered), `w` the working tree.
+/// For each value under a patched key: untouched in `w` takes `n`'s value (set or remove);
+/// changed in `w` and not in `n` is kept; changed on both sides to different values is a
+/// conflict, which keeps `w`'s value unless `take_theirs`. The other keys, the comments and
+/// the order are those of `w`, byte for byte.
+///
+/// # Errors
+///
+/// A file is not valid TOML or JSON, or a patched key is reached through a value that is not a
+/// table or an object.
+pub fn merge_keys(
+    file: &str,
+    format: PatchFormat,
+    keys: &[String],
+    o: Option<&str>,
+    w: &str,
+    n: Option<&str>,
+    take_theirs: bool,
+) -> Result<KeyMerge> {
+    match format {
+        PatchFormat::Toml => merge_document::<TomlDocument>(file, keys, o, w, n, take_theirs),
+        PatchFormat::Json => merge_document::<JsonDocument>(file, keys, o, w, n, take_theirs),
+    }
+}
+
+struct TomlDocument(DocumentMut);
+
+fn clean(value: &TomlValue) -> TomlValue {
+    let mut value = value.clone();
+    *value.decor_mut() = Decor::default();
+    value
+}
+
+fn walk_toml(item: &Item, path: Vec<String>, out: &mut BTreeMap<Vec<String>, TomlValue>) {
+    match item {
+        Item::Table(table) => {
+            for (key, child) in table.iter() {
+                let mut next = path.clone();
+                next.push(key.to_owned());
+                walk_toml(child, next, out);
+            }
+        }
+        Item::Value(value) => {
+            out.insert(path, clean(value));
+        }
+        Item::ArrayOfTables(_) | Item::None => {}
+    }
+}
+
+impl Document for TomlDocument {
+    type Leaf = TomlValue;
+
+    fn parse(file: &str, text: &str) -> Result<Self> {
+        text.parse::<DocumentMut>().map(Self).map_err(|error| {
+            failure(
+                file,
+                format!("the file is not valid TOML: {error}"),
+                "fix the file, or the template of the patching layer",
+            )
+        })
+    }
+
+    fn leaves(&self, key: &[String]) -> BTreeMap<Vec<String>, TomlValue> {
+        let mut out = BTreeMap::new();
+        let mut item = self.0.as_item();
+        for part in key {
+            match item.get(part) {
+                Some(next) => item = next,
+                None => return out,
+            }
+        }
+        walk_toml(item, key.to_vec(), &mut out);
+        out
+    }
+
+    fn same(a: &TomlValue, b: &TomlValue) -> bool {
+        a.to_string() == b.to_string()
+    }
+
+    fn show(leaf: &TomlValue) -> String {
+        leaf.to_string()
+    }
+
+    fn set(&mut self, file: &str, path: &[String], leaf: &TomlValue) -> Result<()> {
+        let blocked = |name: &str| {
+            failure(
+                file,
+                format!("`{name}` is not a table"),
+                "a patched key must be reached through tables",
+            )
+        };
+        let Some((last, parents)) = path.split_last() else {
+            return Err(failure(
+                file,
+                "the key path is empty".to_owned(),
+                "name a key",
+            ));
+        };
+        let has_content = !self.0.to_string().trim().is_empty();
+        let mut table = self.0.as_table_mut();
+        let mut created = false;
+        for key in parents {
+            if !table.contains_key(key) {
+                let mut implicit = Table::new();
+                implicit.set_implicit(true);
+                table.insert(key, Item::Table(implicit));
+                created = true;
+            }
+            table = table
+                .get_mut(key)
+                .and_then(Item::as_table_mut)
+                .ok_or_else(|| blocked(key))?;
+        }
+        if let Some(existing) = table.get_mut(last) {
+            let Item::Value(old) = existing else {
+                return Err(blocked(last));
+            };
+            let mut value = leaf.clone();
+            *value.decor_mut() = old.decor().clone();
+            *old = value;
+        } else {
+            if created && has_content {
+                table.decor_mut().set_prefix("\n");
+            }
+            table.insert(last, Item::Value(leaf.clone()));
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, file: &str, path: &[String]) -> Result<()> {
+        let Some((last, parents)) = path.split_last() else {
+            return Err(failure(
+                file,
+                "the key path is empty".to_owned(),
+                "name a key",
+            ));
+        };
+        let mut table = self.0.as_table_mut();
+        for key in parents {
+            let Some(next) = table.get_mut(key).and_then(Item::as_table_mut) else {
+                return Ok(());
+            };
+            table = next;
+        }
+        table.remove(last);
+        Ok(())
+    }
+
+    fn print(&self) -> String {
+        self.0.to_string()
+    }
+}
+
+struct JsonDocument(CstRootNode);
+
+struct JsonLeaf {
+    json: Json,
+    text: String,
+}
+
+impl Clone for JsonLeaf {
+    fn clone(&self) -> Self {
+        Self {
+            json: self.json.clone(),
+            text: self.text.clone(),
+        }
+    }
+}
+
+fn walk_json(node: &CstNode, path: Vec<String>, out: &mut BTreeMap<Vec<String>, JsonLeaf>) {
+    if let Some(object) = node.as_object() {
+        for property in object.properties() {
+            let (Some(name), Some(value)) = (property.decoded_name(), property.value()) else {
+                continue;
+            };
+            let mut next = path.clone();
+            next.push(name);
+            walk_json(&value, next, out);
+        }
+    } else if let Some(json) = from_node(node) {
+        out.insert(
+            path,
+            JsonLeaf {
+                json,
+                text: node.to_string().trim().to_owned(),
+            },
+        );
+    }
+}
+
+impl Document for JsonDocument {
+    type Leaf = JsonLeaf;
+
+    fn parse(file: &str, text: &str) -> Result<Self> {
+        CstRootNode::parse(text, &ParseOptions::default())
+            .map(Self)
+            .map_err(|error| {
+                failure(
+                    file,
+                    format!("the file is not valid JSON: {error}"),
+                    "fix the file, or the template of the patching layer",
+                )
+            })
+    }
+
+    fn leaves(&self, key: &[String]) -> BTreeMap<Vec<String>, JsonLeaf> {
+        let mut out = BTreeMap::new();
+        let Some(mut node) = self.0.value() else {
+            return out;
+        };
+        for part in key {
+            let next = node
+                .as_object()
+                .and_then(|object| object.get(part))
+                .and_then(|property| property.value());
+            match next {
+                Some(next) => node = next,
+                None => return out,
+            }
+        }
+        walk_json(&node, key.to_vec(), &mut out);
+        out
+    }
+
+    fn same(a: &JsonLeaf, b: &JsonLeaf) -> bool {
+        a.json == b.json
+    }
+
+    fn show(leaf: &JsonLeaf) -> String {
+        leaf.text.clone()
+    }
+
+    fn set(&mut self, file: &str, path: &[String], leaf: &JsonLeaf) -> Result<()> {
+        let blocked = |name: &str| {
+            failure(
+                file,
+                format!("`{name}` is not an object"),
+                "a patched key must be reached through objects",
+            )
+        };
+        let Some((last, parents)) = path.split_last() else {
+            return Err(failure(
+                file,
+                "the key path is empty".to_owned(),
+                "name a key",
+            ));
+        };
+        let mut object = self
+            .0
+            .object_value_or_create()
+            .ok_or_else(|| blocked("the file"))?;
+        for key in parents {
+            object = object
+                .object_value_or_create(key)
+                .ok_or_else(|| blocked(key))?;
+        }
+        match object.get(last) {
+            Some(property) => property.set_value(to_input(&leaf.json)),
+            None => {
+                object.append(last, to_input(&leaf.json));
+            }
+        }
+        Ok(())
+    }
+
+    fn remove(&mut self, _file: &str, path: &[String]) -> Result<()> {
+        let Some((last, parents)) = path.split_last() else {
+            return Ok(());
+        };
+        let Some(mut object) = self.0.object_value() else {
+            return Ok(());
+        };
+        for key in parents {
+            let Some(next) = object.object_value(key) else {
+                return Ok(());
+            };
+            object = next;
+        }
+        if let Some(property) = object.get(last) {
+            property.remove();
+        }
+        Ok(())
+    }
+
+    fn print(&self) -> String {
+        self.0.to_string()
+    }
 }

@@ -93,6 +93,13 @@ pub enum PatchTarget {
     Json(String),
 }
 
+/// The format of a patched file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatchFormat {
+    Toml,
+    Json,
+}
+
 /// A `patch` declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PatchSpec {
@@ -101,6 +108,15 @@ pub struct PatchSpec {
 }
 
 impl PatchSpec {
+    /// The format of the patched file.
+    #[must_use]
+    pub fn format(&self) -> PatchFormat {
+        match &self.target {
+            PatchTarget::Toml(_) => PatchFormat::Toml,
+            PatchTarget::Json(_) => PatchFormat::Json,
+        }
+    }
+
     /// The dotted key path.
     #[must_use]
     pub fn key(&self) -> &str {

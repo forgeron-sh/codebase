@@ -22,7 +22,8 @@ fn outcomes() -> Result<Vec<Outcome>, Box<dyn std::error::Error>> {
     let agents = format!("# Local notes\n\n{}", text(&working, "AGENTS.md")?);
     working.insert("AGENTS.md".to_owned(), agents.into_bytes());
     // 2. A local edit of the last line of POLICY.md, which upstream rewrites too.
-    let policy = text(&working, "POLICY.md")?.replace("Review every change.", "Review all changes.");
+    let policy =
+        text(&working, "POLICY.md")?.replace("Review every change.", "Review all changes.");
     working.insert("POLICY.md".to_owned(), policy.into_bytes());
     // 3. A patched key that upstream sets to another value.
     let tools = text(&working, "tools.toml")?.replace("indent = 2", "indent = 8");
@@ -80,7 +81,11 @@ fn listing(outcomes: &[Outcome]) -> String {
                 .map(|range| format!("{}-{}", range.start, range.end))
                 .collect();
             places.extend(conflict.keys.iter().map(|key| key.key.clone()));
-            text.push_str(&format!("  [{} {}]", conflict.kind.as_str(), places.join(",")));
+            text.push_str(&format!(
+                "  [{} {}]",
+                conflict.kind.as_str(),
+                places.join(",")
+            ));
         }
         text.push('\n');
     }

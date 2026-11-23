@@ -89,6 +89,7 @@ fn written(text: &str) -> Content {
     Content::Write(text.as_bytes().to_vec())
 }
 
+#[expect(clippy::expect_used, reason = "a helper of the tests")]
 fn conflict(outcome: &Outcome) -> &Conflict {
     outcome.conflict.as_ref().expect("a conflict")
 }
@@ -456,7 +457,12 @@ fn ours_and_theirs_resolve_every_conflict_kind() {
             "{} theirs",
             expected.name
         );
-        assert_eq!(conflict(&ours).kind, expected.kind, "{} ours", expected.name);
+        assert_eq!(
+            conflict(&ours).kind,
+            expected.kind,
+            "{} ours",
+            expected.name
+        );
         assert_eq!(
             conflict(&theirs).kind,
             expected.kind,
@@ -786,7 +792,8 @@ fn a_region_whose_markers_are_missing_locally_is_a_conflict_and_is_not_added_bac
 fn a_foreign_region_is_kept_byte_for_byte() {
     let base = "<!-- codebase:begin agents/base -->\nRun the checks.\n<!-- codebase:end -->\n";
     let kit_a = "<!-- codebase:begin agents/kit -->\nUse the kit.\n<!-- codebase:end -->\n";
-    let kit_b = "<!-- codebase:begin agents/kit -->\nUse the kit carefully.\n<!-- codebase:end -->\n";
+    let kit_b =
+        "<!-- codebase:begin agents/kit -->\nUse the kit carefully.\n<!-- codebase:end -->\n";
     let foreign =
         "<!-- othertool:begin notes -->\nkeep <b>me</b>\n\n  exactly\t \n<!-- othertool:end -->\n";
     let o = [base, "\n", kit_a].concat();

@@ -29,10 +29,11 @@ pub use digest::sha256_hex;
 pub use error::{Result, TemplateError, codes};
 pub use fsdir::read_directory;
 pub use layer::{
-    FileDecl, InsertSpec, KindSpec, Layer, Merge, Ownership, PatchSpec, PatchTarget, Question,
-    QuestionKind,
+    FileDecl, InsertSpec, KindSpec, Layer, Merge, Ownership, PatchFormat, PatchSpec, PatchTarget,
+    Question, QuestionKind,
 };
 pub use lock::{AnswersFile, Lock, LockedFile, LockedLayer, ProjectRecord};
+pub use patch::{KeyConflict, KeyMerge, merge_keys};
 pub use regions::{Region, merge_regions};
 pub use render::{
     GeneratedFile, Insert, KindOutput, PatchRecord, Rendered, apply_insert, render, render_kind,
