@@ -175,9 +175,15 @@ fn a_failing_tool_is_a_finding_and_exit_1() -> Test {
 
 #[test]
 fn a_missing_tool_is_exit_4_with_the_install_command_and_prints_no_result() -> Test {
+    // The install hints of the known tools are tested in `codebase-rules` with a controlled
+    // PATH; here the tool is one that no machine has, so that the test does not depend on what
+    // is installed.
     for (tool, hint) in [
         ("codebase-no-such-tool --x", "codebase-no-such-tool"),
-        ("depcruise src", "npm install --save-dev dependency-cruiser"),
+        (
+            "codebase-other-missing-tool",
+            "install `codebase-other-missing-tool`",
+        ),
     ] {
         let repo = repo(tool, "")?;
         let output = check(&repo.0, &["--delegates"])?;

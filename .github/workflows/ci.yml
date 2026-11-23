@@ -47,6 +47,16 @@ jobs:
           cargo install cargo-nextest --version 0.9.152 --locked
           cargo install cargo-deny --version 0.21.0 --locked
 
+      # The delegate rules are certified with the real tools (MIS-0004): dependency-cruiser here,
+      # cargo-deny above. A tool that is missing fails the tests instead of skipping them.
+      - name: Install Node
+        uses: actions/setup-node@v4.1.0
+        with:
+          node-version: 22.12.0
+
+      - name: Install dependency-cruiser
+        run: npm install --global dependency-cruiser@18.9.0
+
       - name: Format
         run: cargo fmt --check
 
@@ -55,6 +65,8 @@ jobs:
 
       - name: Tests
         run: cargo nextest run --workspace --locked
+        env:
+          CODEBASE_REQUIRE_DELEGATE_TOOLS: "1"
 
       - name: Differential tests
         run: cargo nextest run -p codebase-ecosystems --test differential --run-ignored only --locked

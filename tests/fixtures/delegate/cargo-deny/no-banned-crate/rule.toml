@@ -1,0 +1,9 @@
+schema = 1
+
+[tasks.bans]
+run = "cargo-deny --log-level error check bans"
+inputs = ["Cargo.toml", "Cargo.lock", "deny.toml"]
+
+[[rule]]
+id = "no-banned-crate"
+delegate = { task = "bans" }
