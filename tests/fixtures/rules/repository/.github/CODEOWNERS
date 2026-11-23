@@ -1,0 +1,7 @@
+# Owners
+/apps/storefront/ @shop/web
+/apps/gateway/ @shop/gateway
+/packages/ @shop/platform
+/templates/ @shop/platform
+/crates/ @shop/platform
+/docs/ @shop/platform

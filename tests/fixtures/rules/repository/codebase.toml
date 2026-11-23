@@ -1,0 +1,108 @@
+schema = 1
+name = "shop"
+
+[policy]
+severity_default = "error"
+
+[kinds.root]
+paths = ["."]
+requires = ["README.md", "AGENTS.md"]
+
+[kinds.app]
+paths = ["apps/*"]
+requires = ["README.md", "wrangler.jsonc?"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[kinds.template]
+paths = ["templates/*"]
+
+[kinds.crate]
+paths = ["crates/*"]
+
+[ecosystems.npm]
+exact_versions = "all"
+
+[ecosystems.cargo]
+projects = "members"
+
+[licences]
+default = "Apache-2.0"
+file = "LICENSE"
+
+[[licences.override]]
+paths = ["apps/gateway"]
+licence = "AGPL-3.0-only"
+requires = ["LICENSE"]
+
+[toolchain]
+rust = { from = "rust-toolchain.toml" }
+node = "24.21.0"
+
+[[deps.rule]]
+id = "apps-are-leaves"
+deny = { from = "kind:*", to = "kind:app" }
+message = "An app is deployed, never imported. Move shared code to packages/."
+
+[[deps.rule]]
+id = "templates-public-api-only"
+allow_only = { from = "kind:template", to = ["npm:@shop/sdk"] }
+message = "A template is a tool like any other: it only sees the public API."
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:app | kind:package"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+fix = "Add a line for `{{ project.path }}` under the matching section of docs/ARCHITECTURE.md."
+
+[[rule]]
+id = "no-env-files"
+for = "kind:app"
+forbids = [".env"]
+
+[[rule]]
+id = "packages-have-tests"
+for = "kind:package & !path:packages/playground"
+requires = ["tests/*.test.ts"]
+
+[[rule]]
+id = "readme-has-install"
+for = "kind:package"
+file_contains = { file = "README.md", text = "## Install" }
+
+[[rule]]
+id = "claude-md-is-alias"
+for = "kind:root"
+file_matches = { file = "CLAUDE.md", pattern = "@AGENTS\\.md\n" }
+
+[[rule]]
+id = "packages-are-modules"
+for = "kind:package"
+json_path = { file = "package.json", path = "type", equals = "module" }
+
+[[rule]]
+id = "crates-inherit-lints"
+for = "kind:crate"
+toml_path = { file = "Cargo.toml", path = "lints.workspace", equals = true }
+
+[[rule]]
+id = "apps-are-owned"
+for = "kind:app"
+codeowners = { covers = true }
+
+[[rule]]
+id = "import-rules"
+delegate = { task = "deps" }
+
+[tasks.deps]
+for = "path:."
+run = "echo deps"
+
+[[waiver]]
+rule = "documented-in-architecture"
+project = "packages/playground"
+reason = "Throwaway package, removed with the editors' v2."
+created = "2026-11-01"
+expires = "2027-01-30"
+owner = "@shop-core"
