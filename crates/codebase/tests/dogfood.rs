@@ -60,7 +60,10 @@ fn the_contract_extends_the_layers_of_the_tree_and_the_lock_pins_them() -> Test 
             .get("tree")
             .and_then(toml::Value::as_str)
             .unwrap_or("");
-        assert!(tree.starts_with("sha256:"), "the tree of {layer:?} is a hash");
+        assert!(
+            tree.starts_with("sha256:"),
+            "the tree of {layer:?} is a hash"
+        );
         let source = layer
             .get("source")
             .and_then(toml::Value::as_str)
@@ -84,7 +87,10 @@ fn the_waivers_of_the_repository_name_an_owner_a_reason_and_an_expiry() -> Test 
         .flatten()
     {
         for key in ["rule", "owner", "reason", "expires"] {
-            assert!(waiver.get(key).is_some(), "a waiver has `{key}`: {waiver:?}");
+            assert!(
+                waiver.get(key).is_some(),
+                "a waiver has `{key}`: {waiver:?}"
+            );
         }
     }
     Ok(())

@@ -162,56 +162,44 @@ fn new_is_deterministic_and_carries_the_placeholders_the_owner_has_not_answered(
     Ok(())
 }
 
-/// The `[[rule]]` and `[[deps.rule]]` tables of a contract text, by id.
-fn rules_by_id(text: &str) -> Result<Vec<(String, toml::Value)>, Box<dyn std::error::Error>> {
-    let table: toml::Table = text.parse()?;
-    let mut found = Vec::new();
-    let plain = table.get("rule").and_then(toml::Value::as_array);
-    let deps = table
-        .get("deps")
-        .and_then(|d| d.get("rule"))
-        .and_then(toml::Value::as_array);
-    for rule in plain.into_iter().chain(deps).flatten() {
-        let id = rule
-            .get("id")
-            .and_then(toml::Value::as_str)
-            .ok_or("a rule has an id")?;
-        found.push((id.to_owned(), rule.clone()));
-    }
-    Ok(found)
-}
-
 #[test]
-fn the_generated_contract_carries_exactly_the_rules_of_its_layers() -> Test {
-    // Until `new` can write the `extends` of a published policy, a generated repository holds
-    // the rules of its layers in its own `codebase.toml`. The files under `layers/*/rules/`
-    // are the source: the two must not drift.
+fn the_generated_contract_extends_the_layers_of_its_shape_and_the_lock_pins_them() -> Test {
+    // The rules stay in the layers (`layers/*/rules/`) and reach the repository through
+    // `extends`: nothing is copied into the generated contract, so nothing can drift.
     for (shape, layers, _) in SHAPES {
         let scratch = Scratch::new(shape)?;
         let target = new_in(&scratch.0, "demo", shape)?;
-        let generated_rules = rules_by_id(&fs::read_to_string(target.join("codebase.toml"))?)?;
-        let mut expected: Vec<(String, toml::Value)> = Vec::new();
-        for layer in *layers {
-            let dir = repo_root().join("layers").join(layer).join("rules");
-            let mut names: Vec<_> = fs::read_dir(&dir)?
-                .flatten()
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
-            names.sort();
-            for name in names {
-                let text = fs::read_to_string(dir.join(&name).join("rule.toml"))?;
-                expected.extend(rules_by_id(&text)?);
-            }
-        }
-        for (id, rule) in &expected {
-            let have = generated_rules.iter().find(|(other, _)| other == id);
-            assert_eq!(
-                have.map(|(_, r)| r),
-                Some(rule),
-                "{shape}: rule `{id}` of the layers is in the generated codebase.toml, unchanged"
+        let contract: toml::Table = fs::read_to_string(target.join("codebase.toml"))?.parse()?;
+        let extends: Vec<&str> = contract
+            .get("extends")
+            .and_then(toml::Value::as_array)
+            .ok_or("extends")?
+            .iter()
+            .filter_map(toml::Value::as_str)
+            .collect();
+        assert_eq!(extends.len(), layers.len(), "{shape}: one source per layer");
+        for (source, layer) in extends.iter().zip(*layers) {
+            assert!(
+                source.starts_with("path:") && source.ends_with(&format!("layers/{layer}")),
+                "{shape}: `{source}` is the layer {layer} of the policy"
             );
         }
-        assert!(!expected.is_empty(), "{shape}: the layers carry rules");
+        assert!(
+            contract.get("rule").is_none(),
+            "{shape}: the rules are not copied into the contract"
+        );
+        let lock: toml::Table = fs::read_to_string(target.join("codebase.lock"))?.parse()?;
+        let locked: Vec<&str> = lock
+            .get("layer")
+            .and_then(toml::Value::as_array)
+            .ok_or("[[layer]]")?
+            .iter()
+            .filter_map(|l| l.get("source").and_then(toml::Value::as_str))
+            .collect();
+        assert_eq!(
+            locked, extends,
+            "{shape}: the lock pins the layers that are extended"
+        );
     }
     Ok(())
 }
