@@ -1,0 +1,7 @@
+schema = 1
+
+[policy]
+classify = "all"
+
+[kinds.app]
+paths = ["apps/*"]

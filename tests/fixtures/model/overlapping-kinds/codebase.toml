@@ -1,0 +1,7 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.web]
+paths = ["apps/web"]

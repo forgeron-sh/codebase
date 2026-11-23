@@ -1,0 +1,8 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+tags = ["deployable"]
+
+[kinds.package]
+paths = ["packages/*"]

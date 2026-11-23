@@ -1,0 +1,14 @@
+schema = 1
+
+[kinds.package]
+paths = ["packages/*"]
+tags = ["ts"]
+
+[kinds.crate-set]
+description = "A Cargo workspace treated as one project."
+paths = ["crates"]
+language = "rust"
+
+[project."packages/blueprint"]
+tags = ["neutral"]
+depends_on = ["crates:fg-blueprint"]

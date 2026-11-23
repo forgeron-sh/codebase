@@ -1,0 +1,7 @@
+{
+  "name": "gen",
+  "version": "1.0.0",
+  "dependencies": {
+    "web": "workspace:*"
+  }
+}

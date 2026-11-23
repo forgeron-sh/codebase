@@ -1,0 +1,218 @@
+{
+  "schema": "codebase-workspace/1",
+  "projects": [
+    {
+      "id": "crates/app",
+      "aliases": [
+        "cargo:app"
+      ],
+      "kind": "binary",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "crates/app/Cargo.toml"
+        }
+      ]
+    },
+    {
+      "id": "crates/lib-core",
+      "aliases": [
+        "cargo:lib-core"
+      ],
+      "kind": "library",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "crates/lib-core/Cargo.toml"
+        }
+      ]
+    },
+    {
+      "id": "crates/lib-excluded",
+      "aliases": [
+        "cargo:lib-excluded"
+      ],
+      "kind": "library",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "crates/lib-excluded/Cargo.toml"
+        }
+      ]
+    },
+    {
+      "id": "crates/lib-test",
+      "aliases": [
+        "cargo:lib-test"
+      ],
+      "kind": "library",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "crates/lib-test/Cargo.toml"
+        }
+      ]
+    },
+    {
+      "id": "crates/lib-util",
+      "aliases": [
+        "cargo:lib-util"
+      ],
+      "kind": "library",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "crates/lib-util/Cargo.toml"
+        }
+      ]
+    },
+    {
+      "id": "crates/lib-win",
+      "aliases": [
+        "cargo:lib-win"
+      ],
+      "kind": "library",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "crates/lib-win/Cargo.toml"
+        }
+      ]
+    },
+    {
+      "id": "xtask",
+      "aliases": [
+        "cargo:xtask"
+      ],
+      "kind": "tool",
+      "tags": [],
+      "languages": [
+        "rust"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "cargo",
+          "path": "xtask/Cargo.toml"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "crates/app",
+      "to": "crates/lib-core",
+      "scope": "runtime",
+      "version_req": "0.3.0",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/app/Cargo.toml",
+        "line": 7
+      }
+    },
+    {
+      "from": "crates/app",
+      "to": "crates/lib-test",
+      "scope": "dev",
+      "version_req": "0.1",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/app/Cargo.toml",
+        "line": 12
+      }
+    },
+    {
+      "from": "crates/app",
+      "to": "crates/lib-util",
+      "scope": "build",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/app/Cargo.toml",
+        "line": 15
+      }
+    },
+    {
+      "from": "crates/app",
+      "to": "crates/lib-util",
+      "scope": "dev",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/app/Cargo.toml",
+        "line": 20
+      }
+    },
+    {
+      "from": "crates/app",
+      "to": "crates/lib-util",
+      "scope": "runtime",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/app/Cargo.toml",
+        "line": 9
+      }
+    },
+    {
+      "from": "crates/app",
+      "to": "crates/lib-win",
+      "scope": "runtime",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/app/Cargo.toml",
+        "line": 18
+      }
+    },
+    {
+      "from": "crates/lib-excluded",
+      "to": "crates/lib-core",
+      "scope": "runtime",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "crates/lib-excluded/Cargo.toml",
+        "line": 7
+      }
+    },
+    {
+      "from": "xtask",
+      "to": "crates/lib-core",
+      "scope": "runtime",
+      "version_req": "0.3.0",
+      "ecosystem": "cargo",
+      "source": {
+        "kind": "manifest",
+        "path": "xtask/Cargo.toml",
+        "line": 7
+      }
+    }
+  ],
+  "notices": []
+}

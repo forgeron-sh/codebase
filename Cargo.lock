@@ -143,6 +143,7 @@ name = "codebase-ecosystems"
 version = "0.0.0"
 dependencies = [
  "codebase-model",
+ "serde_json",
 ]
 
 [[package]]

@@ -1,0 +1,10 @@
+{
+  "name": "@acme/ui",
+  "version": "1.2.0",
+  "peerDependencies": {
+    "react": "^19.0.0"
+  },
+  "dependencies": {
+    "@acme/tools": "^0.0.1"
+  }
+}

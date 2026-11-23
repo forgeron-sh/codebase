@@ -1,0 +1,54 @@
+{
+  "schema": "codebase-workspace/1",
+  "projects": [
+    {
+      "id": "crates",
+      "aliases": ["cargo:fg-blueprint", "cargo:fg-core"],
+      "kind": "crate-set",
+      "tags": [],
+      "languages": ["rust"],
+      "manifests": [
+        { "ecosystem": "cargo", "path": "crates/Cargo.toml" },
+        { "ecosystem": "cargo", "path": "crates/fg-blueprint/Cargo.toml" },
+        { "ecosystem": "cargo", "path": "crates/fg-core/Cargo.toml" }
+      ],
+      "members": [
+        { "name": "fg-blueprint", "path": "crates/fg-blueprint" },
+        { "name": "fg-core", "path": "crates/fg-core" }
+      ]
+    },
+    {
+      "id": "packages/blueprint",
+      "aliases": ["npm:@forge/blueprint"],
+      "kind": "package",
+      "tags": ["neutral", "ts"],
+      "languages": ["typescript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/blueprint/package.json" }]
+    },
+    {
+      "id": "packages/web",
+      "aliases": ["npm:@forge/web"],
+      "kind": "package",
+      "tags": ["ts"],
+      "languages": ["typescript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/web/package.json" }]
+    }
+  ],
+  "edges": [
+    {
+      "from": "packages/blueprint",
+      "to": "crates",
+      "scope": "runtime",
+      "source": { "kind": "declared", "path": "codebase.toml", "line": 14 }
+    },
+    {
+      "from": "packages/web",
+      "to": "packages/blueprint",
+      "scope": "runtime",
+      "version_req": "workspace:*",
+      "ecosystem": "npm",
+      "source": { "kind": "manifest", "path": "packages/web/package.json", "line": 5 }
+    }
+  ],
+  "notices": []
+}
