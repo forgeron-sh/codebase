@@ -1,0 +1,6 @@
+schema = 1
+
+[[waiver]]
+rule = "r"
+reason = "because"
+expires = "2027-01-31"

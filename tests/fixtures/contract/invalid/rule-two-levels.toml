@@ -1,0 +1,6 @@
+schema = 1
+
+[[rule]]
+id = "both"
+expr = "true"
+delegate = { task = "t" }

@@ -1,0 +1,8 @@
+schema = 1
+
+[[waiver]]
+rule = "r"
+reason = "because"
+created = "2026-11-01"
+expires = "2027-06-01"
+owner = "@someone"

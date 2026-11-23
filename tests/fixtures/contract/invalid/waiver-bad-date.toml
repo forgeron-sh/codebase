@@ -1,0 +1,6 @@
+schema = 1
+
+[[waiver]]
+rule = "r"
+expires = "tomorrow"
+owner = "@someone"

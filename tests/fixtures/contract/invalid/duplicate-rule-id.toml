@@ -1,0 +1,9 @@
+schema = 1
+
+[[rule]]
+id = "same"
+expr = "true"
+
+[[rule]]
+id = "same"
+expr = "false"

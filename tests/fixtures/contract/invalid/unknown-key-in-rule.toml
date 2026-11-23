@@ -1,0 +1,6 @@
+schema = 1
+
+[[rule]]
+id = "r"
+expr = "true"
+sevrity = "error"
