@@ -208,7 +208,7 @@ fn the_json_schema_describes_detail() -> Test {
     assert_eq!(
         committed,
         codebase_report::json_schema(),
-        "regenerate with `cargo run -p codebase-report --example generate-schema`"
+        "regenerate with `cargo run -p codebase-report --example generate-findings-schema`"
     );
     assert!(committed.contains("\"detail\""));
     Ok(())

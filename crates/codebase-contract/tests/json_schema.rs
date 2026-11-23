@@ -38,7 +38,7 @@ fn the_committed_schema_is_the_generated_one() -> Test {
         committed,
         json_schema(),
         "schema/codebase-1.json is out of date: regenerate it with \
-         `cargo run -p codebase-contract --example generate-schema > schema/codebase-1.json`"
+         `cargo run -p codebase-contract --example generate-contract-schema > schema/codebase-1.json`"
     );
     Ok(())
 }

@@ -256,7 +256,7 @@ fn the_committed_schema_is_the_generated_one() -> Test {
         committed,
         codebase_report::json_schema(),
         "schema/codebase-findings-1.json is out of date: regenerate it with \
-         `cargo run -p codebase-report --example generate-schema > schema/codebase-findings-1.json`"
+         `cargo run -p codebase-report --example generate-findings-schema > schema/codebase-findings-1.json`"
     );
     Ok(())
 }
