@@ -6,7 +6,7 @@ The fleet view is the second half of the market gap: "how far is each repository
 
 | Fleet | Size | Owner of the standard | Notes |
 | --- | --- | --- | --- |
-| The owners' repos (Forgeron, Fonderie, Jig, Bench, Codebase) | 5 | the group | too small to justify a service; a CI-published JSON and `status --org` are enough |
+| The owners' repos (Forgeron, Fonderie, Codebase, and later their other tools) | 3 or more | the group | too small to justify a service; a CI-published JSON and `status --org` are enough |
 | **Forgeron customers' tool repositories** | one per customer, growing | Forgeron (the platform layer) | each repo extends a `forgeron-tools` layer; every platform release is a layer update; the platform already opens PRs into customer repos (reframing D7 [I1]) |
 | A platform team's org | 20–500 | the platform team | the generic product market |
 | Open-source orgs | 10–200 | maintainers | free tier; Scorecard users |
@@ -48,12 +48,11 @@ $ codebase status --org bloomery-sh
 repo        layer base     check      waivers  toolchain   last report
 forgeron    3.2.0 (→3.3)   ✗ 3 err    4 (1 ≤7d) tofu: 0   2h ago  main@2ae12fa
 fonderie    3.3.0          ✓           0         tofu: 0   1d ago  main@91c0e1d
-jig         3.1.0 (→3.3)   ✓           0         tofu: 0   3d ago
-bench       —              not enrolled
 codebase    3.3.0          ✓           0         tofu: 0   5h ago
+newtool     —              not enrolled
 
-2 behind the latest base, 1 non-conformant, 1 not enrolled.
-Open update PRs: codebase fleet update --to base@3.3.0 --repos forgeron,jig --dry-run
+1 behind the latest base, 1 non-conformant, 1 not enrolled.
+Open update PRs: codebase fleet update --to base@3.3.0 --repos forgeron,fonderie --dry-run
 ```
 
 `--json` for scripts; `--rule <id>` to see one rule across the fleet (rule adoption view); `--stale 7d` for repos without a recent report.

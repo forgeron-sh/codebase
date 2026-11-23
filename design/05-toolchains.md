@@ -104,7 +104,7 @@ Rules:
 1. **The lock records every platform the repo declares** (`[toolchain] platforms = [...]`, default: the five common ones), so a macOS developer's `codebase tool add` produces a lock that CI on Linux verifies. This is the mise.lock bar [X11].
 2. **Install verifies the artifact against the lock's sha256, always.** Network checksums and signatures are verified only when the lock entry is *created* or *updated*. Then the lock is the trust anchor, committed and reviewed.
 3. **Trust on first use is explicit**: when no signature or provenance exists, the entry says `verified = ["tofu"]`, `codebase check` reports it as `info`, and an org policy can forbid TOFU (`[policy.tools] allow_tofu = false`).
-4. **Verification methods supported**, in order of preference: GitHub artifact attestations (SLSA provenance v1 predicate [X24][X25]), Sigstore bundles (sigstore-rs 0.15.0, Apache-2.0, explicitly "not stable until 1.0" [X26]), minisign (`minisign-verify` crate, MIT, verify-only [X27]), PGP-signed checksum files (Node). For Rust, Sigstore verification is the weak link: either depend on a pre-1.0 crate or shell out to `gh attestation verify` / `cosign`. Bench need BN-08.
+4. **Verification methods supported**, in order of preference: GitHub artifact attestations (SLSA provenance v1 predicate [X24][X25]), Sigstore bundles (sigstore-rs 0.15.0, Apache-2.0, explicitly "not stable until 1.0" [X26]), minisign (`minisign-verify` crate, MIT, verify-only [X27]), PGP-signed checksum files (Node). For Rust, Sigstore verification is the weak link: either depend on a pre-1.0 crate or shell out to `gh attestation verify` / `cosign`. technology check TC-08.
 5. `codebase install --frozen` fails if the lock lacks the current platform (CI mode), like proto's `--immutable-lockfile` [X8].
 
 ## 6. Activation: shims, PATH injection, or `codebase exec`
@@ -166,7 +166,7 @@ brew install <tap>/codebase · cargo binstall … · npx @<scope>/codebase (shim
 ## 11. Decisions of this file
 
 1. **Own Node, Bun, Deno and single-binary tools; delegate Rust to rustup, Go to GOTOOLCHAIN, Python to uv** (DEC-0018). Counter: three external managers contradict "embed everything". Answer: each is the ecosystem's official mechanism and better maintained than a reimplementation would be; Codebase owns the pin, the check and the cache identity.
-2. **Own manifest format, close to proto v2, with an aqua importer; lock per platform with sha256 and provenance** (DEC-0019). Counter: just consume aqua's registry. Rejected for runtime coupling to Go-template semantics; reconsider if maintaining manifests becomes a burden (BN-09).
+2. **Own manifest format, close to proto v2, with an aqua importer; lock per platform with sha256 and provenance** (DEC-0019). Counter: just consume aqua's registry. Rejected for runtime coupling to Go-template semantics; reconsider if maintaining manifests becomes a burden (TC-09).
 3. **`exec`/`run` first, shell hook for terminals, shims opt-in; native `.exe` launcher on Windows** (DEC-0020).
 4. **TOFU is visible and forbiddable; the lock is the trust anchor; installs always verify sha256.**
 5. **Codebase pins its own version per repository.**

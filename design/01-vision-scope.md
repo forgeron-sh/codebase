@@ -71,7 +71,7 @@ Reasoning:
 
 Detailed in [13](13-forgotten-and-wrong.md) §N. In short, verified on 2026-11-22: `hallmark` is taken on npm (a Markdown style linter and fixer, GPL-3.0, by vweevers, last change 2025-10-17 [X1][X71]), on crates.io (Nix binary-cache primitives [X2]), on PyPI [X3]; a 59k-star GitHub repo `Nutlope/hallmark` is an AI coding-agent skill [X4], i.e. squarely in the agent-tooling space; and Hallmark Licensing's HALLMARK+ registration appears to cover Nice classes 9 and 42 (software, SaaS) (secondary [X5]). The existing DEC-0001 already notes the registry collisions and plans a `bloomery` scope, but crates.io `bloomery` is also taken (a Java build system [X2]).
 
-Consequence: **keep "Codebase" as a codename and choose the public name before the first public release** (DEC-0005). Candidates and checks in [13](13-forgotten-and-wrong.md) §N. Every user-visible string (binary, file names `codebase.toml`, env vars `CODEBASE_*`, error codes `HMK-`) is produced from one constant so the rename is mechanical; the design uses `codebase` throughout for readability.
+Consequence: **keep "Codebase" as a codename and choose the public name before the first public release** (DEC-0005). Candidates and checks in [13](13-forgotten-and-wrong.md) §N. Every user-visible string (binary, file names `codebase.toml`, env vars `CODEBASE_*`, error codes `CBK-`) is produced from one constant so the rename is mechanical; the design uses `codebase` throughout for readability.
 
 ## 7. Success criteria
 

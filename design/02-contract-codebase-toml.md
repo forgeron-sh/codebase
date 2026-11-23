@@ -9,7 +9,7 @@ Decisions referenced here are in [14-decisions-log.md](14-decisions-log.md). Sou
 1. **Read, do not duplicate.** Every fact a native file already states (a crate's name, a package's dependencies, a workspace's members, a Rust toolchain channel) is read from that file. `codebase.toml` states only what no native file can say: the kind of a project, rules between kinds, licences per folder, cross-ecosystem edges, tasks, policy. This is the Dagger lesson from the landscape research (§10, "read native config instead of a new DSL") and the turbo .NET lesson in reverse (turbo makes users keep two dependency lists in sync by hand [T14]). Decision DEC-0007.
 2. **Roles, not languages.** A project has a `kind` (app, package, tool, template, doc, crate-set...). Its language is a property detected from its manifest, not a folder.
 3. **Kinds are declared once, by glob.** No per-project file is required. A project gets a `[project."path"]` entry only to override.
-4. **Tasks speak Assay's vocabulary.** `run`, `inputs`, `needs`, `env`, `timeout`, `network`, `protected` are the field names Fonderie's Assay and Jig's `checks.toml` already use [I2][I3]. A `checks.toml` at the root is read as a task source. A fourth task format (after moon.yml, checks.toml and package.json scripts) would be a mistake. Decision DEC-0008.
+4. **Tasks speak Assay's vocabulary.** `run`, `inputs`, `needs`, `env`, `timeout`, `network`, `protected` are the field names Fonderie's Assay already use [I2]. A `checks.toml` at the root is read as a task source. A fourth task format (after moon.yml, checks.toml and package.json scripts) would be a mistake. Decision DEC-0008.
 5. **Everything that affects a cache key is in the contract or in a file the contract names.** Inputs, outputs, env, toolchain, dependencies. Execution can come later without a schema break.
 6. **Unknown keys are errors, with a suggestion.** A typo in a policy file that silently disables a rule is the worst failure mode of a conformance tool.
 7. **Versioned by an integer, migrated by the tool.** `schema = 1`. Codebase N reads schemas N and N-1; `codebase migrate` rewrites the file.
@@ -23,7 +23,7 @@ codebase.lock            resolved policy, layers and toolchains, with digests (c
   answers.toml           scaffold answers and the base version applied (committed)
   waivers.toml           optional; waivers can also live inline in codebase.toml (committed)
   cache/                 never committed (and never used: the store is machine-wide, see 06)
-checks.toml              optional; Jig/Assay checks, read as tasks of kind "check"
+checks.toml              optional; Assay-format checks, read as tasks of kind "check"
 ```
 
 `.codebase/answers.toml` is separate from `codebase.toml` because it is written by `new`/`update`, not by people, and a merge conflict in it should not touch the contract.
@@ -69,7 +69,7 @@ paths = ["crates"]
 language = "rust"
 ```
 
-A path may match at most one kind; overlapping globs are a contract error (HMK-0103) listing both kinds. A directory that has a recognised manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`) but matches no kind is reported as "unclassified" (warning by default, error when `[policy] classify = "all"`).
+A path may match at most one kind; overlapping globs are a contract error (CBK-0103) listing both kinds. A directory that has a recognised manifest (`package.json`, `Cargo.toml`, `pyproject.toml`, `go.mod`) but matches no kind is reported as "unclassified" (warning by default, error when `[policy] classify = "all"`).
 
 ### 3.3 Projects (overrides only)
 
@@ -119,7 +119,7 @@ requires = ["LICENSE"]                         # each override root carries its 
 delegate = "task:licences"                     # Forgeron: scripts/licenses.ts; Fonderie: cargo deny
 ```
 
-Codebase checks outbound licences itself (manifest `license` fields, LICENSE files, SPDX headers if required). Inbound (third-party) licence compliance is delegated to the ecosystem tool through a task, because cargo-deny [X69], Forgeron's own script [I1] and Jig's A-02 rule [I3] already do it. See [16](16-jig-bench-integration.md).
+Codebase checks outbound licences itself (manifest `license` fields, LICENSE files, SPDX headers if required). Inbound (third-party) licence compliance is delegated to the ecosystem tool through a task, because cargo-deny [X69], and Forgeron's own script [I1] already do it.
 
 ### 3.6 Toolchains
 
@@ -244,7 +244,7 @@ Rule semantics and the three levels are in [03](03-workspace-model-and-lint.md).
 
 ```toml
 [hooks]                                         # one dispatcher in .git/hooks, chains entries
-pre-commit = ["codebase check --staged", "jig check"]
+pre-commit = ["codebase check --staged"]
 commit-msg = ["codebase commit-msg"]            # Conventional Commits, built in
 pre-push  = ["codebase run check --affected"]
 
@@ -365,7 +365,7 @@ Fonderie is a Cargo workspace (`crates/*`, `xtask`), with strict lints in `Cargo
 ```toml
 schema = 1
 name = "fonderie"
-extends = ["gh:bloomery-sh/policy//base@v1", "gh:bloomery-sh/policy//rust@v1", "gh:bloomery-sh/policy//jig@v1"]
+extends = ["gh:bloomery-sh/policy//base@v1", "gh:bloomery-sh/policy//rust@v1"]
 shape = "rust-workspace"
 
 [ecosystems.cargo]
@@ -424,7 +424,7 @@ Two findings from this example:
 
 ```text
 bloomery-sh/policy (repo)            the org layer: kinds, rules, locked keys
-  base/  ts/  rust/  jig/  python/  go/   layers, each a directory with layer.toml + templates
+  base/  ts/  rust/  python/  go/   layers, each a directory with layer.toml + templates
       │  extends (pinned in codebase.lock)
       ▼
 repo codebase.toml                   adds kinds, overrides non-locked keys, adds rules, waivers
@@ -472,7 +472,7 @@ locked = true          # a repo cannot remove, waive or downgrade it
 
 | Disagreement | Behaviour |
 | --- | --- |
-| `depends_on` declared but manifest says nothing | allowed only across ecosystems; same-ecosystem declared edges are errors (HMK-0211: "declare this in package.json") |
+| `depends_on` declared but manifest says nothing | allowed only across ecosystems; same-ecosystem declared edges are errors (CBK-0211: "declare this in package.json") |
 | manifest has an edge to a project the rules forbid | rule violation, reported on the manifest line (SARIF location points into `package.json`) |
 | `[toolchain] node` ≠ `package.json#engines` or `.nvmrc` | error with autofix that rewrites the native file from the contract |
 | `rust = { from = ... }` but no `rust-toolchain.toml` | error; autofix creates it |
@@ -484,7 +484,7 @@ The rule: **the native file wins for what it owns** (dependencies, versions, mem
 ## 10. Decisions of this file
 
 1. **Read native manifests; declare only what they cannot state** (DEC-0007). Strongest counter-argument: reading every ecosystem's manifest correctly is a long tail (npm workspaces protocol variants, Cargo `workspace = true` inheritance, uv workspaces, Go replace directives). It is still cheaper than asking users to sync two lists, which is exactly the failure turbo documents [T14]. I would change my mind if parsing a manifest family proved unreliable enough that users preferred declaring edges; then add `edges = "declared"` per ecosystem.
-2. **Tasks use Assay's field names and `checks.toml` is a task source** (DEC-0008). Counter: Assay's format was designed for sandboxed checks with images; `image` and `requires` mean nothing to a local runner. They are accepted and recorded, as Jig already does with `isolation = "local"` [I3]. Change my mind if Fonderie changes the format incompatibly; then Codebase pins a version of it.
+2. **Tasks use Assay's field names and `checks.toml` is a task source** (DEC-0008). Counter: Assay's format was designed for sandboxed checks with images; `image` and `requires` mean nothing to a local runner. They are accepted and recorded. Change my mind if Fonderie changes the format incompatibly; then Codebase pins a version of it.
 3. **No input = no cache.** Counter: users will see fewer cache hits at first than with Turborepo. That is the right trade for a tool whose promise is certification.
 4. **Unknown keys are errors.** Counter: forward compatibility with newer layers. Answered by `requires_codebase` in layers.
 5. **Schema as Rust types, exported to JSON Schema; LSP later.**

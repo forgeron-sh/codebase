@@ -35,7 +35,7 @@ Limits stated in the docs, not hidden:
 
 - Landlock restricts by path hierarchy, not by file: allowing `src/` allows everything under it. Fine-grained "only these files" needs a mount namespace and symlink farm (Bazel's approach [B3]), which is out of scope.
 - Landlock cannot restrict some operations (stat, chdir) (research [LL1]); a task can still learn that a file exists.
-- Requires a kernel with Landlock enabled; when absent, `sandbox = "strict"` fails with HMK-0801 unless `sandbox_fallback = "warn"`.
+- Requires a kernel with Landlock enabled; when absent, `sandbox = "strict"` fails with CBK-0801 unless `sandbox_fallback = "warn"`.
 - Inside Docker or another sandbox, Landlock still works (it stacks), unlike namespace-based sandboxes [B3].
 
 Crate: `landlock` 0.4.8, MIT/Apache [X40]. The sandbox runs in a pre-exec hook of the child, in a tiny helper (`codebase-sandbox`), because Landlock is irreversible and thread-sensitive (ABI 8 added a flag to restrict all threads [X40]): apply it in a single-threaded child just before `execve`, never in the multithreaded Codebase process.
@@ -115,11 +115,11 @@ Applies to toolchain archives (05), layer fetches (04) and cache restores:
 
 ## 7. Secrets
 
-- **Never inputs, never outputs, never logged.** `.env*` (except `.env.example`) cannot be matched by an input glob (`HMK-0903`); `[env] hashed` refuses names matching `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*_KEY` unless `allow_secret_like = true` with a reason.
+- **Never inputs, never outputs, never logged.** `.env*` (except `.env.example`) cannot be matched by an input glob (`CBK-0903`); `[env] hashed` refuses names matching `*TOKEN*`, `*SECRET*`, `*PASSWORD*`, `*_KEY` unless `allow_secret_like = true` with a reason.
 - Secret env vars are `pass` (not hashed), and the log sink masks their values (exact-match masking, like GitHub Actions' masking; a masked value shorter than 6 characters is not masked to avoid destroying logs, with a warning).
 - **Cached logs** are scanned for registered secret values before upload to the remote cache; a hit drops the upload.
 - **Secret scanning of the repository** is delegated to gitleaks (MIT, active [X69]) as a pinned tool and a locked `no-secrets` rule. Not trufflehog in the default layer: it is AGPL-3.0 [X69], incompatible with the group's "no AGPL dependency" stance for tools that bundle it (running it as an external process is fine legally, but the default layer should be permissive). Building a scanner: no.
-- Tokens Codebase itself uses (GitHub, cache) come from the environment, OIDC, or the OS keychain (`keyring` crate; Bench need BN-12), never from `codebase.toml`.
+- Tokens Codebase itself uses (GitHub, cache) come from the environment, OIDC, or the OS keychain (`keyring` crate; technology check TC-12), never from `codebase.toml`.
 
 ## 8. Threat model table
 

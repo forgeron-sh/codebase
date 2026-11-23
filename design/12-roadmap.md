@@ -1,6 +1,6 @@
 # 12. Roadmap
 
-Tiers become Jig initiatives (`INI-`), milestones become Jig missions (`MIS-`) whose acceptance checks are written in `checks.toml` and frozen at `ready`, before any implementer starts [I3]. INI-0001 already exists in Codebase's `.jig/` (contract, check and scaffold, proven on Forgeron and Fonderie) [I5]. All efforts are **estimates** for one experienced Rust developer working with agents, assuming Jig-style missions; they are reasoning, not measurements.
+Tiers are initiatives (`INI-`), milestones are missions (`MIS-`) whose acceptance checks are written first and frozen while the mission runs (`work/README.md`). INI-0001 to INI-0008 are in `work/initiatives/`, and the missions of INI-0001 are written in `work/missions/` (MIS-0000 to MIS-0008). All efforts are **estimates** for one experienced Rust developer working with agents; they are reasoning, not measurements.
 
 ## 1. Ordering rationale
 
@@ -14,7 +14,7 @@ Tiers become Jig initiatives (`INI-`), milestones become Jig missions (`MIS-`) w
 
 | Id | Title | Entry criteria | Exit criteria | Effort (estimate) |
 | --- | --- | --- | --- | --- |
-| **INI-0001** (exists) | v0: contract, check, scaffold on Forgeron and Fonderie | design accepted (decisions DEC-0005 to DEC-0013 accepted or rejected); name decision taken or deferred explicitly | see §3; `check` replaces `templates:check`, pins, project-level import rules on Forgeron; certifies dependency-cruiser + self-test; Fonderie passes with the Rust layer; `new` output passes its own check on 3 OSes; JSON Schema published | 10–14 weeks |
+| **INI-0001** (exists) | v0: contract, check, scaffold on Forgeron and Fonderie | decisions of the v0 scope accepted (done 2026-11-23); name decided (DEC-0001, Codebase) | see §3; `check` replaces `templates:check`, pins, project-level import rules on Forgeron; certifies dependency-cruiser + self-test; Fonderie passes with the Rust layer; `new` output passes its own check on 3 OSes; JSON Schema published | 10–14 weeks |
 | INI-0002 | Evolve and fleet | INI-0001 done; base layer v1 used by the 5 group repos | `update` with three-way merge, migrations, `check-update`; `status --org` from CI artifacts; one base-layer change rolled to all group repos by `fleet update` PRs, ≥ 80 % without manual conflict | 6–9 weeks |
 | INI-0003 | Toolchains and runner (no cache) | INI-0001 done | `codebase setup/exec/run` with own Node/Bun/tools, rustup/uv/GOTOOLCHAIN delegation, lock per platform; task graph, strict env, resource broker, workflows; Forgeron's `bun run check` and pre-push run through `codebase run check`; `.prototools`, `.moon/`, `moon.yml`, lefthook, lock script deleted from Forgeron | 8–12 weeks |
 | INI-0004 | Local cache behind a gate | INI-0003 done; corpus of ≥ 15 repos assembled | machine-wide CAS shared by worktrees; keys per spec; `--summarize`, `explain hash`; differential corpus clean 8 consecutive weeks → cache on by default | 8–12 weeks + 8 weeks soak |
@@ -27,7 +27,7 @@ Total to INI-0006 for one developer: roughly 12–18 months of calendar time inc
 
 ## 3. INI-0001 as missions
 
-Each row is a Jig mission; checks named are in `checks.toml` ([11](11-architecture-and-codebase.md) §13), frozen at `ready`.
+Each row is a mission file in `work/missions/` with its acceptance checks ([11](11-architecture-and-codebase.md) §13). MIS-0000 (workspace, lints, CI) comes first and is not a milestone of the exit criteria.
 
 | Mission | Objective | Milestones → checks | Depends on | Risk tier |
 | --- | --- | --- | --- | --- |
@@ -35,52 +35,14 @@ Each row is a Jig mission; checks named are in `checks.toml` ([11](11-architectu
 | MIS-0002 model | git index FileSource, npm and Cargo readers, kinds by glob, edges with provenance, `workspace --json` | J1 `model-npm-cargo`, J2 differential vs `cargo metadata` | MIS-0001 | T1 |
 | MIS-0003 L1 rules | requires/forbids/mentions/paths/deps.rule/versions/licences/toolchain pins/commit-msg, waivers, severities, exit codes | J1 `rules-selftest`, J2 `forgeron-parity` | MIS-0002 | T1 |
 | MIS-0004 delegate rules + reports | delegate tasks (subprocess, no cache), SARIF/JSON/GitHub output | J1 golden reports, J2 `forgeron-parity` incl. dep-cruiser certification | MIS-0003 | T1 |
-| MIS-0005 CEL | L2 expressions with the documented API | J1 expressions self-tests; Bench BN-01 verdict prerequisite | MIS-0003 | T1 |
+| MIS-0005 CEL | L2 expressions with the documented API | J1 spike TC-01 recorded, J2 expressions, J3 self-tests | MIS-0003 | T1 |
 | MIS-0006 templates and new/add | MiniJinja wrapper, layers, composition, ownership, answers | J1 `new` → `check` green (3 OSes), J2 golden renders | MIS-0001 | T1 |
-| MIS-0007 base, ts, rust, jig layers | the official layers, with rules and fixtures | J1 every rule has fixtures, J2 `dogfood` | MIS-0006, MIS-0003 | T1 |
-| MIS-0008 Fonderie proof | Fonderie passes with the Rust + jig layers (read-only on a copy) | J1 parity on Fonderie copy | MIS-0007 | T0 |
+| MIS-0007 base, ts, rust layers | the official layers, with rules and fixtures | J1 every rule has fixtures, J2 `dogfood` | MIS-0006, MIS-0003 | T1 |
+| MIS-0008 Fonderie proof | Fonderie passes with the Rust layer (read-only on a copy) | J1 parity on Fonderie copy | MIS-0007 | T0 |
 
-Example mission contract (Jig format [I3]):
+The mission format is in `work/README.md`; MIS-0003 (`work/missions/MIS-0003-rules-l1.md`) is the model to read.
 
-```toml
-id = "MIS-0003"
-title = "Level-1 rules, waivers and exit codes"
-initiative = "INI-0001"
-objective = """
-codebase check evaluates every level-1 primitive of design/03 §3.2 over the workspace model, with severities,
-expiring waivers and the exit codes of design/03 §6. On a pinned copy of Forgeron it reports what
-templates:check, the toolchain pins and the project-level import rules report, and nothing else.
-"""
-why = "The certify loop is the product's core; everything else builds on its findings."
-decided = ["DEC-0007", "DEC-0009", "DEC-0017"]
-constraints = ["Rules are pure functions of the model: no network, no env, no clock except the injected now"]
-out_of_scope = ["Level 2 (MIS-0005)", "Delegate rules (MIS-0004)", "Autofix beyond create-from-layer"]
-context = ["design/03-workspace-model-and-lint.md#3", "design/02-contract-codebase-toml.md#3"]
-touches = ["crates/codebase-rules/", "crates/codebase-report/", "Cargo.toml", "Cargo.lock"]
-depends_on = ["MIS-0002"]
-assumptions = ["Forgeron's scripts at the pinned commit are the oracle for parity"]
-stop_when = ["A rule needs I/O beyond the model", "Parity needs a code-level import graph"]
-risk_tier = "T1"
-holdout = ["parity-hidden"]
-
-[budget]
-revisions_per_milestone = 2
-review_revisions = 1
-attempts = 2
-wall_hours = 10
-
-[[milestones]]
-id = "J1"
-result = "Every level-1 primitive has a pass and a fail fixture, and `codebase rules test` is green"
-check = "rules-selftest"
-
-[[milestones]]
-id = "J2"
-result = "On the pinned Forgeron copy, findings equal the expected set exactly"
-check = "forgeron-parity"
-```
-
-Note on INI-0001's current exit criterion 2 ("Every rule Forgeron enforces by script ... import rules ... has an equivalent rule" [I5]): I recommend amending it to "is reproduced or certified through a delegate rule", because the 30 folder-level dependency-cruiser rules should not be reimplemented (DEC-0012). This is a change to an existing initiative and needs the owner.
+INI-0001's exit criterion 2 was amended to "is reproduced or certified through a delegate rule", because the 30 folder-level dependency-cruiser rules should not be reimplemented (DEC-0012).
 
 ## 4. What ships open source when
 
@@ -88,7 +50,7 @@ Note on INI-0001's current exit criterion 2 ("Every rule Forgeron enforces by sc
 | --- | --- |
 | INI-0001 done | nothing public yet (name undecided); internal use on group repos |
 | Rename decided | repository public under the final name, Apache-2.0; JSON Schema URL |
-| INI-0005 | 0.x releases, installers, docs, Action; layers `base`, `ts`, `rust`, `jig` |
+| INI-0005 | 0.x releases, installers, docs, Action; layers `base`, `ts`, `rust` |
 | INI-0006 | REAPI client, `cache serve` (self-host), observe mode |
 | INI-0007 | service (AGPL-3.0 or closed, owners' call) |
 
@@ -100,8 +62,8 @@ Releasing before the rename creates a name users learn and a crate/npm squat pro
 | --- | --- | --- | --- |
 | D1 (INI-0001) | Codebase | `codebase check` in its own CI | `dogfood` check |
 | D2 (INI-0001) | Forgeron | `codebase.toml` added alongside existing tooling; `codebase check` in CI next to `bun run check` | parity for 4 weeks |
-| D3 (INI-0001) | Fonderie | `codebase.toml` with Rust + jig layers; base files (README, SECURITY, CONTRIBUTING) that Fonderie lacks are added by `--fix` | green |
-| D4 (INI-0002) | Jig, Bench | enrolled; first `fleet update` PRs to all five | merged PRs |
+| D3 (INI-0001) | Fonderie | `codebase.toml` with the Rust layer; base files (README, SECURITY, CONTRIBUTING) that Fonderie lacks are added by `--fix` | green |
+| D4 (INI-0002) | the group's other repositories | enrolled; first `fleet update` PRs to all of them | merged PRs |
 | D5 (INI-0003) | Forgeron | `.prototools`, `.moon/`, 39 `moon.yml`, lefthook, `pre-push.sh`, `with-check-lock.sh` removed; CI uses `codebase setup` | one month without reverting |
 | D6 (INI-0004) | Forgeron + agent worktrees | shared store across `.claude/worktrees/*` | hit rate across worktrees reported by `cache stats` |
 | D7 (INI-0007) | Forgeron customers | the `forgeron-tools` layer and bot PRs on a pilot customer repo | pilot |
@@ -127,11 +89,11 @@ Forgeron changes are Forgeron missions, decided in Forgeron's DECISIONS.md, not 
 | 2 developers | one on certify/update/fleet, one on toolchains/runner; cache starts month 6 |
 | 3 developers | as above plus one on CI/remote/service from month 8; one person owns the differential corpus as a standing duty |
 
-Agents do the missions; humans author contracts and checks, score, approve T2, and own the corpus. Jig's model makes this explicit: the author writes the checks before work, and the implementer cannot change them [I3].
+Agents do the missions; humans author contracts and checks, score, approve T2, and own the corpus. The process makes this explicit: the checks are written before the work and are not changed by the implementer (`work/README.md`).
 
 ## 8. Decisions of this file
 
 1. **Order: certify/scaffold → update/fleet → toolchains + uncached runner → local cache (gated) → remote cache/CI → service.**
-2. **Tiers are Jig initiatives; milestones are missions with frozen checks; INI-0001's import-rule criterion is amended to "reproduced or certified"** (owner's call).
+2. **Tiers are initiatives; milestones are missions with frozen checks; INI-0001's import-rule criterion is amended to "reproduced or certified"** (accepted with the amendment of INI-0001, 2026-11-23).
 3. **Nothing public before the rename.**
 4. **Explicit kill criteria at each tier, with a fallback that keeps the contract (export to moon/turbo) if the engine fails.**

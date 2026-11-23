@@ -1,17 +1,16 @@
 # 11. Architecture and codebase of Codebase itself
 
-Codebase is built the way Fonderie is built (strict lints, forbid unsafe, thiserror/anyhow split, one crate per concern [I2]), managed with Jig (missions, checks frozen before work [I3]), and its technology choices go through Bench (needs, spikes, verdicts [I4]). This file gives the workspace layout, boundaries, the policies, and the list of Bench needs that replace "we picked crate X".
+Codebase is built the way Fonderie is built (strict lints, forbid unsafe, thiserror/anyhow split, one crate per concern [I2]), managed with a light internal process (decisions, missions, acceptance checks frozen before the work: `work/README.md`), and its technology choices are settled by short spikes (technology checks, §12). This file gives the workspace layout, boundaries, the policies, and the list of technology checks that replace "we picked crate X".
 
 ## 1. Workspace layout
 
 ```text
 codebase/
   Cargo.toml                 workspace, lints, [workspace.dependencies]
-  rust-toolchain.toml        1.93.0 (as Fonderie and Jig)
+  rust-toolchain.toml        1.93.0 (as Fonderie)
   clippy.toml  deny.toml  rustfmt.toml  .config/nextest.toml
   codebase.toml              Codebase certifies itself (§11)
-  checks.toml                Jig/Assay checks of the missions (§13)
-  .jig/                      decisions, initiatives, missions (already present)
+  work/                      decisions, initiatives, missions, process (already present)
   crates/
     codebase-contract/       schema types, parsing, validation, JSON Schema export, migrations of the schema. No I/O.
     codebase-model/          workspace model: projects, kinds, edges, selectors, provenance. No I/O (takes a FileSource trait).
@@ -55,7 +54,7 @@ codebase (bin) ── everything; nothing depends on it
 
 Enforced the Fonderie way: `deny.toml` `[[bans.deny]]` with `wrappers` [I2] (for example `tonic` only wrapped by `codebase-remote`, `gix` only by `codebase-vcs`, `starlark` only by `codebase-starlark`), plus clippy `disallowed-types` for `std::process::Command` outside `codebase-engine`, `codebase-tools` and `codebase-sandbox`, and `disallowed-methods` for `std::env::var*` outside the binary's config module. Each ban has a failing fixture in `cargo xtask lint-selftest`, as Fonderie does [I2]. And `codebase check` on Codebase itself expresses the same rules at project level (§11).
 
-`codebase-contract` and `codebase-model` do no I/O, like `jig-model` [I3]: they are the crates Jig and Bench may depend on ([16](16-jig-bench-integration.md) §4).
+`codebase-contract` and `codebase-model` do no I/O: they are the crates other tools of the group could depend on later (DEC-0038 is withdrawn, so publishing them is decided when someone needs it).
 
 ## 3. Public versus internal APIs
 
@@ -82,19 +81,19 @@ interface reader {
 world ecosystem { export reader; }
 ```
 
-No WASI filesystem or network: the host passes bytes. Fuel-limited. Host choice is Bench need BN-13 (wasmtime 51, Apache-2.0 WITH LLVM-exception, fuel and epoch interruption, component model Tier 1; minimal builds without the compiler shrink `libwasmtime` from 19 MB to about 2 MB but need precompiled modules [X36]; wasmer 7.5 MIT; extism 1.41 BSD-3 [X37]). Binary size is a gate: the default `codebase` binary must stay under a size budget (proposal: 25 MB stripped), so the WASM host may ship as a separate feature-gated build until plugins are common.
+No WASI filesystem or network: the host passes bytes. Fuel-limited. Host choice is technology check TC-13 (wasmtime 51, Apache-2.0 WITH LLVM-exception, fuel and epoch interruption, component model Tier 1; minimal builds without the compiler shrink `libwasmtime` from 19 MB to about 2 MB but need precompiled modules [X36]; wasmer 7.5 MIT; extism 1.41 BSD-3 [X37]). Binary size is a gate: the default `codebase` binary must stay under a size budget (proposal: 25 MB stripped), so the WASM host may ship as a separate feature-gated build until plugins are common.
 
 ## 5. Async runtime, concurrency, errors, logging
 
-- **tokio** for the engine's process supervision, the REAPI client (tonic requires it) and the cache server; **rayon** for CPU-parallel rule evaluation and hashing; the model/rules crates are synchronous. Fonderie's rules apply: no bare `tokio::spawn` (a spawner with a cancellation token), no lock held across `.await` [I2]. Bench need BN-06 (preliminary ring `adopt` as a hypothesis, since Fonderie already runs tokio 1.54 [I2]).
-- **Errors**: `thiserror` in libraries, `anyhow` in the binary, no `Box<dyn Error>` in public APIs [I2]. User-facing errors carry `HMK-` codes (10 §4) in a `Diagnostic` type separate from internal errors; an internal error is exit 3 with "please report" and the redacted bundle path.
+- **tokio** for the engine's process supervision, the REAPI client (tonic requires it) and the cache server; **rayon** for CPU-parallel rule evaluation and hashing; the model/rules crates are synchronous. Fonderie's rules apply: no bare `tokio::spawn` (a spawner with a cancellation token), no lock held across `.await` [I2]. technology check TC-06 (preliminary ring `adopt` as a hypothesis, since Fonderie already runs tokio 1.54 [I2]).
+- **Errors**: `thiserror` in libraries, `anyhow` in the binary, no `Box<dyn Error>` in public APIs [I2]. User-facing errors carry `CBK-` codes (10 §4) in a `Diagnostic` type separate from internal errors; an internal error is exit 3 with "please report" and the redacted bundle path.
 - **Logging**: `tracing` with a human renderer and `--log-format json`; `CODEBASE_LOG=debug`; never log env values or file contents at any level.
 
 ## 6. Lints and code rules
 
 Copied from Fonderie's workspace (`unsafe_code = "forbid"`, deny `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `let_underscore_must_use`, `allow_attributes`, `wildcard_enum_match_arm`, `dbg_macro`, `todo`, `unimplemented`) [I2] and its AGENTS rules (exhaustive matches, `#[expect]` with reason, no abstraction without two uses). Two Codebase-specific consequences:
 
-- **`forbid(unsafe_code)` and the sandbox**: Landlock and ptrace need syscalls. Use the `landlock` crate (safe API) and `nix` for ptrace/seccomp; the one place needing `unsafe` (pre-exec hooks, `CommandExt::pre_exec` is unsafe) lives in `codebase-sandbox`, which carries its own `#![deny(unsafe_code)]` with `#[expect(unsafe_code, reason = ...)]` on the one function, reviewed as T2 in Jig's risk paths. Fonderie's pattern of a crate-local `clippy.toml` for exceptions [I2] applies.
+- **`forbid(unsafe_code)` and the sandbox**: Landlock and ptrace need syscalls. Use the `landlock` crate (safe API) and `nix` for ptrace/seccomp; the one place needing `unsafe` (pre-exec hooks, `CommandExt::pre_exec` is unsafe) lives in `codebase-sandbox`, which carries its own `#![deny(unsafe_code)]` with `#[expect(unsafe_code, reason = ...)]` on the one function, reviewed as a T2 change (`work/README.md`). Fonderie's pattern of a crate-local `clippy.toml` for exceptions [I2] applies.
 - **Windows**: Job objects need `windows-sys` FFI; same treatment, in `codebase-engine::platform::windows`.
 
 ## 7. Testing strategy
@@ -118,7 +117,7 @@ CI matrix (GitHub Actions): `ubuntu-24.04` (x64), `ubuntu-24.04-arm`, `macos-15`
 
 ## 9. Release engineering, reproducibility, provenance
 
-- **dist** (axodotdev, v0.34.0 on 2026-11-01, actively released [X61]) for building archives, installers and Homebrew formulas, or a hand-written workflow if dist's assumptions fight the shim/second-binary layout (Bench need BN-20).
+- **dist** (axodotdev, v0.34.0 on 2026-11-01, actively released [X61]) for building archives, installers and Homebrew formulas, or a hand-written workflow if dist's assumptions fight the shim/second-binary layout (technology check TC-20).
 - Cross-compilation: native runners per OS; `cargo-zigbuild` (v0.24.1 [X61]) for linux-musl and glibc-floor builds.
 - **Reproducible builds**: `--remap-path-prefix` (Cargo's `trim-paths` is still unstable [X63]), `SOURCE_DATE_EPOCH`, `--locked`, pinned toolchain; a CI job rebuilds the release and compares digests.
 - **Provenance**: GitHub artifact attestations via `actions/attest` (SLSA Build L2, L3 with an isolated reusable workflow [X62]); minisign signatures on archives (key offline, used by the installer, 05 §10); CycloneDX SBOM (research [CycloneDX]) attached to each release.
@@ -136,7 +135,7 @@ CI matrix (GitHub Actions): `ubuntu-24.04` (x64), `ubuntu-24.04-arm`, `macos-15`
 ```toml
 # codebase/codebase.toml
 schema = 1
-extends = ["path:layers/base", "path:layers/rust", "path:layers/jig"]   # its own official layers, from the tree
+extends = ["path:layers/base", "path:layers/rust"]   # its own official layers, from the tree
 [ecosystems.cargo]
 projects = "members"
 exact_versions = "none"
@@ -159,117 +158,58 @@ rust = { from = "rust-toolchain.toml" }
 
 The official layers live in this repository (`layers/`), so every change to a layer is tested by Codebase's own CI against the fixtures and by certifying the repository itself. Codebase's CI runs `codebase check` built from the same commit (bootstrap: the previous release checks the build; the built binary then checks the tree).
 
-## 12. Technology choices as Bench needs
+## 12. Technology checks (spikes)
 
-Every technology choice in this study is a hypothesis to be settled by Bench: a need (`NED`), candidates (`TEC`, always with a baseline), criteria (gates and measures), a spike run as a Jig mission, then a verdict (a Jig decision of kind `tech`, `scope = "group"`) [I4]. Codebase's own `tech` decisions then cite the verdict as `evidence = ["bench:DEC-nnnn"]` [I4]. Ids below are drafts (`BN-nn`); Bench assigns real `NED-`/`SPK-` ids when they are filed there. Rings are my **preliminary hypotheses, not verdicts**.
+Every technology choice in this study is a hypothesis to be settled by a short spike: candidates (always with a baseline), gates (pass or fail), measures, then a decision of kind `tech` recording the result and the exact pinned version. The mission that first needs a technology runs its spike first (`work/README.md`, "Technology checks"). Ids are `TC-nn`. The starting hypotheses are mine, **not verdicts**: `adopt` = use without a spike, `trial` = spike at the start of the first mission that uses it, `assess` = spike before deciding and the choice may fail, `hold` = avoid.
 
-| Draft | Need | Candidates (baseline first) | Gates | Measures | Proposed spike | Hypothesis ring |
+| Id | Need | Candidates (baseline first) | Gates | Measures | Proposed spike | Starting hypothesis |
 | --- | --- | --- | --- | --- | --- | --- |
-| BN-01 | L2 expression language for rules | L1 only (baseline), `cel` 0.16, Starlark-only, regorus | permissive licence; no I/O; terminates; error positions | eval time for 1k rules × 100 projects; conformance-suite pass rate; size delta | write Forgeron's 10 hardest rules in each | CEL `trial`, regorus `hold` |
-| BN-02 | L3 scripting | none (baseline), `starlark` 0.14, Rhai 1.27, WASM rules | deterministic; step limits; no unsafe needed in our code | time to write 5 real rules; error message quality; binary size | port `architecture_table`, `neutral entry points` | Starlark `assess` |
-| BN-03 | template engine | MiniJinja 3.1 (baseline as current pick), Tera 2.4, handlebars 6.4 | strict undefined; deterministic output; no I/O | Copier template compatibility on 10 public Copier templates; render time | render 10 Copier templates unchanged | MiniJinja `trial` |
-| BN-04 | three-way text merge | `git merge-file` subprocess (baseline), gix-merge, diffy, imara-diff + own diff3 | git-compatible markers; no GPL | agreement with git on 1k merge cases; speed | replay update merges on a corpus | gix-merge `trial` |
-| BN-05 | git access | `git` CLI subprocess (baseline), gix 0.90; git2 excluded (GPL-2.0 with linking exception, banned by Fonderie [I2]) | works on shallow/sparse/worktree repos; Windows | `ls-files`, diff, read-at-revision latency on Forgeron | | gix `trial` |
-| BN-06 | async runtime | std threads (baseline), tokio 1.54, smol | tonic support; process groups; Windows Job objects | idle overhead; binary size | | tokio `adopt` (group already uses it) |
-| BN-07 | format-preserving edits | regenerate (baseline), `toml_edit`, JSON CST editor (to find) | comments/order preserved | round-trip fidelity on 500 real manifests | | toml_edit `trial`, JSON `assess` |
-| BN-08 | provenance verification | sha256 + TOFU (baseline), sigstore-rs 0.15 (pre-1.0 [X26]), shell out to `gh attestation verify`, minisign-verify | offline verification with bundle; permissive | verify time; failure modes | verify 20 real tool releases | sigstore-rs `assess`, minisign `trial` |
-| BN-09 | tool manifest source | hand-written own format (baseline), aqua registry import, proto TOML plugins | licence of the data (aqua MIT) | coverage of the 30 tools the group uses; maintenance minutes/month | import 30 tools from aqua | own+import `trial` |
-| BN-10 | MCP server SDK | own JSON-RPC (baseline), rmcp 3.11 | licence clarified (GitHub reports NOASSERTION [X69]) | lines of code; spec version support | | rmcp `assess` |
-| BN-11 | diagnostics rendering | own (baseline), miette 7.6, annotate-snippets | maintenance (miette last release 2025-04 [X70]) | output quality, Windows terminals | | `assess` both |
-| BN-12 | credential storage | env only (baseline), `keyring` | macOS/Windows/Linux secret service | | | `assess` |
-| BN-13 | WASM host | no plugins (baseline), wasmtime 51, wasmer 7.5, extism 1.41 | fuel/epoch; component model; licence | binary size delta, instantiate time | an npm reader as a plugin | wasmtime `assess` |
-| BN-14 | object storage for the cache server | local disk (baseline), R2, S3, GCS, MinIO via `object_store` | conditional writes; S3 API | cost model (08 §3.2); p95 latency from GitHub runners | | R2 `trial` |
-| BN-15 | gRPC stack | tonic 0.14 | rustls; zstd | throughput vs bazel-remote | REAPI client against bazel-remote | tonic `trial` |
-| BN-16 | digest function | SHA-256 via `sha2` (baseline), via `aws-lc-rs`/`ring`, BLAKE3 | REAPI interop | GB/s on M-series and x86 CI | hash Forgeron's tree 100× | SHA-256 `adopt` hypothesis |
-| BN-17 | globbing / ignore | globset + ignore 0.4 (ripgrep), wax | gitignore semantics identical to git | agreement with `git check-ignore` on corpus | | globset+ignore `adopt` hypothesis |
-| BN-18 | file watching | polling (baseline), notify 9 | macOS FSEvents, inotify limits, Windows | missed-event rate under load | | notify `trial` |
-| BN-19 | CLI framework | clap 4.6 | completions; help quality | | | clap `adopt` |
-| BN-20 | release pipeline | hand-written workflow (baseline), dist 0.34 | attestations; multiple binaries | | | dist `trial` |
-| BN-21 | Linux sandbox | none (baseline), `landlock` 0.4.8, bubblewrap | unprivileged on GitHub runners | overhead on Forgeron's tests | | landlock `assess` |
-| BN-22 | file-access tracer | write-diff only (baseline), ptrace via `nix`, seccomp-unotify | static binaries covered | overhead; missed accesses on a fixture suite | trace Forgeron's vitest | ptrace `assess` |
+| TC-01 | L2 expression language for rules | L1 only (baseline), `cel` 0.16, Starlark-only, regorus | permissive licence; no I/O; terminates; error positions | eval time for 1k rules × 100 projects; conformance-suite pass rate; size delta | write Forgeron's 10 hardest rules in each | CEL `trial`, regorus `hold` |
+| TC-02 | L3 scripting | none (baseline), `starlark` 0.14, Rhai 1.27, WASM rules | deterministic; step limits; no unsafe needed in our code | time to write 5 real rules; error message quality; binary size | port `architecture_table`, `neutral entry points` | Starlark `assess` |
+| TC-03 | template engine | MiniJinja 3.1 (baseline as current pick), Tera 2.4, handlebars 6.4 | strict undefined; deterministic output; no I/O | Copier template compatibility on 10 public Copier templates; render time | render 10 Copier templates unchanged | MiniJinja `trial` |
+| TC-04 | three-way text merge | `git merge-file` subprocess (baseline), gix-merge, diffy, imara-diff + own diff3 | git-compatible markers; no GPL | agreement with git on 1k merge cases; speed | replay update merges on a corpus | gix-merge `trial` |
+| TC-05 | git access | `git` CLI subprocess (baseline), gix 0.90; git2 excluded (GPL-2.0 with linking exception, banned by Fonderie [I2]) | works on shallow/sparse/worktree repos; Windows | `ls-files`, diff, read-at-revision latency on Forgeron | | gix `trial` |
+| TC-06 | async runtime | std threads (baseline), tokio 1.54, smol | tonic support; process groups; Windows Job objects | idle overhead; binary size | | tokio `adopt` (group already uses it) |
+| TC-07 | format-preserving edits | regenerate (baseline), `toml_edit`, JSON CST editor (to find) | comments/order preserved | round-trip fidelity on 500 real manifests | | toml_edit `trial`, JSON `assess` |
+| TC-08 | provenance verification | sha256 + TOFU (baseline), sigstore-rs 0.15 (pre-1.0 [X26]), shell out to `gh attestation verify`, minisign-verify | offline verification with bundle; permissive | verify time; failure modes | verify 20 real tool releases | sigstore-rs `assess`, minisign `trial` |
+| TC-09 | tool manifest source | hand-written own format (baseline), aqua registry import, proto TOML plugins | licence of the data (aqua MIT) | coverage of the 30 tools the group uses; maintenance minutes/month | import 30 tools from aqua | own+import `trial` |
+| TC-10 | MCP server SDK | own JSON-RPC (baseline), rmcp 3.11 | licence clarified (GitHub reports NOASSERTION [X69]) | lines of code; spec version support | | rmcp `assess` |
+| TC-11 | diagnostics rendering | own (baseline), miette 7.6, annotate-snippets | maintenance (miette last release 2025-04 [X70]) | output quality, Windows terminals | | `assess` both |
+| TC-12 | credential storage | env only (baseline), `keyring` | macOS/Windows/Linux secret service | | | `assess` |
+| TC-13 | WASM host | no plugins (baseline), wasmtime 51, wasmer 7.5, extism 1.41 | fuel/epoch; component model; licence | binary size delta, instantiate time | an npm reader as a plugin | wasmtime `assess` |
+| TC-14 | object storage for the cache server | local disk (baseline), R2, S3, GCS, MinIO via `object_store` | conditional writes; S3 API | cost model (08 §3.2); p95 latency from GitHub runners | | R2 `trial` |
+| TC-15 | gRPC stack | tonic 0.14 | rustls; zstd | throughput vs bazel-remote | REAPI client against bazel-remote | tonic `trial` |
+| TC-16 | digest function | SHA-256 via `sha2` (baseline), via `aws-lc-rs`/`ring`, BLAKE3 | REAPI interop | GB/s on M-series and x86 CI | hash Forgeron's tree 100× | SHA-256 `adopt` hypothesis |
+| TC-17 | globbing / ignore | globset + ignore 0.4 (ripgrep), wax | gitignore semantics identical to git | agreement with `git check-ignore` on corpus | | globset+ignore `adopt` hypothesis |
+| TC-18 | file watching | polling (baseline), notify 9 | macOS FSEvents, inotify limits, Windows | missed-event rate under load | | notify `trial` |
+| TC-19 | CLI framework | clap 4.6 | completions; help quality | | | clap `adopt` |
+| TC-20 | release pipeline | hand-written workflow (baseline), dist 0.34 | attestations; multiple binaries | | | dist `trial` |
+| TC-21 | Linux sandbox | none (baseline), `landlock` 0.4.8, bubblewrap | unprivileged on GitHub runners | overhead on Forgeron's tests | | landlock `assess` |
+| TC-22 | file-access tracer | write-diff only (baseline), ptrace via `nix`, seccomp-unotify | static binaries covered | overhead; missed accesses on a fixture suite | trace Forgeron's vitest | ptrace `assess` |
 
-Example of one need as Bench would file it:
+Spikes already assigned to missions: TC-01 (MIS-0005), TC-03 (MIS-0006), TC-05 (MIS-0002), TC-07 (MIS-0006). The others wait for their initiative.
 
-```markdown
-+++
-id = "NED-0000"                      # assigned by Bench
-title = "An expression language for Codebase's level-2 rules"
-raised_by = "codebase:DEC-0010"
-candidates = ["TEC-cel", "TEC-starlark", "TEC-regorus", "TEC-l1-only"]
-criteria = [
-  { kind = "gate", text = "licence in Bench's allowed list" },
-  { kind = "gate", text = "evaluation cannot loop forever or perform I/O" },
-  { kind = "measure", text = "p95 evaluation of 1,000 rules over 100 projects", threshold = "< 50 ms", weight = 3 },
-  { kind = "measure", text = "Forgeron's 10 hardest project-level rules expressible", threshold = ">= 9", weight = 5 },
-]
-+++
-Context: Codebase (design/03 §4). Products: Codebase; possibly Jig's content rules later.
-```
+## 13. Acceptance checks of the first missions
 
-## 13. Codebase's `checks.toml` (first missions)
+Each mission file in `work/missions/` carries its acceptance checks (commands with exact expected results). They are written first, as failing tests, committed separately, and then frozen for the duration of the mission (`work/README.md`). The oracle checks are:
 
-In Assay's format, as Jig requires [I3]. Written by mission authors before the work; the tests do not exist yet, so every mission stays `draft` until its protected tests land on main.
+| Check | What it proves | Mission |
+| --- | --- | --- |
+| contract parse and JSON Schema export | the contract of `design/02` parses, errors are precise, the schema is in sync | MIS-0001 |
+| model on npm and Cargo fixtures, differential vs `cargo metadata` | the model reads manifests correctly | MIS-0002 |
+| rules self-test, Forgeron parity | every rule has pass and fail fixtures; findings equal what Forgeron's scripts report | MIS-0003, MIS-0004 |
+| golden renders, `new` then `check` on three operating systems | rendering is deterministic and `new` output is conformant | MIS-0006 |
+| dogfood: `codebase check` on this repository | Codebase certifies itself with its own layers | MIS-0007 |
+| crate bans selftest | each dependency boundary has a failing fixture | MIS-0000 |
 
-```toml
-[check.contract-parse]
-run = "cargo nextest run -p codebase-contract --test parse"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/codebase-contract/**"]
-protected = ["crates/codebase-contract/tests/parse.rs", "crates/codebase-contract/tests/fixtures/**"]
-network = "none"
-timeout = "5m"
-
-[check.contract-schema-export]
-run = "cargo nextest run -p codebase-contract --test json_schema"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/codebase-contract/**", "schema/**"]
-protected = ["crates/codebase-contract/tests/json_schema.rs", "schema/codebase-1.json"]
-network = "none"
-timeout = "5m"
-
-[check.model-npm-cargo]
-run = "cargo nextest run -p codebase-ecosystems --test model"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/codebase-model/**", "crates/codebase-ecosystems/**", "tests/fixtures/**"]
-protected = ["crates/codebase-ecosystems/tests/model.rs", "tests/fixtures/model/**"]
-network = "none"
-timeout = "10m"
-
-[check.rules-selftest]
-run = "cargo run -p codebase -- rules test layers/"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**"]
-network = "none"
-timeout = "10m"
-
-[check.forgeron-parity]
-run = "cargo nextest run -p codebase --test forgeron_parity"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**", "tests/corpus/forgeron.lock"]
-protected = ["crates/codebase/tests/forgeron_parity.rs", "tests/expect/forgeron/**"]
-network = "none"
-timeout = "15m"
-
-[check.dogfood]
-run = "cargo run -p codebase -- check"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**", "codebase.toml"]
-network = "none"
-timeout = "5m"
-
-[check.crate-bans]
-run = "cargo xtask lint-selftest"
-inputs = ["Cargo.toml", "Cargo.lock", "deny.toml", "clippy.toml", "xtask/**"]
-network = "none"
-timeout = "15m"
-
-[check.parity-hidden]
-run = "jig-holdout codebase-forgeron-parity-hidden"
-holdout = true
-```
-
-`forgeron-parity` compares `codebase check` on a pinned copy of Forgeron with the expected findings (the output of its own scripts on the same commit). Its holdout twin uses a different Forgeron commit with injected violations the implementer never sees.
+`forgeron-parity` compares `codebase check` on a pinned copy of Forgeron with the expected findings (the output of its own scripts on the same commit). A second, hidden parity set (a different Forgeron commit with injected violations) is kept by the owner to catch rules that were fitted to the visible set.
 
 ## 14. Decisions of this file
 
 1. **Fonderie's workspace style, crate-level boundaries enforced by deny.toml wrappers and clippy bans, each with a failing fixture.**
-2. **`codebase-contract` and `codebase-model` are pure and the only published library crates** (DEC-0038).
-3. **tokio for processes and gRPC, rayon for CPU work** (pending BN-06).
+2. **`codebase-contract` and `codebase-model` are pure and the only published library crates** (DEC-0038 withdrawn).
+3. **tokio for processes and gRPC, rayon for CPU work** (pending TC-06).
 4. **The one unsafe island is the sandbox pre-exec hook, reviewed as T2.**
 5. **Official layers live in Codebase's repo and certify Codebase itself.**
-6. **Every technology pick is a Bench need with a hypothesis ring; no `tech` decision is accepted without a verdict or an explicit "small utility" exemption** (Bench's DEC-0006 option a: products are not blocked on Bench [I4]).
+6. **Every technology pick is a technology check with a starting hypothesis; no `tech` decision is accepted without a passing spike or an explicit "small utility" exemption by the owner.**
 7. **Releases: attestations, minisign, SBOM, reproducible rebuild check** (DEC-0042).

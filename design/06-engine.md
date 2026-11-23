@@ -139,7 +139,7 @@ The action record mirrors REAPI's `ActionResult` (output files with digest and e
 
 - Syntax: globset (ripgrep's, `**`, `*`, `?`, `{a,b}`, `[..]`) [X70]; patterns starting with `/` are repo-root-relative, others project-relative; `!pattern` excludes.
 - **Inputs are matched against git-tracked files plus untracked-not-ignored files**, never ignored files (so `node_modules/`, `target/` never enter by accident). An explicit opt-in `include_ignored = ["generated/**"]` exists for the rare case.
-- An input glob that matches nothing is a warning (`HMK-0602: input "src/**/*.rs" of crates#test matched no file`), like moon's `warnOnMissingInputs` [M6]. A typo in an input glob is the most common silent cache bug.
+- An input glob that matches nothing is a warning (`CBK-0602: input "src/**/*.rs" of crates#test matched no file`), like moon's `warnOnMissingInputs` [M6]. A typo in an input glob is the most common silent cache bug.
 - Outputs are matched against the filesystem after the run (they are usually ignored files).
 - Ordering: sorted by byte path; Unicode normalisation is not applied (macOS NFD file names are hashed as stored; documented).
 
@@ -148,7 +148,7 @@ The action record mirrors REAPI's `ActionResult` (output files with digest and e
 ```text
 affected(base, head):
   changed = git diff --name-only base...head  ∪ (if --include-uncommitted) working tree changes
-  if shallow clone and base not present: error HMK-0701 "fetch-depth 0 or --base <sha> needed"
+  if shallow clone and base not present: error CBK-0701 "fetch-depth 0 or --base <sha> needed"
   for each task in plan:
      affected if any changed path matches its inputs
               or its project's manifests or the reachable lockfile entries changed (§4.1)
@@ -184,7 +184,7 @@ max_concurrent = 1                  # across ALL codebase processes on the machi
 | Case | Behaviour |
 | --- | --- |
 | task exits non-zero | failed; dependents not started; `--continue` keeps independent branches running |
-| `retries = n` | re-run up to n times; a task that fails then passes on the same key is **flaky**: reported, counted, not cached, and (in CI) annotated. Assay and Jig allow one retry and raise a question [I2][I3]: the default here is 0 retries, and a retry is never silent |
+| `retries = n` | re-run up to n times; a task that fails then passes on the same key is **flaky**: reported, counted, not cached, and (in CI) annotated. Assay allows one retry and raises a question [I2]: the default here is 0 retries, and a retry is never silent |
 | timeout | SIGTERM to the process group, then SIGKILL after 10 s; Windows: Job object termination |
 | Ctrl-C | first: stop scheduling, SIGINT to running groups, wait; second: kill |
 | Codebase crash | children in their own process group / Job object die with it (Linux: `PR_SET_PDEATHSIG`; macOS: polling the parent; Windows: Job with `KILL_ON_JOB_CLOSE`) |

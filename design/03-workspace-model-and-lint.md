@@ -4,7 +4,7 @@
 
 ## 1. The model
 
-The model is an immutable value built once per run, then queried by every rule. It is also the public data product (`codebase workspace --json`), which Jig and Bench can read ([16](16-jig-bench-integration.md)).
+The model is an immutable value built once per run, then queried by every rule. It is also the public data product (`codebase workspace --json`), which scripts and other tools of the group can read.
 
 ```text
 Workspace
@@ -67,11 +67,11 @@ Finding { rule, severity, project?, location?: {path, line, col}, message, fix?:
 
 All rules are **pure functions of the model** (and the contents of files they declare they read). No rule touches the network, the clock (except waiver expiry, computed once per run from a single `now` injected at start) or the environment. This gives: determinism, parallelism (rayon over rules × projects), caching of results by `(rule hash, model slice hash)`, and safety (a rule from an org policy repo cannot exfiltrate).
 
-This mirrors Jig's three levels (content, state, env) [I3]. Codebase's `check` is entirely at Jig's "content" level, which is why it can run in a pre-commit hook. Rules that need the machine (is gitleaks installed? does the registry have this version?) are `codebase doctor`, never `check`.
+Rules have three levels of dependence: content (the repository's files), state (history, remote services) and environment (the machine). Codebase's `check` is entirely at the content level, which is why it can run in a pre-commit hook. Rules that need the machine (is gitleaks installed? does the registry have this version?) are `codebase doctor`, never `check`.
 
 ### 3.2 Level 1: declarative TOML
 
-Covers what I estimate is 80 % of real rules, judging by Forgeron's scripts and the base files of the four group repos [I1]–[I4]:
+Covers what I estimate is 80 % of real rules, judging by Forgeron's scripts and the base files of the group repos [I1][I2][I5]:
 
 | Primitive | Example |
 | --- | --- |
@@ -148,7 +148,7 @@ Facts gathered on 2026-11-22 from crates.io and project READMEs [X31]–[X39]:
 | JS (boa / rquickjs) | boa 0.22, rquickjs 0.14 (QuickJS C) [X35] | not designed as sandboxes | very high | no for v1: large surface, async temptation, determinism not given |
 | WASM plugins | wasmtime 51.0.0, Apache-2.0 WITH LLVM-exception; fuel and epoch interruption; component model Tier 1 [X36]; extism 1.41, BSD-3 [X37] | strong isolation, fuel | authors write Rust/Go/TS compiled to WASM | **for ecosystem plugins (tier 4+), not for rules** |
 
-Recommendation: **CEL for L2 now; Starlark for L3 when three real rules cannot be written in L1/L2; WASM for language plugins later.** As technology choices these are Bench needs, not verdicts ([11](11-architecture-and-codebase.md) §12, need drafts BN-01 and BN-02). Preliminary rings, as hypotheses: CEL `trial`, Starlark `assess`, regorus `hold` for this need, wasmtime `assess`.
+Recommendation: **CEL for L2 now; Starlark for L3 when three real rules cannot be written in L1/L2; WASM for language plugins later.** As technology choices these are hypotheses to settle by a spike, not verdicts ([11](11-architecture-and-codebase.md) §12, checks TC-01 and TC-02). Starting hypotheses: CEL `trial`, Starlark `assess`, regorus `hold` for this need, wasmtime `assess`.
 
 Strongest counter-argument against two languages: users must learn two syntaxes, and Starlark alone can do everything CEL does. Answer: CEL fits in one TOML string, cannot loop forever, and covers the common "condition" case with no file to create; Starlark is opt-in. What would change my mind: if after three months of dogfooding no L2 rule exists that L1 could not express, drop CEL and go L1 + Starlark.
 
@@ -212,7 +212,7 @@ ticket = "https://github.com/bloomery-sh/forgeron/issues/312"   # optional
 - Fixes are data: a list of edits `{create|replace|patch|append, path, content|range}`, computed by the rule, applied by Codebase. Rules never write files.
 - `codebase check --fix` applies only fixes marked `safe` (creating a missing file from a layer template, adding a line to a list); `--fix=all` applies the rest after showing a diff and asking (TTY) or refusing (non-TTY without `--yes`).
 - Every fix is re-checked: after applying, the rule must pass for that finding. A fix that does not fix is a bug in the rule, caught by the self-test (`fail` fixture + fix = `pass` fixture).
-- Manifest edits preserve formatting: `toml_edit` for TOML; for JSON, an edit-in-place that keeps key order and indentation (a format-preserving JSON editor must be written or chosen: Bench need BN-07).
+- Manifest edits preserve formatting: `toml_edit` for TOML; for JSON, an edit-in-place that keeps key order and indentation (a format-preserving JSON editor must be written or chosen: technology check TC-07, settled in MIS-0006).
 
 ## 9. Self-tests
 
@@ -252,13 +252,12 @@ Targets (estimates for design, to be measured): `check` under 300 ms on Forgeron
 | knip | delegated (unused files/deps are code-level) |
 | Scorecard | complementary: security posture of GitHub settings; can be a delegate in CI |
 | repolinter | the closest ancestor (archived 2026-02-06 [RL1]); its rule types are a subset of L1; an importer for `repolinter.json` is cheap and gives a migration path |
-| Jig `jig check` | a separate graph of entities; Codebase knows `.jig/` as a layer and runs `jig check` as a delegate ([16](16-jig-bench-integration.md)) |
 
 ## 12. Decisions of this file
 
 1. **The model is built from git's index and native manifests only, with no resolver and no network** (part of DEC-0007). Counter: `cargo metadata` is exact. It is kept as a differential oracle.
 2. **Rules are pure functions of the model; machine-dependent checks belong to `doctor`.** Counter: some users want "gitleaks is installed" in `check`. They get it as a delegate rule, whose missing tool is exit 4, not a conformance failure.
-3. **CEL for L2, Starlark for L3 on evidence of need, WASM for ecosystem plugins** (DEC-0009 to DEC-0011, pending Bench).
+3. **CEL for L2, Starlark for L3 on evidence of need, WASM for ecosystem plugins** (DEC-0009 to DEC-0011; the spikes TC-01 and TC-02 settle the tools).
 4. **No import-graph parsing in v1; delegate and certify** (DEC-0012).
 5. **Waivers always expire; locked rules cannot be waived** (DEC-0017).
 6. **Every rule ships pass and fail fixtures; a fix must turn the fail fixture into the pass fixture.**

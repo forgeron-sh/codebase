@@ -4,4 +4,8 @@ Codebase is the contract of a repository. As a hallmark certifies that a metal c
 
 ## Status
 
-Design. No line of the `codebase` CLI is written. The method is [Jig](../jig) and the decisions are in `.jig/`. The survey of existing tools is in `research/`, the design study in `design/`.
+Design is done and the first initiative (INI-0001) is ready to start. No line of the `codebase` CLI is written yet. The work is organised in missions: the first is `work/missions/MIS-0000-workspace.md`.
+
+- `work/` how work is done, decisions, initiatives, missions.
+- `design/` the design study, starting at `design/00-index.md` (French summary at the top).
+- `research/` the survey of existing tools.
