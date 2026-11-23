@@ -1,0 +1,51 @@
+//! Repository tasks: `cargo xtask check` and `cargo xtask lint-selftest`.
+
+use std::process::{Command, ExitCode};
+
+fn run(program: &str, args: &[&str]) -> bool {
+    eprintln!("+ {program} {}", args.join(" "));
+    match Command::new(program).args(args).status() {
+        Ok(status) => status.success(),
+        Err(error) => {
+            eprintln!("cannot run {program}: {error}");
+            false
+        }
+    }
+}
+
+fn check() -> bool {
+    run("cargo", &["fmt", "--check"])
+        && run(
+            "cargo",
+            &[
+                "clippy",
+                "--workspace",
+                "--all-targets",
+                "--locked",
+                "--",
+                "-D",
+                "warnings",
+            ],
+        )
+        && run("cargo", &["nextest", "run", "--workspace", "--locked"])
+        && run("cargo", &["deny", "check"])
+}
+
+fn main() -> ExitCode {
+    let ok = match std::env::args().nth(1).as_deref() {
+        Some("check") => check(),
+        Some(other) => {
+            eprintln!("unknown task: {other}");
+            false
+        }
+        None => {
+            eprintln!("usage: cargo xtask check | lint-selftest");
+            false
+        }
+    };
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}

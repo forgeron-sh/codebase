@@ -1,0 +1,45 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/codebase-contract",
+    "crates/codebase-model",
+    "crates/codebase-ecosystems",
+    "crates/codebase-vcs",
+    "crates/codebase-rules",
+    "crates/codebase-template",
+    "crates/codebase-report",
+    "crates/codebase",
+    "xtask",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.93.0"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+clap = { version = "=4.6.9", default-features = false, features = ["std"] }
+codebase-contract = { path = "crates/codebase-contract" }
+codebase-model = { path = "crates/codebase-model" }
+codebase-ecosystems = { path = "crates/codebase-ecosystems" }
+codebase-vcs = { path = "crates/codebase-vcs" }
+codebase-rules = { path = "crates/codebase-rules" }
+codebase-template = { path = "crates/codebase-template" }
+codebase-report = { path = "crates/codebase-report" }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+let_underscore_must_use = "deny"
+allow_attributes = "deny"
+wildcard_enum_match_arm = "deny"
+dbg_macro = "deny"
+todo = "deny"
+unimplemented = "deny"
