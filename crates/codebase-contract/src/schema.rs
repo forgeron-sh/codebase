@@ -1,0 +1,564 @@
+//! The typed contract: `codebase.toml`, schema 1 (design/02 section 3).
+//!
+//! Every table refuses unknown keys. Fields that are lists or tables default to empty so a
+//! contract only states what it needs. The same types are exported as JSON Schema.
+
+use std::collections::BTreeMap;
+use std::fmt;
+
+use schemars::JsonSchema;
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{self, MapAccess, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
+
+/// The schema versions this version of the crate reads.
+pub const SUPPORTED_SCHEMAS: &[u32] = &[1];
+
+/// The contract of a repository.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+#[schemars(title = "codebase.toml, schema 1")]
+pub struct Contract {
+    /// The schema version of this file. Required.
+    #[schemars(range(min = 1, max = 1))]
+    pub schema: u32,
+    /// Repository name used in reports; defaults to the git remote's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Org policy and layers: `gh:<owner>/<repo>[//<subdir>]@<ref>`, `git:<url>[//<subdir>]@<ref>` or `path:<dir>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub extends: Vec<String>,
+    /// One of the shapes the extended layers define.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shape: Option<String>,
+    /// Keys an earlier layer fixes, as dotted paths (`env.mode`, `kinds.app.requires`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub locked: Vec<String>,
+    /// Kinds of project, by glob.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub kinds: BTreeMap<String, Kind>,
+    /// Overrides for single projects, keyed by path.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub project: BTreeMap<String, Project>,
+    /// Rules on the edges between projects.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deps: Option<Deps>,
+    /// Outbound licences.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licences: Option<Licences>,
+    /// Toolchain pins. Parsed and validated, not acted on yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<Toolchain>,
+    /// The environment of tasks. Parsed and validated, not acted on yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Env>,
+    /// Tasks, in Assay's vocabulary. Parsed and validated, not acted on yet.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tasks: BTreeMap<String, Task>,
+    /// Named graphs of tasks.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub workflows: BTreeMap<String, Workflow>,
+    /// Ecosystem workspaces: `cargo`, `npm`, `go`, `python`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub ecosystems: BTreeMap<String, Ecosystem>,
+    /// Defaults of the policy.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub policy: Option<Policy>,
+    /// Rules, merged by `id`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule: Vec<Rule>,
+    /// Waivers: a rule switched off for a while, with an owner.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiver: Vec<Waiver>,
+    /// Git hooks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hooks: Option<Hooks>,
+    /// Agent instruction files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agents: Option<Agents>,
+    /// Continuous integration.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<Ci>,
+}
+
+/// A role of project, found by glob.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Kind {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    /// Globs of the project roots. A path matches at most one kind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// Files every project of this kind has; `?` marks an optional one, `!x` removes `x`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+    /// Default licence (SPDX expression) of this kind.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
+    /// The project must not be a member of the native workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outside_workspace: Option<bool>,
+}
+
+/// An override for one project (or a glob of projects).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Project {
+    /// Adds to the tags of the kind.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence: Option<String>,
+    /// Cross-ecosystem edges no manifest can state.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub depends_on: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tasks: BTreeMap<String, Task>,
+}
+
+/// Rules on project edges.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Deps {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rule: Vec<DepsRule>,
+}
+
+/// A rule on project edges: exactly one of `deny` and `allow_only`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DepsRule {
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub deny: Option<Edge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_only: Option<Edge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// A locked rule cannot be overridden or waived by a later layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+}
+
+/// The two ends of an edge, as selectors.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Edge {
+    pub from: OneOrMany,
+    pub to: OneOrMany,
+}
+
+/// Outbound licences.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Licences {
+    /// SPDX expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<String>,
+    /// The text expected at each licence root.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+    #[serde(default, rename = "override", skip_serializing_if = "Vec::is_empty")]
+    pub r#override: Vec<LicenceOverride>,
+    /// Inbound (third-party) licence checks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dependencies: Option<LicenceDependencies>,
+}
+
+/// A licence for some folders.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LicenceOverride {
+    pub paths: Vec<String>,
+    pub licence: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+}
+
+/// Who checks third-party licences.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LicenceDependencies {
+    /// A task, as `task:<name>`.
+    pub delegate: String,
+}
+
+/// Toolchain pins. Values are exact versions; ranges are refused.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Toolchain {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub node: Option<ToolchainEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bun: Option<ToolchainEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rust: Option<ToolchainEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub go: Option<ToolchainEntry>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub python: Option<ToolchainEntry>,
+    /// Standalone binaries described as data.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub tools: BTreeMap<String, ToolchainEntry>,
+}
+
+/// An exact version, or a table saying where to read or install it.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ToolchainEntry {
+    Version(String),
+    Spec(ToolSpec),
+}
+
+/// The table form of a toolchain entry.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ToolSpec {
+    /// Read the pin from a native file, never duplicated (`rust-toolchain.toml`, `go.mod`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+}
+
+impl<'de> Deserialize<'de> for ToolchainEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct EntryVisitor;
+        impl<'de> Visitor<'de> for EntryVisitor {
+            type Value = ToolchainEntry;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("an exact version string or a table")
+            }
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(ToolchainEntry::Version(value.to_owned()))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                ToolSpec::deserialize(MapAccessDeserializer::new(map)).map(ToolchainEntry::Spec)
+            }
+        }
+        deserializer.deserialize_any(EntryVisitor)
+    }
+}
+
+/// One selector or a list of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum OneOrMany {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl OneOrMany {
+    /// The selectors, one by one.
+    #[must_use]
+    pub fn to_vec(&self) -> Vec<&str> {
+        match self {
+            Self::One(one) => vec![one.as_str()],
+            Self::Many(many) => many.iter().map(String::as_str).collect(),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for OneOrMany {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ListVisitor;
+        impl<'de> Visitor<'de> for ListVisitor {
+            type Value = OneOrMany;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string or an array of strings")
+            }
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(OneOrMany::One(value.to_owned()))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+                let mut items = Vec::new();
+                while let Some(item) = seq.next_element::<String>()? {
+                    items.push(item);
+                }
+                Ok(OneOrMany::Many(items))
+            }
+        }
+        deserializer.deserialize_any(ListVisitor)
+    }
+}
+
+/// How the environment of a task is built.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum EnvMode {
+    /// Only what is passed or hashed. The default.
+    Strict,
+    /// Everything; must be justified in a waiver.
+    Loose,
+}
+
+/// The environment of tasks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Env {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<EnvMode>,
+    /// Passed, not hashed.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pass: Vec<String>,
+    /// Passed and part of every task key.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hashed: Vec<String>,
+    /// Environment files; never `.env`, secrets are never inputs.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+}
+
+/// Whether a task may use the network.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Network {
+    None,
+    Any,
+}
+
+/// A task, in Assay's vocabulary (DEC-0008).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Task {
+    /// Selector of the projects that inherit it: `kind:`, `lang:`, `tag:`, `path:`.
+    #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
+    pub r#for: Option<String>,
+    /// Command line, run by Codebase's own parser. Exclusive with `script`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    /// A real shell script. Exclusive with `run`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub outputs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub env: Option<Env>,
+    /// A duration: `30s`, `5m`, `1h`, `500ms`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retries: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub network: Option<Network>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protected: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resources: Option<Resources>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub persistent: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_when: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<bool>,
+}
+
+/// What the scheduler needs to place a task.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Resources {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class: Option<String>,
+}
+
+/// A named graph of tasks.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Workflow {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<String>,
+}
+
+/// How exact the versions in native manifests must be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum ExactVersions {
+    #[serde(rename = "all")]
+    All,
+    #[serde(rename = "apps-only")]
+    AppsOnly,
+    #[serde(rename = "none")]
+    None,
+}
+
+/// One project per workspace, or one per member.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum EcosystemProjects {
+    Workspace,
+    Members,
+}
+
+/// A native workspace.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Ecosystem {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub manager: Option<String>,
+    /// Files the members are read from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workspaces: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exact_versions: Option<ExactVersions>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub projects: Option<EcosystemProjects>,
+}
+
+/// How serious a finding is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Severity {
+    Error,
+    Warning,
+    Info,
+}
+
+/// What to do with a project that matches no kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Classify {
+    /// A warning (the default).
+    Warn,
+    /// An error: every project must have a kind.
+    All,
+}
+
+/// Defaults of the policy.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Policy {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity_default: Option<Severity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub classify: Option<Classify>,
+    /// The longest a waiver may last, in days. Defaults to 90 (DEC-0017).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiver_max_days: Option<u32>,
+}
+
+/// A rule: exactly one of `require_mention`, `expr` and `delegate`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Rule {
+    pub id: String,
+    /// Selector of the projects the rule applies to.
+    #[serde(default, rename = "for", skip_serializing_if = "Option::is_none")]
+    pub r#for: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// How to fix a violation; may use `{{ project.path }}`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fix: Option<String>,
+    /// A locked rule cannot be overridden or waived by a later layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+    /// Overrides the longest waiver, in days, for this rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiver_max_days: Option<u32>,
+    /// Level 1, declarative.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub require_mention: Option<RequireMention>,
+    /// Level 2, a CEL expression.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expr: Option<String>,
+    /// An external tool owns the rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delegate: Option<Delegate>,
+}
+
+/// A file must mention a property of each project.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RequireMention {
+    pub file: String,
+    pub of: String,
+}
+
+/// A rule owned by a task.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Delegate {
+    pub task: String,
+    /// The task that proves the delegated rule fires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selftest: Option<String>,
+}
+
+/// A rule switched off for a while. `rule`, `expires` and `owner` are required.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Waiver {
+    /// The id of the rule.
+    #[schemars(required)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rule: Option<String>,
+    /// A project path; all projects when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub project: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// `YYYY-MM-DD`. The waiver lasts at most 90 days from here (or from today) unless the policy allows more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
+    /// `YYYY-MM-DD`.
+    #[schemars(required)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
+    /// Who answers for it.
+    #[schemars(required)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
+}
+
+/// Git hooks: each is a list of commands.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Hooks {
+    #[serde(default, rename = "pre-commit", skip_serializing_if = "Vec::is_empty")]
+    pub pre_commit: Vec<String>,
+    #[serde(default, rename = "commit-msg", skip_serializing_if = "Vec::is_empty")]
+    pub commit_msg: Vec<String>,
+    #[serde(default, rename = "pre-push", skip_serializing_if = "Vec::is_empty")]
+    pub pre_push: Vec<String>,
+}
+
+/// Agent instruction files.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Agents {
+    /// The single source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instructions: Option<String>,
+    /// Files that contain `@<instructions>`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
+}
+
+/// Continuous integration.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Ci {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub provider: Option<String>,
+    /// The job name that gates merges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_check: Option<String>,
+}

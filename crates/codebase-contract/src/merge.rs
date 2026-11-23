@@ -1,0 +1,221 @@
+//! Inheritance and merge semantics of design/02 section 6 (DEC-0016), as pure functions over
+//! contracts that are already parsed. `extends` is not resolved here: that needs I/O.
+//!
+//! | Value type | Merge |
+//! | --- | --- |
+//! | scalar | later wins, unless the earlier layer locked it |
+//! | table | deep merge by key |
+//! | `[[rule]]`, `[[deps.rule]]` | merged by `id`; the same id overrides (forbidden if locked) |
+//! | plain array | concatenated, deduplicated; `"!x"` removes `x` (forbidden if locked) |
+
+use toml::{Table, Value};
+
+use crate::diagnostic::{Diagnostic, codes};
+use crate::schema::Contract;
+
+/// The tables whose entries are merged by `id`.
+const BY_ID: &[&[&str]] = &[&["rule"], &["deps", "rule"]];
+
+fn to_table(contract: &Contract) -> Result<Table, Vec<Diagnostic>> {
+    match Value::try_from(contract) {
+        Ok(Value::Table(table)) => Ok(table),
+        Ok(_) | Err(_) => Err(vec![internal(
+            "the contract cannot be represented as a table",
+        )]),
+    }
+}
+
+fn internal(what: &str) -> Diagnostic {
+    Diagnostic::new(
+        codes::INVALID_TYPE,
+        format!("cannot merge: {what}"),
+        "this is a bug in codebase, not in the contract",
+        "report it with the two contracts",
+        None,
+    )
+}
+
+/// Applies `overlay` (a later layer, or the repository) on top of `base`.
+///
+/// # Errors
+///
+/// A diagnostic for every locked key that `overlay` changes (`CBK-0120`) and every locked
+/// rule that is waived (`CBK-0121`).
+pub fn merge(base: &Contract, overlay: &Contract) -> Result<Contract, Vec<Diagnostic>> {
+    let base_table = to_table(base)?;
+    let overlay_table = to_table(overlay)?;
+    let mut errors = locked_keys(base, &base_table, &overlay_table);
+    errors.extend(locked_rules(base, overlay));
+    let merged = merge_tables(&base_table, &overlay_table, &mut Vec::new());
+    let result: Contract = Value::Table(merged)
+        .try_into()
+        .map_err(|_| vec![internal("the merged contract is not a contract")])?;
+    errors.extend(locked_waivers(&result));
+    if errors.is_empty() {
+        Ok(result)
+    } else {
+        Err(errors)
+    }
+}
+
+fn lookup<'t>(table: &'t Table, path: &str) -> Option<&'t Value> {
+    let mut parts = path.split('.');
+    let mut current = table.get(parts.next()?)?;
+    for part in parts {
+        current = current.as_table()?.get(part)?;
+    }
+    Some(current)
+}
+
+fn locked_error(what: String) -> Diagnostic {
+    Diagnostic::new(
+        codes::LOCKED,
+        what,
+        "a locked key is fixed by the layer that locks it (DEC-0016)",
+        "remove it from this layer, or ask the owner of the earlier layer to unlock it",
+        None,
+    )
+}
+
+/// Keys listed in `locked` that the overlay states differently.
+fn locked_keys(base: &Contract, base_table: &Table, overlay_table: &Table) -> Vec<Diagnostic> {
+    base.locked
+        .iter()
+        .filter_map(|path| {
+            let changed = lookup(overlay_table, path)
+                .is_some_and(|value| lookup(base_table, path) != Some(value));
+            changed.then(|| {
+                locked_error(format!(
+                    "`{path}` is locked by an earlier layer and cannot be changed"
+                ))
+            })
+        })
+        .collect()
+}
+
+/// Rules marked `locked` that the overlay redefines.
+fn locked_rules(base: &Contract, overlay: &Contract) -> Vec<Diagnostic> {
+    let mut errors = Vec::new();
+    for rule in base.rule.iter().filter(|r| r.locked == Some(true)) {
+        if overlay.rule.iter().any(|o| o.id == rule.id && o != rule) {
+            errors.push(locked_error(format!(
+                "rule `{}` is locked by an earlier layer and cannot be overridden",
+                rule.id
+            )));
+        }
+    }
+    let base_deps = base
+        .deps
+        .as_ref()
+        .map(|d| d.rule.as_slice())
+        .unwrap_or_default();
+    let overlay_deps = overlay
+        .deps
+        .as_ref()
+        .map(|d| d.rule.as_slice())
+        .unwrap_or_default();
+    for rule in base_deps.iter().filter(|r| r.locked == Some(true)) {
+        if overlay_deps.iter().any(|o| o.id == rule.id && o != rule) {
+            errors.push(locked_error(format!(
+                "dependency rule `{}` is locked by an earlier layer and cannot be overridden",
+                rule.id
+            )));
+        }
+    }
+    errors
+}
+
+/// A locked rule cannot be waived.
+fn locked_waivers(merged: &Contract) -> Vec<Diagnostic> {
+    let mut locked: Vec<&str> = merged
+        .rule
+        .iter()
+        .filter(|r| r.locked == Some(true))
+        .map(|r| r.id.as_str())
+        .collect();
+    if let Some(deps) = &merged.deps {
+        locked.extend(
+            deps.rule
+                .iter()
+                .filter(|r| r.locked == Some(true))
+                .map(|r| r.id.as_str()),
+        );
+    }
+    merged
+        .waiver
+        .iter()
+        .filter_map(|w| w.rule.as_deref())
+        .filter(|rule| locked.contains(rule))
+        .map(|rule| {
+            Diagnostic::new(
+                codes::LOCKED_WAIVER,
+                format!("rule `{rule}` is locked and cannot be waived"),
+                "a locked rule cannot be removed, waived or downgraded by a repository (DEC-0016, DEC-0017)",
+                "remove the waiver, or ask the owner of the layer that locks the rule",
+                None,
+            )
+        })
+        .collect()
+}
+
+fn merge_tables(base: &Table, overlay: &Table, path: &mut Vec<String>) -> Table {
+    let mut merged = base.clone();
+    for (name, over) in overlay {
+        path.push(name.clone());
+        let value = match (merged.get(name), over) {
+            (Some(Value::Table(b)), Value::Table(o)) => Value::Table(merge_tables(b, o, path)),
+            (Some(Value::Array(b)), Value::Array(o)) => Value::Array(merge_arrays(b, o, path)),
+            (Some(_) | None, _) => over.clone(),
+        };
+        path.pop();
+        merged.insert(name.clone(), value);
+    }
+    merged
+}
+
+fn is_path(path: &[String], candidates: &[&[&str]]) -> bool {
+    candidates
+        .iter()
+        .any(|c| c.len() == path.len() && c.iter().zip(path).all(|(a, b)| a == b))
+}
+
+fn id_of(value: &Value) -> Option<&str> {
+    value.as_table()?.get("id")?.as_str()
+}
+
+fn merge_arrays(base: &[Value], overlay: &[Value], path: &[String]) -> Vec<Value> {
+    if is_path(path, BY_ID) {
+        let mut merged = base.to_vec();
+        for item in overlay {
+            let existing =
+                id_of(item).and_then(|id| merged.iter().position(|m| id_of(m) == Some(id)));
+            match existing.and_then(|i| merged.get_mut(i)) {
+                Some(slot) => *slot = item.clone(),
+                None => merged.push(item.clone()),
+            }
+        }
+        return merged;
+    }
+    let removals: Vec<&str> = overlay
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter_map(|s| s.strip_prefix('!'))
+        .collect();
+    let mut merged: Vec<Value> = base
+        .iter()
+        .filter(|v| {
+            v.as_str()
+                .is_none_or(|s| !s.starts_with('!') && !removals.contains(&s))
+        })
+        .cloned()
+        .collect();
+    for item in overlay {
+        if item.as_str().is_some_and(|s| s.starts_with('!')) {
+            continue;
+        }
+        if !merged.contains(item) {
+            merged.push(item.clone());
+        }
+    }
+    merged
+}

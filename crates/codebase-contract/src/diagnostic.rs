@@ -1,0 +1,156 @@
+//! The error standard of DEC-0039 (design/10 section 4): a code, what, why, how to fix,
+//! a docs link and a location. The first line of a rendered error is self-sufficient.
+
+use std::ops::Range;
+
+/// The error codes of the contract (`CBK-01xx`).
+pub mod codes {
+    /// The contract file cannot be read (reported by the caller, which does the I/O).
+    pub const UNREADABLE: &str = "CBK-0100";
+    /// The file is not valid TOML.
+    pub const SYNTAX: &str = "CBK-0101";
+    /// A key the schema does not know.
+    pub const UNKNOWN_KEY: &str = "CBK-0102";
+    /// Two kinds can match the same path.
+    pub const OVERLAPPING_KINDS: &str = "CBK-0103";
+    /// `schema` is missing.
+    pub const MISSING_SCHEMA: &str = "CBK-0104";
+    /// `schema` is not an integer.
+    pub const SCHEMA_NOT_INTEGER: &str = "CBK-0105";
+    /// `schema` is an integer this version does not read.
+    pub const UNSUPPORTED_SCHEMA: &str = "CBK-0106";
+    /// A value of the wrong type, or a missing required key.
+    pub const INVALID_TYPE: &str = "CBK-0107";
+    /// A value of the right type that is not acceptable.
+    pub const INVALID_VALUE: &str = "CBK-0108";
+    /// Two entries with the same id.
+    pub const DUPLICATE_ID: &str = "CBK-0109";
+    /// A waiver without `rule`, `expires` or `owner`.
+    pub const WAIVER_INCOMPLETE: &str = "CBK-0110";
+    /// A waiver whose `expires` is in the past.
+    pub const WAIVER_EXPIRED: &str = "CBK-0111";
+    /// A waiver that lasts longer than the policy allows.
+    pub const WAIVER_TOO_LONG: &str = "CBK-0112";
+    /// A waiver date that is not `YYYY-MM-DD`.
+    pub const INVALID_DATE: &str = "CBK-0113";
+    /// Keys that exclude each other, or none of a required group.
+    pub const EXCLUSIVE_KEYS: &str = "CBK-0114";
+    /// A toolchain version that is not exact.
+    pub const NOT_EXACT_VERSION: &str = "CBK-0115";
+    /// A key locked by an earlier layer was changed.
+    pub const LOCKED: &str = "CBK-0120";
+    /// A locked rule was waived.
+    pub const LOCKED_WAIVER: &str = "CBK-0121";
+}
+
+/// Where the documentation of the codes will live. A placeholder host until the product
+/// has a domain (`design/10` section 4 writes `https://<domain>/e/CBK-nnnn`).
+const DOCS_BASE: &str = "https://docs.codebase.invalid/e/";
+
+/// A place in the source: 1-based line and column (in characters) and the length of the
+/// marked text (in characters, on the first line).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Location {
+    pub line: u32,
+    pub column: u32,
+    pub length: u32,
+}
+
+impl Location {
+    /// The location of a byte range of `source`. The range is clamped to the source.
+    #[must_use]
+    pub fn of_span(source: &str, span: &Range<usize>) -> Self {
+        let start = span.start.min(source.len());
+        let end = span.end.clamp(start, source.len());
+        let before = source.get(..start).unwrap_or("");
+        let line = before.matches('\n').count() + 1;
+        let line_start = before.rfind('\n').map_or(0, |i| i + 1);
+        let column = before.get(line_start..).map_or(0, |s| s.chars().count()) + 1;
+        let marked = source.get(start..end).unwrap_or("");
+        let length = marked
+            .chars()
+            .take_while(|c| *c != '\n' && *c != '\r')
+            .count()
+            .max(1);
+        Self {
+            line: u32::try_from(line).unwrap_or(u32::MAX),
+            column: u32::try_from(column).unwrap_or(u32::MAX),
+            length: u32::try_from(length).unwrap_or(u32::MAX),
+        }
+    }
+}
+
+/// One error, with everything DEC-0039 asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Diagnostic {
+    /// `CBK-01xx`.
+    pub code: &'static str,
+    /// What failed, one line, the subject first.
+    pub what: String,
+    /// The rule or invariant, one line.
+    pub why: String,
+    /// How to fix it: an edit, a command, or both.
+    pub fix: String,
+    /// The stable documentation link of the code.
+    pub docs: String,
+    /// Where, when there is a place in the source.
+    pub location: Option<Location>,
+}
+
+impl Diagnostic {
+    #[must_use]
+    pub fn new(
+        code: &'static str,
+        what: impl Into<String>,
+        why: impl Into<String>,
+        fix: impl Into<String>,
+        location: Option<Location>,
+    ) -> Self {
+        Self {
+            code,
+            what: what.into(),
+            why: why.into(),
+            fix: fix.into(),
+            docs: format!("{DOCS_BASE}{code}"),
+            location,
+        }
+    }
+
+    /// The text for a terminal. `file` is the name to show; `source` is the text the
+    /// location points into.
+    ///
+    /// ```text
+    /// error[CBK-0102]: unknown key `pathz` in `kinds.app`; did you mean `paths`?
+    ///   --> codebase.toml:4:1
+    ///    |
+    ///  4 | pathz = ["apps/*"]
+    ///    | ^^^^^
+    ///    = why: ...
+    ///    = fix: ...
+    ///    = docs: ...
+    /// ```
+    #[must_use]
+    pub fn render(&self, file: &str, source: &str) -> String {
+        let mut out = format!("error[{}]: {}\n", self.code, self.what);
+        let mut pad = String::from(" ");
+        if let Some(location) = self.location {
+            let number = location.line.to_string();
+            pad = " ".repeat(number.len() + 2);
+            let text = source
+                .lines()
+                .nth(usize::try_from(location.line.saturating_sub(1)).unwrap_or(usize::MAX))
+                .unwrap_or("");
+            let indent =
+                " ".repeat(usize::try_from(location.column.saturating_sub(1)).unwrap_or(0));
+            let marks = "^".repeat(usize::try_from(location.length).unwrap_or(1));
+            out.push_str(&format!(
+                "{pad}--> {file}:{}:{}\n{pad}|\n {number} | {text}\n{pad}| {indent}{marks}\n",
+                location.line, location.column
+            ));
+        }
+        out.push_str(&format!("{pad}= why: {}\n", self.why));
+        out.push_str(&format!("{pad}= fix: {}\n", self.fix));
+        out.push_str(&format!("{pad}= docs: {}\n", self.docs));
+        out
+    }
+}
