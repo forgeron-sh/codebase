@@ -2,7 +2,7 @@
 id = "MIS-0003"
 title = "Level-1 rules, waivers, severities and exit codes"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0002"]
 decided = ["DEC-0007", "DEC-0009", "DEC-0017", "DEC-0039"]
 touches = ["crates/codebase-rules/", "crates/codebase-report/", "crates/codebase/", "tests/fixtures/rules/", "tests/expect/", "Cargo.toml", "Cargo.lock"]
