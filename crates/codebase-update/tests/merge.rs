@@ -250,7 +250,10 @@ fn numbered(count: usize, edits: &[(usize, &str)]) -> String {
 #[test]
 fn a_text_of_ten_thousand_lines() {
     let base = numbered(10_000, &[]);
-    let yours = numbered(10_000, &[(100, "line 100 yours"), (5000, "line 5000 yours")]);
+    let yours = numbered(
+        10_000,
+        &[(100, "line 100 yours"), (5000, "line 5000 yours")],
+    );
     let upstream = numbered(
         10_000,
         &[(5000, "line 5000 upstream"), (9900, "line 9900 upstream")],

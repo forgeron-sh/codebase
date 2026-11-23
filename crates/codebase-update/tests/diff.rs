@@ -20,7 +20,9 @@ fn cases() -> Result<Vec<PathBuf>, Box<dyn Error>> {
     let mut found = Vec::new();
     for entry in fs::read_dir(fixtures())? {
         let path = entry?.path();
-        if path.join("diff").exists() && path.join("base").exists() && path.join("upstream").exists()
+        if path.join("diff").exists()
+            && path.join("base").exists()
+            && path.join("upstream").exists()
         {
             found.push(path);
         }
@@ -144,5 +146,8 @@ fn identical_texts_have_no_diff() {
 fn a_diff_is_deterministic() {
     let old = "a\nb\nc\n";
     let new = "a\nB\nc\n";
-    assert_eq!(unified_diff("a/x", "b/x", old, new), unified_diff("a/x", "b/x", old, new));
+    assert_eq!(
+        unified_diff("a/x", "b/x", old, new),
+        unified_diff("a/x", "b/x", old, new)
+    );
 }

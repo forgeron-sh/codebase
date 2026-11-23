@@ -92,7 +92,10 @@ fn base_text(rng: &mut Rng, count: usize) -> Text {
         if rng.chance(14) {
             lines.push(pick(COMMON, rng));
         } else if rng.chance(3) && !lines.is_empty() {
-            let copy = lines.get(rng.below(lines.len())).cloned().unwrap_or_default();
+            let copy = lines
+                .get(rng.below(lines.len()))
+                .cloned()
+                .unwrap_or_default();
             lines.push(copy);
         } else {
             let first = pick(WORDS, rng);
@@ -116,7 +119,15 @@ impl Fresh {
 }
 
 /// One edit at line `pos`: 0 inserts `len` lines, 1 deletes, 2 rewrites, 3 moves a block.
-fn edit(text: &mut Text, rng: &mut Rng, fresh: &mut Fresh, tag: &str, pos: usize, op: usize, len: usize) {
+fn edit(
+    text: &mut Text,
+    rng: &mut Rng,
+    fresh: &mut Fresh,
+    tag: &str,
+    pos: usize,
+    op: usize,
+    len: usize,
+) {
     let count = text.lines.len();
     let pos = pos.min(count);
     let end = (pos + len).min(count);
@@ -183,7 +194,15 @@ fn corpus() -> Vec<Case> {
                 let op2 = rng.below(3);
                 edit(&mut yours, &mut rng, &mut fresh, "yours", pos, op1, first);
                 let gap = rng.below(3);
-                edit(&mut upstream, &mut rng, &mut fresh, "upstream", pos + first + gap, op2, second);
+                edit(
+                    &mut upstream,
+                    &mut rng,
+                    &mut fresh,
+                    "upstream",
+                    pos + first + gap,
+                    op2,
+                    second,
+                );
                 "adjacent"
             }
             5 => {
@@ -194,7 +213,15 @@ fn corpus() -> Vec<Case> {
                 let op2 = rng.below(3);
                 edit(&mut yours, &mut rng, &mut fresh, "yours", pos, op1, first);
                 let shift = rng.below(first + 1);
-                edit(&mut upstream, &mut rng, &mut fresh, "upstream", pos + shift, op2, second);
+                edit(
+                    &mut upstream,
+                    &mut rng,
+                    &mut fresh,
+                    "upstream",
+                    pos + shift,
+                    op2,
+                    second,
+                );
                 "overlapping"
             }
             6 => {
@@ -306,7 +333,10 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self, Box<dyn Error>> {
-        let dir = std::env::temp_dir().join(format!("codebase-merge-differential-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!(
+            "codebase-merge-differential-{}",
+            std::process::id()
+        ));
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
@@ -323,7 +353,11 @@ impl Drop for Scratch {
 }
 
 /// `git merge-file -p`: the merged text and the number of conflicts.
-fn git_merge(dir: &Path, case: &Case, favor: Option<&str>) -> Result<(String, i32), Box<dyn Error>> {
+fn git_merge(
+    dir: &Path,
+    case: &Case,
+    favor: Option<&str>,
+) -> Result<(String, i32), Box<dyn Error>> {
     fs::write(dir.join("yours"), &case.yours)?;
     fs::write(dir.join("base"), &case.base)?;
     fs::write(dir.join("upstream"), &case.upstream)?;
@@ -337,7 +371,9 @@ fn git_merge(dir: &Path, case: &Case, favor: Option<&str>) -> Result<(String, i3
         command.arg(format!("--{favor}"));
     }
     let output = command
-        .args(["-L", "yours", "-L", "base", "-L", "upstream", "yours", "base", "upstream"])
+        .args([
+            "-L", "yours", "-L", "base", "-L", "upstream", "yours", "base", "upstream",
+        ])
         .stdin(Stdio::null())
         .output()?;
     let code = output.status.code().unwrap_or(-1);
@@ -406,8 +442,21 @@ fn the_corpus_is_deterministic_and_varied() {
     let first = corpus();
     let second = corpus();
     assert_eq!(first.len(), CASES);
-    assert!(first.iter().zip(&second).all(|(a, b)| a.base == b.base && a.yours == b.yours && a.upstream == b.upstream));
-    for kind in ["independent", "adjacent", "overlapping", "identical", "moves", "empty", "final-newline"] {
+    assert!(
+        first
+            .iter()
+            .zip(&second)
+            .all(|(a, b)| a.base == b.base && a.yours == b.yours && a.upstream == b.upstream)
+    );
+    for kind in [
+        "independent",
+        "adjacent",
+        "overlapping",
+        "identical",
+        "moves",
+        "empty",
+        "final-newline",
+    ] {
         assert!(first.iter().any(|case| case.kind == kind), "{kind}");
     }
 }
@@ -440,7 +489,10 @@ fn the_merge_agrees_with_git_merge_file() -> Test {
         }
         // The two favours, on every fifth case.
         if case.id % 5 == 0 {
-            for (name, style) in [("ours", ConflictStyle::Ours), ("theirs", ConflictStyle::Theirs)] {
+            for (name, style) in [
+                ("ours", ConflictStyle::Ours),
+                ("theirs", ConflictStyle::Theirs),
+            ] {
                 let (git_favoured, _) = git_merge(&scratch.0, case, Some(name))?;
                 let (favoured, _) = ours(case, style);
                 if favoured != git_favoured {
@@ -449,12 +501,18 @@ fn the_merge_agrees_with_git_merge_file() -> Test {
             }
         }
     }
-    assert!(conflicts > 100, "the corpus must conflict often: {conflicts}");
+    assert!(
+        conflicts > 100,
+        "the corpus must conflict often: {conflicts}"
+    );
     assert!(
         conflict_disagreements.is_empty(),
         "conflict or not differs from git on cases {conflict_disagreements:?}"
     );
-    assert!(bad_markers.is_empty(), "markers not in git's format on cases {bad_markers:?}");
+    assert!(
+        bad_markers.is_empty(),
+        "markers not in git's format on cases {bad_markers:?}"
+    );
     assert!(
         byte_differences.len() * 100 <= CASES * 5,
         "{} cases differ from git by bytes (at most 5 % allowed): {byte_differences:?}",
