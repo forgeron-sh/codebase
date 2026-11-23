@@ -135,6 +135,7 @@ dependencies = [
  "codebase-template",
  "codebase-vcs",
  "jsonschema",
+ "regex",
  "serde_json",
  "sha2",
  "toml",
