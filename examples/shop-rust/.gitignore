@@ -1,0 +1,12 @@
+# >>> codebase:base
+.DS_Store
+.env
+.env.local
+.env.production
+.env.development
+.codebase/update/
+# <<< codebase:base
+
+# >>> codebase:rust
+target/
+# <<< codebase:rust

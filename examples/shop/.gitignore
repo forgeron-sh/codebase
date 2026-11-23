@@ -1,0 +1,17 @@
+# >>> codebase:base
+.DS_Store
+.env
+.env.local
+.env.production
+.env.development
+.codebase/update/
+# <<< codebase:base
+
+# >>> codebase:ts
+node_modules/
+dist/
+# <<< codebase:ts
+
+# >>> codebase:rust
+target/
+# <<< codebase:rust

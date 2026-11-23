@@ -1,0 +1,13 @@
+{
+  "name": "@shop/storefront",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "dependencies": {
+    "@shop/catalog": "workspace:*",
+    "@shop/ui": "workspace:*",
+    "react": "19.1.0"
+  }
+}

@@ -1,0 +1,46 @@
+schema = 1
+name = "shop-rust"
+extends = ["path:../../layers/base", "path:../../layers/rust"]
+
+[licences]
+default = "Apache-2.0"
+file = "LICENSE"
+
+[kinds.repository]
+description = "The repository itself: the files at its root."
+paths = ["."]
+
+[kinds.crate]
+description = "A Rust crate of the workspace."
+paths = ["crates/*"]
+
+# The contract of the Rust-only shop. `cargo xtask shop` appends this to the codebase.toml
+# that `codebase new` wrote. The layers base and rust carry the rest of the rules.
+
+[policy]
+classify = "all"
+
+[toolchain]
+rust = { from = "rust-toolchain.toml" }
+
+[ecosystems.cargo]
+projects = "members"
+exact_versions = "all"
+
+[[deps.rule]]
+id = "catalog-is-a-leaf"
+deny = { from = "path:crates/catalog", to = "kind:*" }
+message = "The catalog is the bottom of the graph: it depends on no other crate of the workspace."
+
+[[deps.rule]]
+id = "pricing-only-through-checkout"
+deny = { from = "*", to = "path:crates/pricing" }
+allow = { from = "path:crates/checkout", to = "path:crates/pricing" }
+message = "Money is computed in one place: only the checkout depends on the pricing crate."
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:crate"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+fix = "Add a line for `{{ project.path }}` to docs/ARCHITECTURE.md."
+message = "docs/ARCHITECTURE.md lists every crate of the shop."

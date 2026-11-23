@@ -1,0 +1,124 @@
+version = 1
+
+[[layer]]
+name = "base"
+version = "1.0.0"
+source = "path:../../layers/base"
+tree = "sha256:20471cbd2927078983ee8d84ee680bff156060183352a39b5c02f3e7477547e6"
+
+[[layer]]
+name = "ts"
+version = "1.0.0"
+source = "path:../../layers/ts"
+tree = "sha256:1fc844151a83481f0dcbf5558234abed2c3a1239609e2781df7e3cbbf54fa59f"
+
+[[layer]]
+name = "rust"
+version = "1.0.0"
+source = "path:../../layers/rust"
+tree = "sha256:8ace1d56ce91679182fa3cba65ef99a1b154b8a7cf8b8ed2cd15e74986b1d0d3"
+
+[files.".editorconfig"]
+ownership = "regions"
+layers = ["base"]
+
+[files.".gitattributes"]
+ownership = "regions"
+layers = ["base"]
+
+[files.".github/CODEOWNERS"]
+ownership = "regions"
+layers = ["base"]
+
+[files.".github/ISSUE_TEMPLATE/bug.yml"]
+ownership = "seeded"
+layers = ["base"]
+
+[files.".github/ISSUE_TEMPLATE/feature.yml"]
+ownership = "seeded"
+layers = ["base"]
+
+[files.".github/PULL_REQUEST_TEMPLATE.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files.".github/workflows/check.yml"]
+ownership = "managed"
+layers = ["base"]
+
+[files.".gitignore"]
+ownership = "regions"
+layers = ["base", "ts", "rust"]
+
+[files."AGENTS.md"]
+ownership = "regions"
+layers = ["base", "ts", "rust"]
+
+[files."CLAUDE.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."CODE_OF_CONDUCT.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."CONTRIBUTING.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."Cargo.toml"]
+ownership = "seeded"
+layers = ["rust"]
+
+[files."LICENSE"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."README.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."SECURITY.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."SUPPORT.md"]
+ownership = "seeded"
+layers = ["base"]
+
+[files."apps/.gitkeep"]
+ownership = "seeded"
+layers = ["shape"]
+
+[files."codebase.toml"]
+ownership = "seeded"
+layers = ["base"]
+patches = ["ts:kinds", "rust:kinds"]
+
+[files."crates/.gitkeep"]
+ownership = "seeded"
+layers = ["shape"]
+
+[files."deny.toml"]
+ownership = "seeded"
+layers = ["rust"]
+
+[files."package-lock.json"]
+ownership = "seeded"
+layers = ["ts"]
+
+[files."package.json"]
+ownership = "seeded"
+layers = ["ts"]
+
+[files."packages/.gitkeep"]
+ownership = "seeded"
+layers = ["shape"]
+
+[files."rust-toolchain.toml"]
+ownership = "managed"
+layers = ["rust"]
+
+[files."tsconfig.base.json"]
+ownership = "seeded"
+layers = ["ts"]

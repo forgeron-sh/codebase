@@ -1,0 +1,51 @@
+
+# The contract of the shop. `cargo xtask shop` appends this to the codebase.toml that
+# `codebase new` wrote. The layers base, ts and rust carry the rest of the rules.
+
+[policy]
+classify = "all"
+
+[toolchain]
+node = "22.12.0"
+rust = { from = "rust-toolchain.toml" }
+
+[ecosystems.cargo]
+projects = "members"
+
+[[licences.override]]
+paths = ["packages/ui"]
+licence = "MIT"
+requires = ["LICENSE"]
+
+# The API calls the pricing crate through a WebAssembly build. No manifest can say so.
+[project."apps/api"]
+depends_on = ["crates/pricing"]
+
+[[deps.rule]]
+id = "storefront-sees-catalog-and-ui"
+allow_only = { from = "path:apps/storefront", to = ["path:packages/catalog", "path:packages/ui"] }
+message = "The storefront is what customers see: it depends on the catalog and the shared UI, nothing else."
+
+[[deps.rule]]
+id = "pricing-only-through-api"
+deny = { from = "*", to = "path:crates/pricing" }
+allow = { from = "path:apps/api", to = "path:crates/pricing" }
+locked = true
+message = "Money is computed in one place: only the API depends on the pricing crate, through the edge declared in this file."
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:app | kind:package | kind:crate"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+fix = "Add a line for `{{ project.path }}` to docs/ARCHITECTURE.md."
+message = "docs/ARCHITECTURE.md lists every project of the shop."
+
+# Imports between the apps go finer than manifests: dependency-cruiser reads the code.
+[tasks.imports]
+run = "depcruise apps packages --config .dependency-cruiser.cjs --output-type json"
+inputs = ["apps/**", "packages/**", ".dependency-cruiser.cjs"]
+
+[[rule]]
+id = "import-rules"
+message = "An app keeps to itself: it never imports the code of another app."
+delegate = { task = "imports", parse = "json:depcruise" }

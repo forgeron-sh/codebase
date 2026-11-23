@@ -1,6 +1,7 @@
-//! Repository tasks: `cargo xtask check` and `cargo xtask lint-selftest`.
+//! Repository tasks: `cargo xtask check`, `lint-selftest` and `shop`.
 
 mod selftest;
+mod shop;
 
 use std::process::{Command, ExitCode};
 
@@ -43,12 +44,22 @@ fn main() -> ExitCode {
                 false
             }
         },
+        Some("shop") => {
+            let rest: Vec<String> = std::env::args().skip(2).collect();
+            match shop::run_shop(&rest) {
+                Ok(()) => true,
+                Err(error) => {
+                    eprintln!("shop failed: {error}");
+                    false
+                }
+            }
+        }
         Some(other) => {
             eprintln!("unknown task: {other}");
             false
         }
         None => {
-            eprintln!("usage: cargo xtask check | lint-selftest");
+            eprintln!("usage: cargo xtask check | lint-selftest | shop [--check]");
             false
         }
     };
