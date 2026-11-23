@@ -1,6 +1,7 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
 mod check;
+mod extends;
 mod layers;
 mod rules_test;
 mod scaffold;
@@ -162,6 +163,10 @@ fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("lock")
+                .about("Pin the layers that `extends` names in codebase.lock"),
+        )
+        .subcommand(
             Command::new("workspace")
                 .about("Print the workspace model: projects, kinds and edges")
                 .arg(
@@ -304,6 +309,7 @@ fn main() -> ExitCode {
                 .unwrap_or_default(),
             accept_moved_tag: add_matches.get_flag("accept-moved-tag"),
         }),
+        Some(("lock", _)) => extends::lock(),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }

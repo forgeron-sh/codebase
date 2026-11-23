@@ -62,14 +62,18 @@ fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
             return Err(fail(file, "", &[diagnostic], EXIT_CONTRACT));
         }
     };
-    match check(&text, now) {
+    let extended = |contract: Contract, text: String| match crate::extends::resolve(contract) {
         Ok(contract) => Ok((contract, text)),
+        Err(diagnostics) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
+    };
+    match check(&text, now) {
+        Ok(contract) => extended(contract, text),
         Err(diagnostics) => {
             let only_expired = diagnostics
                 .iter()
                 .all(|d| d.code == contract_codes::WAIVER_EXPIRED);
             match (only_expired, parse(&text)) {
-                (true, Ok(contract)) => Ok((contract, text)),
+                (true, Ok(contract)) => extended(contract, text),
                 (true, Err(more)) => Err(fail(file, &text, &more, EXIT_CONTRACT)),
                 (false, _) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
             }

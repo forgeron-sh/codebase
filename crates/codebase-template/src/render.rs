@@ -119,12 +119,17 @@ fn region_of(
     Ok(None)
 }
 
-fn produce(layer: &Layer, answers: &Answers) -> Result<Vec<(String, Producer)>> {
+fn produce(
+    layer: &Layer,
+    answers: &Answers,
+    lists: &BTreeMap<String, Vec<String>>,
+) -> Result<Vec<(String, Producer)>> {
     let engine = Engine::for_layer(layer);
-    let context = answers.context(&BTreeMap::from([(
-        "_layer".to_owned(),
-        Value::from(layer.name()),
-    )]));
+    let mut extra = BTreeMap::from([("_layer".to_owned(), Value::from(layer.name()))]);
+    for (name, items) in lists {
+        extra.insert(name.clone(), Value::from(items.clone()));
+    }
+    let context = answers.context(&extra);
     let mut out = Vec::new();
     for file in layer.produced()? {
         let decl = layer.declaration(&file.path);
@@ -243,9 +248,24 @@ fn compose(path: &str, producers: Vec<Producer>) -> Result<GeneratedFile> {
 /// A template does not render, two layers produce the same file and neither may win
 /// (`CBK-0404`), or a patch cannot be applied.
 pub fn render(layers: &[Layer], answers: &Answers) -> Result<Rendered> {
+    render_with(layers, answers, &BTreeMap::new())
+}
+
+/// [`render`] with lists of strings that the file templates can read besides the answers, such
+/// as `extends` (the sources of the layers, which only the caller knows). They are not
+/// answers: they are not recorded, and a render that needs one is given the same list again.
+///
+/// # Errors
+///
+/// As [`render`].
+pub fn render_with(
+    layers: &[Layer],
+    answers: &Answers,
+    lists: &BTreeMap<String, Vec<String>>,
+) -> Result<Rendered> {
     let mut by_path: BTreeMap<String, Vec<Producer>> = BTreeMap::new();
     for layer in layers {
-        for (path, producer) in produce(layer, answers)? {
+        for (path, producer) in produce(layer, answers, lists)? {
             by_path.entry(path).or_default().push(producer);
         }
     }
