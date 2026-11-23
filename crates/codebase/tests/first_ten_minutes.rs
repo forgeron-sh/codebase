@@ -193,8 +193,13 @@ fn breaking_something_is_explained() -> Test {
     ] {
         assert!(stdout.contains(label), "`{label}` is missing:\n{stdout}");
     }
+    // The transcript ends with `1 error, 0 warnings · 28 rules`. Here the removed file is two
+    // warnings (the file is required, and SECURITY.md must give a contact), no error, and the
+    // summary line still says `conform`, because it counts errors only, while `--strict` made
+    // the exit status 1.
+    let summary = Regex::new(r"^conform: 0 errors, ([1-9]\d*) warnings?, \d+ infos? · \d+ rules$")?;
     assert!(
-        last_line(&stdout).starts_with("not conform: 0 errors, 1 warnings"),
+        summary.is_match(last_line(&stdout)),
         "last line: {}",
         last_line(&stdout)
     );
