@@ -1,0 +1,4 @@
+[[finding]]
+project = "packages/core"
+path = "packages/core/package.json"
+line = 4

@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[rule]]
+id = "readme-has-install"
+for = "kind:package"
+file_contains = { file = "README.md", text = "## Install" }

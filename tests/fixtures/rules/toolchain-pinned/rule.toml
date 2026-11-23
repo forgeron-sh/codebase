@@ -1,0 +1,5 @@
+schema = 1
+
+[toolchain]
+rust = { from = "rust-toolchain.toml" }
+node = "24.21.0"

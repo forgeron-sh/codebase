@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[[rule]]
+id = "forbids-env-files"
+for = "kind:app"
+forbids = [".env", ".env.*"]

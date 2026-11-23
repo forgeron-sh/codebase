@@ -1,0 +1,8 @@
+{
+  "name": "@shop/crm",
+  "version": "1.0.0",
+  "dependencies": {
+    "@shop/sdk": "workspace:*",
+    "@shop/internal": "workspace:*"
+  }
+}

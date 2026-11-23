@@ -1,0 +1,4 @@
+schema = 1
+
+[ecosystems.npm]
+exact_versions = "all"

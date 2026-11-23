@@ -1,0 +1,3 @@
+[[finding]]
+project = "packages/core"
+path = "packages/core/tests/*.test.ts"

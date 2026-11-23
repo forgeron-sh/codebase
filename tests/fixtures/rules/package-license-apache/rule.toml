@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[rule]]
+id = "package-license-apache"
+for = "kind:package"
+json_path = { file = "package.json", path = "license", equals = "Apache-2.0" }

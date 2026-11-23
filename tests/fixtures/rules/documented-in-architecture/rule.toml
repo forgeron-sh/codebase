@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:package"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }

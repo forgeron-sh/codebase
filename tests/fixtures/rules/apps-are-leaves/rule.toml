@@ -1,0 +1,12 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[deps.rule]]
+id = "apps-are-leaves"
+deny = { from = "kind:*", to = "kind:app" }
+message = "An app is deployed, never imported. Move shared code to packages/."

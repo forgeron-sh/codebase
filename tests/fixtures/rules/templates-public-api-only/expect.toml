@@ -1,0 +1,4 @@
+[[finding]]
+project = "templates/crm"
+path = "templates/crm/package.json"
+line = 6

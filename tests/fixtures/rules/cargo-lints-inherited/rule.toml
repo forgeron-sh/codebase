@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.crate]
+paths = ["crates/*"]
+
+[[rule]]
+id = "cargo-lints-inherited"
+for = "kind:crate"
+toml_path = { file = "Cargo.toml", path = "lints.workspace", equals = true }

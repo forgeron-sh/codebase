@@ -1,0 +1,4 @@
+[[finding]]
+project = "crates/core"
+path = "crates/core/Cargo.toml"
+line = 6

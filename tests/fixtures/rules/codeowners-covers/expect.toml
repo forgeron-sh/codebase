@@ -1,0 +1,3 @@
+[[finding]]
+project = "apps/admin"
+path = ".github/CODEOWNERS"
