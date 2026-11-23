@@ -7,6 +7,7 @@
 
 mod assemble;
 pub mod codes;
+mod finding;
 mod locate;
 mod native;
 mod path;
@@ -15,6 +16,8 @@ mod types;
 
 pub use assemble::{CONTRACT_FILE, assemble};
 pub use codebase_contract as contract;
+pub use finding::{DOCS_RULES, Finding};
+pub use locate::{Locator, Step};
 pub use native::{Discovered, NativeWorkspace, Package, PackageEdge};
 pub use path::{dir_of, glob_matches, join, line_at};
 pub use source::{FileSource, MemorySource, SourceError};

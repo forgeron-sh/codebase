@@ -15,11 +15,11 @@ use codebase_ecosystems::build_workspace;
 use codebase_model::{CONTRACT_FILE, EdgeSource, Workspace, codes};
 use codebase_vcs::{GitErrorKind, GitSource};
 
-const EXIT_MANIFEST: u8 = 1;
-const EXIT_CONTRACT: u8 = 2;
-const EXIT_ENVIRONMENT: u8 = 4;
+pub(crate) const EXIT_MANIFEST: u8 = 1;
+pub(crate) const EXIT_CONTRACT: u8 = 2;
+pub(crate) const EXIT_ENVIRONMENT: u8 = 4;
 
-fn fail(file: &str, source: &str, diagnostics: &[Diagnostic], exit: u8) -> ExitCode {
+pub(crate) fn fail(file: &str, source: &str, diagnostics: &[Diagnostic], exit: u8) -> ExitCode {
     for diagnostic in diagnostics {
         // The location of a manifest error is a line of the manifest named in the message,
         // not of the contract: show it in the message only.
@@ -39,7 +39,7 @@ fn fail(file: &str, source: &str, diagnostics: &[Diagnostic], exit: u8) -> ExitC
     ExitCode::from(exit)
 }
 
-fn exit_of(diagnostics: &[Diagnostic]) -> u8 {
+pub(crate) fn exit_of(diagnostics: &[Diagnostic]) -> u8 {
     if diagnostics.iter().any(|d| d.code != codes::MANIFEST) {
         EXIT_CONTRACT
     } else {
@@ -67,6 +67,25 @@ pub(crate) fn run(json: bool) -> ExitCode {
         Ok(contract) => contract,
         Err(diagnostics) => return fail(file, &text, &diagnostics, EXIT_CONTRACT),
     };
+    let (_, workspace) = match load_model(&contract, &text) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    if json {
+        print!("{}", workspace.to_json());
+    } else {
+        print!("{}", summary(&workspace));
+    }
+    ExitCode::SUCCESS
+}
+
+/// Opens the git repository of the current directory and builds the model of what it tracks.
+/// The error is the exit code, after the problem has been reported.
+pub(crate) fn load_model(
+    contract: &codebase_contract::Contract,
+    text: &str,
+) -> Result<(GitSource, Workspace), ExitCode> {
+    let file = CONTRACT_FILE;
     let source = match GitSource::open(Path::new(".")) {
         Ok(source) => source,
         Err(error) => {
@@ -84,25 +103,18 @@ pub(crate) fn run(json: bool) -> ExitCode {
                 fix,
                 None,
             );
-            return fail(file, &text, &[diagnostic], EXIT_ENVIRONMENT);
+            return Err(fail(file, text, &[diagnostic], EXIT_ENVIRONMENT));
         }
     };
-    match build_workspace(&contract, Some(&text), &source) {
-        Ok(workspace) => {
-            if json {
-                print!("{}", workspace.to_json());
-            } else {
-                print!("{}", summary(&workspace));
-            }
-            ExitCode::SUCCESS
-        }
+    match build_workspace(contract, Some(text), &source) {
+        Ok(workspace) => Ok((source, workspace)),
         Err(diagnostics) => {
             let exit = if diagnostics.iter().any(|d| d.code == codes::SOURCE) {
                 EXIT_ENVIRONMENT
             } else {
                 exit_of(&diagnostics)
             };
-            fail(file, &text, &diagnostics, exit)
+            Err(fail(file, text, &diagnostics, exit))
         }
     }
 }

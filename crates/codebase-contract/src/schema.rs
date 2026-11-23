@@ -138,6 +138,14 @@ pub struct DepsRule {
     pub deny: Option<Edge>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allow_only: Option<Edge>,
+    /// Edges that `deny` does not report: exceptions to the rule. Only with `deny`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow: Option<Edge>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub severity: Option<Severity>,
+    /// A warning before this date (`YYYY-MM-DD`), an error from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub becomes_error: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
     /// A locked rule cannot be overridden or waived by a later layer.
@@ -452,7 +460,9 @@ pub struct Policy {
     pub waiver_max_days: Option<u32>,
 }
 
-/// A rule: exactly one of `require_mention`, `expr` and `delegate`.
+/// A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,
+/// `file_contains`, `file_matches`, `json_path`, `toml_path`, `codeowners`, `commit_msg`),
+/// `expr` and `delegate`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
@@ -473,9 +483,38 @@ pub struct Rule {
     /// Overrides the longest waiver, in days, for this rule.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiver_max_days: Option<u32>,
-    /// Level 1, declarative.
+    /// A warning before this date (`YYYY-MM-DD`), an error from it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub becomes_error: Option<String>,
+    /// Level 1, declarative. File globs each selected project must have, relative to the
+    /// project (`/x` is relative to the root of the repository); a trailing `?` is optional.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires: Vec<String>,
+    /// Level 1. File globs no selected project may have.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub forbids: Vec<String>,
+    /// Level 1. A file of the repository mentions each selected project.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub require_mention: Option<RequireMention>,
+    /// Level 1. A file of the project contains a text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_contains: Option<FileContains>,
+    /// Level 1. A file of the project matches a regular expression, from its first to its
+    /// last character.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_matches: Option<FileMatches>,
+    /// Level 1. A value of a JSON file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub json_path: Option<PathCheck>,
+    /// Level 1. A value of a TOML file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toml_path: Option<PathCheck>,
+    /// Level 1. A CODEOWNERS entry covers each selected project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub codeowners: Option<Codeowners>,
+    /// Level 1. The commit message is a Conventional Commit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit_msg: Option<CommitMsg>,
     /// Level 2, a CEL expression.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub expr: Option<String>,
@@ -490,6 +529,105 @@ pub struct Rule {
 pub struct RequireMention {
     pub file: String,
     pub of: String,
+}
+
+/// A file of the project must contain a text.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FileContains {
+    /// Relative to the project; `/x` is relative to the root of the repository.
+    pub file: String,
+    pub text: String,
+}
+
+/// A file of the project must match a regular expression entirely.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FileMatches {
+    /// Relative to the project; `/x` is relative to the root of the repository.
+    pub file: String,
+    /// A regular expression (Rust `regex` syntax).
+    pub pattern: String,
+}
+
+/// A value an expected JSON or TOML value is compared with.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum Scalar {
+    Bool(bool),
+    Integer(i64),
+    String(String),
+}
+
+impl<'de> Deserialize<'de> for Scalar {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct ScalarVisitor;
+        impl Visitor<'_> for ScalarVisitor {
+            type Value = Scalar;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a string, an integer or a boolean")
+            }
+            fn visit_bool<E: de::Error>(self, value: bool) -> Result<Self::Value, E> {
+                Ok(Scalar::Bool(value))
+            }
+            fn visit_i64<E: de::Error>(self, value: i64) -> Result<Self::Value, E> {
+                Ok(Scalar::Integer(value))
+            }
+            fn visit_u64<E: de::Error>(self, value: u64) -> Result<Self::Value, E> {
+                i64::try_from(value)
+                    .map(Scalar::Integer)
+                    .map_err(|_| E::custom("the integer is too large"))
+            }
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<Self::Value, E> {
+                Ok(Scalar::String(value.to_owned()))
+            }
+        }
+        deserializer.deserialize_any(ScalarVisitor)
+    }
+}
+
+/// A value at a path of a JSON or TOML file: exactly one of `equals`, `matches`, `exists`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PathCheck {
+    /// Relative to the project; `/x` is relative to the root of the repository.
+    pub file: String,
+    /// Keys separated by dots; a number picks an item of an array (`workspaces.0`).
+    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equals: Option<Scalar>,
+    /// A regular expression the whole value must match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub matches: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exists: Option<bool>,
+}
+
+/// Every selected project has an owner in CODEOWNERS.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Codeowners {
+    /// Must be `true`.
+    pub covers: bool,
+    /// Where the file is; default `.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file: Option<String>,
+}
+
+/// Conventional Commits (conventionalcommits.org), with a few settings.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CommitMsg {
+    /// The allowed types; default `feat fix docs style refactor perf test build ci chore revert`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<String>,
+    /// `"projects"` (a project path or its last segment) or a list of scopes; any scope
+    /// when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scopes: Option<OneOrMany>,
+    /// The longest first line; default 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject_max: Option<u32>,
 }
 
 /// A rule owned by a task.

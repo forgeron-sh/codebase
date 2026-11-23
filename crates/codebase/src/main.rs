@@ -1,10 +1,11 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
+mod check;
+mod rules_test;
 mod workspace;
 
 use std::fs;
 use std::process::ExitCode;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use codebase_contract::{Date, Diagnostic, check, codes, parse};
@@ -23,14 +24,65 @@ fn command() -> Command {
                     Arg::new("contract")
                         .long("contract")
                         .action(ArgAction::SetTrue)
-                        .required(true)
                         .help("Validate codebase.toml only; reads no other file"),
                 )
                 .arg(
                     Arg::new("file")
                         .value_name("FILE")
-                        .help("The contract to check (default: codebase.toml)"),
+                        .help("With --contract: the contract to check (default: codebase.toml)"),
+                )
+                .arg(
+                    Arg::new("staged")
+                        .long("staged")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("contract")
+                        .help("Evaluate only the projects the staged files belong to"),
+                )
+                .arg(
+                    Arg::new("strict")
+                        .long("strict")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("contract")
+                        .help("Exit 1 on warnings too"),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .value_name("FORMAT")
+                        .value_parser(["text", "json"])
+                        .default_value("text")
+                        .conflicts_with("contract")
+                        .help("How findings are printed: text or json"),
+                )
+                .arg(today_arg()),
+        )
+        .subcommand(
+            Command::new("rules")
+                .about("Rules: self-tests")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("test")
+                        .about("Run each rule against its pass and fail fixtures")
+                        .arg(
+                            Arg::new("dir")
+                                .value_name("DIR")
+                                .default_value(".")
+                                .help("A directory of rule directories, or one rule directory"),
+                        ),
                 ),
+        )
+        .subcommand(
+            Command::new("commit-msg")
+                .about("Check a commit message (Conventional Commits), for the commit-msg hook")
+                .arg(Arg::new("file").value_name("FILE").required(true))
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .value_name("FORMAT")
+                        .value_parser(["text", "json"])
+                        .default_value("text"),
+                )
+                .arg(today_arg()),
         )
         .subcommand(
             Command::new("workspace")
@@ -44,10 +96,25 @@ fn command() -> Command {
         )
 }
 
-/// Today's date from the system clock, or `None` when the clock is unusable.
-fn today() -> Option<Date> {
-    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
-    Date::from_unix_days(i64::try_from(seconds / 86_400).ok()?)
+/// `--today YYYY-MM-DD`: the date the run uses for waivers and `becomes_error`, for tests and
+/// for reproducing a result; the system clock when absent.
+fn today_arg() -> Arg {
+    Arg::new("today")
+        .long("today")
+        .value_name("DATE")
+        .value_parser(parse_date)
+        .hide(true)
+}
+
+fn parse_date(text: &str) -> Result<Date, String> {
+    Date::parse(text).ok_or_else(|| format!("`{text}` is not a date, write it YYYY-MM-DD"))
+}
+
+fn format_of(matches: &ArgMatches) -> check::Format {
+    match matches.get_one::<String>("format").map(String::as_str) {
+        Some("json") => check::Format::Json,
+        Some(_) | None => check::Format::Text,
+    }
 }
 
 fn report(file: &str, source: &str, diagnostics: &[Diagnostic]) {
@@ -78,7 +145,11 @@ fn check_contract(matches: &ArgMatches) -> ExitCode {
             return ExitCode::from(EXIT_INVALID);
         }
     };
-    let result = match today() {
+    let result = match matches
+        .get_one::<Date>("today")
+        .copied()
+        .or_else(check::system_today)
+    {
         Some(today) => check(&source, today),
         None => parse(&source),
     };
@@ -97,7 +168,30 @@ fn check_contract(matches: &ArgMatches) -> ExitCode {
 fn main() -> ExitCode {
     let matches = command().get_matches();
     match matches.subcommand() {
-        Some(("check", check_matches)) => check_contract(check_matches),
+        Some(("check", check_matches)) if check_matches.get_flag("contract") => {
+            check_contract(check_matches)
+        }
+        Some(("check", check_matches)) => check::run(&check::Options {
+            strict: check_matches.get_flag("strict"),
+            staged: check_matches.get_flag("staged"),
+            format: format_of(check_matches),
+            today: check_matches.get_one::<Date>("today").copied(),
+        }),
+        Some(("rules", rules_matches)) => match rules_matches.subcommand() {
+            Some(("test", test_matches)) => rules_test::run(
+                test_matches
+                    .get_one::<String>("dir")
+                    .map_or(".", String::as_str),
+            ),
+            Some(_) | None => ExitCode::from(2),
+        },
+        Some(("commit-msg", commit_matches)) => check::commit_message(
+            commit_matches
+                .get_one::<String>("file")
+                .map_or("", String::as_str),
+            format_of(commit_matches),
+            commit_matches.get_one::<Date>("today").copied(),
+        ),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }
