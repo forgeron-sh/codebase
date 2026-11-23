@@ -1,0 +1,11 @@
+name = "kit"
+version = "1.1.0"
+schema = 1
+language = "kit"
+
+[files."tools.toml"]
+ownership = "patch"
+patch = { toml_path = "tools.fmt", merge = "deep" }
+
+[kind.tool]
+dir = "tools/{{ name }}"
