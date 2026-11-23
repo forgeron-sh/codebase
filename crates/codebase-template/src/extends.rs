@@ -58,9 +58,13 @@ pub fn rewrite_extends(text: &str, changes: &[ReferenceChange]) -> Result<Rewrit
     let mut missing = Vec::new();
     for change in changes {
         let found = array.iter().find_map(|value| match value {
-            Value::String(formatted) if formatted.value() == &change.source => formatted
-                .span()
-                .map(|span| (span, formatted.display_repr())),
+            Value::String(formatted) if formatted.value() == &change.source => {
+                formatted.span().and_then(|span| {
+                    // The text as written, not as toml_edit would write it again.
+                    let raw = text.get(span.clone())?.to_owned();
+                    Some((span, raw))
+                })
+            }
             Value::String(_)
             | Value::Integer(_)
             | Value::Float(_)
@@ -147,6 +151,13 @@ mod tests {
                 vec!["git:/y@v1".to_owned()]
             ))
         );
+    }
+
+    #[test]
+    fn a_basic_string_with_escapes_keeps_them() {
+        let text = "extends = [\"git:C:\\\\p//layers/base@v1\"]\n";
+        let done = rewrite_extends(text, &[change("git:C:\\p//layers/base@v1", "v1", "v2")]);
+        assert_eq!(done.ok().map(|d| d.text), Some(text.replace("@v1", "@v2")));
     }
 
     #[test]
