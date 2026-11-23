@@ -1,0 +1,70 @@
+---
+source: crates/codebase-report/tests/formats.rs
+expression: to_json(&sample(), 1, 5)
+---
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 2,
+    "warnings": 2,
+    "infos": 1,
+    "waived": 1,
+    "rules": 5
+  },
+  "findings": [
+    {
+      "rule": "extends",
+      "code": "CBK-0341",
+      "severity": "info",
+      "message": "`extends` is not resolved by this version",
+      "why": "the layers named by `extends` carry rules",
+      "fix": "none yet",
+      "docs": "https://docs.codebase.invalid/r/extends"
+    },
+    {
+      "rule": "forbids-env-files",
+      "code": "CBK-0311",
+      "severity": "warning",
+      "path": "docs/a b,c:d é.md",
+      "message": "`docs/a b,c:d é.md` is a file this project must not have",
+      "why": "an env file is a secret waiting to be committed",
+      "fix": "delete `docs/a b,c:d é.md`",
+      "docs": "https://docs.codebase.invalid/r/forbids-env-files"
+    },
+    {
+      "rule": "import-rules",
+      "code": "CBK-0350",
+      "severity": "error",
+      "path": "src/a.js",
+      "line": 7,
+      "message": "`src/a.js` must not import `src/b.js` (no-cross)",
+      "why": "the rule `no-cross` of dependency-cruiser forbids it",
+      "fix": "remove the import, or change `.dependency-cruiser.cjs` with the owner of the rule",
+      "docs": "https://docs.codebase.invalid/r/import-rules",
+      "detail": "tool: dependency-cruiser\nrule: no-cross"
+    },
+    {
+      "rule": "required-files",
+      "code": "CBK-0310",
+      "severity": "error",
+      "project": "apps/web",
+      "path": "apps/web/README.md",
+      "message": "`apps/web` is missing `README.md`",
+      "why": "every project of this kind has this file",
+      "fix": "create the file `apps/web/README.md`",
+      "docs": "https://docs.codebase.invalid/r/required-files"
+    },
+    {
+      "rule": "versions-exact",
+      "code": "CBK-0319",
+      "severity": "warning",
+      "project": "packages/a",
+      "path": "packages/a/package.json",
+      "line": 12,
+      "message": "`typescript` is `^5.4` in `packages/a` (100% of versions must be exact)",
+      "why": "a range lets two installs differ",
+      "fix": "write `5.4.5`",
+      "docs": "https://docs.codebase.invalid/r/versions-exact"
+    }
+  ]
+}

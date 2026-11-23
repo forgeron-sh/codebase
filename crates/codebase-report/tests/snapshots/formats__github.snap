@@ -1,0 +1,9 @@
+---
+source: crates/codebase-report/tests/formats.rs
+expression: to_github(&sample())
+---
+::notice title=CBK-0341 extends::`extends` is not resolved by this version%0Afix: none yet
+::warning file=docs/a b%2Cc%3Ad é.md,title=CBK-0311 forbids-env-files::`docs/a b,c:d é.md` is a file this project must not have%0Afix: delete `docs/a b,c:d é.md`
+::error file=src/a.js,line=7,title=CBK-0350 import-rules::`src/a.js` must not import `src/b.js` (no-cross)%0Afix: remove the import, or change `.dependency-cruiser.cjs` with the owner of the rule
+::error file=apps/web/README.md,title=CBK-0310 required-files::`apps/web` is missing `README.md`%0Afix: create the file `apps/web/README.md`
+::warning file=packages/a/package.json,line=12,title=CBK-0319 versions-exact::`typescript` is `^5.4` in `packages/a` (100%25 of versions must be exact)%0Afix: write `5.4.5`

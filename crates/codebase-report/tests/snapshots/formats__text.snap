@@ -1,0 +1,41 @@
+---
+source: crates/codebase-report/tests/formats.rs
+expression: to_text(&sample(), 1, 5)
+---
+info[CBK-0341]: `extends` is not resolved by this version
+   = rule: extends
+   = why: the layers named by `extends` carry rules
+   = fix: none yet
+   = docs: https://docs.codebase.invalid/r/extends
+
+warning[CBK-0311]: `docs/a b,c:d é.md` is a file this project must not have
+  --> docs/a b,c:d é.md
+   = rule: forbids-env-files
+   = why: an env file is a secret waiting to be committed
+   = fix: delete `docs/a b,c:d é.md`
+   = docs: https://docs.codebase.invalid/r/forbids-env-files
+
+error[CBK-0350]: `src/a.js` must not import `src/b.js` (no-cross)
+  --> src/a.js:7
+   = rule: import-rules
+   = why: the rule `no-cross` of dependency-cruiser forbids it
+   = fix: remove the import, or change `.dependency-cruiser.cjs` with the owner of the rule
+   = docs: https://docs.codebase.invalid/r/import-rules
+   = detail: tool: dependency-cruiser
+             rule: no-cross
+
+error[CBK-0310]: `apps/web` is missing `README.md`
+  --> apps/web/README.md
+   = rule: required-files (project apps/web)
+   = why: every project of this kind has this file
+   = fix: create the file `apps/web/README.md`
+   = docs: https://docs.codebase.invalid/r/required-files
+
+warning[CBK-0319]: `typescript` is `^5.4` in `packages/a` (100% of versions must be exact)
+  --> packages/a/package.json:12
+   = rule: versions-exact (project packages/a)
+   = why: a range lets two installs differ
+   = fix: write `5.4.5`
+   = docs: https://docs.codebase.invalid/r/versions-exact
+
+not conform: 2 errors, 2 warnings, 1 info · 5 rules · 1 waived
