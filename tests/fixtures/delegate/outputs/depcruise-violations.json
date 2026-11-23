@@ -1,0 +1,94 @@
+{
+  "modules": [],
+  "summary": {
+    "violations": [
+      {
+        "type": "dependency",
+        "from": "src/a/x.js",
+        "to": "src/b/y.js",
+        "unresolvedTo": "../b/y.js",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ],
+        "rule": {
+          "severity": "error",
+          "name": "a-not-b"
+        }
+      },
+      {
+        "type": "cycle",
+        "from": "src/a/x.js",
+        "to": "src/a/z.js",
+        "unresolvedTo": "./z.js",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ],
+        "rule": {
+          "severity": "error",
+          "name": "no-circular"
+        },
+        "cycle": [
+          {
+            "name": "src/a/z.js",
+            "dependencyTypes": [
+              "local",
+              "import"
+            ]
+          },
+          {
+            "name": "src/a/x.js",
+            "dependencyTypes": [
+              "local",
+              "import"
+            ]
+          }
+        ]
+      },
+      {
+        "type": "module",
+        "from": "src/orphan.js",
+        "to": "src/orphan.js",
+        "rule": {
+          "severity": "warn",
+          "name": "no-orphans"
+        }
+      },
+      {
+        "type": "dependency",
+        "from": "src/a/z.js",
+        "to": "src/b/y.js",
+        "unresolvedTo": "../b/y.js",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ],
+        "rule": {
+          "severity": "info",
+          "name": "a-not-b-advice"
+        }
+      },
+      {
+        "type": "dependency",
+        "from": "src/a/x2.js",
+        "to": "src/b/y.js",
+        "unresolvedTo": "../b/y.js",
+        "dependencyTypes": [
+          "local",
+          "import"
+        ],
+        "rule": {
+          "severity": "ignore",
+          "name": "muted"
+        }
+      }
+    ],
+    "error": 2,
+    "warn": 1,
+    "info": 1,
+    "ignore": 1,
+    "totalCruised": 6,
+    "totalDependenciesCruised": 5
+  }
+}

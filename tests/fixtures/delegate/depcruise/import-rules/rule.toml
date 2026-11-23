@@ -1,0 +1,10 @@
+schema = 1
+
+[tasks.deps]
+run = "depcruise src --config .dependency-cruiser.cjs --output-type json"
+inputs = ["src/**", ".dependency-cruiser.cjs"]
+
+[[rule]]
+id = "import-rules"
+message = "the domain is pure: it never imports the infrastructure"
+delegate = { task = "deps", parse = "json:depcruise" }

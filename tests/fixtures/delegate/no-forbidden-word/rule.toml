@@ -1,0 +1,8 @@
+schema = 1
+
+[tasks.words]
+run = "fake-delegate sarif src"
+
+[[rule]]
+id = "no-forbidden-word"
+delegate = { task = "words", parse = "sarif" }

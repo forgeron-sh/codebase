@@ -46,13 +46,20 @@ fn command() -> Command {
                         .help("Exit 1 on warnings too"),
                 )
                 .arg(
+                    Arg::new("delegates")
+                        .long("delegates")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("contract")
+                        .help("Run the delegate rules: start their tools (dependency-cruiser, cargo-deny...)"),
+                )
+                .arg(
                     Arg::new("format")
                         .long("format")
                         .value_name("FORMAT")
-                        .value_parser(["text", "json"])
+                        .value_parser(["text", "json", "sarif", "github"])
                         .default_value("text")
                         .conflicts_with("contract")
-                        .help("How findings are printed: text or json"),
+                        .help("How findings are printed: text, json, sarif (2.1.0) or github (workflow commands)"),
                 )
                 .arg(today_arg()),
         )
@@ -113,6 +120,8 @@ fn parse_date(text: &str) -> Result<Date, String> {
 fn format_of(matches: &ArgMatches) -> check::Format {
     match matches.get_one::<String>("format").map(String::as_str) {
         Some("json") => check::Format::Json,
+        Some("sarif") => check::Format::Sarif,
+        Some("github") => check::Format::Github,
         Some(_) | None => check::Format::Text,
     }
 }
@@ -174,6 +183,7 @@ fn main() -> ExitCode {
         Some(("check", check_matches)) => check::run(&check::Options {
             strict: check_matches.get_flag("strict"),
             staged: check_matches.get_flag("staged"),
+            delegates: check_matches.get_flag("delegates"),
             format: format_of(check_matches),
             today: check_matches.get_one::<Date>("today").copied(),
         }),

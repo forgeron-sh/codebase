@@ -10,6 +10,7 @@ use regex::Regex;
 
 use crate::codes;
 use crate::commit::CommitConfig;
+use crate::delegate::Spec;
 use crate::meta::Meta;
 use crate::{Input, Selector};
 
@@ -35,6 +36,8 @@ pub(crate) enum Check {
         file: Option<String>,
     },
     CommitMsg(CommitConfig),
+    /// A rule an external tool owns.
+    Delegate(Spec),
     /// A level this version does not evaluate: the word for the report.
     NotEvaluated(&'static str),
 }
@@ -284,8 +287,19 @@ fn check_of(builder: &mut Builder<'_>, rule: &Rule, at: &[Step<'_>]) -> Option<C
     if rule.expr.is_some() {
         return Some(Check::NotEvaluated("a level-2 expression"));
     }
-    if rule.delegate.is_some() {
-        return Some(Check::NotEvaluated("a delegate rule"));
+    match Spec::of(rule) {
+        Some(Ok(spec)) => return Some(Check::Delegate(spec)),
+        Some(Err(problem)) => {
+            builder.errors.push(Diagnostic::new(
+                codes::ARGUMENT,
+                problem,
+                "`parse` says how the output of the tool becomes findings",
+                "use `exit-code`, `sarif` or `json:depcruise`",
+                builder.locator.location(&key("delegate")),
+            ));
+            return None;
+        }
+        None => {}
     }
     None
 }

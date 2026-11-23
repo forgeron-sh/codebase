@@ -1,0 +1,7 @@
+[[finding]]
+path = "src/bad.txt"
+line = 2
+
+[[finding]]
+path = "src/deep/worse.txt"
+line = 1

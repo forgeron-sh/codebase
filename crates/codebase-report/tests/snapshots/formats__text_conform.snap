@@ -1,0 +1,5 @@
+---
+source: crates/codebase-report/tests/formats.rs
+expression: to_text(&[], 0, 3)
+---
+conform: 0 errors, 0 warnings, 0 infos · 3 rules

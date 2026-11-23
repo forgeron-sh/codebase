@@ -638,6 +638,10 @@ pub struct Delegate {
     /// The task that proves the delegated rule fires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selftest: Option<String>,
+    /// How the output of the task becomes findings: `exit-code` (the default), `sarif` or
+    /// `json:<tool>` (`json:depcruise`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parse: Option<String>,
 }
 
 /// `rule`, `expires` and `owner` are optional for serde, so that a waiver without them is

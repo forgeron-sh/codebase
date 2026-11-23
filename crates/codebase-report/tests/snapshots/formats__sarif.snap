@@ -1,0 +1,171 @@
+---
+source: crates/codebase-report/tests/formats.rs
+expression: to_sarif(&sample())
+---
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "results": [
+        {
+          "level": "note",
+          "message": {
+            "text": "`extends` is not resolved by this version"
+          },
+          "properties": {
+            "code": "CBK-0341",
+            "fix": "none yet",
+            "why": "the layers named by `extends` carry rules"
+          },
+          "ruleId": "extends",
+          "ruleIndex": 0
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "docs/a%20b%2Cc%3Ad%20%C3%A9.md",
+                  "uriBaseId": "%SRCROOT%"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "`docs/a b,c:d é.md` is a file this project must not have"
+          },
+          "properties": {
+            "code": "CBK-0311",
+            "fix": "delete `docs/a b,c:d é.md`",
+            "why": "an env file is a secret waiting to be committed"
+          },
+          "ruleId": "forbids-env-files",
+          "ruleIndex": 1
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "src/a.js",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 7
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "`src/a.js` must not import `src/b.js` (no-cross)"
+          },
+          "properties": {
+            "code": "CBK-0350",
+            "detail": "tool: dependency-cruiser\nrule: no-cross",
+            "fix": "remove the import, or change `.dependency-cruiser.cjs` with the owner of the rule",
+            "why": "the rule `no-cross` of dependency-cruiser forbids it"
+          },
+          "ruleId": "import-rules",
+          "ruleIndex": 2
+        },
+        {
+          "level": "error",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "apps/web/README.md",
+                  "uriBaseId": "%SRCROOT%"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "`apps/web` is missing `README.md`"
+          },
+          "properties": {
+            "code": "CBK-0310",
+            "fix": "create the file `apps/web/README.md`",
+            "project": "apps/web",
+            "why": "every project of this kind has this file"
+          },
+          "ruleId": "required-files",
+          "ruleIndex": 3
+        },
+        {
+          "level": "warning",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "packages/a/package.json",
+                  "uriBaseId": "%SRCROOT%"
+                },
+                "region": {
+                  "startLine": 12
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "`typescript` is `^5.4` in `packages/a` (100% of versions must be exact)"
+          },
+          "properties": {
+            "code": "CBK-0319",
+            "fix": "write `5.4.5`",
+            "project": "packages/a",
+            "why": "a range lets two installs differ"
+          },
+          "ruleId": "versions-exact",
+          "ruleIndex": 4
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://docs.codebase.invalid/",
+          "name": "codebase",
+          "rules": [
+            {
+              "helpUri": "https://docs.codebase.invalid/r/extends",
+              "id": "extends",
+              "shortDescription": {
+                "text": "the layers named by `extends` carry rules"
+              }
+            },
+            {
+              "helpUri": "https://docs.codebase.invalid/r/forbids-env-files",
+              "id": "forbids-env-files",
+              "shortDescription": {
+                "text": "an env file is a secret waiting to be committed"
+              }
+            },
+            {
+              "helpUri": "https://docs.codebase.invalid/r/import-rules",
+              "id": "import-rules",
+              "shortDescription": {
+                "text": "the rule `no-cross` of dependency-cruiser forbids it"
+              }
+            },
+            {
+              "helpUri": "https://docs.codebase.invalid/r/required-files",
+              "id": "required-files",
+              "shortDescription": {
+                "text": "every project of this kind has this file"
+              }
+            },
+            {
+              "helpUri": "https://docs.codebase.invalid/r/versions-exact",
+              "id": "versions-exact",
+              "shortDescription": {
+                "text": "a range lets two installs differ"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

@@ -12,8 +12,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codebase_contract::{Contract, Date, Diagnostic, check, codes as contract_codes, parse};
 use codebase_model::CONTRACT_FILE;
-use codebase_report::{to_json, to_text};
-use codebase_rules::{Evaluation, Failure, Input, evaluate, exit_code};
+use codebase_report::{to_github, to_json, to_sarif, to_text};
+use codebase_rules::{Evaluation, Failure, Host, Input, evaluate_with, exit_code};
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model};
 
@@ -24,6 +24,8 @@ const EXIT_INTERNAL: u8 = 3;
 pub(crate) enum Format {
     Text,
     Json,
+    Sarif,
+    Github,
 }
 
 /// What the command line asked for.
@@ -31,6 +33,8 @@ pub(crate) struct Options {
     pub(crate) strict: bool,
     pub(crate) staged: bool,
     pub(crate) format: Format,
+    /// Run the delegate rules: their tools are started (`--delegates`).
+    pub(crate) delegates: bool,
     /// Today's date; the system clock when absent. Tests inject a fixed one.
     pub(crate) today: Option<Date>,
 }
@@ -86,6 +90,7 @@ fn run_rules(
     now: Date,
     staged: bool,
     commit_message: Option<&str>,
+    delegates: bool,
 ) -> Result<Evaluation, ExitCode> {
     let (source, workspace) = load_model(contract, text)?;
     let staged_files = if staged {
@@ -114,10 +119,32 @@ fn run_rules(
         staged: staged_files.as_deref(),
         commit_message,
     };
-    match evaluate(&input) {
+    let host = if delegates {
+        match std::env::current_dir() {
+            Ok(root) => Some(Host::from_process(&root)),
+            Err(error) => {
+                eprintln!(
+                    "error: cannot find the current directory to run the delegate rules in: {error}"
+                );
+                return Err(ExitCode::from(EXIT_ENVIRONMENT));
+            }
+        }
+    } else {
+        None
+    };
+    match evaluate_with(&input, host.as_ref()) {
         Ok(evaluation) => Ok(evaluation),
         Err(Failure::Contract(diagnostics)) => {
             Err(fail(CONTRACT_FILE, text, &diagnostics, EXIT_CONTRACT))
+        }
+        Err(Failure::Environment {
+            rule,
+            program,
+            install,
+        }) => {
+            eprintln!("error: rule `{rule}` needs `{program}`, which is not on the PATH");
+            eprintln!("   = fix: {install}");
+            Err(ExitCode::from(EXIT_ENVIRONMENT))
         }
         Err(failure @ Failure::Source { .. }) => {
             eprintln!("internal error: {failure}");
@@ -137,7 +164,14 @@ pub(crate) fn run(options: &Options) -> ExitCode {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let evaluation = match run_rules(&contract, &text, now, options.staged, None) {
+    let evaluation = match run_rules(
+        &contract,
+        &text,
+        now,
+        options.staged,
+        None,
+        options.delegates,
+    ) {
         Ok(evaluation) => evaluation,
         Err(code) => return code,
     };
@@ -162,7 +196,7 @@ pub(crate) fn commit_message(file: &str, format: Format, today: Option<Date>) ->
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
-    let evaluation = match run_rules(&contract, &text, now, false, Some(&message)) {
+    let evaluation = match run_rules(&contract, &text, now, false, Some(&message), false) {
         Ok(evaluation) => evaluation,
         Err(code) => return code,
     };
@@ -182,6 +216,8 @@ fn print_findings(evaluation: &Evaluation, format: Format) {
             evaluation.waived.len(),
             evaluation.rules,
         ),
+        Format::Sarif => to_sarif(&evaluation.findings),
+        Format::Github => to_github(&evaluation.findings),
     };
     print!("{rendered}");
 }

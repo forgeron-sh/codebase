@@ -36,6 +36,10 @@ pub struct Finding {
     pub fix: String,
     /// The documentation of the rule.
     pub docs: String,
+    /// What a delegated tool said that has no field of its own, kept as the tool printed it
+    /// (lines separated by `\n`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
 }
 
 impl Finding {
@@ -60,6 +64,7 @@ impl Finding {
             why: why.into(),
             fix: fix.into(),
             docs: format!("{DOCS_RULES}{rule}"),
+            detail: None,
         }
     }
 
@@ -75,6 +80,13 @@ impl Finding {
     pub fn at(mut self, path: &str, line: Option<u32>) -> Self {
         self.path = Some(path.to_owned());
         self.line = line;
+        self
+    }
+
+    /// What the tool said that does not fit the other fields.
+    #[must_use]
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = Some(detail.into());
         self
     }
 
