@@ -158,6 +158,30 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "update-outside-binary",
+        root: k("codebase-rules", &["codebase-update"], "MIT"),
+        others: &[k("codebase-update", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "update-in-binary",
+        root: k("codebase", &["codebase-update"], "MIT"),
+        others: &[k("codebase-update", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "template-in-update",
+        root: k("codebase-update", &["codebase-template"], "MIT"),
+        others: &[k("codebase-template", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "vcs-in-update",
+        root: k("codebase-update", &["codebase-vcs"], "MIT"),
+        others: &[k("codebase-vcs", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
         name: "licence-gpl",
         root: k("uses-gpl", &["gpl-dep"], "MIT"),
         others: &[k("gpl-dep", &[], "GPL-3.0-only")],

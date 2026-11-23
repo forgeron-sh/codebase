@@ -1,0 +1,15 @@
+---
+source: crates/codebase-update/tests/plan.rs
+expression: plan_text()?
+---
+AGENTS.md  regions  own  update
+NOTES.md  seeded  own  keep
+OLD.md  managed  ow-  delete
+POLICY.md  managed  own  merge
+SUPPORT.md  managed  --n  create
+kit.txt  managed  own  unchanged
+tools.toml  patch  own  update
+tools/lint/CHANGELOG.md  seeded  --n  create
+tools/lint/README.md  seeded  own  keep
+dropped answers: strict
+diagnostics: 0
