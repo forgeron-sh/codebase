@@ -1,6 +1,6 @@
 +++
 id = "DEC-0004"
-title = "Hallmark is one static Rust binary with strict lints"
+title = "Codebase is one static Rust binary with strict lints"
 kind = "architecture"
 supersedes = []
 enforced_by = []
@@ -14,4 +14,4 @@ One static binary installs without a runtime, in every repository, whatever its 
 
 ## Consequences
 
-No GPL, AGPL or LGPL dependency (see `[licences]` in `.jig/config.toml`). The licence of Hallmark itself is not decided: it is a question for the owners, with the open-core boundary.
+No GPL, AGPL or LGPL dependency (see `[licences]` in `.jig/config.toml`). The licence of Codebase itself is not decided: it is a question for the owners, with the open-core boundary.

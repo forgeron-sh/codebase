@@ -6,7 +6,7 @@ justified_by = ["DEC-0006", "DEC-0018", "DEC-0019", "DEC-0021"]
 
 ## Outcome
 
-`hallmark setup`, `exec` and `run` with own Node, Bun and tools, rustup, uv and GOTOOLCHAIN delegated, a lock per platform; task graph, strict env, resource broker, workflows. Forgeron's `bun run check` and pre-push run through `hallmark run check`.
+`codebase setup`, `exec` and `run` with own Node, Bun and tools, rustup, uv and GOTOOLCHAIN delegated, a lock per platform; task graph, strict env, resource broker, workflows. Forgeron's `bun run check` and pre-push run through `codebase run check`.
 
 ## Entry criteria
 

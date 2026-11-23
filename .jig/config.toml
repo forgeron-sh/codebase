@@ -1,5 +1,5 @@
 [project]
-name = "hallmark"
+name = "codebase"
 language = "en"
 
 [roots]
@@ -20,7 +20,7 @@ frontier = { capacity = 5, family = "anthropic", examples = ["claude-fable-5-2"]
 allowed_signers = []
 
 [risk]
-t2_paths = ["checks.toml", ".jig/decisions/**", "hallmark.toml"]
+t2_paths = ["checks.toml", ".jig/decisions/**", "codebase.toml"]
 
 [licences]
 deny = ["GPL-*", "AGPL-*", "LGPL-*"]

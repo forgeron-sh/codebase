@@ -6,19 +6,19 @@ The fleet view is the second half of the market gap: "how far is each repository
 
 | Fleet | Size | Owner of the standard | Notes |
 | --- | --- | --- | --- |
-| The owners' repos (Forgeron, Fonderie, Jig, Bench, Hallmark) | 5 | the group | too small to justify a service; a CI-published JSON and `status --org` are enough |
+| The owners' repos (Forgeron, Fonderie, Jig, Bench, Codebase) | 5 | the group | too small to justify a service; a CI-published JSON and `status --org` are enough |
 | **Forgeron customers' tool repositories** | one per customer, growing | Forgeron (the platform layer) | each repo extends a `forgeron-tools` layer; every platform release is a layer update; the platform already opens PRs into customer repos (reframing D7 [I1]) |
 | A platform team's org | 20–500 | the platform team | the generic product market |
 | Open-source orgs | 10–200 | maintainers | free tier; Scorecard users |
 
-The Forgeron row matters: the Forgeron platform already writes into customers' repositories by pull request [I1]. Hallmark's update bot is the same mechanism generalised. Building the bot once, used by Forgeron for its customers, gives the service its first real fleet without a sales motion ([15](15-open-questions.md) Q3).
+The Forgeron row matters: the Forgeron platform already writes into customers' repositories by pull request [I1]. Codebase's update bot is the same mechanism generalised. Building the bot once, used by Forgeron for its customers, gives the service its first real fleet without a sales motion ([15](15-open-questions.md) Q3).
 
 ## 2. The fleet data model
 
 ```text
-FleetReport (one per repo per commit on the default branch), schema "hallmark-status/1"
+FleetReport (one per repo per commit on the default branch), schema "codebase-status/1"
   repo: {forge, owner, name, id, default_branch, commit, at}
-  hallmark: {version, schema}
+  codebase: {version, schema}
   layers: [{source, version, commit, tree, behind: {minor, major}, latest}]
   conformance: {status: conform|nonconform|error, errors, warnings, rules_evaluated}
   findings: [{rule, severity, project?, count}]        # counts, not full messages
@@ -34,49 +34,49 @@ Deliberately excluded: file contents, full finding messages, paths beyond projec
 
 | Option | How | Pros | Cons | Tier |
 | --- | --- | --- | --- | --- |
-| **A. CI-published JSON** | each repo's CI on `main` uploads `hallmark-status.json` as an artifact; `hallmark status --org bloomery-sh` lists repos via the GitHub API and downloads the latest artifact of each | no server; uses existing permissions; works today | artifacts expire (default retention), N API calls, no history | **v1 (tier 2)** |
+| **A. CI-published JSON** | each repo's CI on `main` uploads `codebase-status.json` as an artifact; `codebase status --org bloomery-sh` lists repos via the GitHub API and downloads the latest artifact of each | no server; uses existing permissions; works today | artifacts expire (default retention), N API calls, no history | **v1 (tier 2)** |
 | B. JSON committed to a branch of the policy repo | a scheduled workflow in the policy repo collects reports into `fleet/<repo>.json` on a `fleet` branch | history via git; a static dashboard (GitHub Pages) can read it | one workflow with a token able to read all repos | **v1.5** |
 | C. GitHub App + hosted DB | App receives `check_suite`/`push` webhooks, stores reports, serves the dashboard | real-time, history, cross-org | a service to run, secure and pay for | **hosted tier** |
-| D. Forgeron as host | the fleet dashboard is a Forgeron internal tool (Forgeron is an internal-tools platform) | dogfoods Forgeron; data model is simple | couples Hallmark's product to Forgeron's maturity | **for the owners' own fleet, yes** |
+| D. Forgeron as host | the fleet dashboard is a Forgeron internal tool (Forgeron is an internal-tools platform) | dogfoods Forgeron; data model is simple | couples Codebase's product to Forgeron's maturity | **for the owners' own fleet, yes** |
 
 Decision (DEC-0029): **A then B in open source; C as the paid service; D for the owners' own dashboard** (a Forgeron tool reading the fleet branch, which is also a good Forgeron pilot). Counter: GitHub App first gives a better product sooner. Answer: an App is a hosted service with a security surface (§6) that one developer should not run before the CLI has users.
 
-## 4. `hallmark status`
+## 4. `codebase status`
 
 ```text
-$ hallmark status --org bloomery-sh
+$ codebase status --org bloomery-sh
 repo        layer base     check      waivers  toolchain   last report
 forgeron    3.2.0 (→3.3)   ✗ 3 err    4 (1 ≤7d) tofu: 0   2h ago  main@2ae12fa
 fonderie    3.3.0          ✓           0         tofu: 0   1d ago  main@91c0e1d
 jig         3.1.0 (→3.3)   ✓           0         tofu: 0   3d ago
 bench       —              not enrolled
-hallmark    3.3.0          ✓           0         tofu: 0   5h ago
+codebase    3.3.0          ✓           0         tofu: 0   5h ago
 
 2 behind the latest base, 1 non-conformant, 1 not enrolled.
-Open update PRs: hallmark fleet update --to base@3.3.0 --repos forgeron,jig --dry-run
+Open update PRs: codebase fleet update --to base@3.3.0 --repos forgeron,jig --dry-run
 ```
 
 `--json` for scripts; `--rule <id>` to see one rule across the fleet (rule adoption view); `--stale 7d` for repos without a recent report.
 
 ## 5. The update bot
 
-Mode 1 (open source): `hallmark fleet update` run from a workstation or a scheduled workflow in the policy repo, using a GitHub App installation token or a fine-grained PAT:
+Mode 1 (open source): `codebase fleet update` run from a workstation or a scheduled workflow in the policy repo, using a GitHub App installation token or a fine-grained PAT:
 
 ```text
 for repo in fleet (filtered):
-  clone (partial) → hallmark update --to <target> --conflict=markers --no-interactive
+  clone (partial) → codebase update --to <target> --conflict=markers --no-interactive
   if no change: continue
-  push branch hallmark/update-base-3.3.0
+  push branch codebase/update-base-3.3.0
   open or update PR (title: "chore: update base to 3.3.0" — Conventional Commits)
      body: changelog of the layer between versions, list of files, migrations run,
-           conflicts checklist (PR is draft if any conflict), `hallmark check` result
-  label: hallmark-update
+           conflicts checklist (PR is draft if any conflict), `codebase check` result
+  label: codebase-update
 ```
 
 - **Idempotent**: one PR per (repo, layer, major) at a time; a newer version updates the existing PR branch (force-push with lease) instead of opening a second.
 - **Batching**: minor and patch updates of all layers combined into one PR per repo per week (configurable), to limit update fatigue ([13](13-forgotten-and-wrong.md) §B5).
 - **Respect**: no auto-merge by default; `automerge = "patch"` opt-in; honours branch protection and merge queues (never pushes to the default branch).
-- **Renovate coexistence**: the bot's PRs touch managed files only; Renovate touches versions. A Renovate custom manager for `hallmark.toml`'s `[hallmark] version` and `[toolchain]` pins is a doc recipe.
+- **Renovate coexistence**: the bot's PRs touch managed files only; Renovate touches versions. A Renovate custom manager for `codebase.toml`'s `[codebase] version` and `[toolchain]` pins is a doc recipe.
 
 Mode 2 (hosted): the same logic as a service triggered by policy repo releases, with a dashboard of PR states.
 
@@ -93,13 +93,13 @@ Least privilege, per feature:
 | custom properties for targeting | Custom properties: read (org) |
 
 - Installation tokens are short-lived and scoped to repositories; rate limit 5,000/h plus 50/h per repo and per user beyond 20, capped at 12,500, flat 15,000 on Enterprise Cloud [X51]. A 500-repo org status sweep costs ~1–3 requests per repo: fine.
-- **Two Apps**, not one: "Hallmark" (checks, PRs) and "Hallmark Gates" (rulesets, administration). An org can install the first without granting admin. A single App that asks for Administration is refused by many security teams (background knowledge, **unverified** as a statistic, but consistent with least-privilege practice).
-- Private key storage: KMS or Cloudflare secret; the key never reaches a worker that runs customer code. The bot never executes repository code: `hallmark update` renders templates and runs data migrations only (04 §8). Layers declaring `trust = "exec"` are refused by the hosted bot.
+- **Two Apps**, not one: "Codebase" (checks, PRs) and "Codebase Gates" (rulesets, administration). An org can install the first without granting admin. A single App that asks for Administration is refused by many security teams (background knowledge, **unverified** as a statistic, but consistent with least-privilege practice).
+- Private key storage: KMS or Cloudflare secret; the key never reaches a worker that runs customer code. The bot never executes repository code: `codebase update` renders templates and runs data migrations only (04 §8). Layers declaring `trust = "exec"` are refused by the hosted bot.
 
 ## 7. Policy gates and org rulesets
 
 - GitHub rulesets can require status checks, deployments, code scanning results (blocking on severity, running analysis or missing configuration) and more; rulesets can target repositories by custom property (string, single/multi select, boolean; names and values ≤ 75 chars), and properties appear in OIDC tokens as `repo_property_*` claims [X52][X53]. I did not find a "require workflows" rule on the current rules page [X52] (**unverified** whether it still exists).
-- Hallmark's gate feature is therefore thin: **sync a ruleset that requires the `check` status** (and optionally code scanning results from Hallmark's SARIF) on every repo with custom property `hallmark = enrolled`. Hallmark does not enforce merges itself; GitHub does. This avoids "duplicating GitHub's own enforcement" (research tier 7 risk).
+- Codebase's gate feature is therefore thin: **sync a ruleset that requires the `check` status** (and optionally code scanning results from Codebase's SARIF) on every repo with custom property `codebase = enrolled`. Codebase does not enforce merges itself; GitHub does. This avoids "duplicating GitHub's own enforcement" (research tier 7 risk).
 - "Certifies but never blocks a repo that does not use it": consistent only if gates apply to enrolled repos. The ruleset targets the custom property, so unenrolled repos are untouched. Making a repo enrolled is the org admin's decision, visible in properties.
 
 ## 8. Pricing hypotheses and the open-core line

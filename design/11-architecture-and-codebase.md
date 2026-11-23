@@ -1,36 +1,36 @@
-# 11. Architecture and codebase of Hallmark itself
+# 11. Architecture and codebase of Codebase itself
 
-Hallmark is built the way Fonderie is built (strict lints, forbid unsafe, thiserror/anyhow split, one crate per concern [I2]), managed with Jig (missions, checks frozen before work [I3]), and its technology choices go through Bench (needs, spikes, verdicts [I4]). This file gives the workspace layout, boundaries, the policies, and the list of Bench needs that replace "we picked crate X".
+Codebase is built the way Fonderie is built (strict lints, forbid unsafe, thiserror/anyhow split, one crate per concern [I2]), managed with Jig (missions, checks frozen before work [I3]), and its technology choices go through Bench (needs, spikes, verdicts [I4]). This file gives the workspace layout, boundaries, the policies, and the list of Bench needs that replace "we picked crate X".
 
 ## 1. Workspace layout
 
 ```text
-hallmark/
+codebase/
   Cargo.toml                 workspace, lints, [workspace.dependencies]
   rust-toolchain.toml        1.93.0 (as Fonderie and Jig)
   clippy.toml  deny.toml  rustfmt.toml  .config/nextest.toml
-  hallmark.toml              Hallmark certifies itself (§11)
+  codebase.toml              Codebase certifies itself (§11)
   checks.toml                Jig/Assay checks of the missions (§13)
   .jig/                      decisions, initiatives, missions (already present)
   crates/
-    hallmark-contract/       schema types, parsing, validation, JSON Schema export, migrations of the schema. No I/O.
-    hallmark-model/          workspace model: projects, kinds, edges, selectors, provenance. No I/O (takes a FileSource trait).
-    hallmark-ecosystems/     manifest readers: npm, cargo, uv/pep621, go. Pure parsers over bytes.
-    hallmark-vcs/            git index, diff, history reads (gix); the FileSource implementation
-    hallmark-rules/          rule engine: L1 primitives, CEL host, delegate rules, waivers, fixes, self-test runner
-    hallmark-starlark/       L3 host (feature-gated, tier 3)
-    hallmark-template/       rendering (MiniJinja wrapper), layer resolution, composition, ownership
-    hallmark-update/         three-way update, migrations, answers, lock
-    hallmark-tools/          tool manifests, resolution, download, verification, store install, shims
-    hallmark-engine/         task graph, keys, scheduler, process supervision, local CAS/AC, resource broker
-    hallmark-sandbox/        Linux Landlock helper, observe tracer (Linux), write-diff (all)
-    hallmark-remote/         REAPI client (tonic), auth (OIDC, tokens)
-    hallmark-report/         findings → text, JSON, SARIF, GitHub annotations; status JSON
-    hallmark-mcp/            MCP server over the model and rules
-    hallmark-lsp/            language server (tier 2)
-    hallmark/                the binary: CLI (clap), config, composition root. Nothing depends on it.
-    hallmark-shim/           tiny launcher, std only
-    hallmark-cache-server/   `hallmark cache serve` (tier 6), separate binary
+    codebase-contract/       schema types, parsing, validation, JSON Schema export, migrations of the schema. No I/O.
+    codebase-model/          workspace model: projects, kinds, edges, selectors, provenance. No I/O (takes a FileSource trait).
+    codebase-ecosystems/     manifest readers: npm, cargo, uv/pep621, go. Pure parsers over bytes.
+    codebase-vcs/            git index, diff, history reads (gix); the FileSource implementation
+    codebase-rules/          rule engine: L1 primitives, CEL host, delegate rules, waivers, fixes, self-test runner
+    codebase-starlark/       L3 host (feature-gated, tier 3)
+    codebase-template/       rendering (MiniJinja wrapper), layer resolution, composition, ownership
+    codebase-update/         three-way update, migrations, answers, lock
+    codebase-tools/          tool manifests, resolution, download, verification, store install, shims
+    codebase-engine/         task graph, keys, scheduler, process supervision, local CAS/AC, resource broker
+    codebase-sandbox/        Linux Landlock helper, observe tracer (Linux), write-diff (all)
+    codebase-remote/         REAPI client (tonic), auth (OIDC, tokens)
+    codebase-report/         findings → text, JSON, SARIF, GitHub annotations; status JSON
+    codebase-mcp/            MCP server over the model and rules
+    codebase-lsp/            language server (tier 2)
+    codebase/                the binary: CLI (clap), config, composition root. Nothing depends on it.
+    codebase-shim/           tiny launcher, std only
+    codebase-cache-server/   `codebase cache serve` (tier 6), separate binary
   xtask/                     cargo xtask check | lint-selftest | corpus | release
   tests/
     corpus/                  differential repos (pinned commits, fetched by xtask, not vendored)
@@ -50,28 +50,28 @@ contract ◄── model ◄── ecosystems
    │          └── report
    └── tools ◄── engine
 mcp, lsp ── rules, model, report
-hallmark (bin) ── everything; nothing depends on it
+codebase (bin) ── everything; nothing depends on it
 ```
 
-Enforced the Fonderie way: `deny.toml` `[[bans.deny]]` with `wrappers` [I2] (for example `tonic` only wrapped by `hallmark-remote`, `gix` only by `hallmark-vcs`, `starlark` only by `hallmark-starlark`), plus clippy `disallowed-types` for `std::process::Command` outside `hallmark-engine`, `hallmark-tools` and `hallmark-sandbox`, and `disallowed-methods` for `std::env::var*` outside the binary's config module. Each ban has a failing fixture in `cargo xtask lint-selftest`, as Fonderie does [I2]. And `hallmark check` on Hallmark itself expresses the same rules at project level (§11).
+Enforced the Fonderie way: `deny.toml` `[[bans.deny]]` with `wrappers` [I2] (for example `tonic` only wrapped by `codebase-remote`, `gix` only by `codebase-vcs`, `starlark` only by `codebase-starlark`), plus clippy `disallowed-types` for `std::process::Command` outside `codebase-engine`, `codebase-tools` and `codebase-sandbox`, and `disallowed-methods` for `std::env::var*` outside the binary's config module. Each ban has a failing fixture in `cargo xtask lint-selftest`, as Fonderie does [I2]. And `codebase check` on Codebase itself expresses the same rules at project level (§11).
 
-`hallmark-contract` and `hallmark-model` do no I/O, like `jig-model` [I3]: they are the crates Jig and Bench may depend on ([16](16-jig-bench-integration.md) §4).
+`codebase-contract` and `codebase-model` do no I/O, like `jig-model` [I3]: they are the crates Jig and Bench may depend on ([16](16-jig-bench-integration.md) §4).
 
 ## 3. Public versus internal APIs
 
 | Surface | Stability |
 | --- | --- |
-| `hallmark.toml` schema, layer format, tool manifest format, lock format | versioned, documented, migrated (02 §7) |
-| CLI flags, exit codes, `--json` schemas, SARIF shape, status JSON | semver of the binary; JSON schemas carry `"schema": "hallmark-<thing>/<n>"` |
+| `codebase.toml` schema, layer format, tool manifest format, lock format | versioned, documented, migrated (02 §7) |
+| CLI flags, exit codes, `--json` schemas, SARIF shape, status JSON | semver of the binary; JSON schemas carry `"schema": "codebase-<thing>/<n>"` |
 | Starlark/CEL API (`api = 1`) | versioned |
-| Plugin ABI (WASM, tier 4+) | WIT world `hallmark:ecosystem@1.0.0`, versioned |
-| Rust crates `hallmark-contract`, `hallmark-model` | published to crates.io at 0.x; semver; the only library API promised |
+| Plugin ABI (WASM, tier 4+) | WIT world `codebase:ecosystem@1.0.0`, versioned |
+| Rust crates `codebase-contract`, `codebase-model` | published to crates.io at 0.x; semver; the only library API promised |
 | all other crates | `publish = false`, internal |
 
 ## 4. Plugin ABI (tier 4+, ecosystems only)
 
 ```wit
-package hallmark:ecosystem@1.0.0;
+package codebase:ecosystem@1.0.0;
 interface reader {
   record manifest-file { path: string, bytes: list<u8> }
   record project { path: string, aliases: list<string>, languages: list<string> }
@@ -82,20 +82,20 @@ interface reader {
 world ecosystem { export reader; }
 ```
 
-No WASI filesystem or network: the host passes bytes. Fuel-limited. Host choice is Bench need BN-13 (wasmtime 51, Apache-2.0 WITH LLVM-exception, fuel and epoch interruption, component model Tier 1; minimal builds without the compiler shrink `libwasmtime` from 19 MB to about 2 MB but need precompiled modules [X36]; wasmer 7.5 MIT; extism 1.41 BSD-3 [X37]). Binary size is a gate: the default `hallmark` binary must stay under a size budget (proposal: 25 MB stripped), so the WASM host may ship as a separate feature-gated build until plugins are common.
+No WASI filesystem or network: the host passes bytes. Fuel-limited. Host choice is Bench need BN-13 (wasmtime 51, Apache-2.0 WITH LLVM-exception, fuel and epoch interruption, component model Tier 1; minimal builds without the compiler shrink `libwasmtime` from 19 MB to about 2 MB but need precompiled modules [X36]; wasmer 7.5 MIT; extism 1.41 BSD-3 [X37]). Binary size is a gate: the default `codebase` binary must stay under a size budget (proposal: 25 MB stripped), so the WASM host may ship as a separate feature-gated build until plugins are common.
 
 ## 5. Async runtime, concurrency, errors, logging
 
 - **tokio** for the engine's process supervision, the REAPI client (tonic requires it) and the cache server; **rayon** for CPU-parallel rule evaluation and hashing; the model/rules crates are synchronous. Fonderie's rules apply: no bare `tokio::spawn` (a spawner with a cancellation token), no lock held across `.await` [I2]. Bench need BN-06 (preliminary ring `adopt` as a hypothesis, since Fonderie already runs tokio 1.54 [I2]).
 - **Errors**: `thiserror` in libraries, `anyhow` in the binary, no `Box<dyn Error>` in public APIs [I2]. User-facing errors carry `HMK-` codes (10 §4) in a `Diagnostic` type separate from internal errors; an internal error is exit 3 with "please report" and the redacted bundle path.
-- **Logging**: `tracing` with a human renderer and `--log-format json`; `HALLMARK_LOG=debug`; never log env values or file contents at any level.
+- **Logging**: `tracing` with a human renderer and `--log-format json`; `CODEBASE_LOG=debug`; never log env values or file contents at any level.
 
 ## 6. Lints and code rules
 
-Copied from Fonderie's workspace (`unsafe_code = "forbid"`, deny `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `let_underscore_must_use`, `allow_attributes`, `wildcard_enum_match_arm`, `dbg_macro`, `todo`, `unimplemented`) [I2] and its AGENTS rules (exhaustive matches, `#[expect]` with reason, no abstraction without two uses). Two Hallmark-specific consequences:
+Copied from Fonderie's workspace (`unsafe_code = "forbid"`, deny `unwrap_used`, `expect_used`, `panic`, `indexing_slicing`, `let_underscore_must_use`, `allow_attributes`, `wildcard_enum_match_arm`, `dbg_macro`, `todo`, `unimplemented`) [I2] and its AGENTS rules (exhaustive matches, `#[expect]` with reason, no abstraction without two uses). Two Codebase-specific consequences:
 
-- **`forbid(unsafe_code)` and the sandbox**: Landlock and ptrace need syscalls. Use the `landlock` crate (safe API) and `nix` for ptrace/seccomp; the one place needing `unsafe` (pre-exec hooks, `CommandExt::pre_exec` is unsafe) lives in `hallmark-sandbox`, which carries its own `#![deny(unsafe_code)]` with `#[expect(unsafe_code, reason = ...)]` on the one function, reviewed as T2 in Jig's risk paths. Fonderie's pattern of a crate-local `clippy.toml` for exceptions [I2] applies.
-- **Windows**: Job objects need `windows-sys` FFI; same treatment, in `hallmark-engine::platform::windows`.
+- **`forbid(unsafe_code)` and the sandbox**: Landlock and ptrace need syscalls. Use the `landlock` crate (safe API) and `nix` for ptrace/seccomp; the one place needing `unsafe` (pre-exec hooks, `CommandExt::pre_exec` is unsafe) lives in `codebase-sandbox`, which carries its own `#![deny(unsafe_code)]` with `#[expect(unsafe_code, reason = ...)]` on the one function, reviewed as T2 in Jig's risk paths. Fonderie's pattern of a crate-local `clippy.toml` for exceptions [I2] applies.
+- **Windows**: Job objects need `windows-sys` FFI; same treatment, in `codebase-engine::platform::windows`.
 
 ## 7. Testing strategy
 
@@ -103,7 +103,7 @@ Copied from Fonderie's workspace (`unsafe_code = "forbid"`, deny `unwrap_used`, 
 | --- | --- | --- |
 | unit + property | cargo-nextest, proptest | Fonderie's stack [I2] |
 | golden outputs | insta | snapshots regenerated then read, never edited by hand [I2] |
-| rule self-tests | `hallmark rules test` | every rule, pass and fail fixtures (03 §9) |
+| rule self-tests | `codebase rules test` | every rule, pass and fail fixtures (03 §9) |
 | model differential | xtask corpus | manifest parsers vs `cargo metadata`, `bun pm ls` |
 | key golden + fuzz | insta + cargo-fuzz | 06 §15 |
 | cache differential | xtask corpus | 06 §15, weekly + before release |
@@ -131,22 +131,22 @@ CI matrix (GitHub Actions): `ubuntu-24.04` (x64), `ubuntu-24.04-arm`, `macos-15`
 - MSRV for the published crates: the workspace's pinned Rust minus two minors.
 - Platforms: Tier 1 (tested, released): darwin-arm64, linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, windows-x64. Tier 2 (built, not fully tested): darwin-x64, linux-arm64-musl, windows-arm64 (DEC-0035).
 
-## 11. Dogfooding: Hallmark certifies itself
+## 11. Dogfooding: Codebase certifies itself
 
 ```toml
-# hallmark/hallmark.toml
+# codebase/codebase.toml
 schema = 1
 extends = ["path:layers/base", "path:layers/rust", "path:layers/jig"]   # its own official layers, from the tree
 [ecosystems.cargo]
 projects = "members"
 exact_versions = "none"
 [kinds.library]
-paths = ["crates/hallmark-*"]
+paths = ["crates/codebase-*"]
 [kinds.binary]
-paths = ["crates/hallmark", "crates/hallmark-shim", "crates/hallmark-cache-server"]
+paths = ["crates/codebase", "crates/codebase-shim", "crates/codebase-cache-server"]
 [[deps.rule]]
 id = "pure-core"
-deny = { from = "cargo:hallmark-contract | cargo:hallmark-model", to = ["cargo:hallmark-vcs", "cargo:hallmark-engine", "cargo:hallmark-tools"] }
+deny = { from = "cargo:codebase-contract | cargo:codebase-model", to = ["cargo:codebase-vcs", "cargo:codebase-engine", "cargo:codebase-tools"] }
 [[deps.rule]]
 id = "binaries-are-roots"
 deny = { from = "kind:*", to = "kind:binary" }
@@ -157,11 +157,11 @@ delegate = { task = "deny", selftest = "lint-selftest" }
 rust = { from = "rust-toolchain.toml" }
 ```
 
-The official layers live in this repository (`layers/`), so every change to a layer is tested by Hallmark's own CI against the fixtures and by certifying the repository itself. Hallmark's CI runs `hallmark check` built from the same commit (bootstrap: the previous release checks the build; the built binary then checks the tree).
+The official layers live in this repository (`layers/`), so every change to a layer is tested by Codebase's own CI against the fixtures and by certifying the repository itself. Codebase's CI runs `codebase check` built from the same commit (bootstrap: the previous release checks the build; the built binary then checks the tree).
 
 ## 12. Technology choices as Bench needs
 
-Every technology choice in this study is a hypothesis to be settled by Bench: a need (`NED`), candidates (`TEC`, always with a baseline), criteria (gates and measures), a spike run as a Jig mission, then a verdict (a Jig decision of kind `tech`, `scope = "group"`) [I4]. Hallmark's own `tech` decisions then cite the verdict as `evidence = ["bench:DEC-nnnn"]` [I4]. Ids below are drafts (`BN-nn`); Bench assigns real `NED-`/`SPK-` ids when they are filed there. Rings are my **preliminary hypotheses, not verdicts**.
+Every technology choice in this study is a hypothesis to be settled by Bench: a need (`NED`), candidates (`TEC`, always with a baseline), criteria (gates and measures), a spike run as a Jig mission, then a verdict (a Jig decision of kind `tech`, `scope = "group"`) [I4]. Codebase's own `tech` decisions then cite the verdict as `evidence = ["bench:DEC-nnnn"]` [I4]. Ids below are drafts (`BN-nn`); Bench assigns real `NED-`/`SPK-` ids when they are filed there. Rings are my **preliminary hypotheses, not verdicts**.
 
 | Draft | Need | Candidates (baseline first) | Gates | Measures | Proposed spike | Hypothesis ring |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -193,8 +193,8 @@ Example of one need as Bench would file it:
 ```markdown
 +++
 id = "NED-0000"                      # assigned by Bench
-title = "An expression language for Hallmark's level-2 rules"
-raised_by = "hallmark:DEC-0010"
+title = "An expression language for Codebase's level-2 rules"
+raised_by = "codebase:DEC-0010"
 candidates = ["TEC-cel", "TEC-starlark", "TEC-regorus", "TEC-l1-only"]
 criteria = [
   { kind = "gate", text = "licence in Bench's allowed list" },
@@ -203,51 +203,51 @@ criteria = [
   { kind = "measure", text = "Forgeron's 10 hardest project-level rules expressible", threshold = ">= 9", weight = 5 },
 ]
 +++
-Context: Hallmark (design/03 §4). Products: Hallmark; possibly Jig's content rules later.
+Context: Codebase (design/03 §4). Products: Codebase; possibly Jig's content rules later.
 ```
 
-## 13. Hallmark's `checks.toml` (first missions)
+## 13. Codebase's `checks.toml` (first missions)
 
 In Assay's format, as Jig requires [I3]. Written by mission authors before the work; the tests do not exist yet, so every mission stays `draft` until its protected tests land on main.
 
 ```toml
 [check.contract-parse]
-run = "cargo nextest run -p hallmark-contract --test parse"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/hallmark-contract/**"]
-protected = ["crates/hallmark-contract/tests/parse.rs", "crates/hallmark-contract/tests/fixtures/**"]
+run = "cargo nextest run -p codebase-contract --test parse"
+inputs = ["Cargo.toml", "Cargo.lock", "crates/codebase-contract/**"]
+protected = ["crates/codebase-contract/tests/parse.rs", "crates/codebase-contract/tests/fixtures/**"]
 network = "none"
 timeout = "5m"
 
 [check.contract-schema-export]
-run = "cargo nextest run -p hallmark-contract --test json_schema"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/hallmark-contract/**", "schema/**"]
-protected = ["crates/hallmark-contract/tests/json_schema.rs", "schema/hallmark-1.json"]
+run = "cargo nextest run -p codebase-contract --test json_schema"
+inputs = ["Cargo.toml", "Cargo.lock", "crates/codebase-contract/**", "schema/**"]
+protected = ["crates/codebase-contract/tests/json_schema.rs", "schema/codebase-1.json"]
 network = "none"
 timeout = "5m"
 
 [check.model-npm-cargo]
-run = "cargo nextest run -p hallmark-ecosystems --test model"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/hallmark-model/**", "crates/hallmark-ecosystems/**", "tests/fixtures/**"]
-protected = ["crates/hallmark-ecosystems/tests/model.rs", "tests/fixtures/model/**"]
+run = "cargo nextest run -p codebase-ecosystems --test model"
+inputs = ["Cargo.toml", "Cargo.lock", "crates/codebase-model/**", "crates/codebase-ecosystems/**", "tests/fixtures/**"]
+protected = ["crates/codebase-ecosystems/tests/model.rs", "tests/fixtures/model/**"]
 network = "none"
 timeout = "10m"
 
 [check.rules-selftest]
-run = "cargo run -p hallmark -- rules test layers/"
+run = "cargo run -p codebase -- rules test layers/"
 inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**"]
 network = "none"
 timeout = "10m"
 
 [check.forgeron-parity]
-run = "cargo nextest run -p hallmark --test forgeron_parity"
+run = "cargo nextest run -p codebase --test forgeron_parity"
 inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**", "tests/corpus/forgeron.lock"]
-protected = ["crates/hallmark/tests/forgeron_parity.rs", "tests/expect/forgeron/**"]
+protected = ["crates/codebase/tests/forgeron_parity.rs", "tests/expect/forgeron/**"]
 network = "none"
 timeout = "15m"
 
 [check.dogfood]
-run = "cargo run -p hallmark -- check"
-inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**", "hallmark.toml"]
+run = "cargo run -p codebase -- check"
+inputs = ["Cargo.toml", "Cargo.lock", "crates/**", "layers/**", "codebase.toml"]
 network = "none"
 timeout = "5m"
 
@@ -258,18 +258,18 @@ network = "none"
 timeout = "15m"
 
 [check.parity-hidden]
-run = "jig-holdout hallmark-forgeron-parity-hidden"
+run = "jig-holdout codebase-forgeron-parity-hidden"
 holdout = true
 ```
 
-`forgeron-parity` compares `hallmark check` on a pinned copy of Forgeron with the expected findings (the output of its own scripts on the same commit). Its holdout twin uses a different Forgeron commit with injected violations the implementer never sees.
+`forgeron-parity` compares `codebase check` on a pinned copy of Forgeron with the expected findings (the output of its own scripts on the same commit). Its holdout twin uses a different Forgeron commit with injected violations the implementer never sees.
 
 ## 14. Decisions of this file
 
 1. **Fonderie's workspace style, crate-level boundaries enforced by deny.toml wrappers and clippy bans, each with a failing fixture.**
-2. **`hallmark-contract` and `hallmark-model` are pure and the only published library crates** (DEC-0038).
+2. **`codebase-contract` and `codebase-model` are pure and the only published library crates** (DEC-0038).
 3. **tokio for processes and gRPC, rayon for CPU work** (pending BN-06).
 4. **The one unsafe island is the sandbox pre-exec hook, reviewed as T2.**
-5. **Official layers live in Hallmark's repo and certify Hallmark itself.**
+5. **Official layers live in Codebase's repo and certify Codebase itself.**
 6. **Every technology pick is a Bench need with a hypothesis ring; no `tech` decision is accepted without a verdict or an explicit "small utility" exemption** (Bench's DEC-0006 option a: products are not blocked on Bench [I4]).
 7. **Releases: attestations, minisign, SBOM, reproducible rebuild check** (DEC-0042).

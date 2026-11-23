@@ -1,4 +1,4 @@
-# Hallmark: landscape of repository tools, and the build-vs-delegate question for execution
+# Codebase: landscape of repository tools, and the build-vs-delegate question for execution
 
 Accessed: 2026-11-22. Method: official docs, spec repos, release pages and advisories, fetched on that date. Anything not confirmed from a primary page is marked **unverified**. Secondary sources are labelled **(secondary)**. Effort estimates are my own reasoning, not sourced facts.
 
@@ -11,14 +11,14 @@ Accessed: 2026-11-22. Method: official docs, spec repos, release pages and advis
 - **Sécurité du cache** : l'incident CREEP (CVE-2025-36852, Nx) montre que le danger n'est pas le hash mais la confiance : une branche de PR peut empoisonner le cache partagé. Il faut des écritures réservées aux branches de confiance. Un second CVE (CVE-2026-71476) concerne l'extraction d'archives du cache distant (zip-slip).
 - **Sandbox** : réaliste sur Linux (Landlock, ou bubblewrap), pas sur macOS pour une petite équipe. Sans sandbox, il faut dire honnêtement que le cache fait confiance aux inputs déclarés (comme Turborepo, moon et Nx).
 - **Feuille de route** : conformité + scaffold d'abord (tier 1), update + flotte (tier 2), adaptateur d'exécution (tier 3). Runner propre, cache distant et bot CI ne viennent qu'après, sous conditions.
-- **Concurrence sur le nom** : aucun outil « hallmark » trouvé par recherche web (non exhaustif, à vérifier avant dépôt de marque).
+- **Concurrence sur le nom** : aucun outil « codebase » trouvé par recherche web (non exhaustif, à vérifier avant dépôt de marque).
 - **Questions ouvertes** : voir la section finale (périmètre « repos Bloomery seulement » ou public, licence, hébergement de la flotte, GitHub seulement ou aussi GitLab).
 
 ---
 
 ## 0. Where this file lives
 
-The brief first said `docs/research/` in the Forgeron repo, then redirected the output to `/Users/elydelva/Developer/Profesional/hallmark/research/`. Nothing was written under the Forgeron repo. For reference, Forgeron's convention for this kind of note is `docs/spikes/` (for example `runtime-landscape.md`, which uses the same dated, URL-per-claim, "unverified" style); there was no `docs/research/` there.
+The brief first said `docs/research/` in the Forgeron repo, then redirected the output to `/Users/elydelva/Developer/Profesional/codebase/research/`. Nothing was written under the Forgeron repo. For reference, Forgeron's convention for this kind of note is `docs/spikes/` (for example `runtime-landscape.md`, which uses the same dated, URL-per-claim, "unverified" style); there was no `docs/research/` there.
 
 ## 1. Feature matrix
 
@@ -47,7 +47,7 @@ Legend: **Y** yes, **P** partial / experimental / paid-only, **N** no or not fou
 Notes on the matrix:
 - Cells marked "?" were not confirmed on the page I read. I preferred a "?" to a guess.
 - Pants, Buck2, Please remote-execution client status comes from the REAPI repository's client list [RA1]. The list names Bazel, Buck2, BuildStream, Justbuild, Pants, Please, recc, Reclient and Siso as clients.
-- "Fleet-wide view": none of the execution tools offer one across many repositories. That is the gap Hallmark targets (section 8).
+- "Fleet-wide view": none of the execution tools offer one across many repositories. That is the gap Codebase targets (section 8).
 
 ## 2. Remote cache protocols
 
@@ -58,8 +58,8 @@ Notes on the matrix:
 | Turborepo Remote Cache API | Vercel, OpenAPI spec [T5] | Yes (spec published, v8 endpoints supported by current turbo) [T4] | `HEAD/GET/PUT /artifacts/{hash}`, `POST /artifacts` (batch query), `GET /artifacts/status`, `POST /artifacts/events` | Bearer token; token format left to implementer [T5] | Vercel managed cache; community servers such as `ducktors/turborepo-remote-cache` (MIT) [T11] |
 | Nx custom remote cache | Nx, OpenAPI spec (self-hosted since Nx 20.8) (secondary: search summary of Nx docs) | Spec yes; client behaviour tied to Nx | Tar archives over HTTP; env vars `NX_SELF_HOSTED_REMOTE_CACHE_SERVER` and access token (secondary) | Bearer token | Community servers (secondary). Nx's own bucket plugins (`@nx/s3-cache`, `gcs`, `azure`, `shared-fs`) are **deprecated since 2026-05-21** and cannot be patched for CREEP, per the Nx advisory summary (secondary: search result; I did not open the Nx page for the deprecation date) |
 
-Implications for Hallmark:
-1. **REAPI is the only protocol shared by several unrelated clients and servers.** A Hallmark runner that speaks REAPI's ActionCache + CAS (not execution) can use bazel-remote or BuildBuddy today. moon already does this, which proves it works for a non-Bazel tool [M3].
+Implications for Codebase:
+1. **REAPI is the only protocol shared by several unrelated clients and servers.** A Codebase runner that speaks REAPI's ActionCache + CAS (not execution) can use bazel-remote or BuildBuddy today. moon already does this, which proves it works for a non-Bazel tool [M3].
 2. REAPI cache-only is a small subset (ActionResult, CAS blobs, Capabilities, ByteStream). Implementing the client subset is a real piece of work (my estimate: 2 to 4 weeks for a competent Rust developer, mostly gRPC plumbing and digest handling), but far less than inventing a protocol plus a server.
 3. Turborepo's API is simpler (plain HTTP, one blob per hash) and would be trivially easy to speak, but it locks the user to a server ecosystem built for turbo, and a hash is a single opaque key: no separation of the action result from the content store, so no cross-task dedup.
 4. Speaking REAPI also means the cache can be shared with moon during an A-to-C migration, if both use the same digest function and action-key conventions (they will not by default: the action key is computed by each tool; sharing the CAS is possible, sharing the AC entries is not). **Unverified** in practice.
@@ -82,7 +82,7 @@ What the primary docs say, per tool:
   - Nx **CVE-2026-71476** (secondary: search-result summary of NVD and the GitLab advisory DB; fixed in Nx 22.7.7 and 23.0.2): a self-hosted HTTP remote cache could return a tar archive that escapes the extraction directory. Lesson: **the client must treat the cache server as untrusted and extract safely**, even in a trusted network.
 - **Sandbox as the structural answer.** Bazel's hermeticity page defines the target state (inputs identified by content hash, tools managed like source, no host dependence) [B1]. Short of that, caches built on declared inputs are only as correct as the declarations.
 
-What this means for Hallmark: any runner that caches must (a) default to strict env, (b) hash the toolchain identity and lockfile, (c) offer a "verify" mode that re-runs a sample of cache hits and compares outputs, (d) never extract archives without path checks, (e) give remote writes only to trusted refs. None of these is exotic, but item (c) is not offered by the tools I read (**not found**, which is not proof of absence).
+What this means for Codebase: any runner that caches must (a) default to strict env, (b) hash the toolchain identity and lockfile, (c) offer a "verify" mode that re-runs a sample of cache hits and compares outputs, (d) never extract archives without path checks, (e) give remote writes only to trusted refs. None of these is exotic, but item (c) is not offered by the tools I read (**not found**, which is not proof of absence).
 
 ## 4. Affected detection and task-graph semantics
 
@@ -93,14 +93,14 @@ What this means for Hallmark: any runner that caches must (a) default to strict 
 | moon | VCS-based on declared inputs; details not read | **unverified** |
 | Bazel | Not a built-in "affected"; reverse-dependency queries over the target graph (**unverified** here) | n/a |
 
-Cross-language edges, the hard part for Hallmark:
+Cross-language edges, the hard part for Codebase:
 - **Turborepo (stable path):** the user wraps each non-JS project in a `package.json` and keeps a manual workspace dependency matching the language-native one (for .NET: `ProjectReference` plus a `package.json` dependency); the docs state turbo does not read `.csproj` and the two must be kept in sync by hand [T14]. **Turborepo (experimental):** Cargo workspaces become packages with edges inferred from crate dependencies; the page says nothing about edges between Rust crates and JS packages; Go and Python integrations are also experimental [T13][T14].
 - **moon:** explicit `dependsOn` plus implicit edges "found by scanning, depending on language"; the page does not say how, so inference per language is **unverified** [M7].
 - **Nx:** infers from source code, installed dependencies and TypeScript config; the page does not list languages [N1]. Plugins add projects.
 - **Pants:** infers dependencies from source analysis for the languages it supports (Python, Go, Java, Scala, Kotlin, Shell) [P1].
 - **Bazel/Buck2:** explicit in build files; correctness comes from declaring everything, which is the cost.
 
-Design implication: Hallmark's `hallmark.toml` already knows project kinds. A cross-language edge is just an explicit edge between two project ids, and the user can declare it once. A `check` rule that compares the declared edge to what `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` say is a real, cheap, differentiating feature (it is exactly the manual-sync problem turbo documents [T14]). It does not require owning execution.
+Design implication: Codebase's `codebase.toml` already knows project kinds. A cross-language edge is just an explicit edge between two project ids, and the user can declare it once. A `check` rule that compares the declared edge to what `Cargo.toml` / `package.json` / `pyproject.toml` / `go.mod` say is a real, cheap, differentiating feature (it is exactly the manual-sync problem turbo documents [T14]). It does not require owning execution.
 
 ## 5. Sandboxing and hermeticity: what is realistic
 
@@ -129,7 +129,7 @@ Realistic for a small team: **no sandbox in the first runner**, but be honest ab
 - release-please: PR-based, Conventional Commits, many strategies (Node, Python, Rust, Go, Terraform, Helm, "simple" version file, and more); manifest mode for monorepos; Rust workspaces need manifest mode plus cargo-workspace plugin [RP1].
 - changesets: contributor-written intent files, monorepo-first; repo is JS-based, so likely JS-centric (page does not say outright) [CS1].
 - Renovate: org-level shared presets via a `renovate-config` repo (or a `.github` repo file), consumed with `extends`; presets are not limited to update rules [RN1]. Dependabot: **not fetched, unverified**.
-- Hallmark angle: it should **not** reimplement either. It can check that a release mechanism and a dependency-update config exist per project kind and point at the org preset (a "required files" plus "required content" rule).
+- Codebase angle: it should **not** reimplement either. It can check that a release mechanism and a dependency-update config exist per project kind and point at the org preset (a "required files" plus "required content" rule).
 
 ## 8. The fleet and conformance gap
 
@@ -163,10 +163,10 @@ Options as framed in the brief. Effort numbers are my estimates for one experien
 
 ### A. Delegate to moon + proto via an adapter (status quo)
 - **What it gives:** task graph, hashing, local and remote cache (REAPI v2), toolchains including a WASM plugin system, flakiness retries, constraints, codeowners and generator features [M1][M2][M3][M5][M6][PR1]. moon is MIT and Rust [M4]; proto is MIT [PR1].
-- **Effort:** low (weeks) to emit moon config from `hallmark.toml` and parse results.
-- **Risks:** moon's input model is greedy by default [M2]; task semantics are moon's, so the adapter can only express what the contract expresses and moon supports; single-vendor risk (moonrepo); moon features overlap Hallmark's conformance surface (constraints, codeowners, generators), so there are two sources of truth unless Hallmark generates moon config and treats it as output.
+- **Effort:** low (weeks) to emit moon config from `codebase.toml` and parse results.
+- **Risks:** moon's input model is greedy by default [M2]; task semantics are moon's, so the adapter can only express what the contract expresses and moon supports; single-vendor risk (moonrepo); moon features overlap Codebase's conformance surface (constraints, codeowners, generators), so there are two sources of truth unless Codebase generates moon config and treats it as output.
 - **Contract needs:** task name, command, inputs, outputs, env, deps (project and task), tags, toolchain per project, project kind and layer.
-- **Reversibility:** high, if repos only contain `hallmark.toml` and moon files are generated and git-ignored or marked generated.
+- **Reversibility:** high, if repos only contain `codebase.toml` and moon files are generated and git-ignored or marked generated.
 
 ### B. Delegate to Turborepo / Nx / Bazel via adapters
 - **Turborepo:** `turbo.json` is JS-first; Cargo, Go and Python are experimental and behind future flags that "may change at any time" [T13][T14]. No sandbox, no remote execution. Release cadence is fast and affected/hash fixes are frequent [T7], which is good for bug fixes but means the semantics move. Remote cache is free via Vercel or self-hosted [T4].
@@ -176,11 +176,11 @@ Options as framed in the brief. Effort numbers are my estimates for one experien
 - **Reversibility:** high for generated config, but each adapter adds a maintenance surface and a test matrix.
 
 ### C. Own a minimal runner (task graph + content-addressed local cache, no sandbox) and speak REAPI for the remote cache
-- **Scope:** read `hallmark.toml`, compute task DAG, compute hash (command, declared inputs, strict env, toolchain identity, lockfile hash, dependency task hashes), restore/store outputs in a local CAS, then a REAPI ActionCache+CAS client; affected via `git diff` against declared inputs.
+- **Scope:** read `codebase.toml`, compute task DAG, compute hash (command, declared inputs, strict env, toolchain identity, lockfile hash, dependency task hashes), restore/store outputs in a local CAS, then a REAPI ActionCache+CAS client; affected via `git diff` against declared inputs.
 - **Effort (my estimate):** a usable local runner with a few real tasks: 6 to 10 weeks. REAPI cache client: 2 to 4 more weeks. Hardening to "I would trust it on a customer repo": months, and it never really ends (see Turborepo's continued hash/symlink/affected fixes [T7]).
 - **Risks:** exactly the past concern: false hits, undeclared inputs, env leakage. Without sandbox, correctness depends on user declarations, like turbo and moon [T3][M2]. You inherit every bug class in section 3 with a smaller test corpus than Turborepo, moon or Nx have accumulated. Cross-platform path and symlink semantics (macOS, Linux, Windows) are the usual time sink.
 - **Contract needs:** same as A plus explicit hashing rules (what is hashed, in which order, schema version) so that a cache key is stable and documented.
-- **Reversibility:** medium. Cache keys and the local store are internal; users keep `hallmark.toml`; but once users depend on `hallmark run` behaviour, replacing it with an adapter changes semantics (cache hits, ordering, output logs).
+- **Reversibility:** medium. Cache keys and the local store are internal; users keep `codebase.toml`; but once users depend on `codebase run` behaviour, replacing it with an adapter changes semantics (cache hits, ordering, output logs).
 
 ### D. Full engine (sandbox, remote execution, scheduler)
 - **Effort:** many person-years (Bazel, Buck2 and Pants are multi-year, multi-team projects; I give no precise figure).
@@ -194,13 +194,13 @@ Options as framed in the brief. Effort numbers are my estimates for one experien
 
 Why:
 1. The market gap is conformance, update and fleet (section 8), not execution. Every execution feature I checked is free or open and already maintained by teams with more users [T4][M4][RA1].
-2. The correctness burden of caching is real and ongoing even for Vercel (hash, symlink and affected fixes in the last three releases [T7]). A cache bug in Hallmark would damage trust in the part of the product (certification) that is supposed to be trustworthy.
-3. A adapter keeps the "repos speak Hallmark" promise. Adding C later is additive if the contract already holds inputs, outputs, env, deps and tags.
-4. If Hallmark ever caches, use REAPI so the user is not tied to a Hallmark server [RA1][M3].
+2. The correctness burden of caching is real and ongoing even for Vercel (hash, symlink and affected fixes in the last three releases [T7]). A cache bug in Codebase would damage trust in the part of the product (certification) that is supposed to be trustworthy.
+3. A adapter keeps the "repos speak Codebase" promise. Adding C later is additive if the contract already holds inputs, outputs, env, deps and tags.
+4. If Codebase ever caches, use REAPI so the user is not tied to a Codebase server [RA1][M3].
 
 **Conditions under which I would change my mind (move to C):**
 - moon becomes unmaintained or changes licence (I did not read moon's release history; the README page showed no releases) [M4].
-- Hallmark's contract needs semantics moon cannot express (for example per-kind task inheritance that conflicts with moon's inheritance model [M8]).
+- Codebase's contract needs semantics moon cannot express (for example per-kind task inheritance that conflicts with moon's inheritance model [M8]).
 - Customers want one binary with no moon/proto install and are willing to accept "no sandbox".
 - Turborepo's native Rust/Go/Python support stabilises and becomes the better adapter target than moon; then adapter B(Turborepo) is cheaper than C.
 - A reproducible-build or provenance requirement (SLSA Build L2 or L3 [SL1]) needs control over how tasks run; note that SLSA level 2 and 3 are properties of the build platform and signing, not of the task runner, so a runner alone would not deliver them.
@@ -209,9 +209,9 @@ Why:
 
 | Tier | Contents | What the user can do | Overlaps | Main risk |
 |---|---|---|---|---|
-| 1. MVP: certify + scaffold | `hallmark.toml` schema; `new`/`add` from base + language layers; `check` (required files per kind, dependency rules between kinds, per-folder licences, every project documented, pinned toolchains, no secrets) | Start a repo and prove it conforms; run `check` in CI | repolinter (archived) [RL1], Copier [CP1], moon constraints [M6], Scorecard (partly) [OS1] | Rules too opinionated or too weak; secret detection quality (do not build a scanner; call an existing one, **unverified which**) |
+| 1. MVP: certify + scaffold | `codebase.toml` schema; `new`/`add` from base + language layers; `check` (required files per kind, dependency rules between kinds, per-folder licences, every project documented, pinned toolchains, no secrets) | Start a repo and prove it conforms; run `check` in CI | repolinter (archived) [RL1], Copier [CP1], moon constraints [M6], Scorecard (partly) [OS1] | Rules too opinionated or too weak; secret detection quality (do not build a scanner; call an existing one, **unverified which**) |
 | 2. Evolve + fleet | `update` (3-way, conflict markers, answers file, `check-update` exit codes); `status` across an org; machine-readable report | See how far every repo is from the base; pull base changes | Copier, cruft, safe-settings, Backstage Tech Insights [CP1][CR1][SS1][BS3] | Merge conflicts in generated files; fleet data needs a place to live (a GitHub App or a CI-published JSON) |
-| 3. Execution adapter | `hallmark run <task>` emits moon/proto config from the contract and delegates | One command surface for tasks, caching via moon | moon, proto, Turborepo, Nx | Two sources of truth if users edit generated config; adapter drift |
+| 3. Execution adapter | `codebase run <task>` emits moon/proto config from the contract and delegates | One command surface for tasks, caching via moon | moon, proto, Turborepo, Nx | Two sources of truth if users edit generated config; adapter drift |
 | 4. Own runner + local cache | Minimal DAG, strict env, hashed toolchain, local CAS | Run without moon | Turborepo, moon, Nx | Cache correctness (section 3) |
 | 5. Remote cache | REAPI ActionCache+CAS client, write only from trusted refs | Share cache team-wide with bazel-remote or BuildBuddy | bazel-remote, BuildBuddy, Nx Cloud, Vercel [RA1] | CREEP-style poisoning [N8]; archive extraction safety (CVE-2026-71476) |
 | 6. CI integration / bot | GitHub App or Action posting `check` and `status` results; PR that applies `update` | Zero-touch updates across the fleet | Renovate, cruft's workflow, safe-settings [RN1][CR1] | Permissions and token handling; cost of running the service |
@@ -230,7 +230,7 @@ Why:
 - **Renovate:** org-level preset repo discovered by convention [RN1].
 - **Scorecard:** per-check risk level and structured results for custom gating [OS1].
 - **release-please:** manifest mode for monorepos [RP1].
-- **Dagger:** typed artifacts and modules reading native config instead of a new DSL [DG1] (an idea for Hallmark: read native files rather than duplicate them).
+- **Dagger:** typed artifacts and modules reading native config instead of a new DSL [DG1] (an idea for Codebase: read native files rather than duplicate them).
 
 ## 11. Licensing and business-model notes (positioning only)
 
@@ -239,7 +239,7 @@ Why:
 - **moonrepo:** moon and proto are MIT, written in Rust [M4][PR1]. moon's hosted cache story points to third-party Depot (`cache.depot.dev`) for the cloud option, self-hosting via any REAPI v2 server [M3]. Whether moonrepo has its own paid service now: **unverified** (pricing page returned 404).
 - **BuildBuddy:** Personal tier free (100 GB of cache transfer, up to 80 remote-build cores), Team pay-as-you-go beyond 100 GB, Enterprise on request; open-source edition under MIT, on-prem enterprise is a paid offer [BB1].
 - **Earthly:** no longer actively maintained; Earthly Cloud and Satellites shut down on 2025-07-16; company moved to a product called Earthly Lunar; community fork EarthBuild [E1]. Signal: build-tool vendors that sold hosted compute struggled; do not plan on hosted cache revenue.
-- **Positioning takeaway:** the free-cache norm (Vercel, moon, bazel-remote) means Hallmark cannot charge for caching. Value is in the contract, the update loop and the fleet view.
+- **Positioning takeaway:** the free-cache norm (Vercel, moon, bazel-remote) means Codebase cannot charge for caching. Value is in the contract, the update loop and the fleet view.
 
 ## 12. Sources (primary unless stated)
 
@@ -345,14 +345,14 @@ Fleet, templates, policy
 - Whether Backstage Software Templates support updating an existing project (page silent).
 - Whether a REAPI client could share a CAS with moon in practice (design inference, untested).
 - Dependabot capabilities; GitHub org ruleset plan requirements; Mise task cache model; Lage; sapling/jj (skipped as not relevant).
-- Existence of another tool called "Hallmark" in this space: one web search found none; not exhaustive.
+- Existence of another tool called "Codebase" in this space: one web search found none; not exhaustive.
 - All effort estimates (weeks, months): my reasoning, not sourced.
 
 ## 15. Open questions for the owner
 
-1. Is Hallmark for Bloomery's own repositories only, or a public tool? This decides licence, hosting of the fleet view and how much opinionated policy is acceptable.
-2. Must `hallmark.toml` be backend-neutral (adapters for moon, Turborepo, Nx) or is moon the long-term single backend? The first is much more work in tier 3.
-3. How strongly should `check` own concerns that moon and Turborepo already have (constraints, boundaries, codeowners)? One source of truth means generating their config from Hallmark.
+1. Is Codebase for Bloomery's own repositories only, or a public tool? This decides licence, hosting of the fleet view and how much opinionated policy is acceptable.
+2. Must `codebase.toml` be backend-neutral (adapters for moon, Turborepo, Nx) or is moon the long-term single backend? The first is much more work in tier 3.
+3. How strongly should `check` own concerns that moon and Turborepo already have (constraints, boundaries, codeowners)? One source of truth means generating their config from Codebase.
 4. Where does fleet data live: a GitHub App, a scheduled Action committing JSON, or Forgeron itself (an internal-tools platform could host the fleet dashboard)?
 5. GitHub only, or also GitLab and others? It affects rulesets, CODEOWNERS and bot design.
 6. Is "no sandbox" acceptable for a future runner if the docs say so plainly, or is a hermetic-or-nothing stance the product position?

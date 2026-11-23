@@ -1,4 +1,4 @@
-# Hallmark: design study (index)
+# Codebase: design study (index)
 
 Written 2026-11-22. The body of every file is in English; only this summary is in French. Decisions are proposed in Jig's format and ids ([14](14-decisions-log.md)); technology choices are Bench needs with hypothesis rings, not verdicts ([11](11-architecture-and-codebase.md) §12).
 
@@ -22,7 +22,7 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | File | Content |
 | --- | --- |
 | [01-vision-scope.md](01-vision-scope.md) | positioning, users and jobs, non-goals, product vs internal tool, open-core line, naming consequences, success criteria |
-| [02-contract-hallmark-toml.md](02-contract-hallmark-toml.md) | full schema, Forgeron and Fonderie examples, inheritance, schema versioning, JSON Schema/LSP, native-file disagreements |
+| [02-contract-codebase-toml.md](02-contract-codebase-toml.md) | full schema, Forgeron and Fonderie examples, inheritance, schema versioning, JSON Schema/LSP, native-file disagreements |
 | [03-workspace-model-and-lint.md](03-workspace-model-and-lint.md) | the model, per-ecosystem inference, rule levels, CEL/Starlark/Rego/WASM comparison, waivers, autofix, self-tests, performance |
 | [04-scaffold-and-update.md](04-scaffold-and-update.md) | MiniJinja, layers, composition, three-way update algorithm, conflicts, ownership, migrations, distribution, adoption |
 | [05-toolchains.md](05-toolchains.md) | own vs delegate per toolchain, manifests as data, lock, verification, activation, Windows shims, offline/mirrors, bootstrap |
@@ -36,7 +36,7 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | [13-forgotten-and-wrong.md](13-forgotten-and-wrong.md) | what the plan forgets or gets wrong, corrections to the research |
 | [14-decisions-log.md](14-decisions-log.md) | DEC-0005 to DEC-0043 in Jig format, positions on DEC-0001 to DEC-0004 |
 | [15-open-questions.md](15-open-questions.md) | 20 questions for the owners, ordered by how much they block, with defaults |
-| [16-jig-bench-integration.md](16-jig-bench-integration.md) | overlaps with Jig and Bench, what Hallmark must not duplicate, the `jig` and `bench` layers |
+| [16-jig-bench-integration.md](16-jig-bench-integration.md) | overlaps with Jig and Bench, what Codebase must not duplicate, the `jig` and `bench` layers |
 | [sources.md](sources.md) | numbered sources, contradictions with the research, unverified claims |
 
 ## The ten decisions that matter most
@@ -56,10 +56,10 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 
 ## Top risks
 
-1. **Portfolio overload**: one developer, five products; Jig and Bench (the method Hallmark is built with) do not exist yet (13 B1, 15 Q1).
+1. **Portfolio overload**: one developer, five products; Jig and Bench (the method Codebase is built with) do not exist yet (13 B1, 15 Q1).
 2. **Cache correctness** as a permanent cost: budget a third of engine time for the corpus; gate the cache (06 §15).
 3. **Three task engines** in the group without a shared format and key spec (13 I1).
 4. **Name and trademark** collision in the same audience (13 §N).
 5. **Conformance as bureaucracy and update fatigue**: adoption by waivers, warnings before errors, batched PRs (13 B4, B5).
-6. **Supply chain**: Hallmark downloading every toolchain becomes the highest-value target (05 §5, 07 §8, 13 T1).
+6. **Supply chain**: Codebase downloading every toolchain becomes the highest-value target (05 §5, 07 §8, 13 T1).
 7. **Incumbents** (Turborepo, Nx, moon, GitHub) adding conformance or template sync (13 B2, B3).

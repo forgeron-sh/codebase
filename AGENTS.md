@@ -1,6 +1,6 @@
-# Hallmark: instructions for agents
+# Codebase: instructions for agents
 
-Hallmark is the contract of a repository: it forms, certifies, updates and, later, runs the tasks of repositories in any language. Everything in this repository is written in English, except the French summary at the top of `design/00-index.md`.
+Codebase is the contract of a repository: it forms, certifies, updates and, later, runs the tasks of repositories in any language. Everything in this repository is written in English, except the French summary at the top of `design/00-index.md`.
 
 This repository follows Jig (`/Users/elydelva/Developer/Profesional/jig`) and uses Bench (`/Users/elydelva/Developer/Profesional/bench`) for technology choices.
 
