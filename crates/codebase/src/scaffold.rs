@@ -386,7 +386,10 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     for path in &kept {
         eprintln!("kept {path} (it was already there and is not touched)");
     }
-    println!("Next: cd {} && git init && codebase check", options.dir);
+    println!(
+        "Next: cd {} && git init && git add -A && codebase check",
+        options.dir
+    );
     Ok(())
 }
 
