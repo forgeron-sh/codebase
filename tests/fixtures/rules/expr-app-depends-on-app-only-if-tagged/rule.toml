@@ -1,0 +1,15 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[project."apps/admin"]
+tags = ["may-depend-on-apps"]
+
+[[rule]]
+id = "expr-app-depends-on-app-only-if-tagged"
+for = "kind:app"
+expr = "'may-depend-on-apps' in project.tags || ws.edges.filter(e, e.from == project.id).all(e, !(e.to in ws.projects.filter(p, p.kind == 'app').map(p, p.id)))"
