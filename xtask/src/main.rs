@@ -1,5 +1,7 @@
 //! Repository tasks: `cargo xtask check` and `cargo xtask lint-selftest`.
 
+mod selftest;
+
 use std::process::{Command, ExitCode};
 
 fn run(program: &str, args: &[&str]) -> bool {
@@ -34,6 +36,13 @@ fn check() -> bool {
 fn main() -> ExitCode {
     let ok = match std::env::args().nth(1).as_deref() {
         Some("check") => check(),
+        Some("lint-selftest") => match selftest::run() {
+            Ok(()) => true,
+            Err(error) => {
+                eprintln!("lint-selftest failed: {error}");
+                false
+            }
+        },
         Some(other) => {
             eprintln!("unknown task: {other}");
             false

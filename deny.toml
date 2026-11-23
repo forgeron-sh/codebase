@@ -1,0 +1,86 @@
+# Policy of `cargo deny check`. Dependency rules between crates: design/11 section 2.
+# Each ban has a failing fixture in `cargo xtask lint-selftest`.
+
+[graph]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+
+[licenses]
+version = 2
+# No GPL, AGPL or LGPL: anything not listed here is refused.
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MIT",
+    "Unicode-3.0",
+    "Zlib",
+]
+confidence-threshold = 0.9
+
+[licenses.private]
+# The workspace crates are not published (Apache-2.0 per DEC-0030, set in Cargo.toml).
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+# Third-party technologies are reachable from one crate only.
+[[bans.deny]]
+crate = "gix"
+wrappers = ["codebase-vcs"]
+
+[[bans.deny]]
+crate = "minijinja"
+wrappers = ["codebase-template"]
+
+# Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase.
+[[bans.deny]]
+crate = "codebase-contract"
+wrappers = ["codebase-model", "codebase"]
+
+[[bans.deny]]
+crate = "codebase-model"
+wrappers = [
+    "codebase-ecosystems",
+    "codebase-vcs",
+    "codebase-rules",
+    "codebase-template",
+    "codebase-report",
+    "codebase",
+]
+
+[[bans.deny]]
+crate = "codebase-ecosystems"
+wrappers = ["codebase"]
+
+[[bans.deny]]
+crate = "codebase-vcs"
+wrappers = ["codebase"]
+
+[[bans.deny]]
+crate = "codebase-rules"
+wrappers = ["codebase"]
+
+[[bans.deny]]
+crate = "codebase-template"
+wrappers = ["codebase"]
+
+[[bans.deny]]
+crate = "codebase-report"
+wrappers = ["codebase"]
+
+# Nothing depends on the binary: no ban can say so (a ban also matches the workspace root),
+# the wrapper lists above never name another crate as a user of `codebase`.
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
