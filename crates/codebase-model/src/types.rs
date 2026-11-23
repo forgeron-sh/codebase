@@ -47,7 +47,7 @@ pub struct Project {
     /// The manifests the project is read from.
     pub manifests: Vec<ManifestRef>,
     /// The packages of a native workspace taken as one project (empty otherwise).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<Member>,
 }
 
