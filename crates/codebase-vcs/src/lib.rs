@@ -18,8 +18,10 @@ use std::sync::Mutex;
 use codebase_model::{FileSource, SourceError};
 
 mod fetch;
+mod tags;
 
 pub use fetch::{FetchedTree, Fetcher};
+pub use tags::{Tag, list_tags};
 
 /// Why a repository cannot be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]

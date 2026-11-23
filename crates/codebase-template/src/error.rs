@@ -1,5 +1,5 @@
 //! The errors of this crate: one [`Diagnostic`] (DEC-0039) with the file and the text it points
-//! into, when there is one. The codes are `CBK-04xx`; `CBK-0412` is kept for the update mission
+//! into, when there is one. The codes are `CBK-04xx`; `CBK-0412` is the update mission's
 //! (the base of a file cannot be reproduced, `design/04` section 5.4).
 
 use std::error::Error;
@@ -33,6 +33,9 @@ pub mod codes {
     pub const TOO_MANY_QUESTIONS: &str = "CBK-0410";
     /// `codebase.lock` or `.codebase/answers.toml` is missing or invalid.
     pub const LOCK: &str = "CBK-0411";
+    /// The old render of a file does not match the hash recorded for it: update has no base
+    /// to merge from (design/04 section 5.4).
+    pub const BASE_NOT_REPRODUCED: &str = "CBK-0412";
     /// A structured patch that cannot be applied.
     pub const PATCH: &str = "CBK-0413";
 }

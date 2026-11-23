@@ -7,6 +7,7 @@ members = [
     "crates/codebase-vcs",
     "crates/codebase-rules",
     "crates/codebase-template",
+    "crates/codebase-update",
     "crates/codebase-report",
     "crates/codebase",
     "xtask",
@@ -39,6 +40,7 @@ codebase-ecosystems = { path = "crates/codebase-ecosystems" }
 codebase-vcs = { path = "crates/codebase-vcs" }
 codebase-rules = { path = "crates/codebase-rules" }
 codebase-template = { path = "crates/codebase-template" }
+codebase-update = { path = "crates/codebase-update" }
 codebase-report = { path = "crates/codebase-report" }
 
 [workspace.lints.rust]
