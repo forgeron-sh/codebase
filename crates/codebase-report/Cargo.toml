@@ -1,6 +1,6 @@
 [package]
 name = "codebase-report"
-description = "Findings rendered as text, JSON and SARIF."
+description = "Findings rendered as text and JSON (SARIF and annotations come later)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 codebase-model.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

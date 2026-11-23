@@ -1,0 +1,192 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 14,
+    "warnings": 0,
+    "infos": 2,
+    "waived": 1,
+    "rules": 15
+  },
+  "findings": [
+    {
+      "rule": "toolchain-pinned",
+      "code": "CBK-0321",
+      "severity": "error",
+      "path": ".nvmrc",
+      "line": 1,
+      "message": "`node` is `24.21.0` in codebase.toml and `24.20.0` in `.nvmrc`",
+      "why": "a toolchain has one pin; the contract and the native files agree",
+      "fix": "set `node` to the same exact version in codebase.toml and in `.nvmrc`",
+      "docs": "https://docs.codebase.invalid/r/toolchain-pinned"
+    },
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "line": 94,
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "claude-md-is-alias",
+      "code": "CBK-0314",
+      "severity": "error",
+      "project": ".",
+      "path": "CLAUDE.md",
+      "message": "`CLAUDE.md` does not match the pattern required of it",
+      "why": "the whole file must match this pattern",
+      "fix": "rewrite `CLAUDE.md` so that it matches `@AGENTS\\.md\\n`",
+      "docs": "https://docs.codebase.invalid/r/claude-md-is-alias"
+    },
+    {
+      "rule": "apps-are-owned",
+      "code": "CBK-0323",
+      "severity": "error",
+      "project": "apps/admin",
+      "path": ".github/CODEOWNERS",
+      "message": "no line of `.github/CODEOWNERS` covers `apps/admin`",
+      "why": "every project has an owner that GitHub knows",
+      "fix": "add the line `/apps/admin/ @your-org/your-team` to `.github/CODEOWNERS`",
+      "docs": "https://docs.codebase.invalid/r/apps-are-owned"
+    },
+    {
+      "rule": "required-files",
+      "code": "CBK-0310",
+      "severity": "error",
+      "project": "apps/admin",
+      "path": "apps/admin/README.md",
+      "message": "`apps/admin` is missing `README.md`",
+      "why": "every project of this kind has this file",
+      "fix": "create the file `apps/admin/README.md`",
+      "docs": "https://docs.codebase.invalid/r/required-files"
+    },
+    {
+      "rule": "no-env-files",
+      "code": "CBK-0311",
+      "severity": "error",
+      "project": "apps/storefront",
+      "path": "apps/storefront/.env",
+      "message": "`apps/storefront` has `apps/storefront/.env`, which is forbidden",
+      "why": "this file must not be in the repository",
+      "fix": "remove it with `git rm apps/storefront/.env`",
+      "docs": "https://docs.codebase.invalid/r/no-env-files"
+    },
+    {
+      "rule": "crates-inherit-lints",
+      "code": "CBK-0316",
+      "severity": "error",
+      "project": "crates/pricing",
+      "path": "crates/pricing/Cargo.toml",
+      "line": 7,
+      "message": "`lints.workspace` is `false` in `crates/pricing/Cargo.toml`, expected `true`",
+      "why": "this value of the file is fixed by the rule",
+      "fix": "set `lints.workspace` to `true` in `crates/pricing/Cargo.toml`",
+      "docs": "https://docs.codebase.invalid/r/crates-inherit-lints"
+    },
+    {
+      "rule": "documented-in-architecture",
+      "code": "CBK-0312",
+      "severity": "error",
+      "project": "packages/internal",
+      "path": "docs/ARCHITECTURE.md",
+      "message": "`docs/ARCHITECTURE.md` does not mention `packages/internal`",
+      "why": "every project is listed in this file",
+      "fix": "Add a line for `packages/internal` under the matching section of docs/ARCHITECTURE.md.",
+      "docs": "https://docs.codebase.invalid/r/documented-in-architecture"
+    },
+    {
+      "rule": "packages-have-tests",
+      "code": "CBK-0310",
+      "severity": "error",
+      "project": "packages/internal",
+      "path": "packages/internal/tests/*.test.ts",
+      "message": "`packages/internal` is missing `tests/*.test.ts`",
+      "why": "every project of this kind has this file",
+      "fix": "add a file that matches `packages/internal/tests/*.test.ts`",
+      "docs": "https://docs.codebase.invalid/r/packages-have-tests"
+    },
+    {
+      "rule": "readme-has-install",
+      "code": "CBK-0313",
+      "severity": "error",
+      "project": "packages/legacy",
+      "path": "packages/legacy/README.md",
+      "message": "`packages/legacy/README.md` does not contain `## Install`",
+      "why": "this file must contain this text",
+      "fix": "add `## Install` to `packages/legacy/README.md`",
+      "docs": "https://docs.codebase.invalid/r/readme-has-install"
+    },
+    {
+      "rule": "licence",
+      "code": "CBK-0320",
+      "severity": "error",
+      "project": "packages/legacy",
+      "path": "packages/legacy/package.json",
+      "line": 4,
+      "message": "`packages/legacy` declares the licence `MIT` in `packages/legacy/package.json`, expected `Apache-2.0`",
+      "why": "the outbound licence of a project is the one the contract declares",
+      "fix": "set `\"license\": \"Apache-2.0\"` in `packages/legacy/package.json`",
+      "docs": "https://docs.codebase.invalid/r/licence"
+    },
+    {
+      "rule": "packages-are-modules",
+      "code": "CBK-0315",
+      "severity": "error",
+      "project": "packages/tokens",
+      "path": "packages/tokens/package.json",
+      "message": "`type` is missing from `packages/tokens/package.json`, expected `\"module\"`",
+      "why": "this value of the file is fixed by the rule",
+      "fix": "set `type` to `\"module\"` in `packages/tokens/package.json`",
+      "docs": "https://docs.codebase.invalid/r/packages-are-modules"
+    },
+    {
+      "rule": "apps-are-leaves",
+      "code": "CBK-0317",
+      "severity": "error",
+      "project": "packages/tokens",
+      "path": "packages/tokens/package.json",
+      "line": 6,
+      "message": "`packages/tokens` depends on `apps/storefront`",
+      "why": "An app is deployed, never imported. Move shared code to packages/.",
+      "fix": "remove the dependency on `apps/storefront` from `packages/tokens/package.json`, or add an `allow` for it to rule `apps-are-leaves`",
+      "docs": "https://docs.codebase.invalid/r/apps-are-leaves"
+    },
+    {
+      "rule": "versions-exact",
+      "code": "CBK-0319",
+      "severity": "error",
+      "project": "packages/ui",
+      "path": "packages/ui/package.json",
+      "line": 7,
+      "message": "`left-pad` is `^1.3.0` in `packages/ui/package.json`, not an exact version",
+      "why": "requirements are pinned to one version; the lockfile alone is not enough",
+      "fix": "write the exact version of `left-pad` in `packages/ui/package.json`, for example \"1.3.0\", then refresh the lockfile",
+      "docs": "https://docs.codebase.invalid/r/versions-exact"
+    },
+    {
+      "rule": "templates-public-api-only",
+      "code": "CBK-0318",
+      "severity": "error",
+      "project": "templates/crm",
+      "path": "templates/crm/package.json",
+      "line": 7,
+      "message": "`templates/crm` depends on `packages/ui`, which is not one of npm:@shop/sdk",
+      "why": "A template is a tool like any other: it only sees the public API.",
+      "fix": "remove the dependency on `packages/ui` from `templates/crm/package.json`, or add it to `allow_only.to` of rule `templates-public-api-only`",
+      "docs": "https://docs.codebase.invalid/r/templates-public-api-only"
+    },
+    {
+      "rule": "unclassified",
+      "code": "CBK-0202",
+      "severity": "info",
+      "project": "tools/release",
+      "message": "`tools/release` has a recognised manifest but matches no kind",
+      "why": "a project matches a kind, so that the rules of that kind apply to it",
+      "fix": "add a kind whose `paths` match `tools/release` to codebase.toml, for example `[kinds.<name>] paths = [\"tools/release\"]`",
+      "docs": "https://docs.codebase.invalid/r/unclassified"
+    }
+  ]
+}

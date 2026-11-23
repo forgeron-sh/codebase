@@ -1,0 +1,22 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "infos": 0,
+    "waived": 0,
+    "rules": 1
+  },
+  "findings": [
+    {
+      "rule": "commit-msg",
+      "code": "CBK-0322",
+      "severity": "error",
+      "line": 1,
+      "message": "`added a checkout button` is not a Conventional Commit: no `: ` after the type",
+      "why": "commit messages follow Conventional Commits (conventionalcommits.org)",
+      "fix": "start the message with `<type>(<scope>): <description>`, for example `fix: handle an empty list`",
+      "docs": "https://docs.codebase.invalid/r/commit-msg"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 [package]
 name = "codebase-rules"
-description = "Rule engine."
+description = "Rule engine: level-1 primitives, severities, waivers and exit codes."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +12,6 @@ workspace = true
 
 [dependencies]
 codebase-model.workspace = true
+regex.workspace = true
+serde_json.workspace = true
+toml.workspace = true

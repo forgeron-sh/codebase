@@ -1,0 +1,11 @@
+schema = 1
+
+[kinds.template]
+paths = ["templates/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[deps.rule]]
+id = "templates-public-api-only"
+allow_only = { from = "kind:template", to = ["npm:@shop/sdk", "tag:connector"] }

@@ -7,19 +7,19 @@ use toml::de::{DeArray, DeTable};
 use crate::path::line_at;
 
 /// A step in the contract document.
-pub(crate) enum Step<'a> {
+pub enum Step<'a> {
     Key(&'a str),
     Index(usize),
 }
 
 /// The contract text, ready to answer "where is this".
-pub(crate) struct Locator<'a> {
+pub struct Locator<'a> {
     text: &'a str,
     table: Option<toml::Spanned<DeTable<'a>>>,
 }
 
 impl<'a> Locator<'a> {
-    pub(crate) fn new(text: Option<&'a str>) -> Self {
+    pub fn new(text: Option<&'a str>) -> Self {
         Self {
             text: text.unwrap_or(""),
             table: text.and_then(|t| DeTable::parse(t).ok()),
@@ -27,13 +27,13 @@ impl<'a> Locator<'a> {
     }
 
     /// The place of the key (or the array element) at `path`.
-    pub(crate) fn location(&self, path: &[Step<'_>]) -> Option<Location> {
+    pub fn location(&self, path: &[Step<'_>]) -> Option<Location> {
         let span = self.span(path)?;
         Some(Location::of_span(self.text, &span))
     }
 
     /// The line of the key (or the array element) at `path`.
-    pub(crate) fn line(&self, path: &[Step<'_>]) -> Option<u32> {
+    pub fn line(&self, path: &[Step<'_>]) -> Option<u32> {
         let span = self.span(path)?;
         Some(line_at(self.text, span.start))
     }

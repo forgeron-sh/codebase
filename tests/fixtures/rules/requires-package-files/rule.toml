@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[rule]]
+id = "requires-package-files"
+for = "kind:package"
+requires = ["tsconfig.json", "tests/*.test.ts"]

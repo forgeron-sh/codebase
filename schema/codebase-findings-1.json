@@ -1,0 +1,148 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-findings-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase findings, schema 1",
+  "description": "The JSON form of a run.",
+  "type": "object",
+  "properties": {
+    "findings": {
+      "description": "In the order of the report: by project (none first), file, line, rule, message.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      }
+    },
+    "schema": {
+      "description": "Always `codebase-findings/1`.",
+      "type": "string",
+      "const": "codebase-findings/1"
+    },
+    "summary": {
+      "$ref": "#/$defs/Summary"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "summary",
+    "findings"
+  ],
+  "$defs": {
+    "Finding": {
+      "description": "A finding, with what DEC-0039 asks of an error: a code, what, why, how to fix, a docs link\nand a place.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "`CBK-03nn`: the family of the finding.",
+          "type": "string"
+        },
+        "docs": {
+          "description": "The documentation of the rule.",
+          "type": "string"
+        },
+        "fix": {
+          "description": "What to do: a command or a precise edit.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The 1-based line in `path`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "description": "What is wrong, one line, the subject first.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file the finding points at, relative to the root, with `/` separators.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "The project the finding is about.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "The id of the rule.",
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        },
+        "why": {
+          "description": "The rule or invariant, one line.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "code",
+        "severity",
+        "message",
+        "why",
+        "fix",
+        "docs"
+      ]
+    },
+    "Severity": {
+      "description": "How serious a finding is.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ]
+    },
+    "Summary": {
+      "description": "The counts of a run.",
+      "type": "object",
+      "properties": {
+        "errors": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "infos": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rules": {
+          "description": "Distinct rules that ran.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "waived": {
+          "description": "Findings an active waiver switched off.",
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "warnings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "errors",
+        "warnings",
+        "infos",
+        "waived",
+        "rules"
+      ]
+    }
+  }
+}

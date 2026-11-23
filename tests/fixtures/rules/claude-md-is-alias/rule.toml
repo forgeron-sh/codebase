@@ -1,0 +1,6 @@
+schema = 1
+
+[[rule]]
+id = "claude-md-is-alias"
+for = "path:."
+file_matches = { file = "CLAUDE.md", pattern = "@AGENTS\\.md\n" }

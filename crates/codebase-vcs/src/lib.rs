@@ -115,6 +115,51 @@ impl GitSource {
     }
 }
 
+impl GitSource {
+    /// The files staged for the next commit (added, copied, modified, renamed, type-changed
+    /// or deleted), relative to the directory the source was opened in, sorted. A rename is
+    /// a deletion and an addition.
+    ///
+    /// # Errors
+    ///
+    /// `git` cannot be run or fails.
+    pub fn staged_files(&self) -> Result<Vec<String>, GitError> {
+        let output = git(&self.dir)
+            .args([
+                "diff",
+                "--cached",
+                "--name-only",
+                "--relative",
+                "--no-renames",
+                "--diff-filter=ACMRTD",
+                "-z",
+            ])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| GitError {
+                kind: GitErrorKind::Failed,
+                message: format!("cannot run `git`: {error}"),
+            })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let first = stderr.lines().next().unwrap_or("git failed").trim();
+            return Err(GitError {
+                kind: GitErrorKind::Failed,
+                message: format!("`git diff --cached` failed: {first}"),
+            });
+        }
+        let mut files: Vec<String> = output
+            .stdout
+            .split(|byte| *byte == 0)
+            .filter(|path| !path.is_empty())
+            .map(|path| String::from_utf8_lossy(path).into_owned())
+            .collect();
+        files.sort();
+        files.dedup();
+        Ok(files)
+    }
+}
+
 /// The regular files of `git ls-files -s -z`: stage 0 (stage 2, "ours", for a path in
 /// conflict), modes 100644 and 100755. Symbolic links and submodules are not files.
 fn parse_index(bytes: &[u8]) -> BTreeMap<String, String> {

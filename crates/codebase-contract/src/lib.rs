@@ -18,10 +18,11 @@ pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
 pub use schema::{
-    Agents, Ci, Classify, Contract, Delegate, Deps, DepsRule, Ecosystem, EcosystemProjects, Edge,
-    Env, EnvMode, ExactVersions, Hooks, Kind, LicenceDependencies, LicenceOverride, Licences,
-    Network, OneOrMany, Policy, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS,
-    Severity, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+    Agents, Ci, Classify, Codeowners, CommitMsg, Contract, Delegate, Deps, DepsRule, Ecosystem,
+    EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches, Hooks, Kind,
+    LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck, Policy, Project,
+    RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity, Task, ToolSpec,
+    Toolchain, ToolchainEntry, Waiver, Workflow,
 };
 
 /// Parses and validates a contract. Everything that does not need today's date is checked;

@@ -1,0 +1,187 @@
+//! `codebase check` and `codebase commit-msg`: the rules of the contract over the repository
+//! of the current directory (design/03 section 3, design/10 section 2).
+//!
+//! The exit codes of design/03 section 6: 0 conform, 1 non-conform (an error finding, or a
+//! warning with `--strict`), 2 the contract is invalid, 3 internal error, 4 environment
+//! problem (no `git`, not a repository, no clock).
+
+use std::fs;
+use std::path::Path;
+use std::process::ExitCode;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use codebase_contract::{Contract, Date, Diagnostic, check, codes as contract_codes, parse};
+use codebase_model::CONTRACT_FILE;
+use codebase_report::{to_json, to_text};
+use codebase_rules::{Evaluation, Failure, Input, evaluate, exit_code};
+
+use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model};
+
+const EXIT_INTERNAL: u8 = 3;
+
+/// How findings are printed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    Text,
+    Json,
+}
+
+/// What the command line asked for.
+pub(crate) struct Options {
+    pub(crate) strict: bool,
+    pub(crate) staged: bool,
+    pub(crate) format: Format,
+    /// Today's date; the system clock when absent. Tests inject a fixed one.
+    pub(crate) today: Option<Date>,
+}
+
+/// Today's date from the system clock, or `None` when the clock is unusable.
+pub(crate) fn system_today() -> Option<Date> {
+    let seconds = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    Date::from_unix_days(i64::try_from(seconds / 86_400).ok()?)
+}
+
+/// Reads and validates `codebase.toml`. An expired waiver is not a problem of the contract
+/// here: it is a finding of the run, so the contract is parsed again without the date.
+fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
+    let file = CONTRACT_FILE;
+    let text = match fs::read_to_string(Path::new(file)) {
+        Ok(text) => text,
+        Err(error) => {
+            let diagnostic = Diagnostic::new(
+                contract_codes::UNREADABLE,
+                format!("cannot read `{file}`: {error}"),
+                "the rules are the ones of the contract",
+                "run the command at the root of the repository, where codebase.toml is",
+                None,
+            );
+            return Err(fail(file, "", &[diagnostic], EXIT_CONTRACT));
+        }
+    };
+    match check(&text, now) {
+        Ok(contract) => Ok((contract, text)),
+        Err(diagnostics) => {
+            let only_expired = diagnostics
+                .iter()
+                .all(|d| d.code == contract_codes::WAIVER_EXPIRED);
+            match (only_expired, parse(&text)) {
+                (true, Ok(contract)) => Ok((contract, text)),
+                (true, Err(more)) => Err(fail(file, &text, &more, EXIT_CONTRACT)),
+                (false, _) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
+            }
+        }
+    }
+}
+
+fn clock(today: Option<Date>) -> Result<Date, ExitCode> {
+    today.or_else(system_today).ok_or_else(|| {
+        eprintln!("error: the system clock cannot be read; pass `--today YYYY-MM-DD`");
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })
+}
+
+fn run_rules(
+    contract: &Contract,
+    text: &str,
+    now: Date,
+    staged: bool,
+    commit_message: Option<&str>,
+) -> Result<Evaluation, ExitCode> {
+    let (source, workspace) = load_model(contract, text)?;
+    let staged_files = if staged {
+        match source.staged_files() {
+            Ok(files) => Some(files),
+            Err(error) => {
+                let diagnostic = Diagnostic::new(
+                    codebase_model::codes::SOURCE,
+                    error.message,
+                    "`--staged` looks at the files staged in git",
+                    "run `git status` in this directory to see what fails",
+                    None,
+                );
+                return Err(fail(CONTRACT_FILE, text, &[diagnostic], EXIT_ENVIRONMENT));
+            }
+        }
+    } else {
+        None
+    };
+    let input = Input {
+        contract,
+        contract_text: Some(text),
+        workspace: &workspace,
+        source: &source,
+        now,
+        staged: staged_files.as_deref(),
+        commit_message,
+    };
+    match evaluate(&input) {
+        Ok(evaluation) => Ok(evaluation),
+        Err(Failure::Contract(diagnostics)) => {
+            Err(fail(CONTRACT_FILE, text, &diagnostics, EXIT_CONTRACT))
+        }
+        Err(failure @ Failure::Source { .. }) => {
+            eprintln!("internal error: {failure}");
+            eprintln!("this is a bug in codebase, not in the repository: please report it");
+            Err(ExitCode::from(EXIT_INTERNAL))
+        }
+    }
+}
+
+/// `codebase check [--staged] [--strict] [--format text|json]`.
+pub(crate) fn run(options: &Options) -> ExitCode {
+    let now = match clock(options.today) {
+        Ok(now) => now,
+        Err(code) => return code,
+    };
+    let (contract, text) = match load_contract(now) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let evaluation = match run_rules(&contract, &text, now, options.staged, None) {
+        Ok(evaluation) => evaluation,
+        Err(code) => return code,
+    };
+    print_findings(&evaluation, options.format);
+    ExitCode::from(exit_code(&evaluation.findings, options.strict))
+}
+
+/// `codebase commit-msg FILE`: the message of the commit being made, from the hook.
+pub(crate) fn commit_message(file: &str, format: Format, today: Option<Date>) -> ExitCode {
+    let message = match fs::read_to_string(file) {
+        Ok(message) => message,
+        Err(error) => {
+            eprintln!("error: cannot read the commit message `{file}`: {error}");
+            return ExitCode::from(EXIT_ENVIRONMENT);
+        }
+    };
+    let now = match clock(today) {
+        Ok(now) => now,
+        Err(code) => return code,
+    };
+    let (contract, text) = match load_contract(now) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let evaluation = match run_rules(&contract, &text, now, false, Some(&message)) {
+        Ok(evaluation) => evaluation,
+        Err(code) => return code,
+    };
+    print_findings(&evaluation, format);
+    ExitCode::from(exit_code(&evaluation.findings, false))
+}
+
+fn print_findings(evaluation: &Evaluation, format: Format) {
+    let rendered = match format {
+        Format::Text => to_text(
+            &evaluation.findings,
+            evaluation.waived.len(),
+            evaluation.rules,
+        ),
+        Format::Json => to_json(
+            &evaluation.findings,
+            evaluation.waived.len(),
+            evaluation.rules,
+        ),
+    };
+    print!("{rendered}");
+}

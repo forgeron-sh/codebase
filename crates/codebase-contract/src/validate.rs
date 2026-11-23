@@ -264,17 +264,60 @@ impl Checker<'_, '_, '_> {
         for (index, rule) in self.contract.rule.iter().enumerate() {
             let base = [key("rule"), Seg::Index(index)];
             let present = [
+                !rule.requires.is_empty(),
+                !rule.forbids.is_empty(),
                 rule.require_mention.is_some(),
+                rule.file_contains.is_some(),
+                rule.file_matches.is_some(),
+                rule.json_path.is_some(),
+                rule.toml_path.is_some(),
+                rule.codeowners.is_some(),
+                rule.commit_msg.is_some(),
                 rule.expr.is_some(),
                 rule.delegate.is_some(),
             ];
             self.exactly_one(
                 &format!("rule `{}`", rule.id),
                 &base,
-                &["require_mention", "expr", "delegate"],
+                &[
+                    "requires",
+                    "forbids",
+                    "require_mention",
+                    "file_contains",
+                    "file_matches",
+                    "json_path",
+                    "toml_path",
+                    "codeowners",
+                    "commit_msg",
+                    "expr",
+                    "delegate",
+                ],
                 &present,
                 true,
             );
+            for (name, check) in [
+                ("json_path", &rule.json_path),
+                ("toml_path", &rule.toml_path),
+            ] {
+                if let Some(check) = check {
+                    let present = [
+                        check.equals.is_some(),
+                        check.matches.is_some(),
+                        check.exists.is_some(),
+                    ];
+                    let at = [base[0].clone(), base[1].clone(), key(name)];
+                    self.exactly_one(
+                        &format!("`{name}` of rule `{}`", rule.id),
+                        &at,
+                        &["equals", "matches", "exists"],
+                        &present,
+                        true,
+                    );
+                }
+            }
+            if let Some(date) = &rule.becomes_error {
+                self.date(date, &base, "becomes_error");
+            }
         }
     }
 
@@ -294,6 +337,19 @@ impl Checker<'_, '_, '_> {
                 &present,
                 true,
             );
+            if rule.allow.is_some() && rule.deny.is_none() {
+                let at = self.at_latest(&base, &["allow"]);
+                self.push(
+                    codes::EXCLUSIVE_KEYS,
+                    format!("dependency rule `{}` has `allow` without `deny`", rule.id),
+                    "`allow` lists exceptions to a `deny`; alone it states nothing",
+                    "add a `deny` to the rule, or delete `allow`".to_owned(),
+                    at,
+                );
+            }
+            if let Some(date) = &rule.becomes_error {
+                self.date(date, &base, "becomes_error");
+            }
         }
     }
 
@@ -539,7 +595,7 @@ impl Checker<'_, '_, '_> {
             let at = self.at_value(&path);
             self.push(
                 codes::INVALID_DATE,
-                format!("`{text}` is not a date: waiver `{field}` must be written `YYYY-MM-DD`"),
+                format!("`{text}` is not a date: `{field}` must be written `YYYY-MM-DD`"),
                 "dates are ISO 8601 calendar dates, so that they compare and never depend on a locale",
                 "write the date as `2027-01-31`".to_owned(),
                 at,

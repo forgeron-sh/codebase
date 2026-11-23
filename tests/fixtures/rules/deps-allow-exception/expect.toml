@@ -1,0 +1,4 @@
+[[finding]]
+project = "packages/ui"
+path = "packages/ui/package.json"
+line = 5

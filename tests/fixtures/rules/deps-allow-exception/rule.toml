@@ -1,0 +1,12 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[deps.rule]]
+id = "deps-allow-exception"
+deny = { from = "kind:package", to = "kind:app" }
+allow = { from = "npm:@shop/shell", to = "kind:app" }

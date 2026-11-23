@@ -238,6 +238,61 @@
         }
       ]
     },
+    "Codeowners": {
+      "description": "Every selected project has an owner in CODEOWNERS.",
+      "type": "object",
+      "properties": {
+        "covers": {
+          "description": "Must be `true`.",
+          "type": "boolean"
+        },
+        "file": {
+          "description": "Where the file is; default `.github/CODEOWNERS`, `CODEOWNERS`, `docs/CODEOWNERS`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "covers"
+      ]
+    },
+    "CommitMsg": {
+      "description": "Conventional Commits (conventionalcommits.org), with a few settings.",
+      "type": "object",
+      "properties": {
+        "scopes": {
+          "description": "`\"projects\"` (a project path or its last segment) or a list of scopes; any scope\nwhen absent.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "subject_max": {
+          "description": "The longest first line; default 100.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "types": {
+          "description": "The allowed types; default `feat fix docs style refactor perf test build ci chore revert`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
     "Delegate": {
       "description": "A rule owned by a task.",
       "type": "object",
@@ -275,6 +330,17 @@
       "description": "A rule on project edges: exactly one of `deny` and `allow_only`.",
       "type": "object",
       "properties": {
+        "allow": {
+          "description": "Edges that `deny` does not report: exceptions to the rule. Only with `deny`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Edge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "allow_only": {
           "anyOf": [
             {
@@ -283,6 +349,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "becomes_error": {
+          "description": "A warning before this date (`YYYY-MM-DD`), an error from it.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "deny": {
@@ -309,6 +382,16 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -442,6 +525,43 @@
         "all",
         "apps-only",
         "none"
+      ]
+    },
+    "FileContains": {
+      "description": "A file of the project must contain a text.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Relative to the project; `/x` is relative to the root of the repository.",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "text"
+      ]
+    },
+    "FileMatches": {
+      "description": "A file of the project must match a regular expression entirely.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "Relative to the project; `/x` is relative to the root of the repository.",
+          "type": "string"
+        },
+        "pattern": {
+          "description": "A regular expression (Rust `regex` syntax).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "pattern"
       ]
     },
     "Hooks": {
@@ -622,6 +742,48 @@
         }
       ]
     },
+    "PathCheck": {
+      "description": "A value at a path of a JSON or TOML file: exactly one of `equals`, `matches`, `exists`.",
+      "type": "object",
+      "properties": {
+        "equals": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Scalar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exists": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "file": {
+          "description": "Relative to the project; `/x` is relative to the root of the repository.",
+          "type": "string"
+        },
+        "matches": {
+          "description": "A regular expression the whole value must match.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Keys separated by dots; a number picks an item of an array (`workspaces.0`).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "path"
+      ]
+    },
     "Policy": {
       "description": "Defaults of the policy.",
       "type": "object",
@@ -736,9 +898,38 @@
       "additionalProperties": false
     },
     "Rule": {
-      "description": "A rule: exactly one of `require_mention`, `expr` and `delegate`.",
+      "description": "A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,\n`file_contains`, `file_matches`, `json_path`, `toml_path`, `codeowners`, `commit_msg`),\n`expr` and `delegate`.",
       "type": "object",
       "properties": {
+        "becomes_error": {
+          "description": "A warning before this date (`YYYY-MM-DD`), an error from it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "codeowners": {
+          "description": "Level 1. A CODEOWNERS entry covers each selected project.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Codeowners"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commit_msg": {
+          "description": "Level 1. The commit message is a Conventional Commit.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommitMsg"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "delegate": {
           "description": "An external tool owns the rule.",
           "anyOf": [
@@ -757,6 +948,28 @@
             "null"
           ]
         },
+        "file_contains": {
+          "description": "Level 1. A file of the project contains a text.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileContains"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file_matches": {
+          "description": "Level 1. A file of the project matches a regular expression, from its first to its\nlast character.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileMatches"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "fix": {
           "description": "How to fix a violation; may use `{{ project.path }}`.",
           "type": [
@@ -771,8 +984,26 @@
             "null"
           ]
         },
+        "forbids": {
+          "description": "Level 1. File globs no selected project may have.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "id": {
           "type": "string"
+        },
+        "json_path": {
+          "description": "Level 1. A value of a JSON file.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathCheck"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "locked": {
           "description": "A locked rule cannot be overridden or waived by a later layer.",
@@ -788,7 +1019,7 @@
           ]
         },
         "require_mention": {
-          "description": "Level 1, declarative.",
+          "description": "Level 1. A file of the repository mentions each selected project.",
           "anyOf": [
             {
               "$ref": "#/$defs/RequireMention"
@@ -798,10 +1029,28 @@
             }
           ]
         },
+        "requires": {
+          "description": "Level 1, declarative. File globs each selected project must have, relative to the\nproject (`/x` is relative to the root of the repository); a trailing `?` is optional.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "severity": {
           "anyOf": [
             {
               "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "toml_path": {
+          "description": "Level 1. A value of a TOML file.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathCheck"
             },
             {
               "type": "null"
@@ -821,6 +1070,21 @@
       "additionalProperties": false,
       "required": [
         "id"
+      ]
+    },
+    "Scalar": {
+      "description": "A value an expected JSON or TOML value is compared with.",
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "string"
+        }
       ]
     },
     "Severity": {

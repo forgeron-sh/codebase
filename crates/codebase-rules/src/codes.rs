@@ -1,0 +1,51 @@
+//! The error codes of the rules (`CBK-03xx`, design/10 section 4). `CBK-030x` are mistakes in
+//! the way a rule is written (the contract is invalid, exit 2); `CBK-031x` and after are
+//! findings.
+
+/// A selector (`for`, `from`, `to`) that cannot be parsed.
+pub const SELECTOR: &str = "CBK-0300";
+/// A regular expression that does not compile.
+pub const PATTERN: &str = "CBK-0301";
+/// An argument of a primitive that means nothing (`of = "project.colour"`).
+pub const ARGUMENT: &str = "CBK-0302";
+
+/// A file a project must have is missing.
+pub const REQUIRES: &str = "CBK-0310";
+/// A file a project must not have is present.
+pub const FORBIDS: &str = "CBK-0311";
+/// A project is not mentioned where it must be.
+pub const MENTION: &str = "CBK-0312";
+/// A file does not contain the text it must.
+pub const FILE_CONTAINS: &str = "CBK-0313";
+/// A file does not match the expression it must.
+pub const FILE_MATCHES: &str = "CBK-0314";
+/// A value of a JSON file is not what it must be.
+pub const JSON_PATH: &str = "CBK-0315";
+/// A value of a TOML file is not what it must be.
+pub const TOML_PATH: &str = "CBK-0316";
+/// A dependency a `deny` rule forbids.
+pub const DEPS_DENY: &str = "CBK-0317";
+/// A dependency an `allow_only` rule does not list.
+pub const DEPS_ALLOW_ONLY: &str = "CBK-0318";
+/// A version that is not exact.
+pub const VERSIONS: &str = "CBK-0319";
+/// An outbound licence that is not the one declared.
+pub const LICENCE: &str = "CBK-0320";
+/// A toolchain pin that is not exact or not consistent.
+pub const TOOLCHAIN: &str = "CBK-0321";
+/// A commit message that is not a Conventional Commit.
+pub const COMMIT_MSG: &str = "CBK-0322";
+/// A project without an owner in CODEOWNERS.
+pub const CODEOWNERS: &str = "CBK-0323";
+
+/// A waiver that has expired (an error that names its owner).
+pub const WAIVER_EXPIRED: &str = "CBK-0330";
+/// A waiver that matches nothing.
+pub const WAIVER_UNUSED: &str = "CBK-0331";
+/// A waiver of a locked rule.
+pub const WAIVER_LOCKED: &str = "CBK-0332";
+
+/// A rule of a level this version does not evaluate.
+pub const NOT_EVALUATED: &str = "CBK-0340";
+/// `extends` is not resolved by this version.
+pub const EXTENDS: &str = "CBK-0341";

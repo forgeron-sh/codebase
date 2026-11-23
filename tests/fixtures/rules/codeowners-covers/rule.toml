@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[[rule]]
+id = "codeowners-covers"
+for = "kind:app"
+codeowners = { covers = true }
