@@ -1,0 +1,6 @@
+schema = 1
+
+[[deps.rule]]
+id = "both"
+deny = { from = "kind:a", to = "kind:b" }
+allow_only = { from = "kind:a", to = ["kind:c"] }

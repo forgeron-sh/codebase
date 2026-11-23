@@ -1,0 +1,3 @@
+# Line endings are part of the contract: fixtures, golden files and schemas are byte-compared.
+# Check out as LF on every operating system, including Windows.
+* text=auto eol=lf

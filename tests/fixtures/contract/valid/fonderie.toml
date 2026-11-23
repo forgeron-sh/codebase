@@ -1,0 +1,51 @@
+# Worked example of design/02 section 5 (Fonderie), adapted to codebase: the schema-1 sections it uses.
+schema = 1
+name = "fonderie"
+extends = ["gh:bloomery-sh/policy//base@v1", "gh:bloomery-sh/policy//rust@v1"]
+shape = "rust-workspace"
+
+[ecosystems.cargo]
+projects = "members"                    # one project per crate
+exact_versions = "none"                 # caret requirements in Cargo.toml, Cargo.lock committed
+
+[kinds.tool-crate]
+paths = ["crates/fonderie-*"]
+requires = ["Cargo.toml"]
+[kinds.binary]
+paths = ["crates/fonderie"]
+[kinds.xtask]
+paths = ["xtask", "tools/*"]
+[kinds.spike]
+paths = ["spikes/*"]
+outside_workspace = true                # must NOT be a workspace member (AGENTS.md "outside the workspace")
+
+[[deps.rule]]
+id = "contracts-is-a-leaf"
+deny = { from = "cargo:fonderie-contracts", to = "kind:tool-crate" }
+[[deps.rule]]
+id = "nothing-depends-on-the-binary"
+deny = { from = "kind:*", to = "kind:binary" }
+[[rule]]
+id = "crate-bans"
+delegate = { task = "deny", selftest = "lint-selftest" }   # deny.toml wrappers stay authoritative
+
+[[rule]]
+id = "workspace-lints-inherited"
+for = "lang:rust & !kind:spike"
+expr = "manifest.cargo.lints.workspace == true"
+fix = "Add `[lints]\\nworkspace = true` to {{ project.path }}/Cargo.toml."
+
+[[rule]]
+id = "no-gpl-in-graph"
+delegate = { task = "deny" }
+
+[toolchain]
+rust = { from = "rust-toolchain.toml" }
+[toolchain.tools]
+cargo-nextest = "0.9.110"
+cargo-deny = "0.18.9"
+
+[tasks.check]
+for = "path:."
+run = "cargo xtask check"               # Fonderie keeps its xtask; Codebase certifies, it does not replace
+cache = false

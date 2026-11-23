@@ -1,0 +1,114 @@
+# Worked example of design/02 section 4 (Forgeron), adapted to codebase: the schema-1 sections it uses.
+schema = 1
+name = "forgeron"
+extends = ["gh:bloomery-sh/policy//base@v1", "gh:bloomery-sh/policy//ts@v1", "gh:bloomery-sh/policy//rust@v1"]
+shape = "polyglot-monorepo"
+
+[kinds.app]
+paths = ["apps/*"]
+requires = ["README.md", "wrangler.jsonc?"]
+[kinds.package]
+paths = ["packages/*"]
+requires = ["README.md", "tsconfig.json"]
+[kinds.template]
+paths = ["templates/*"]
+requires = ["forgeron.config.ts", "tests/*.test.ts", "tsconfig.json"]    # replaces scripts/check-templates.ts
+[kinds.crate-set]
+paths = ["crates"]
+
+[ecosystems.npm]
+manager = "bun"
+exact_versions = "all"
+[ecosystems.cargo]
+exact_versions = "none"          # Forgeron's crates are not published; Cargo.lock is the pin
+
+[licences]
+default = "Apache-2.0"
+[[licences.override]]
+paths = ["apps/gateway"]
+licence = "AGPL-3.0-only"        # D-085 [I1]
+[licences.dependencies]
+delegate = "task:licences"
+
+[toolchain]
+node = "24.21.0"
+bun = "1.4.3"
+rust = { from = "rust-toolchain.toml" }
+[toolchain.tools]
+wasm-bindgen = { from = "Cargo.lock:wasm-bindgen" }   # the CLI must match the crate (crates/moon.yml note)
+binaryen = "125"
+
+[project."packages/blueprint"]
+depends_on = ["crates:fg-blueprint"]  # packages/blueprint/wasm is built from crates/ (committed output)
+
+[[deps.rule]]
+id = "packages-do-not-import-apps"
+deny = { from = "kind:package | kind:template", to = "kind:app" }
+[[deps.rule]]
+id = "apps-do-not-import-each-other"
+deny = { from = "kind:app", to = "kind:app" }
+[[deps.rule]]
+id = "templates-use-public-sdk-only"
+deny = { from = "kind:template", to = ["npm:@forgeron/runtime", "npm:@forgeron/compiler", "npm:@forgeron/manifest"] }
+
+[[rule]]
+id = "import-rules"
+delegate = { task = "deps", selftest = "deps-selftest" }  # dependency-cruiser keeps the 30 folder-level rules
+[[rule]]
+id = "neutral-entry-points"
+delegate = { task = "neutral" }                           # scripts/check-neutral.ts, until an import graph exists
+
+[tasks.typecheck]
+for = "lang:typescript"
+run = "tsc --noEmit"
+inputs = ["src/**", "tsconfig.json", "*.config.ts"]
+[project."templates/*".tasks.typecheck]
+script = "bun ../../scripts/build-tool.ts . && tsc --noEmit"
+inputs = ["forgeron.config.ts", "db/**", "actions/**", "events/**", "tests/**", "tsconfig.json",
+          "/packages/sdk/src/**", "/packages/compiler/src/**"]
+[tasks.deps]
+for = "path:."
+run = "depcruise apps packages templates --config .dependency-cruiser.cjs"
+inputs = ["/apps/**", "/packages/**", "/templates/**", "/.dependency-cruiser.cjs"]
+[tasks.deps-selftest]
+for = "path:."
+run = "bun scripts/deps-selftest.ts"
+[tasks.test]
+for = "path:."
+run = "vitest run --maxWorkers=4"
+resources = { memory = "6GiB", class = "heavy" }       # replaces with-check-lock.sh (06 §10)
+
+[workflows.check]
+steps = ["codebase:check", "lint", "format-check", "typecheck", "knip", "deps", "deps-selftest",
+         "neutral", "effects", "tokens-check", "test", "licences"]
+
+[hooks]
+commit-msg = ["codebase commit-msg"]
+pre-push = ["codebase run check --skip-if-only 'docs/**,**/*.md'"]   # replaces scripts/pre-push.sh
+
+[agents]
+instructions = "AGENTS.md"
+aliases = ["CLAUDE.md"]
+
+[policy]
+severity_default = "error"
+classify = "all"
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:app | kind:package | kind:template"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+severity = "error"
+fix = "Add a line for `{{ project.path }}` under the matching section of docs/ARCHITECTURE.md."
+
+[[waiver]]
+rule = "documented-in-architecture"
+project = "packages/playground"
+reason = "Throwaway package, removed with the editors' v2."
+created = "2026-11-23"
+expires = "2027-01-31"
+owner = "@elydelva"
+
+[ci]
+provider = "github"
+required_check = "check"

@@ -1,0 +1,9 @@
+schema = 1
+
+[[deps.rule]]
+id = "same"
+deny = { from = "kind:a", to = "kind:b" }
+
+[[deps.rule]]
+id = "same"
+deny = { from = "kind:b", to = "kind:a" }

@@ -1,0 +1,2 @@
+schema = 1
+extends = ["https://example.com/policy"]

@@ -1,0 +1,174 @@
+# Every section of design/02 section 3, as one contract.
+schema = 1
+name = "everything"
+extends = ["gh:bloomery-sh/policy//base@v3", "git:https://example.com/policy.git//rust@v1", "path:./layers/base"]
+shape = "polyglot-monorepo"
+locked = ["env.mode", "licences.default"]
+
+[kinds.app]
+description = "Deployable. Never imported by another project."
+paths = ["apps/*"]
+requires = ["README.md", "moon.yml?"]
+licence = "AGPL-3.0-only"
+tags = ["deployable"]
+
+[kinds.package]
+description = "Library, any language."
+paths = ["packages/*"]
+requires = ["README.md", "LICENSE?"]
+licence = "Apache-2.0"
+
+[kinds.template]
+paths = ["templates/*"]
+requires = ["forgeron.config.ts", "tests/*.test.ts"]
+
+[kinds.crate-set]
+description = "A Cargo workspace treated as one project of the monorepo."
+paths = ["crates"]
+language = "rust"
+
+[project."packages/runtime"]
+tags = ["neutral", "workers"]
+licence = "Apache-2.0"
+
+[project."packages/blueprint"]
+depends_on = ["crates:fg-blueprint"]
+
+[[deps.rule]]
+id = "apps-are-leaves"
+deny = { from = "kind:*", to = "kind:app" }
+message = "An app is deployed, never imported. Move shared code to packages/."
+locked = true
+
+[[deps.rule]]
+id = "templates-public-api-only"
+allow_only = { from = "kind:template", to = ["npm:@forgeron/sdk", "npm:@forgeron/ui", "tag:connector"] }
+
+[[deps.rule]]
+id = "permissions-is-a-leaf"
+deny = { from = "npm:@forgeron/permissions", to = "kind:package" }
+
+[licences]
+default = "Apache-2.0"
+file = "LICENSE"
+
+[[licences.override]]
+paths = ["apps/gateway", "apps/console"]
+licence = "AGPL-3.0-only"
+requires = ["LICENSE"]
+
+[licences.dependencies]
+delegate = "task:licences"
+
+[toolchain]
+node = "24.21.0"
+bun = "1.4.3"
+rust = { from = "rust-toolchain.toml" }
+go = { from = "go.mod" }
+python = { manager = "uv", version = "3.13.5" }
+
+[toolchain.tools]
+gitleaks = "8.30.1"
+wasm-bindgen = { version = "0.2.105", source = "cargo-binstall:wasm-bindgen-cli" }
+
+[env]
+mode = "strict"
+pass = ["HOME", "PATH", "TERM", "CI"]
+hashed = ["NODE_ENV"]
+files = [".env.example"]
+
+[tasks.typecheck]
+for = "lang:typescript"
+run = "tsc --noEmit"
+inputs = ["src/**", "tsconfig.json", "*.config.ts", "^:outputs"]
+outputs = []
+timeout = "5m"
+
+[tasks.test]
+for = "kind:package & lang:typescript"
+run = "vitest run --maxWorkers={{ resources.cpus | min(4) }}"
+needs = ["typecheck"]
+inputs = ["src/**", "test/**", "vitest.config.ts"]
+resources = { memory = "2GiB", class = "heavy" }
+retries = 1
+network = "none"
+protected = ["fixtures/**"]
+
+[tasks.dev]
+for = "kind:app"
+run = "bun run dev"
+persistent = true
+ready_when = "http://localhost:3000"
+cache = false
+
+[project."crates".tasks.test]
+run = "cargo nextest run --workspace --locked"
+inputs = ["/crates/**", "/Cargo.toml", "/Cargo.lock", "/rust-toolchain.toml"]
+cache = false
+
+[workflows.check]
+steps = ["codebase:check", "lint", "format-check", "typecheck", "test", "licences"]
+
+[ecosystems.cargo]
+workspaces = ["Cargo.toml"]
+exact_versions = "apps-only"
+
+[ecosystems.npm]
+manager = "bun"
+workspaces = ["package.json"]
+exact_versions = "all"
+
+[policy]
+severity_default = "error"
+classify = "all"
+waiver_max_days = 90
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:app | kind:package | kind:template"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+severity = "error"
+fix = "Add a line for `{{ project.path }}` under the matching section of docs/ARCHITECTURE.md."
+
+[[rule]]
+id = "runtime-is-neutral-by-tag"
+for = "tag:neutral"
+expr = "project.deps.all(d, !d.startsWith('npm:node:'))"
+
+[[rule]]
+id = "import-rules"
+delegate = { task = "deps", selftest = "deps:selftest" }
+waiver_max_days = 180
+
+[[rule]]
+id = "no-secrets"
+delegate = { task = "secrets" }
+locked = true
+
+[[waiver]]
+rule = "documented-in-architecture"
+project = "packages/playground"
+reason = "Throwaway package, removed with the editors' v2."
+created = "2026-11-23"
+expires = "2027-01-31"
+owner = "@elydelva"
+
+[[waiver]]
+rule = "import-rules"
+reason = "Long migration, agreed with the policy owners."
+created = "2026-11-23"
+expires = "2027-04-23"
+owner = "@elydelva"
+
+[hooks]
+pre-commit = ["codebase check --staged"]
+commit-msg = ["codebase commit-msg"]
+pre-push = ["codebase run check --affected"]
+
+[agents]
+instructions = "AGENTS.md"
+aliases = ["CLAUDE.md"]
+
+[ci]
+provider = "github"
+required_check = "check"

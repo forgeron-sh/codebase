@@ -1,0 +1,7 @@
+schema = 1
+
+[kinds.tool-crate]
+paths = ["crates/fonderie-*"]
+
+[kinds.core]
+paths = ["crates/*-core"]

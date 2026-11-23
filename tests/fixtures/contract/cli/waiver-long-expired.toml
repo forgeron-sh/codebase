@@ -1,0 +1,8 @@
+schema = 1
+
+[[waiver]]
+rule = "r"
+reason = "long gone"
+created = "1999-12-01"
+expires = "2000-01-01"
+owner = "@someone"
