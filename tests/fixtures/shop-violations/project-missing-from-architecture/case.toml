@@ -1,0 +1,19 @@
+description = "A project is not mentioned in docs/ARCHITECTURE.md."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "docs/ARCHITECTURE.md"
+from = '''- `packages/ui`: the components the sites share. It is published under the MIT licence.
+'''
+to = ""
+
+# The printed fix: add a line for `packages/ui` to docs/ARCHITECTURE.md.
+[[fix]]
+op = "replace"
+path = "docs/ARCHITECTURE.md"
+from = '''- `packages/catalog`: products and prices, as types and data.
+'''
+to = '''- `packages/catalog`: products and prices, as types and data.
+- `packages/ui`: the components the sites share. It is published under the MIT licence.
+'''

@@ -1,0 +1,43 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "waiver-expired",
+      "code": "CBK-0330",
+      "severity": "error",
+      "path": "codebase.toml",
+      "line": 76,
+      "message": "the waiver of `app-requires-readme` expired on 2026-11-01; @shop/maintainers answers for it",
+      "why": "an expired waiver no longer switches the rule off (DEC-0017)",
+      "fix": "fix what `app-requires-readme` reports, or renew the waiver: set `expires` to a later date at most 90 days away and tell @shop/maintainers",
+      "docs": "https://docs.codebase.invalid/r/waiver-expired"
+    }
+  ]
+}

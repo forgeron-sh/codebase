@@ -1,0 +1,43 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "waiver-locked",
+      "code": "CBK-0332",
+      "severity": "error",
+      "path": "codebase.toml",
+      "line": 76,
+      "message": "rule `pricing-only-through-api` is locked and cannot be waived (waiver of @shop/maintainers)",
+      "why": "a locked rule cannot be removed, waived or downgraded by a repository (DEC-0016, DEC-0017)",
+      "fix": "delete the waiver of `pricing-only-through-api` from codebase.toml, or ask the owner of the layer that locks the rule",
+      "docs": "https://docs.codebase.invalid/r/waiver-locked"
+    }
+  ]
+}

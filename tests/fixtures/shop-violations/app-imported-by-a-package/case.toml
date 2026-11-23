@@ -1,0 +1,19 @@
+description = "A package depends on an app: the API is imported by the shared UI."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "packages/ui/package.json"
+from = '''    "@shop/catalog": "workspace:*",
+'''
+to = '''    "@shop/api": "workspace:*",
+    "@shop/catalog": "workspace:*",
+'''
+
+# The printed fix: remove the dependency on `apps/api` from `packages/ui/package.json`.
+[[fix]]
+op = "replace"
+path = "packages/ui/package.json"
+from = '''    "@shop/api": "workspace:*",
+'''
+to = ""

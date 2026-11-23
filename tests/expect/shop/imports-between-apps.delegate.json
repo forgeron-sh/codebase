@@ -1,0 +1,23 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "infos": 0,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0350",
+      "severity": "error",
+      "path": "apps/storefront/src/leak.js",
+      "message": "`apps/storefront/src/leak.js` imports `apps/admin/src/title.js`, which rule `apps-keep-to-themselves` forbids",
+      "why": "An app keeps to itself: it never imports the code of another app.",
+      "fix": "see the output of `depcruise apps packages --config .dependency-cruiser.cjs --output-type json`",
+      "docs": "https://docs.codebase.invalid/r/import-rules",
+      "detail": "tool: dependency-cruiser\nrule: apps-keep-to-themselves\ntype: dependency\nto: apps/admin/src/title.js"
+    }
+  ]
+}

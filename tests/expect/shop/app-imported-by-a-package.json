@@ -1,0 +1,44 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 0,
+    "warnings": 1,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "apps-are-leaves",
+      "code": "CBK-0317",
+      "severity": "warning",
+      "project": "packages/ui",
+      "path": "packages/ui/package.json",
+      "line": 9,
+      "message": "`packages/ui` depends on `apps/api`",
+      "why": "An app is deployed, never imported. Move shared code to packages. This becomes an error on 2027-03-01.",
+      "fix": "remove the dependency on `apps/api` from `packages/ui/package.json`, or add an `allow` for it to rule `apps-are-leaves`",
+      "docs": "https://docs.codebase.invalid/r/apps-are-leaves"
+    }
+  ]
+}

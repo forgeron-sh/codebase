@@ -1,0 +1,32 @@
+description = "A waiver ended on 2026-11-01 and the check runs on 2026-11-23."
+exit = 1
+
+[[break]]
+op = "append"
+path = "codebase.toml"
+text = '''
+
+[[waiver]]
+rule = "app-requires-readme"
+project = "apps/admin"
+reason = "The README of the back office is being rewritten."
+created = "2026-09-01"
+expires = "2026-11-01"
+owner = "@shop/maintainers"
+'''
+
+# The README is there, so there is nothing to fix: the dead waiver goes.
+[[fix]]
+op = "replace"
+path = "codebase.toml"
+from = '''
+
+[[waiver]]
+rule = "app-requires-readme"
+project = "apps/admin"
+reason = "The README of the back office is being rewritten."
+created = "2026-09-01"
+expires = "2026-11-01"
+owner = "@shop/maintainers"
+'''
+to = ""

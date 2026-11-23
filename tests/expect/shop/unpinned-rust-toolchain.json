@@ -1,0 +1,55 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 1,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "toolchain-pinned",
+      "code": "CBK-0321",
+      "severity": "error",
+      "path": "rust-toolchain.toml",
+      "line": 2,
+      "message": "`rust` is pinned to `stable` in `rust-toolchain.toml`, which is not an exact version",
+      "why": "toolchains are pinned to one version, never a channel or a range",
+      "fix": "replace `stable` with the exact version of `rust` in `rust-toolchain.toml`",
+      "docs": "https://docs.codebase.invalid/r/toolchain-pinned"
+    },
+    {
+      "rule": "rust-toolchain-file",
+      "code": "CBK-0316",
+      "severity": "warning",
+      "project": ".",
+      "path": "rust-toolchain.toml",
+      "line": 2,
+      "message": "`toolchain.channel` is `\"stable\"` in `rust-toolchain.toml`, which does not match `[0-9]+\\.[0-9]+\\.[0-9]+`",
+      "why": "rust-toolchain.toml must pin an exact version, not a channel. This becomes an error on 2027-03-01.",
+      "fix": "Set `channel` to a version such as \"1.93.0\".",
+      "docs": "https://docs.codebase.invalid/r/rust-toolchain-file"
+    }
+  ]
+}

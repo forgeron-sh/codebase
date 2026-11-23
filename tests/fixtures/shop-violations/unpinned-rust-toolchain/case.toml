@@ -1,0 +1,15 @@
+description = "rust-toolchain.toml names a channel instead of a version."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "rust-toolchain.toml"
+from = '''channel = "1.93.0"'''
+to = '''channel = "stable"'''
+
+# The printed fix: replace `stable` with the exact version.
+[[fix]]
+op = "replace"
+path = "rust-toolchain.toml"
+from = '''channel = "stable"'''
+to = '''channel = "1.93.0"'''

@@ -1,0 +1,21 @@
+description = "A .env file is committed (it takes `git add --force`, the file is in .gitignore)."
+exit = 1
+
+[[break]]
+op = "write"
+path = "apps/api/.env"
+text = '''PORT=8080
+PAYMENT_PROVIDER_TOKEN=replace-me
+'''
+
+# The printed fix: remove the file (and commit an example.env with the names only).
+[[fix]]
+op = "delete"
+path = "apps/api/.env"
+
+[[fix]]
+op = "write"
+path = "apps/api/example.env"
+text = '''PORT=
+PAYMENT_PROVIDER_TOKEN=
+'''

@@ -1,0 +1,13 @@
+description = "The staged change is conform and the message of the commit is not a Conventional Commit."
+mode = "commit-msg"
+exit = 1
+message = "added a checkout button\n"
+fixed_message = "feat(api): add a note about rate limits\n"
+
+# The change that is staged: a comment in the API.
+[[break]]
+op = "append"
+path = "apps/api/src/index.ts"
+text = '''
+// Rate limits are applied by the gateway, not by this module.
+'''
