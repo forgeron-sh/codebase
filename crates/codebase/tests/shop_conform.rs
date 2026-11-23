@@ -37,8 +37,9 @@ fn the_shop_has_no_finding_even_strictly() -> Test {
     let report: Value = serde_json::from_str(&out(&output))?;
     let summary = report.get("summary").ok_or("summary")?;
     for key in ["errors", "warnings", "infos"] {
-        // The only info is the delegate rule that `--delegates` would run (gitleaks).
-        let expected = u64::from(key == "infos");
+        // The only infos are the two delegate rules that `--delegates` would run: the secret
+        // scan (gitleaks) and the imports between the apps (dependency-cruiser).
+        let expected = if key == "infos" { 2 } else { 0 };
         assert_eq!(
             summary.get(key).and_then(Value::as_u64),
             Some(expected),
