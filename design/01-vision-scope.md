@@ -79,7 +79,7 @@ Measurable, with dates relative to the start of implementation (estimates):
 
 | When | Criterion |
 | --- | --- |
-| Tier 1 exit (~3 months) | `codebase check` on Forgeron reproduces the findings of `templates:check`, the toolchain pins and the project-level import rules, and certifies dependency-cruiser and its self-test; Fonderie passes with the Rust layer; ≥ 45 config files removed from Forgeron (02 §4) |
+| Tier 1 exit (~3 months) | `codebase new` and `add` build an online-shop example that passes `codebase check`; twelve injected violations (dependency rules, licences, pinning, documentation, waivers) are each reported exactly with a working fix; dependency-cruiser is certified through its self-test; a Rust-only variant passes with the Rust layer (MIS-0008) |
 | Tier 1 exit | `codebase new` → `codebase check` passes on macOS, Linux, Windows in CI |
 | Tier 2 exit (~5 months) | a base-layer change reaches all owners' repos as `update` PRs; ≥ 80 % merge without manual conflict resolution |
 | Public beta | 10 external repos outside the group run `check` in CI for 4 weeks; median time-to-first-green under 15 minutes (measured by a usability session, not telemetry) |
