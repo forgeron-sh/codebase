@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "claude-md-is-alias"
+for = "path:."
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "CLAUDE.md must contain `@AGENTS.md` and nothing that diverges from AGENTS.md."
+fix = "Make CLAUDE.md a real file whose only line is `@AGENTS.md` (not a symbolic link)."
+file_matches = { file = "CLAUDE.md", pattern = '@AGENTS\.md\n' }

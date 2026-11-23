@@ -1,0 +1,14 @@
+schema = 1
+
+[[rule]]
+id = "cargo-lints-inherited"
+for = "lang:rust"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A crate must inherit the lints of the workspace."
+fix = "Add `[lints]` with `workspace = true` to the Cargo.toml of the crate."
+toml_path = { file = "Cargo.toml", path = "lints.workspace", equals = true }
+
+# The crates of the workspace are the projects (a workspace of crates is not one project).
+[ecosystems.cargo]
+projects = "members"

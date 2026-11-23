@@ -15,7 +15,8 @@ use codebase_contract::Date;
 use codebase_template::{
     Answers, AnswersFile, GeneratedFile, Layer, LayerSource, Lock, LockedLayer, Ownership,
     ProjectRecord, Question, QuestionKind, Rendered, Shape, TemplateError, Verdict, apply_insert,
-    check_answer, codes, merge_regions, questions, render, render_kind, sha256_hex, verify_pin,
+    check_answer, codes, merge_regions, questions, render_kind, render_with, sha256_hex,
+    verify_pin,
 };
 
 use crate::check::system_today;
@@ -339,7 +340,12 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
         ask(&layers, &mut given, &builtins)?;
     }
     let answers = Answers::resolve(&layers, &given, &builtins)?;
-    let mut rendered: Rendered = render(&layers, &answers)?;
+    // The sources of the layers are what the generated `codebase.toml` extends.
+    let lists = BTreeMap::from([(
+        "extends".to_owned(),
+        resolved.iter().map(|r| r.source.to_string()).collect(),
+    )]);
+    let mut rendered: Rendered = render_with(&layers, &answers, &lists)?;
     if let Some(shape) = &shape {
         shape.apply_skeleton(&mut rendered);
     }

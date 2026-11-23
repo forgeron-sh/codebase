@@ -36,6 +36,7 @@ pub use lock::{AnswersFile, Lock, LockedFile, LockedLayer, ProjectRecord};
 pub use regions::{Region, merge_regions};
 pub use render::{
     GeneratedFile, Insert, KindOutput, PatchRecord, Rendered, apply_insert, render, render_kind,
+    render_with,
 };
 pub use shape::Shape;
 pub use source::{LayerSource, Pin, Verdict, verify_pin};

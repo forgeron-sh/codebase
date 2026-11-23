@@ -1,0 +1,13 @@
+version = 1
+
+[[layer]]
+name = "base"
+version = "1.0.0"
+source = "path:layers/base"
+tree = "sha256:20471cbd2927078983ee8d84ee680bff156060183352a39b5c02f3e7477547e6"
+
+[[layer]]
+name = "rust"
+version = "1.0.0"
+source = "path:layers/rust"
+tree = "sha256:8ace1d56ce91679182fa3cba65ef99a1b154b8a7cf8b8ed2cd15e74986b1d0d3"

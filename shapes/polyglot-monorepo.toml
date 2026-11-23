@@ -1,0 +1,3 @@
+name = "polyglot-monorepo"
+layers = ["base", "ts", "rust"]
+skeleton = ["apps", "packages", "crates"]

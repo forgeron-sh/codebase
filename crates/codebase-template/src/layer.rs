@@ -560,6 +560,17 @@ impl Layer {
         &self.tree
     }
 
+    /// The content of the file `path` of the layer (a path relative to the layer directory).
+    #[must_use]
+    pub fn file(&self, path: &str) -> Option<&[u8]> {
+        self.tree.get(path).map(Vec::as_slice)
+    }
+
+    /// The paths of the files of the layer, sorted.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.tree.keys().map(String::as_str)
+    }
+
     /// The files under `prefix` (`files/`, `kinds/<kind>/files/`): their path in the output,
     /// without the `.j2` of a template, sorted.
     pub(crate) fn produced_under(&self, prefix: &str) -> Result<Vec<Produced>> {

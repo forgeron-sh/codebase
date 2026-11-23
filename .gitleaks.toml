@@ -1,0 +1,11 @@
+# The secret scanner (rule `no-secrets` of the layer `base`, DEC-0033) uses its default rules.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Build output, and the fixture that must contain something that looks like a secret."
+paths = [
+  '''(^|/)target/''',
+  '''(^|/)node_modules/''',
+  '''layers/base/rules/no-secrets/fail/''',
+]

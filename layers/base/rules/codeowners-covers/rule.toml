@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "codeowners-covers"
+for = "kind:*"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "No CODEOWNERS entry covers this project."
+fix = "Add an entry for the project to .github/CODEOWNERS."
+codeowners = { covers = true }

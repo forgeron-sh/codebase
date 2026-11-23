@@ -1,0 +1,64 @@
+# Codebase certifies itself (design/11 section 11): its own official layers, from the tree.
+schema = 1
+name = "codebase"
+extends = ["path:layers/base", "path:layers/rust"]
+
+[toolchain]
+rust = { from = "rust-toolchain.toml" }
+
+[ecosystems.cargo]
+projects = "members"
+# "apps-only" selects the projects tagged `app`: here every crate of the product (CLAUDE.md:
+# exact versions pinned). The manifests of the fixtures are test data and are not pinned.
+exact_versions = "apps-only"
+
+[kinds.repository]
+description = "The repository itself: the files at its root."
+paths = ["."]
+tags = ["app"]
+
+[kinds.library]
+description = "A crate that the binary and the other crates use."
+paths = ["crates/codebase-*"]
+language = "rust"
+tags = ["app"]
+licence = "Apache-2.0"
+
+[kinds.binary]
+description = "A program. No other crate depends on it."
+paths = ["crates/codebase", "xtask"]
+language = "rust"
+tags = ["app"]
+licence = "Apache-2.0"
+
+# Manifests inside fixtures and layers are test data: they break the rules on purpose.
+[kinds.fixture]
+description = "Test data that holds manifests. Not part of the product."
+paths = ["tests/**", "layers/**", "xtask/tests/**", "crates/*/tests/**", "crates/*/examples/**"]
+
+# The rules of the layers are scoped to the product: a fixture is made to fail them.
+[[rule]]
+id = "no-env-files"
+for = "kind:library | kind:binary"
+severity = "warning"
+becomes_error = "2027-03-01"
+forbids = [".env", ".env.local", ".env.production", ".env.development"]
+
+[[rule]]
+id = "cargo-lints-inherited"
+for = "lang:rust & !kind:fixture"
+severity = "warning"
+becomes_error = "2027-03-01"
+toml_path = { file = "Cargo.toml", path = "lints.workspace", equals = true }
+
+[[deps.rule]]
+id = "pure-core"
+deny = { from = "cargo:codebase-contract | cargo:codebase-model", to = "cargo:codebase-vcs | cargo:codebase-template | cargo:codebase-rules | cargo:codebase-report | cargo:codebase-ecosystems" }
+severity = "error"
+message = "The contract and the model are pure: they read no file and use no other crate of the workspace."
+
+[[deps.rule]]
+id = "binaries-are-roots"
+deny = { from = "kind:*", to = "kind:binary" }
+severity = "error"
+message = "A binary is a root of the graph: nothing depends on it."

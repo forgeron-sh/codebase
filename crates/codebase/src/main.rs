@@ -1,6 +1,7 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
 mod check;
+mod extends;
 mod layers;
 mod rules_test;
 mod scaffold;
@@ -77,6 +78,14 @@ fn command() -> Command {
                                 .value_name("DIR")
                                 .default_value(".")
                                 .help("A directory of rule directories, or one rule directory"),
+                        )
+                        .arg(
+                            Arg::new("skip-missing-tools")
+                                .long("skip-missing-tools")
+                                .action(ArgAction::SetTrue)
+                                .help(
+                                    "Skip, with a notice, the delegate rules whose tool is not on the PATH (exit 4 otherwise)",
+                                ),
                         ),
                 ),
         )
@@ -160,6 +169,10 @@ fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Accept a layer whose tag now points at other content, and update the lock"),
                 ),
+        )
+        .subcommand(
+            Command::new("lock")
+                .about("Pin the layers that `extends` names in codebase.lock"),
         )
         .subcommand(
             Command::new("workspace")
@@ -262,6 +275,7 @@ fn main() -> ExitCode {
                 test_matches
                     .get_one::<String>("dir")
                     .map_or(".", String::as_str),
+                test_matches.get_flag("skip-missing-tools"),
             ),
             Some(_) | None => ExitCode::from(2),
         },
@@ -304,6 +318,7 @@ fn main() -> ExitCode {
                 .unwrap_or_default(),
             accept_moved_tag: add_matches.get_flag("accept-moved-tag"),
         }),
+        Some(("lock", _)) => extends::lock(),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }

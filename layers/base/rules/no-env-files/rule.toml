@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "no-env-files"
+for = "*"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "An environment file with values must not be committed."
+fix = "Remove the file, add it to .gitignore and commit an `example.env` with the names only."
+forbids = [".env", ".env.local", ".env.production", ".env.development"]

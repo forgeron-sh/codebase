@@ -1,0 +1,11 @@
+schema = 1
+
+# DEC-0032: the lockfile is committed everywhere. The ts layer uses npm.
+[[rule]]
+id = "lockfile-committed"
+for = "path:."
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "The lockfile package-lock.json must be committed."
+fix = "Run `npm install` and commit package-lock.json."
+requires = ["package-lock.json"]

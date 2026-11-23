@@ -1,0 +1,24 @@
+schema = 1
+
+[[rule]]
+id = "repository-files"
+for = "path:."
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A file every repository carries is missing."
+fix = "Add the file; `codebase new` renders every one of them from the layer `base`."
+requires = [
+  "README.md",
+  "LICENSE",
+  "SECURITY.md",
+  "CONTRIBUTING.md",
+  "CODE_OF_CONDUCT.md",
+  "SUPPORT.md",
+  "AGENTS.md",
+  "CLAUDE.md",
+  ".editorconfig",
+  ".gitattributes",
+  ".gitignore",
+  ".github/CODEOWNERS",
+  ".github/PULL_REQUEST_TEMPLATE.md",
+]

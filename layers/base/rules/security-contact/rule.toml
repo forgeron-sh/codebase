@@ -1,0 +1,10 @@
+schema = 1
+
+# A placeholder contact is the owner's to replace: this rule is a warning and never an error.
+[[rule]]
+id = "security-contact"
+for = "path:."
+severity = "warning"
+message = "SECURITY.md must give a contact for vulnerability reports (a line `Contact: ...`)."
+fix = "Add a line `Contact: <a URL or a role address>` to SECURITY.md."
+file_matches = { file = "SECURITY.md", pattern = '(?ms).*^Contact: \S.*' }

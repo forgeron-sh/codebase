@@ -1,0 +1,4 @@
+schema = 1
+
+[ecosystems.cargo]
+projects = "members"

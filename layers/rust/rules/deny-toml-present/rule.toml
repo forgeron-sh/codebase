@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "deny-toml-present"
+for = "path:."
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A Rust workspace carries a deny.toml (licences, bans, advisories)."
+fix = "Add a deny.toml at the root and run `cargo deny check`."
+requires = ["deny.toml"]

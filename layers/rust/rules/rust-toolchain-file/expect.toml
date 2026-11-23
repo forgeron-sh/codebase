@@ -1,0 +1,4 @@
+[[finding]]
+project = "."
+path = "rust-toolchain.toml"
+line = 2
