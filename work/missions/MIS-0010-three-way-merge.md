@@ -2,7 +2,7 @@
 id = "MIS-0010"
 title = "Three-way text merge with git-compatible markers, spike TC-04"
 initiative = "INI-0002"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0009"]
 decided = ["DEC-0014", "DEC-0046"]
 touches = ["crates/codebase-update/", "crates/codebase-vcs/", "tests/fixtures/merge/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", ".github/workflows/ci.yml", "design/14-decisions-log.md", "work/decisions/"]
@@ -55,3 +55,17 @@ Merging inside regions and structured patches (MIS-0011). Writing files, sidecar
 No candidate, the baseline included, passes gates 1 to 5: record the measures and stop; the owner decides (DEC-0014 says markers users' editors understand). The baseline passes and is chosen, but `git merge-file` gives different bytes on two systems in CI: record the cases and stop.
 
 ## Log
+
+- 2026-11-23, spike TC-04 (J1), run first. Linux x86_64, 4 vCPU Intel Xeon 2.10 GHz, git 2.43.0, rustc 1.93.0. The harness is a throwaway Rust program outside the repository; the generator (seed 20261123) is re-created in `crates/codebase-update/tests/` for J3. Method: 1,000 cases (400 independent edits, 100 each of adjacent, overlapping, identical, moves, empty files, missing final newline; bases of 20 to 400 lines), each merged by the candidate and by `git merge-file -p -L yours -L base -L upstream` with `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, `-c merge.conflictstyle=merge`. git 2.43.0 has no `--diff-algorithm` on `merge-file`: it merges with Myers, so the candidates use Myers. 330 of the 1,000 cases conflict in git.
+
+| Gate | git baseline | diffy 0.5.2 | imara-diff 0.2.0 + own diff3 |
+| --- | --- | --- | --- |
+| 1 licence | n/a | MIT OR Apache-2.0, accepted | Apache-2.0 (tree: hashbrown, foldhash, memchr), accepted |
+| 2 rustc 1.93.0, exact pin | n/a | builds, `=0.5.2` | builds, `=0.2.0` |
+| 3 git's marker format | 1,000 of 1,000 | yes, labels fixed to `ours` and `theirs` (rewritten after the merge) | 1,000 of 1,000 |
+| 4 conflict or not like git, 100 % | reference | NO, 4 differ (cases 73, 99, 427, 712) | yes, 1,000 of 1,000 |
+| 4 bytes identical, at least 95 % | reference | 984 of 1,000; the 12 others are cases 35, 66, 147, 236, 269, 270, 303, 412, 456, 467, 477 and one more of the list of the harness | 1,000 of 1,000, no difference to list |
+| 5 identical on three systems | not known (installed git) | pure Rust, CI decides | pure Rust, CI decides |
+| 6 1,000 merges of 200 lines, one thread, release | 2.36 to 2.39 s (3 runs) | 24 to 35 ms (3 runs) | 24 to 35 ms (3 runs) |
+
+By kind, diffy differs (bytes, conflict) on adjacent 0, empty 0, final-newline (1, 1), identical (4, 0), independent (3, 2), moves (3, 1), overlapping (1, 0). The chosen candidate was also run on 9,000 more cases (seeds 1, 2, 3): same conflict or not on 9,000, same bytes on 8,999 (one Myers tie in an independent-edits case), and `--ours` and `--theirs` against `git merge-file --ours` and `--theirs` on 2,000 cases: all identical. Choice: imara-diff 0.2.0 (pure Rust, no process), recorded in DEC-0051 with the table; `design/14-decisions-log.md` has its row. DEC-0014 and DEC-0046 are untouched. Gate 5 is UNVERIFIED until the CI of the three systems runs J3.
