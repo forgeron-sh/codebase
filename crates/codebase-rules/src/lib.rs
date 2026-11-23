@@ -9,7 +9,8 @@
 //! The primitives: `requires`, `forbids`, `require_mention`, `file_contains`, `file_matches`,
 //! `json_path`, `toml_path`, `deps.rule` (`deny`, `allow`, `allow_only`), `versions.exact`,
 //! `licence` per path, `toolchain.pinned`, `commit-msg` and `codeowners.covers`. The levels
-//! above (`expr`, `delegate`) are not evaluated here and are reported as such.
+//! above are not evaluated and are reported as such (`expr`), except `delegate` rules, which run
+//! their tool when the caller gives [`evaluate_with`] a [`Host`] (see [`delegate`]).
 
 mod codeowners;
 pub mod codes;
