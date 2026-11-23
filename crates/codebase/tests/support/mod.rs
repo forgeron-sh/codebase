@@ -85,7 +85,11 @@ pub fn codebase(dir: &Path, args: &[&str]) -> Result<Output, Box<dyn Error>> {
     codebase_with_input(dir, args, "")
 }
 
-pub fn codebase_with_input(dir: &Path, args: &[&str], input: &str) -> Result<Output, Box<dyn Error>> {
+pub fn codebase_with_input(
+    dir: &Path,
+    args: &[&str],
+    input: &str,
+) -> Result<Output, Box<dyn Error>> {
     let mut child = Command::new(env!("CARGO_BIN_EXE_codebase"))
         .args(args)
         .current_dir(dir)
@@ -123,7 +127,10 @@ pub fn tree(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
             if path.is_dir() {
                 walk(base, &path, out)?;
             } else {
-                let relative = path.strip_prefix(base)?.to_string_lossy().replace('\\', "/");
+                let relative = path
+                    .strip_prefix(base)?
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 out.insert(relative, fs::read(&path)?);
             }
         }

@@ -107,11 +107,17 @@ fn a_subdirectory_is_fetched_at_a_tag_with_its_commit_and_tree() -> Test {
     let mut fetcher = Fetcher::new();
     let fetched = fetcher.fetch(&url(&repo.0), Some("v1"), Some("layers/base"))?;
     assert_eq!(fetched.commit, git(&repo.0, &["rev-parse", "v1^{commit}"])?);
-    assert_eq!(fetched.tree, git(&repo.0, &["rev-parse", "v1:layers/base"])?);
+    assert_eq!(
+        fetched.tree,
+        git(&repo.0, &["rev-parse", "v1:layers/base"])?
+    );
     let paths: Vec<&str> = fetched.files.keys().map(String::as_str).collect();
     assert_eq!(paths, ["files/a.txt", "files/bytes.bin", "layer.toml"]);
     // Bytes are exact: no line-ending conversion, no truncation of binary data.
-    assert_eq!(fetched.files.get("layer.toml").map(Vec::as_slice), Some(&b"name = \"base\"\r\n"[..]));
+    assert_eq!(
+        fetched.files.get("layer.toml").map(Vec::as_slice),
+        Some(&b"name = \"base\"\r\n"[..])
+    );
     let all_bytes: Vec<u8> = (0..=255).collect();
     assert_eq!(fetched.files.get("files/bytes.bin"), Some(&all_bytes));
     Ok(())
@@ -142,7 +148,10 @@ fn two_directories_of_one_repository_are_fetched_from_one_clone() -> Test {
         result?
     };
     assert_eq!(base.commit, ts.commit);
-    assert_eq!(ts.files.keys().map(String::as_str).collect::<Vec<_>>(), ["layer.toml"]);
+    assert_eq!(
+        ts.files.keys().map(String::as_str).collect::<Vec<_>>(),
+        ["layer.toml"]
+    );
     Ok(())
 }
 
@@ -152,7 +161,11 @@ fn a_moved_tag_gives_another_commit_and_a_change_elsewhere_keeps_the_subtree() -
     let mut fetcher = Fetcher::new();
     let before_base = fetcher.fetch(&url(&repo.0), Some("v1"), Some("layers/base"))?;
     let before_ts = fetcher.fetch(&url(&repo.0), Some("v1"), Some("layers/ts"))?;
-    write(&repo.0, "layers/ts/layer.toml", b"name = \"ts\"\nversion = \"2\"\n")?;
+    write(
+        &repo.0,
+        "layers/ts/layer.toml",
+        b"name = \"ts\"\nversion = \"2\"\n",
+    )?;
     commit_all(&repo.0, "change ts")?;
     git(&repo.0, &["tag", "-f", "v1"])?;
     let mut again = Fetcher::new();
@@ -168,7 +181,10 @@ fn a_moved_tag_gives_another_commit_and_a_change_elsewhere_keeps_the_subtree() -
 fn a_missing_reference_or_directory_is_an_error_that_names_it() -> Test {
     let repo = policy()?;
     let mut fetcher = Fetcher::new();
-    let no_ref = fetcher.fetch(&url(&repo.0), Some("v9"), None).err().ok_or("no such tag")?;
+    let no_ref = fetcher
+        .fetch(&url(&repo.0), Some("v9"), None)
+        .err()
+        .ok_or("no such tag")?;
     assert!(no_ref.message.contains("v9"), "{}", no_ref.message);
     let no_dir = fetcher
         .fetch(&url(&repo.0), Some("v1"), Some("layers/nope"))

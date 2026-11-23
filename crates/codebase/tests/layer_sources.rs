@@ -43,7 +43,14 @@ fn new_from(scratch: &Scratch, policy: &str) -> Result<PathBuf, Box<dyn std::err
     let output = codebase(
         &scratch.0,
         &[
-            "new", "demo", "--shape", "simple", "--policy", policy, "--defaults", "--today",
+            "new",
+            "demo",
+            "--shape",
+            "simple",
+            "--policy",
+            policy,
+            "--defaults",
+            "--today",
             "2026-11-23",
         ],
     )?;
@@ -57,18 +64,37 @@ fn new_from_a_git_policy_pins_commit_and_tree_and_matches_the_path_render() -> T
     let repo = policy_repository(&scratch)?;
     let policy = format!("git:{}@v1", repo.to_string_lossy());
     let target = new_from(&scratch, &policy)?;
-    assert_same_files(&generated(&target)?, &golden("simple")?, "a render from git");
+    assert_same_files(
+        &generated(&target)?,
+        &golden("simple")?,
+        "a render from git",
+    );
 
     let lock = parse_toml(&fs::read_to_string(target.join("codebase.lock"))?)?;
-    let layers = lock.get("layer").and_then(toml::Value::as_array).ok_or("[[layer]]")?;
+    let layers = lock
+        .get("layer")
+        .and_then(toml::Value::as_array)
+        .ok_or("[[layer]]")?;
     assert_eq!(layers.len(), 2);
     let commit = git(&repo, &["rev-parse", "v1^{commit}"])?;
     for layer in layers {
-        let name = layer.get("name").and_then(toml::Value::as_str).ok_or("name")?;
-        let source = layer.get("source").and_then(toml::Value::as_str).ok_or("source")?;
-        assert_eq!(source, format!("git:{}//layers/{name}@v1", repo.to_string_lossy()));
+        let name = layer
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .ok_or("name")?;
+        let source = layer
+            .get("source")
+            .and_then(toml::Value::as_str)
+            .ok_or("source")?;
+        assert_eq!(
+            source,
+            format!("git:{}//layers/{name}@v1", repo.to_string_lossy())
+        );
         assert_eq!(layer.get("tag").and_then(toml::Value::as_str), Some("v1"));
-        assert_eq!(layer.get("commit").and_then(toml::Value::as_str), Some(commit.as_str()));
+        assert_eq!(
+            layer.get("commit").and_then(toml::Value::as_str),
+            Some(commit.as_str())
+        );
         assert_eq!(
             layer.get("tree").and_then(toml::Value::as_str),
             Some(git(&repo, &["rev-parse", &format!("v1:layers/{name}")])?.as_str())
@@ -101,10 +127,24 @@ fn add_from_a_git_layer_works_and_a_moved_tag_is_refused() -> Test {
     let refused = codebase(&target, &["add", "package", "second", "--lang", "ts"])?;
     assert_eq!(code(&refused), 1);
     assert!(err(&refused).contains("CBK-0406"), "{}", err(&refused));
-    assert!(err(&refused).contains("v1") && err(&refused).contains("--accept-moved-tag"), "{}", err(&refused));
+    assert!(
+        err(&refused).contains("v1") && err(&refused).contains("--accept-moved-tag"),
+        "{}",
+        err(&refused)
+    );
     assert!(!target.join("packages/second").exists());
 
-    let accepted = codebase(&target, &["add", "package", "second", "--lang", "ts", "--accept-moved-tag"])?;
+    let accepted = codebase(
+        &target,
+        &[
+            "add",
+            "package",
+            "second",
+            "--lang",
+            "ts",
+            "--accept-moved-tag",
+        ],
+    )?;
     assert_eq!(code(&accepted), 0, "stderr: {}", err(&accepted));
     assert!(fs::read_to_string(target.join("packages/second/README.md"))?.contains("(moved)"));
     let lock = parse_toml(&fs::read_to_string(target.join("codebase.lock"))?)?;
@@ -112,9 +152,16 @@ fn add_from_a_git_layer_works_and_a_moved_tag_is_refused() -> Test {
     let ts = lock
         .get("layer")
         .and_then(toml::Value::as_array)
-        .and_then(|layers| layers.iter().find(|l| l.get("name").and_then(toml::Value::as_str) == Some("ts")))
+        .and_then(|layers| {
+            layers
+                .iter()
+                .find(|l| l.get("name").and_then(toml::Value::as_str) == Some("ts"))
+        })
         .ok_or("ts")?;
-    assert_eq!(ts.get("commit").and_then(toml::Value::as_str), Some(new_commit.as_str()));
+    assert_eq!(
+        ts.get("commit").and_then(toml::Value::as_str),
+        Some(new_commit.as_str())
+    );
     Ok(())
 }
 
@@ -140,7 +187,15 @@ fn a_git_source_that_cannot_be_fetched_is_an_environment_error_that_names_it() -
     let policy = format!("git:{}@v1", missing.to_string_lossy());
     let output = codebase(
         &scratch.0,
-        &["new", "demo", "--shape", "simple", "--policy", &policy, "--defaults"],
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "simple",
+            "--policy",
+            &policy,
+            "--defaults",
+        ],
     )?;
     assert_eq!(code(&output), 4, "{}", out(&output));
     assert!(err(&output).contains("nowhere"), "{}", err(&output));
