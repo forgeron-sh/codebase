@@ -1,0 +1,10 @@
+--- a/dir/file.txt
++++ b/dir/file.txt
+@@ -2,6 +2,7 @@ d01
+ d02
+ d03
+ d04
++new
+ d05
+ d06
+ d07

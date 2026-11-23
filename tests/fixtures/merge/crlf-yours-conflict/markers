@@ -1,0 +1,7 @@
+c1
+<<<<<<< yours
+c2 mine
+=======
+c2 theirs
+>>>>>>> upstream base@3.3.0
+c3

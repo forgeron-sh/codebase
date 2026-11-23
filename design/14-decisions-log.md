@@ -4,7 +4,7 @@
 
 A decision is a Markdown file `work/decisions/DEC-nnnn-<slug>.md` with TOML front matter (`id`, `title`, `kind`, `status`, `supersedes`, `affects`); the process is in `work/README.md`. This log is the readable table of those files. Statuses are in the files, not here; on 2026-11-23 the decisions needed by INI-0001 and the update and fleet design were accepted (see each file), the rest stay `proposed` until their initiative starts. A `tech` decision is accepted when its spike (a technology check, TC-nn in `design/11` §12) passes, or when the owner records that a small utility needs no spike.
 
-Status on 2026-11-23: **accepted** DEC-0001 to DEC-0004, DEC-0006 to DEC-0010, DEC-0012 to DEC-0017, DEC-0030 to DEC-0033, DEC-0035, DEC-0036, DEC-0039, DEC-0041, DEC-0044 to DEC-0049. **Withdrawn** DEC-0005, DEC-0037, DEC-0038, DEC-0040. All others stay **proposed** until their initiative starts: DEC-0011, DEC-0018 to DEC-0029, DEC-0034, DEC-0042, DEC-0043, and DEC-0050 (written for INI-0002, waiting for the owner). The `status` field of each file is the authority.
+Status on 2026-11-23: **accepted** DEC-0001 to DEC-0004, DEC-0006 to DEC-0010, DEC-0012 to DEC-0017, DEC-0030 to DEC-0033, DEC-0035, DEC-0036, DEC-0039, DEC-0041, DEC-0044 to DEC-0049, DEC-0051. **Withdrawn** DEC-0005, DEC-0037, DEC-0038, DEC-0040. All others stay **proposed** until their initiative starts: DEC-0011, DEC-0018 to DEC-0029, DEC-0034, DEC-0042, DEC-0043, and DEC-0050 (written for INI-0002, waiting for the owner). The `status` field of each file is the authority.
 
 Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensive once users depend on it).
 
@@ -67,6 +67,7 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0048 | tech | Format-preserving edits (TC-07) | regenerate; toml_edit; jsonc-parser | **toml_edit 0.25.20 and jsonc-parser 0.34.0**; 504 TOML and 480 JSON manifests round-trip | H | an edit beyond set and merge | 04 §4 |
 | DEC-0049 | tech | Level-2 rules after TC-01 failed its speed gate | keep CEL and amend the gate; drop level 2; more level-1 primitives | **keep `cel` 0.16.0, gate amended** (100,000 trivial evaluations and the ten hard rules each under 150 ms on one thread), chosen by the owner | H | the amended gate fails, or a result cache is not enough | 03 §4 |
 | DEC-0050 | architecture | The old version of a `path:` layer during an update | two-way fallback; lock records the enclosing git commit; machine store by tree hash | **two-way fallback now (design/04 §5.4), the git commit later if wanted**; proposed, the owner decides | H | three-way updates wanted for repositories with `path:` layers | 04 §5, §6 |
+| DEC-0051 | tech | Three-way text merge (TC-04) | git `merge-file` subprocess; diffy 0.5.2; imara-diff 0.2.0 with an own diff3 | **imara-diff 0.2.0 with an own diff3** (1,000 of 1,000 cases identical to git; diffy 984, with 4 conflict disagreements; git 2.4 s for 1,000 merges) | H | merges differ from git on real updates, or imara-diff is unmaintained | 04 §5.2 |
 
 ## Example files, ready to copy
 

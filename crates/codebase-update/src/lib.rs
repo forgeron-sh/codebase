@@ -12,6 +12,8 @@
 //! every system.
 
 mod answers;
+mod diff;
+mod merge;
 mod plan;
 mod render;
 mod target;
@@ -19,6 +21,10 @@ mod version;
 
 pub use answers::{NewAnswers, new_answers};
 pub use codebase_template::{Result, TemplateError};
+pub use diff::unified_diff;
+pub use merge::{
+    ConflictStyle, FileMerge, LineRange, MergeOptions, Merged, diff3_merge, three_way,
+};
 pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan};
 pub use render::{Base, Entry, Rendering, render_new, render_old};
 pub use target::{Request, check_target, parse_request, target_reference};
