@@ -1,0 +1,46 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 2,
+    "warnings": 0,
+    "infos": 1,
+    "waived": 0,
+    "rules": 17
+  },
+  "findings": [
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "catalog-is-a-leaf",
+      "code": "CBK-0317",
+      "severity": "error",
+      "project": "crates/catalog",
+      "path": "crates/catalog/Cargo.toml",
+      "line": 10,
+      "message": "`crates/catalog` depends on `crates/pricing`",
+      "why": "The catalog is the bottom of the graph: it depends on no other crate of the workspace.",
+      "fix": "remove the dependency on `crates/pricing` from `crates/catalog/Cargo.toml`, or add an `allow` for it to rule `catalog-is-a-leaf`",
+      "docs": "https://docs.codebase.invalid/r/catalog-is-a-leaf"
+    },
+    {
+      "rule": "pricing-only-through-checkout",
+      "code": "CBK-0317",
+      "severity": "error",
+      "project": "crates/catalog",
+      "path": "crates/catalog/Cargo.toml",
+      "line": 10,
+      "message": "`crates/catalog` depends on `crates/pricing`",
+      "why": "Money is computed in one place: only the checkout depends on the pricing crate.",
+      "fix": "remove the dependency on `crates/pricing` from `crates/catalog/Cargo.toml`, or add an `allow` for it to rule `pricing-only-through-checkout`",
+      "docs": "https://docs.codebase.invalid/r/pricing-only-through-checkout"
+    }
+  ]
+}

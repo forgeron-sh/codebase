@@ -1,0 +1,34 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "infos": 1,
+    "waived": 0,
+    "rules": 17
+  },
+  "findings": [
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "versions-exact",
+      "code": "CBK-0319",
+      "severity": "error",
+      "project": "crates/pricing",
+      "path": "crates/pricing/Cargo.toml",
+      "line": 10,
+      "message": "`serde` is `1.0.229` in `crates/pricing/Cargo.toml`, not an exact version",
+      "why": "requirements are pinned to one version; the lockfile alone is not enough",
+      "fix": "write the exact version of `serde` in `crates/pricing/Cargo.toml`, for example \"=1.0.229\", then run `cargo update`",
+      "docs": "https://docs.codebase.invalid/r/versions-exact"
+    }
+  ]
+}

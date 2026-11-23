@@ -1,0 +1,19 @@
+description = "A crate is not mentioned in docs/ARCHITECTURE.md."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "docs/ARCHITECTURE.md"
+from = '''- `crates/checkout`: builds an order from the catalog and prices it with the pricing crate.
+'''
+to = ""
+
+# The printed fix: add a line for `crates/checkout` to docs/ARCHITECTURE.md.
+[[fix]]
+op = "replace"
+path = "docs/ARCHITECTURE.md"
+from = '''- `crates/pricing`: discount and tax computation, in integer cents.
+'''
+to = '''- `crates/pricing`: discount and tax computation, in integer cents.
+- `crates/checkout`: builds an order from the catalog and prices it with the pricing crate.
+'''

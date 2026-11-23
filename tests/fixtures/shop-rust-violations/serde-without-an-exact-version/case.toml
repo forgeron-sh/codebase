@@ -1,0 +1,22 @@
+description = "A crate asks for serde with the default requirement of Cargo, which is a range."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "crates/pricing/Cargo.toml"
+from = '''
+[lints]
+'''
+to = '''
+[dependencies]
+serde = "1.0.229"
+
+[lints]
+'''
+
+# The printed fix: write the exact version, "=1.0.229".
+[[fix]]
+op = "replace"
+path = "crates/pricing/Cargo.toml"
+from = '''serde = "1.0.229"'''
+to = '''serde = "=1.0.229"'''
