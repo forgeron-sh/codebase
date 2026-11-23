@@ -39,13 +39,13 @@ jobs:
           path: |
             ~/.cargo/bin/cargo-nextest*
             ~/.cargo/bin/cargo-deny*
-          key: tools-${{ runner.os }}-nextest-0.9.152-deny-0.22.0
+          key: tools-${{ runner.os }}-nextest-0.9.152-deny-0.21.0
 
       - name: Install cargo-nextest and cargo-deny
         if: steps.tools.outputs.cache-hit != 'true'
         run: |
           cargo install cargo-nextest --version 0.9.152 --locked
-          cargo install cargo-deny --version 0.22.0 --locked
+          cargo install cargo-deny --version 0.21.0 --locked
 
       - name: Format
         run: cargo fmt --check
