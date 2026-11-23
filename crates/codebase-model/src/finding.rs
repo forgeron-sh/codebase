@@ -2,6 +2,7 @@
 //! shared by the rules, which produce findings, and the report, which prints them.
 
 use codebase_contract::Severity;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 /// Where the documentation of a rule lives. A placeholder host until the product has a
@@ -10,7 +11,8 @@ pub const DOCS_RULES: &str = "https://docs.codebase.invalid/r/";
 
 /// A finding, with what DEC-0039 asks of an error: a code, what, why, how to fix, a docs link
 /// and a place.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct Finding {
     /// The id of the rule.
     pub rule: String,

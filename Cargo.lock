@@ -165,6 +165,7 @@ name = "codebase-report"
 version = "0.0.0"
 dependencies = [
  "codebase-model",
+ "schemars",
  "serde",
  "serde_json",
 ]

@@ -5,13 +5,15 @@
 
 use codebase_model::Finding;
 use codebase_model::contract::Severity;
+use schemars::JsonSchema;
 use serde::Serialize;
 
 /// The value of the `schema` field of the JSON form.
 pub const FINDINGS_SCHEMA: &str = "codebase-findings/1";
 
 /// The counts of a run.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct Summary {
     pub errors: usize,
     pub warnings: usize,
@@ -37,11 +39,20 @@ impl Summary {
     }
 }
 
-#[derive(Serialize)]
+/// The JSON form of a run.
+#[derive(Serialize, JsonSchema)]
+#[schemars(
+    title = "codebase findings, schema 1",
+    deny_unknown_fields,
+    extend("$id" = "https://docs.codebase.invalid/schema/codebase-findings-1.json")
+)]
 struct Document<'a> {
+    /// Always `codebase-findings/1`.
+    #[schemars(extend("const" = "codebase-findings/1"))]
     schema: &'static str,
     summary: Summary,
-    findings: &'a [Finding],
+    /// In the order of the report: by project (none first), file, line, rule, message.
+    findings: std::borrow::Cow<'a, [Finding]>,
 }
 
 /// The JSON form: two-space indentation, a final newline, keys in the order of the types.
@@ -50,9 +61,17 @@ pub fn to_json(findings: &[Finding], waived: usize, rules: usize) -> String {
     let document = Document {
         schema: FINDINGS_SCHEMA,
         summary: Summary::of(findings, waived, rules),
-        findings,
+        findings: std::borrow::Cow::Borrowed(findings),
     };
     serde_json::to_string_pretty(&document).map_or_else(|_| String::new(), |text| text + "\n")
+}
+
+/// The JSON Schema (2020-12) of [`to_json`], with a final newline. It is committed at
+/// `schema/codebase-findings-1.json`.
+#[must_use]
+pub fn json_schema() -> String {
+    let schema = schemars::schema_for!(Document<'static>);
+    serde_json::to_string_pretty(&schema).map_or_else(|_| String::new(), |text| text + "\n")
 }
 
 fn label(severity: Severity) -> &'static str {
