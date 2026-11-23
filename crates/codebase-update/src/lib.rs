@@ -1,0 +1,25 @@
+//! The inputs and the plan of an update (design/04 sections 5, 6 and 7, MIS-0009).
+//!
+//! An update starts from three trees and writes nothing: `O`, what the locked layers render
+//! with the recorded answers, checked against the hashes recorded when the repository was made
+//! ([`render_old`]); `N`, what the target layers render with the new answers ([`new_answers`],
+//! [`render_new`]); and `W`, the working tree, read through a [`WorkingTree`]. [`plan`] says
+//! for every path what to do when no text merge is needed ([`Action`]).
+//!
+//! The crate does no I/O of its own. Fetching layers, reading the disk and talking to git
+//! belong to `codebase-vcs` and to the binary. Everything here is a pure function of its
+//! inputs: sorted maps, no clock, no environment, so the same inputs give the same plan on
+//! every system.
+
+mod answers;
+mod plan;
+mod render;
+mod target;
+mod version;
+
+pub use answers::{NewAnswers, new_answers};
+pub use codebase_template::{Result, TemplateError};
+pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan};
+pub use render::{Base, Entry, Rendering, render_new, render_old};
+pub use target::{Request, check_target, parse_request, target_reference};
+pub use version::latest_tag;

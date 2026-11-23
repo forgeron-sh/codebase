@@ -304,6 +304,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "codebase-update"
+version = "0.0.0"
+dependencies = [
+ "codebase-model",
+ "codebase-template",
+ "insta",
+]
+
+[[package]]
 name = "codebase-vcs"
 version = "0.0.0"
 dependencies = [

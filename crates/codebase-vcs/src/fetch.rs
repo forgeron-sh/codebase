@@ -79,6 +79,35 @@ fn run(dir: &Path, args: &[&str]) -> Result<String, GitError> {
     }
 }
 
+/// Runs `git` outside any repository and returns its standard output.
+pub(crate) fn run_bytes(args: &[&str], stdin: Stdio) -> Result<Vec<u8>, GitError> {
+    let output = git(&std::env::temp_dir())
+        .args(args)
+        .stdin(stdin)
+        .output()
+        .map_err(|error| {
+            if error.kind() == std::io::ErrorKind::NotFound {
+                GitError {
+                    kind: GitErrorKind::NotInstalled,
+                    message: "`git` is not installed or not on the PATH".to_owned(),
+                }
+            } else {
+                failed(format!("cannot run `git`: {error}"))
+            }
+        })?;
+    if output.status.success() {
+        Ok(output.stdout)
+    } else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let first = stderr
+            .lines()
+            .map(str::trim)
+            .find(|line| !line.is_empty())
+            .unwrap_or("git failed");
+        Err(failed(first.to_owned()))
+    }
+}
+
 impl Fetcher {
     #[must_use]
     pub fn new() -> Self {

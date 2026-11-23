@@ -50,7 +50,8 @@ wrappers = ["codebase-template"]
 crate = "jsonc-parser"
 wrappers = ["codebase-template"]
 
-# Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase.
+# Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
+# and template <- update <- codebase.
 [[bans.deny]]
 crate = "codebase-contract"
 wrappers = ["codebase-model", "codebase"]
@@ -62,6 +63,7 @@ wrappers = [
     "codebase-vcs",
     "codebase-rules",
     "codebase-template",
+    "codebase-update",
     "codebase-report",
     "codebase",
 ]
@@ -80,6 +82,11 @@ wrappers = ["codebase"]
 
 [[bans.deny]]
 crate = "codebase-template"
+wrappers = ["codebase", "codebase-update"]
+
+# The update algorithm (design/11 section 2: template <- update) is used by the binary only.
+[[bans.deny]]
+crate = "codebase-update"
 wrappers = ["codebase"]
 
 [[bans.deny]]

@@ -1,0 +1,16 @@
+name = "base"
+version = "1.0.0"
+schema = 1
+
+[[question]]
+id = "project_name"
+type = "str"
+default = "demo"
+
+[[question]]
+id = "strict"
+type = "bool"
+default = "true"
+
+[files."NOTES.md"]
+ownership = "seeded"
