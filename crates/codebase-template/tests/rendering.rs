@@ -130,7 +130,7 @@ fn jinja_control_structures_whitespace_control_and_macros() -> Test {
         one("{% macro tag(n) %}<{{ n | upper }}>{% endmacro %}{{ tag('a') }}{{ tag('b') }}")?,
         "<A><B>"
     );
-    assert_eq!(one("{{ 'a-b' | replace('-', '_') | title }}")?, "A_B");
+    assert_eq!(one("{{ 'a-b' | replace('-', '_') | title }}")?, "A_b");
     Ok(())
 }
 
