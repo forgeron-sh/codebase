@@ -1,0 +1,21 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+lib-core = { workspace = true }
+serde = { workspace = true }
+shiny = { package = "lib-util", path = "../lib-util" }
+
+[dev-dependencies]
+lib-test = { path = "../lib-test", version = "0.1" }
+
+[build-dependencies]
+lib-util = { path = "../lib-util" }
+
+[target.'cfg(windows)'.dependencies]
+lib-win = { path = "../lib-win" }
+
+[target.'cfg(unix)'.dev-dependencies.lib-util]
+path = "../lib-util"

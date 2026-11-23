@@ -1,0 +1,288 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-workspace-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase workspace, schema 1",
+  "description": "The model of a repository: its projects, the edges between them, and notices.",
+  "type": "object",
+  "properties": {
+    "edges": {
+      "description": "Sorted by from, to, scope, source.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Edge"
+      }
+    },
+    "notices": {
+      "description": "Facts worth knowing, sorted by project then code.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Notice"
+      }
+    },
+    "projects": {
+      "description": "Sorted by id.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Project"
+      }
+    },
+    "schema": {
+      "description": "Always `codebase-workspace/1`.",
+      "type": "string",
+      "const": "codebase-workspace/1"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "projects",
+    "edges",
+    "notices"
+  ],
+  "$defs": {
+    "Edge": {
+      "description": "A dependency of one project on another.",
+      "type": "object",
+      "properties": {
+        "ecosystem": {
+          "description": "The ecosystem of the manifest; absent for an edge declared in the contract.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The id of the dependent project.",
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/Scope"
+        },
+        "source": {
+          "$ref": "#/$defs/EdgeSource"
+        },
+        "to": {
+          "description": "The id of the project depended on.",
+          "type": "string"
+        },
+        "version_req": {
+          "description": "The requirement as written in the manifest (`workspace:*`, `^1.2`, `0.3.0`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to",
+        "scope",
+        "source"
+      ]
+    },
+    "EdgeSource": {
+      "description": "Where an edge comes from.",
+      "oneOf": [
+        {
+          "description": "A native manifest, at a line.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "manifest"
+            },
+            "line": {
+              "type": "integer",
+              "format": "uint32",
+              "minimum": 0
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path",
+            "line"
+          ]
+        },
+        {
+          "description": "`depends_on` in the contract, at a line when the text of the contract is known.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "declared"
+            },
+            "line": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "format": "uint32",
+              "minimum": 0
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ]
+        }
+      ]
+    },
+    "ManifestRef": {
+      "description": "A manifest file of a project.",
+      "type": "object",
+      "properties": {
+        "ecosystem": {
+          "description": "`npm` or `cargo`.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ecosystem",
+        "path"
+      ]
+    },
+    "Member": {
+      "description": "A package inside a project that is a whole native workspace.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "path"
+      ]
+    },
+    "Notice": {
+      "description": "A fact about the repository that is not an error.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "`CBK-0202`: unclassified project.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "project": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "severity",
+        "code",
+        "project",
+        "message"
+      ]
+    },
+    "Project": {
+      "description": "A project: a directory with a manifest (or a native workspace taken as one project).",
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "description": "Other names of the project: `npm:@scope/name`, `cargo:name`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "id": {
+          "description": "The path of the project relative to the root of the repository, `.` for the root.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "The kind the project matches, by the globs of the contract.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "languages": {
+          "description": "`typescript`, `javascript`, `rust`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "manifests": {
+          "description": "The manifests the project is read from.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ManifestRef"
+          }
+        },
+        "members": {
+          "description": "The packages of a native workspace taken as one project (empty otherwise).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Member"
+          }
+        },
+        "tags": {
+          "description": "The tags of the kind and of the project's override.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "aliases",
+        "tags",
+        "languages",
+        "manifests"
+      ]
+    },
+    "Scope": {
+      "description": "How an edge matters: what the dependent needs the dependency for.",
+      "oneOf": [
+        {
+          "description": "Needed to run: `dependencies`, `peerDependencies`, `optionalDependencies`.",
+          "type": "string",
+          "const": "runtime"
+        },
+        {
+          "description": "Needed to develop and test: `devDependencies`, `[dev-dependencies]`.",
+          "type": "string",
+          "const": "dev"
+        },
+        {
+          "description": "Needed to build: `[build-dependencies]`.",
+          "type": "string",
+          "const": "build"
+        }
+      ]
+    },
+    "Severity": {
+      "description": "How serious a finding is.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ]
+    }
+  }
+}

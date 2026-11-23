@@ -1,0 +1,60 @@
+{
+  "schema": "codebase-workspace/1",
+  "projects": [
+    {
+      "id": "apps/web",
+      "aliases": [
+        "npm:web"
+      ],
+      "kind": "app",
+      "tags": [],
+      "languages": [
+        "javascript"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "npm",
+          "path": "apps/web/package.json"
+        }
+      ]
+    },
+    {
+      "id": "tools/gen",
+      "aliases": [
+        "npm:gen"
+      ],
+      "tags": [],
+      "languages": [
+        "javascript"
+      ],
+      "manifests": [
+        {
+          "ecosystem": "npm",
+          "path": "tools/gen/package.json"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "tools/gen",
+      "to": "apps/web",
+      "scope": "runtime",
+      "version_req": "workspace:*",
+      "ecosystem": "npm",
+      "source": {
+        "kind": "manifest",
+        "path": "tools/gen/package.json",
+        "line": 5
+      }
+    }
+  ],
+  "notices": [
+    {
+      "severity": "warning",
+      "code": "CBK-0202",
+      "project": "tools/gen",
+      "message": "`tools/gen` has a recognised manifest but matches no kind"
+    }
+  ]
+}

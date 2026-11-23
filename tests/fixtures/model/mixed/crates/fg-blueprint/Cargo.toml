@@ -1,0 +1,7 @@
+[package]
+name = "fg-blueprint"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+fg-core = { path = "../fg-core" }

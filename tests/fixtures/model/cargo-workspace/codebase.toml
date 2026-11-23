@@ -1,0 +1,14 @@
+schema = 1
+
+[ecosystems.cargo]
+projects = "members"
+
+[kinds.binary]
+paths = ["crates/app"]
+
+[kinds.library]
+paths = ["crates/lib-*"]
+language = "rust"
+
+[kinds.tool]
+paths = ["xtask"]

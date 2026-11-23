@@ -125,6 +125,8 @@ dependencies = [
  "codebase-rules",
  "codebase-template",
  "codebase-vcs",
+ "jsonschema",
+ "serde_json",
 ]
 
 [[package]]
@@ -143,6 +145,8 @@ name = "codebase-ecosystems"
 version = "0.0.0"
 dependencies = [
  "codebase-model",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -150,6 +154,10 @@ name = "codebase-model"
 version = "0.0.0"
 dependencies = [
  "codebase-contract",
+ "schemars",
+ "serde",
+ "serde_json",
+ "toml",
 ]
 
 [[package]]

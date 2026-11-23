@@ -1,5 +1,7 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
+mod workspace;
+
 use std::fs;
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -28,6 +30,16 @@ fn command() -> Command {
                     Arg::new("file")
                         .value_name("FILE")
                         .help("The contract to check (default: codebase.toml)"),
+                ),
+        )
+        .subcommand(
+            Command::new("workspace")
+                .about("Print the workspace model: projects, kinds and edges")
+                .arg(
+                    Arg::new("json")
+                        .long("json")
+                        .action(ArgAction::SetTrue)
+                        .help("Print the model as JSON (schema codebase-workspace/1)"),
                 ),
         )
 }
@@ -86,6 +98,9 @@ fn main() -> ExitCode {
     let matches = command().get_matches();
     match matches.subcommand() {
         Some(("check", check_matches)) => check_contract(check_matches),
+        Some(("workspace", workspace_matches)) => {
+            workspace::run(workspace_matches.get_flag("json"))
+        }
         Some(_) | None => {
             println!("codebase {}", env!("CARGO_PKG_VERSION"));
             ExitCode::SUCCESS

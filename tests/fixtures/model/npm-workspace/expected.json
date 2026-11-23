@@ -1,0 +1,96 @@
+{
+  "schema": "codebase-workspace/1",
+  "projects": [
+    {
+      "id": "apps/web",
+      "aliases": ["npm:@acme/web"],
+      "kind": "app",
+      "tags": ["deployable"],
+      "languages": ["typescript"],
+      "manifests": [{ "ecosystem": "npm", "path": "apps/web/package.json" }]
+    },
+    {
+      "id": "packages/ignored",
+      "aliases": ["npm:@acme/ignored"],
+      "kind": "package",
+      "tags": [],
+      "languages": ["javascript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/ignored/package.json" }]
+    },
+    {
+      "id": "packages/native",
+      "aliases": ["npm:@acme/native"],
+      "kind": "package",
+      "tags": [],
+      "languages": ["javascript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/native/package.json" }]
+    },
+    {
+      "id": "packages/old",
+      "aliases": ["npm:@acme/old"],
+      "kind": "package",
+      "tags": [],
+      "languages": ["javascript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/old/package.json" }]
+    },
+    {
+      "id": "packages/tools",
+      "aliases": ["npm:@acme/tools"],
+      "kind": "package",
+      "tags": [],
+      "languages": ["javascript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/tools/package.json" }]
+    },
+    {
+      "id": "packages/ui",
+      "aliases": ["npm:@acme/ui"],
+      "kind": "package",
+      "tags": [],
+      "languages": ["typescript"],
+      "manifests": [{ "ecosystem": "npm", "path": "packages/ui/package.json" }]
+    }
+  ],
+  "edges": [
+    {
+      "from": "apps/web",
+      "to": "packages/native",
+      "scope": "runtime",
+      "version_req": "file:../../packages/native",
+      "ecosystem": "npm",
+      "source": { "kind": "manifest", "path": "apps/web/package.json", "line": 14 }
+    },
+    {
+      "from": "apps/web",
+      "to": "packages/tools",
+      "scope": "dev",
+      "version_req": "workspace:^",
+      "ecosystem": "npm",
+      "source": { "kind": "manifest", "path": "apps/web/package.json", "line": 11 }
+    },
+    {
+      "from": "apps/web",
+      "to": "packages/ui",
+      "scope": "runtime",
+      "version_req": "workspace:*",
+      "ecosystem": "npm",
+      "source": { "kind": "manifest", "path": "apps/web/package.json", "line": 6 }
+    },
+    {
+      "from": "packages/ignored",
+      "to": "packages/ui",
+      "scope": "dev",
+      "version_req": "workspace:*",
+      "ecosystem": "npm",
+      "source": { "kind": "manifest", "path": "packages/ignored/package.json", "line": 5 }
+    },
+    {
+      "from": "packages/ui",
+      "to": "packages/tools",
+      "scope": "runtime",
+      "version_req": "^0.0.1",
+      "ecosystem": "npm",
+      "source": { "kind": "manifest", "path": "packages/ui/package.json", "line": 8 }
+    }
+  ],
+  "notices": []
+}

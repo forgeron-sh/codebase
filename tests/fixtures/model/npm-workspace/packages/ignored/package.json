@@ -1,0 +1,7 @@
+{
+  "name": "@acme/ignored",
+  "version": "1.0.0",
+  "devDependencies": {
+    "@acme/ui": "workspace:*"
+  }
+}

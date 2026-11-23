@@ -1,1 +1,271 @@
-//! Git index, diff and history reads.
+//! Git index reads: the [`FileSource`] of the model over a git repository.
+//!
+//! The `git` command line does the work (DEC-0046, spike TC-05): `git ls-files -s -z` lists
+//! the tracked files with their blob ids in one call, and one long-lived `git cat-file
+//! --batch` reads the blobs. The files are those of the index, not of the working tree:
+//! untracked and ignored files are not part of the repository, a sparse checkout lists
+//! the files it left out of the working tree and reads them from the object database, and
+//! an unstaged edit is not seen. This is the only crate that starts `git`.
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fmt;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Mutex;
+
+use codebase_model::{FileSource, SourceError};
+
+/// Why a repository cannot be opened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum GitErrorKind {
+    /// `git` is not installed, or not on the `PATH`.
+    NotInstalled,
+    /// The directory is not inside a git repository.
+    NotARepository,
+    /// Any other failure of `git`.
+    Failed,
+}
+
+/// An error of [`GitSource::open`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitError {
+    pub kind: GitErrorKind,
+    pub message: String,
+}
+
+impl fmt::Display for GitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl Error for GitError {}
+
+/// The tracked files of a git repository, as read from its index.
+pub struct GitSource {
+    dir: std::path::PathBuf,
+    /// Path to blob id, for the regular files of the index.
+    entries: BTreeMap<String, String>,
+    reader: Mutex<Option<BlobReader>>,
+}
+
+/// A `git` command with a configuration that does not depend on the machine.
+fn git(dir: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .arg("-C")
+        .arg(dir)
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
+impl GitSource {
+    /// Opens the repository that contains `dir` and reads its index. The paths of the
+    /// source are relative to `dir`.
+    ///
+    /// # Errors
+    ///
+    /// `git` is missing, `dir` is not in a repository, or `git` fails.
+    pub fn open(dir: &Path) -> Result<Self, GitError> {
+        let output = git(dir)
+            .args(["ls-files", "-s", "-z"])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| {
+                let installed = error.kind() != std::io::ErrorKind::NotFound;
+                GitError {
+                    kind: if installed {
+                        GitErrorKind::Failed
+                    } else {
+                        GitErrorKind::NotInstalled
+                    },
+                    message: if installed {
+                        format!("cannot run `git`: {error}")
+                    } else {
+                        "`git` is not installed or not on the PATH".to_owned()
+                    },
+                }
+            })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let first = stderr.lines().next().unwrap_or("git failed").trim();
+            let kind = if first.contains("not a git repository") {
+                GitErrorKind::NotARepository
+            } else {
+                GitErrorKind::Failed
+            };
+            let message = match kind {
+                GitErrorKind::NotARepository => {
+                    format!("`{}` is not inside a git repository", dir.display())
+                }
+                GitErrorKind::NotInstalled | GitErrorKind::Failed => {
+                    format!("`git ls-files` failed: {first}")
+                }
+            };
+            return Err(GitError { kind, message });
+        }
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            entries: parse_index(&output.stdout),
+            reader: Mutex::new(None),
+        })
+    }
+}
+
+/// The regular files of `git ls-files -s -z`: stage 0 (stage 2, "ours", for a path in
+/// conflict), modes 100644 and 100755. Symbolic links and submodules are not files.
+fn parse_index(bytes: &[u8]) -> BTreeMap<String, String> {
+    let mut entries: BTreeMap<String, (u8, String)> = BTreeMap::new();
+    for record in bytes.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let text = String::from_utf8_lossy(record);
+        let Some((meta, path)) = text.split_once('\t') else {
+            continue;
+        };
+        let mut fields = meta.split(' ');
+        let (Some(mode), Some(oid), Some(stage)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if mode != "100644" && mode != "100755" {
+            continue;
+        }
+        let stage: u8 = stage.parse().unwrap_or(0);
+        if stage != 0 && stage != 2 {
+            continue;
+        }
+        entries
+            .entry(path.to_owned())
+            .and_modify(|current| {
+                if stage == 0 {
+                    *current = (stage, oid.to_owned());
+                }
+            })
+            .or_insert((stage, oid.to_owned()));
+    }
+    entries
+        .into_iter()
+        .map(|(path, (_, oid))| (path, oid))
+        .collect()
+}
+
+impl FileSource for GitSource {
+    fn files(&self) -> Result<Vec<String>, SourceError> {
+        Ok(self.entries.keys().cloned().collect())
+    }
+
+    fn read(&self, path: &str) -> Result<Vec<u8>, SourceError> {
+        let oid = self
+            .entries
+            .get(path)
+            .ok_or_else(|| SourceError::not_found(path))?;
+        let mut guard = self
+            .reader
+            .lock()
+            .map_err(|_| SourceError::new("the git reader is poisoned"))?;
+        if guard.is_none() {
+            *guard = Some(BlobReader::spawn(&self.dir).map_err(|error| {
+                SourceError::new(format!("cannot start `git cat-file`: {error}"))
+            })?);
+        }
+        let reader = guard
+            .as_mut()
+            .ok_or_else(|| SourceError::new("the git reader is not running"))?;
+        match reader.read(oid) {
+            Ok(Some(bytes)) => Ok(bytes),
+            Ok(None) => Err(SourceError::new(format!(
+                "the blob of `{path}` is missing from the repository"
+            ))),
+            Err(error) => {
+                // The process is in an unknown state: start a new one next time.
+                *guard = None;
+                Err(SourceError::new(format!("cannot read `{path}`: {error}")))
+            }
+        }
+    }
+}
+
+/// A running `git cat-file --batch`: write a blob id, read its content.
+struct BlobReader {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+}
+
+impl BlobReader {
+    fn spawn(dir: &Path) -> std::io::Result<Self> {
+        let mut child = git(dir)
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let missing = || std::io::Error::other("no pipe to `git cat-file`");
+        let stdin = child.stdin.take().ok_or_else(missing)?;
+        let stdout = child.stdout.take().ok_or_else(missing)?;
+        Ok(Self {
+            child,
+            stdin,
+            stdout: BufReader::new(stdout),
+        })
+    }
+
+    /// The content of the blob, `None` when git does not have it.
+    fn read(&mut self, oid: &str) -> std::io::Result<Option<Vec<u8>>> {
+        self.stdin.write_all(oid.as_bytes())?;
+        self.stdin.write_all(b"\n")?;
+        self.stdin.flush()?;
+        let mut header = String::new();
+        if self.stdout.read_line(&mut header)? == 0 {
+            return Err(std::io::Error::other("`git cat-file` ended early"));
+        }
+        // `<oid> <type> <size>` or `<oid> missing`.
+        let mut fields = header.split_whitespace();
+        let (_, kind) = (fields.next(), fields.next());
+        if kind == Some("missing") {
+            return Ok(None);
+        }
+        let size: usize = fields.next().and_then(|s| s.parse().ok()).ok_or_else(|| {
+            std::io::Error::other(format!("unexpected reply `{}`", header.trim()))
+        })?;
+        let mut content = vec![0; size];
+        self.stdout.read_exact(&mut content)?;
+        let mut newline = [0; 1];
+        self.stdout.read_exact(&mut newline)?;
+        Ok(Some(content))
+    }
+}
+
+impl Drop for BlobReader {
+    fn drop(&mut self) {
+        // Closing the pipe ends `git cat-file`; kill it anyway so that no process lingers.
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_index;
+
+    #[test]
+    fn the_index_listing() {
+        let records = [
+            "100644 aaaa 0\ta.txt",
+            "100755 bbbb 0\tdir/run.sh",
+            "120000 cccc 0\tlink",
+            "160000 dddd 0\tsub",
+            "100644 e1 1\tconflict",
+            "100644 e2 2\tconflict",
+            "100644 e3 3\tconflict",
+            "100644 f0 0\twith space.txt",
+        ];
+        let listing = records.map(|record| format!("{record}\u{0}")).concat();
+        let entries = parse_index(listing.as_bytes());
+        let paths: Vec<&str> = entries.keys().map(String::as_str).collect();
+        assert_eq!(paths, ["a.txt", "conflict", "dir/run.sh", "with space.txt"]);
+        assert_eq!(entries.get("conflict").map(String::as_str), Some("e2"));
+    }
+}
