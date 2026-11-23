@@ -76,7 +76,10 @@ fn tree(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, Box<dyn Error>> {
             if path.is_dir() {
                 walk(base, &path, out)?;
             } else {
-                let relative = path.strip_prefix(base)?.to_string_lossy().replace('\\', "/");
+                let relative = path
+                    .strip_prefix(base)?
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 out.insert(relative, fs::read(&path)?);
             }
         }

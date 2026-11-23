@@ -35,14 +35,24 @@ fn render_all(layers: &[Layer]) -> Result<codebase_template::Rendered, Box<dyn E
 }
 
 fn text(rendered: &codebase_template::Rendered, path: &str) -> Result<String, Box<dyn Error>> {
-    let file = rendered.files.get(path).ok_or("the file was not generated")?;
+    let file = rendered
+        .files
+        .get(path)
+        .ok_or("the file was not generated")?;
     Ok(String::from_utf8(file.content.clone())?)
 }
 
 // Row 1: path produced by one layer: rendered.
 #[test]
 fn a_path_produced_by_one_layer_is_rendered() -> Test {
-    let a = layer("a", "", &[("docs/a.md.j2", "A {{ 1 + 2 }}\n"), ("raw.bin", "{{ not rendered }}\n")])?;
+    let a = layer(
+        "a",
+        "",
+        &[
+            ("docs/a.md.j2", "A {{ 1 + 2 }}\n"),
+            ("raw.bin", "{{ not rendered }}\n"),
+        ],
+    )?;
     let rendered = render_all(&[a])?;
     assert_eq!(text(&rendered, "docs/a.md")?, "A 3\n");
     assert_eq!(text(&rendered, "raw.bin")?, "{{ not rendered }}\n");
@@ -57,11 +67,19 @@ fn a_path_produced_by_one_layer_is_rendered() -> Test {
 fn two_managed_producers_are_an_error() -> Test {
     let a = layer("a", "", &[("x.txt", "from a\n")])?;
     let b = layer("b", "", &[("x.txt", "from b\n")])?;
-    let error = render_all(&[a, b]).err().ok_or("two managed producers must fail")?;
+    let error = render_all(&[a, b])
+        .err()
+        .ok_or("two managed producers must fail")?;
     let diagnostic = error.to_string();
     assert!(diagnostic.contains("x.txt"), "{diagnostic}");
-    assert!(diagnostic.contains("`a`") && diagnostic.contains("`b`"), "{diagnostic}");
-    assert!(diagnostic.contains("override"), "the fix names `override`: {diagnostic}");
+    assert!(
+        diagnostic.contains("`a`") && diagnostic.contains("`b`"),
+        "{diagnostic}"
+    );
+    assert!(
+        diagnostic.contains("override"),
+        "the fix names `override`: {diagnostic}"
+    );
     Ok(())
 }
 
@@ -203,7 +221,10 @@ fn a_toml_patch_adds_keys_and_keeps_comments_and_order() -> Test {
     let rust = layer(
         "rust",
         "[files.\"Cargo.toml\"]\nownership = \"patch\"\npatch = { toml_path = \"workspace.lints.clippy\", merge = \"deep\" }\n",
-        &[("Cargo.toml.j2", "[workspace.lints.clippy]\nunwrap_used = \"{{ 'deny' }}\"\n")],
+        &[(
+            "Cargo.toml.j2",
+            "[workspace.lints.clippy]\nunwrap_used = \"{{ 'deny' }}\"\n",
+        )],
     )?;
     let rendered = render_all(&[base, rust])?;
     assert_eq!(
@@ -211,7 +232,11 @@ fn a_toml_patch_adds_keys_and_keeps_comments_and_order() -> Test {
         "# The workspace.\n[workspace]\nmembers = [\"crates/*\"] # all crates\n\n[workspace.lints.rust]\nunsafe_code = \"forbid\"\n\n[workspace.lints.clippy]\nunwrap_used = \"deny\"\n"
     );
     let file = rendered.files.get("Cargo.toml").ok_or("Cargo.toml")?;
-    assert_eq!(file.ownership, Ownership::Managed, "the producer's ownership stays");
+    assert_eq!(
+        file.ownership,
+        Ownership::Managed,
+        "the producer's ownership stays"
+    );
     assert_eq!(file.patches.len(), 1);
     assert_eq!(file.patches.first().map(|p| p.layer.as_str()), Some("rust"));
     assert_eq!(
@@ -226,12 +251,18 @@ fn a_deep_toml_patch_merges_into_an_existing_table_and_replaces_scalars() -> Tes
     let base = layer(
         "base",
         "",
-        &[("Cargo.toml", "[workspace.lints.clippy]\nunwrap_used = \"warn\" # relaxed\nexpect_used = \"warn\"\n")],
+        &[(
+            "Cargo.toml",
+            "[workspace.lints.clippy]\nunwrap_used = \"warn\" # relaxed\nexpect_used = \"warn\"\n",
+        )],
     )?;
     let rust = layer(
         "rust",
         "[files.\"Cargo.toml\"]\nownership = \"patch\"\npatch = { toml_path = \"workspace.lints.clippy\" }\n",
-        &[("Cargo.toml", "[workspace.lints.clippy]\nunwrap_used = \"deny\"\npanic = \"deny\"\n")],
+        &[(
+            "Cargo.toml",
+            "[workspace.lints.clippy]\nunwrap_used = \"deny\"\npanic = \"deny\"\n",
+        )],
     )?;
     let rendered = render_all(&[base, rust])?;
     assert_eq!(
@@ -246,12 +277,18 @@ fn a_replace_patch_replaces_the_whole_subtree() -> Test {
     let base = layer(
         "base",
         "",
-        &[("Cargo.toml", "[workspace.lints.clippy]\nexpect_used = \"warn\"\nunwrap_used = \"warn\"\n")],
+        &[(
+            "Cargo.toml",
+            "[workspace.lints.clippy]\nexpect_used = \"warn\"\nunwrap_used = \"warn\"\n",
+        )],
     )?;
     let rust = layer(
         "rust",
         "[files.\"Cargo.toml\"]\nownership = \"patch\"\npatch = { toml_path = \"workspace.lints.clippy\", merge = \"replace\" }\n",
-        &[("Cargo.toml", "[workspace.lints.clippy]\nunwrap_used = \"deny\"\n")],
+        &[(
+            "Cargo.toml",
+            "[workspace.lints.clippy]\nunwrap_used = \"deny\"\n",
+        )],
     )?;
     let rendered = render_all(&[base, rust])?;
     assert_eq!(
@@ -266,12 +303,18 @@ fn a_json_patch_merges_into_package_json() -> Test {
     let base = layer(
         "base",
         "",
-        &[("package.json", "{\n  \"name\": \"demo\",\n  \"scripts\": {\n    \"build\": \"tsc\"\n  }\n}\n")],
+        &[(
+            "package.json",
+            "{\n  \"name\": \"demo\",\n  \"scripts\": {\n    \"build\": \"tsc\"\n  }\n}\n",
+        )],
     )?;
     let ts = layer(
         "ts",
         "[files.\"package.json\"]\nownership = \"patch\"\npatch = { json_path = \"scripts\", merge = \"deep\" }\n",
-        &[("package.json", "{ \"scripts\": { \"check\": \"codebase check\" } }\n")],
+        &[(
+            "package.json",
+            "{ \"scripts\": { \"check\": \"codebase check\" } }\n",
+        )],
     )?;
     let rendered = render_all(&[base, ts])?;
     assert_eq!(
@@ -286,20 +329,30 @@ fn a_patch_with_no_earlier_producer_creates_the_file_with_its_keys_only() -> Tes
     let ts = layer(
         "ts",
         "[files.\"package.json\"]\nownership = \"patch\"\npatch = { json_path = \"scripts\", merge = \"deep\" }\n",
-        &[("package.json", "{ \"name\": \"not owned\", \"scripts\": { \"check\": \"codebase check\" } }\n")],
+        &[(
+            "package.json",
+            "{ \"name\": \"not owned\", \"scripts\": { \"check\": \"codebase check\" } }\n",
+        )],
     )?;
     let rendered = render_all(&[ts])?;
     let file = rendered.files.get("package.json").ok_or("package.json")?;
     assert_eq!(file.ownership, Ownership::Patch);
     let content = text(&rendered, "package.json")?;
     assert!(content.contains("codebase check"), "{content}");
-    assert!(!content.contains("not owned"), "only the patched key is taken: {content}");
+    assert!(
+        !content.contains("not owned"),
+        "only the patched key is taken: {content}"
+    );
     Ok(())
 }
 
 #[test]
 fn a_patch_declaration_without_a_path_is_refused() -> Test {
-    let result = layer("ts", "[files.\"x.json\"]\nownership = \"patch\"\n", &[("x.json", "{}\n")]);
+    let result = layer(
+        "ts",
+        "[files.\"x.json\"]\nownership = \"patch\"\n",
+        &[("x.json", "{}\n")],
+    );
     let error = result.err().ok_or("a patch needs its path")?;
     assert!(error.to_string().contains("patch"), "{error}");
     Ok(())
@@ -312,7 +365,10 @@ fn directories_are_the_union_of_what_the_layers_put_in_them() -> Test {
     let b = layer("b", "", &[("docs/b.md", "b\n"), ("docs/deep/y.md", "y\n")])?;
     let rendered = render_all(&[a, b])?;
     let paths: Vec<&str> = rendered.files.keys().map(String::as_str).collect();
-    assert_eq!(paths, ["docs/a.md", "docs/b.md", "docs/deep/x.md", "docs/deep/y.md"]);
+    assert_eq!(
+        paths,
+        ["docs/a.md", "docs/b.md", "docs/deep/x.md", "docs/deep/y.md"]
+    );
     Ok(())
 }
 
@@ -339,7 +395,11 @@ fn a_file_whose_when_is_false_is_not_generated() -> Test {
 
 #[test]
 fn a_file_that_is_declared_but_not_in_the_layer_is_refused() {
-    let result = layer("a", "[files.\"ghost.txt\"]\nownership = \"seeded\"\n", &[("x.txt", "x\n")]);
+    let result = layer(
+        "a",
+        "[files.\"ghost.txt\"]\nownership = \"seeded\"\n",
+        &[("x.txt", "x\n")],
+    );
     assert!(result.is_err());
 }
 
@@ -365,9 +425,15 @@ fn pin(commit: &str, tree: &str) -> Pin {
 
 #[test]
 fn a_tag_that_still_points_at_the_same_tree_is_fine() -> Test {
-    assert_eq!(verify_pin(&locked(), &pin("c1", "t1"), false)?, Verdict::Unchanged);
+    assert_eq!(
+        verify_pin(&locked(), &pin("c1", "t1"), false)?,
+        Verdict::Unchanged
+    );
     // The tag moved to another commit, but the tree of the layer did not change.
-    assert_eq!(verify_pin(&locked(), &pin("c2", "t1"), false)?, Verdict::Unchanged);
+    assert_eq!(
+        verify_pin(&locked(), &pin("c2", "t1"), false)?,
+        Verdict::Unchanged
+    );
     Ok(())
 }
 
@@ -380,7 +446,14 @@ fn a_moved_tag_is_refused_unless_it_is_accepted() -> Test {
     assert_eq!(codes::MOVED_TAG, "CBK-0406");
     let text = error.to_string();
     assert!(text.contains("v1") && text.contains("base"), "{text}");
-    assert!(error.diagnostic.fix.contains("--accept-moved-tag"), "{}", error.diagnostic.fix);
-    assert_eq!(verify_pin(&locked(), &pin("c2", "t2"), true)?, Verdict::Moved);
+    assert!(
+        error.diagnostic.fix.contains("--accept-moved-tag"),
+        "{}",
+        error.diagnostic.fix
+    );
+    assert_eq!(
+        verify_pin(&locked(), &pin("c2", "t2"), true)?,
+        Verdict::Moved
+    );
     Ok(())
 }

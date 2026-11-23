@@ -101,9 +101,16 @@ fn the_lock_is_written_as_specified_and_read_back() -> Test {
 
 #[test]
 fn a_lock_that_is_not_one_is_refused() {
-    for text in ["version = 2\n", "not toml [", "version = 1\n[[layer]]\nname = \"x\"\n"] {
+    for text in [
+        "version = 2\n",
+        "not toml [",
+        "version = 1\n[[layer]]\nname = \"x\"\n",
+    ] {
         let error = Lock::parse(text).err();
-        assert!(error.is_some_and(|e| e.diagnostic.code == codes::LOCK), "{text}");
+        assert!(
+            error.is_some_and(|e| e.diagnostic.code == codes::LOCK),
+            "{text}"
+        );
     }
     assert_eq!(codes::LOCK, "CBK-0411");
 }
@@ -214,21 +221,37 @@ fn layer_sources_are_parsed_and_written_back() -> Test {
         assert_eq!(source.to_string(), case);
     }
     let gh = LayerSource::parse("gh:acme/policy//layers/base@v3.3.0")?;
-    assert_eq!(gh.url().as_deref(), Some("https://github.com/acme/policy.git"));
+    assert_eq!(
+        gh.url().as_deref(),
+        Some("https://github.com/acme/policy.git")
+    );
     assert_eq!(gh.subdir(), Some("layers/base"));
     assert_eq!(gh.reference(), Some("v3.3.0"));
     let git = LayerSource::parse("git:https://example.com/policy.git//rust@v1")?;
     assert_eq!(git.url().as_deref(), Some("https://example.com/policy.git"));
     assert_eq!(git.subdir(), Some("rust"));
     let ssh = LayerSource::parse("git:git@example.com:acme/policy.git//ts@v2")?;
-    assert_eq!(ssh.url().as_deref(), Some("git@example.com:acme/policy.git"));
+    assert_eq!(
+        ssh.url().as_deref(),
+        Some("git@example.com:acme/policy.git")
+    );
     assert_eq!(ssh.reference(), Some("v2"));
     let local = LayerSource::parse("path:/work/layers/base")?;
     assert_eq!(local.url(), None);
     assert_eq!(local.local_path(), Some("/work/layers/base"));
-    for bad in ["ftp:x", "gh:noslash", "path:", "git:", "base", "gh:a/b//@v1"] {
+    for bad in [
+        "ftp:x",
+        "gh:noslash",
+        "path:",
+        "git:",
+        "base",
+        "gh:a/b//@v1",
+    ] {
         let error = LayerSource::parse(bad).err();
-        assert!(error.is_some_and(|e| e.diagnostic.code == codes::SOURCE), "{bad}");
+        assert!(
+            error.is_some_and(|e| e.diagnostic.code == codes::SOURCE),
+            "{bad}"
+        );
     }
     assert_eq!(codes::SOURCE, "CBK-0407");
     Ok(())
@@ -243,7 +266,10 @@ fn a_policy_source_joins_the_path_of_a_layer() -> Test {
         ("gh:o/r//policy@v1", "gh:o/r//policy/layers/base@v1"),
         ("git:https://h/p.git", "git:https://h/p.git//layers/base"),
     ] {
-        assert_eq!(LayerSource::parse(policy)?.join("layers/base").to_string(), joined);
+        assert_eq!(
+            LayerSource::parse(policy)?.join("layers/base").to_string(),
+            joined
+        );
     }
     Ok(())
 }

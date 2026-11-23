@@ -40,27 +40,41 @@ fn one(template: &str) -> Result<String, Box<dyn Error>> {
 
 fn fails(template: &str) -> Result<codebase_template::TemplateError, Box<dyn Error>> {
     let source = MemorySource::new()
-        .with("layer.toml", "name = \"t\"\nversion = \"1.0.0\"\nschema = 1\n")
+        .with(
+            "layer.toml",
+            "name = \"t\"\nversion = \"1.0.0\"\nschema = 1\n",
+        )
         .with("files/out.txt.j2", template);
     let layers = [Layer::load(&source)?];
     let answers = Answers::resolve(&layers, &BTreeMap::new(), &BTreeMap::new())?;
-    render(&layers, &answers).err().ok_or_else(|| "the render must fail".into())
+    render(&layers, &answers)
+        .err()
+        .ok_or_else(|| "the render must fail".into())
 }
 
 #[test]
 fn the_host_filters() -> Test {
     assert_eq!(one("{{ 'Hello World_foo' | kebab }}")?, "hello-world-foo");
-    assert_eq!(one("{{ 'HelloWorld foo-bar' | snake }}")?, "hello_world_foo_bar");
+    assert_eq!(
+        one("{{ 'HelloWorld foo-bar' | snake }}")?,
+        "hello_world_foo_bar"
+    );
     assert_eq!(one("{{ 'my shop-name' | pascal }}")?, "MyShopName");
     assert_eq!(one("{{ 'myShop' | pascal }}")?, "MyShop");
-    assert_eq!(one("{{ 'MIT' | spdx_header }}")?, "# SPDX-License-Identifier: MIT");
+    assert_eq!(
+        one("{{ 'MIT' | spdx_header }}")?,
+        "# SPDX-License-Identifier: MIT"
+    );
     assert_eq!(
         one("{{ 'Apache-2.0' | spdx_header('//') }}")?,
         "// SPDX-License-Identifier: Apache-2.0"
     );
     assert_eq!(one("{{ 'a\"b\\\\c' | toml_quote }}")?, "\"a\\\"b\\\\c\"");
     assert_eq!(one("{{ 'é' | json_quote }}")?, "\"é\"");
-    assert_eq!(one("{{ 'say \"hi\"' | json_quote }}")?, "\"say \\\"hi\\\"\"");
+    assert_eq!(
+        one("{{ 'say \"hi\"' | json_quote }}")?,
+        "\"say \\\"hi\\\"\""
+    );
     assert_eq!(one("{{ '3.2.1' | semver_major }}")?, "3");
     assert_eq!(one("{{ 'v10.0.0-rc.1' | semver_major }}")?, "10");
     Ok(())
@@ -69,7 +83,12 @@ fn the_host_filters() -> Test {
 #[test]
 fn a_filter_that_is_not_in_the_set_does_not_exist() -> Test {
     // `now` and `getenv` style helpers are absent: the output must not depend on the machine.
-    for template in ["{{ now() }}", "{{ env('HOME') }}", "{{ getenv('HOME') }}", "{{ 'x' | strftime }}"] {
+    for template in [
+        "{{ now() }}",
+        "{{ env('HOME') }}",
+        "{{ getenv('HOME') }}",
+        "{{ 'x' | strftime }}",
+    ] {
         let error = fails(template)?;
         assert_eq!(error.diagnostic.code, codes::RENDER, "{template}");
     }
@@ -99,7 +118,10 @@ fn an_undefined_variable_is_an_error_that_names_the_file() -> Test {
 #[test]
 fn the_default_filter_still_works_with_strict_undefined() -> Test {
     assert_eq!(one("{{ missing | default('d') }}")?, "d");
-    assert_eq!(one("{% if missing is defined %}y{% else %}n{% endif %}")?, "n");
+    assert_eq!(
+        one("{% if missing is defined %}y{% else %}n{% endif %}")?,
+        "n"
+    );
     Ok(())
 }
 
@@ -121,7 +143,9 @@ fn an_include_resolves_inside_the_layer_only() -> Test {
 #[test]
 fn jinja_control_structures_whitespace_control_and_macros() -> Test {
     assert_eq!(
-        one("{% for n in [3, 1, 2] | sort %}{{ n }}{% if not loop.last %},{% endif %}{% endfor %}")?,
+        one(
+            "{% for n in [3, 1, 2] | sort %}{{ n }}{% if not loop.last %},{% endif %}{% endfor %}"
+        )?,
         "1,2,3"
     );
     assert_eq!(one("a\n  {%- if true %}\nb\n{%- endif %}\nc")?, "a\nb\nc");
@@ -155,7 +179,11 @@ fn trim_blocks_and_lstrip_blocks_are_options_of_the_layer() -> Test {
     let template = "a\n  {% if true %}\nb\n  {% endif %}\nc\n";
     assert_eq!(render_with("", template, &[])?, "a\n  \nb\n  \nc\n");
     assert_eq!(
-        render_with("[render]\ntrim_blocks = true\nlstrip_blocks = true\n", template, &[])?,
+        render_with(
+            "[render]\ntrim_blocks = true\nlstrip_blocks = true\n",
+            template,
+            &[]
+        )?,
         "a\nb\nc\n"
     );
     Ok(())

@@ -61,8 +61,15 @@ type = "path?"
 #[test]
 fn defaults_are_templates_of_the_builtins_and_of_earlier_answers() -> Test {
     let layers = [layer("base", QUESTIONS)?];
-    let answers = Answers::resolve(&layers, &BTreeMap::new(), &map(&[("dir_name", "acme-tools")]))?;
-    assert_eq!(answers.get("project_name"), Some(&Answer::Str("acme-tools".to_owned())));
+    let answers = Answers::resolve(
+        &layers,
+        &BTreeMap::new(),
+        &map(&[("dir_name", "acme-tools")]),
+    )?;
+    assert_eq!(
+        answers.get("project_name"),
+        Some(&Answer::Str("acme-tools".to_owned()))
+    );
     assert_eq!(
         answers.get("title"),
         Some(&Answer::Str("The AcmeTools project".to_owned()))
@@ -77,7 +84,7 @@ fn defaults_are_templates_of_the_builtins_and_of_earlier_answers() -> Test {
 #[test]
 fn given_values_are_typed_and_checked() -> Test {
     let layers = [layer("base", QUESTIONS)?];
-    let builtins = map(&[("dir_name", "x")]);
+    let builtins = map(&[("dir_name", "demo")]);
     let answers = Answers::resolve(
         &layers,
         &map(&[
@@ -89,10 +96,16 @@ fn given_values_are_typed_and_checked() -> Test {
         ]),
         &builtins,
     )?;
-    assert_eq!(answers.get("project_name"), Some(&Answer::Str("my-shop".to_owned())));
+    assert_eq!(
+        answers.get("project_name"),
+        Some(&Answer::Str("my-shop".to_owned()))
+    );
     assert_eq!(answers.get("with_ci"), Some(&Answer::Bool(false)));
     assert_eq!(answers.get("workers"), Some(&Answer::Int(16)));
-    assert_eq!(answers.get("logo"), Some(&Answer::Str("assets/logo.svg".to_owned())));
+    assert_eq!(
+        answers.get("logo"),
+        Some(&Answer::Str("assets/logo.svg".to_owned()))
+    );
     for (id, bad) in [
         ("project_name", "Not Valid"),
         ("licence", "GPL-3.0-only"),
@@ -103,7 +116,11 @@ fn given_values_are_typed_and_checked() -> Test {
         let error = Answers::resolve(&layers, &map(&[(id, bad)]), &builtins)
             .err()
             .ok_or("an invalid answer must be refused")?;
-        assert_eq!(error.diagnostic.code, codes::QUESTION, "{id}={bad}: {error}");
+        assert_eq!(
+            error.diagnostic.code,
+            codes::QUESTION,
+            "{id}={bad}: {error}"
+        );
         assert!(error.to_string().contains(id), "{error}");
     }
     assert_eq!(codes::QUESTION, "CBK-0402");
@@ -148,8 +165,8 @@ fn at_most_six_questions_are_asked() -> Test {
     let hidden = [layer("base", &many(9, 3))?];
     assert!(Answers::resolve(&hidden, &BTreeMap::new(), &BTreeMap::new()).is_ok());
     // The count is over all the layers.
-    let a = layer("a", &many(4, 0).replace("q", "a"))?;
-    let b = layer("b", &many(4, 0).replace("q", "b"))?;
+    let a = layer("a", &many(4, 0).replace("\"q", "\"a"))?;
+    let b = layer("b", &many(4, 0).replace("\"q", "\"b"))?;
     assert!(Answers::resolve(&[a, b], &BTreeMap::new(), &BTreeMap::new()).is_err());
     Ok(())
 }
@@ -174,7 +191,10 @@ fn the_same_question_in_two_layers_is_asked_once_and_a_clash_is_an_error() -> Te
     let b = layer("b", q)?;
     let answers = Answers::resolve(&[a.clone(), b], &BTreeMap::new(), &BTreeMap::new())?;
     assert_eq!(answers.get("licence"), Some(&Answer::Str("MIT".to_owned())));
-    let other = layer("c", "[[question]]\nid = \"licence\"\ntype = \"bool\"\ndefault = \"true\"\n")?;
+    let other = layer(
+        "c",
+        "[[question]]\nid = \"licence\"\ntype = \"bool\"\ndefault = \"true\"\n",
+    )?;
     let error = Answers::resolve(&[a, other], &BTreeMap::new(), &BTreeMap::new())
         .err()
         .ok_or("two layers disagree about a question")?;
@@ -186,10 +206,19 @@ fn the_same_question_in_two_layers_is_asked_once_and_a_clash_is_an_error() -> Te
 fn layer_toml_mistakes_are_diagnosed() {
     for (text, needle) in [
         ("name = \"x\"\nversion = \"1.0.0\"\nschema = 2\n", "schema"),
-        ("name = \"x\"\nversion = \"1.0.0\"\nschema = 1\nnope = 1\n", "nope"),
+        (
+            "name = \"x\"\nversion = \"1.0.0\"\nschema = 1\nnope = 1\n",
+            "nope",
+        ),
         ("name = \"X Y\"\nversion = \"1.0.0\"\nschema = 1\n", "name"),
-        ("name = \"x\"\nversion = \"1.0.0\"\nschema = 1\n[[question]]\nid = \"a\"\ntype = \"wat\"\ndefault = \"x\"\n", "wat"),
-        ("name = \"x\"\nversion = \"1.0.0\"\nschema = 1\n[files.\"a\"]\nownership = \"owned\"\n", "owned"),
+        (
+            "name = \"x\"\nversion = \"1.0.0\"\nschema = 1\n[[question]]\nid = \"a\"\ntype = \"wat\"\ndefault = \"x\"\n",
+            "wat",
+        ),
+        (
+            "name = \"x\"\nversion = \"1.0.0\"\nschema = 1\n[files.\"a\"]\nownership = \"owned\"\n",
+            "owned",
+        ),
         ("not toml [", "toml"),
     ] {
         let error = Layer::load(&MemorySource::new().with("layer.toml", text)).err();
@@ -197,7 +226,10 @@ fn layer_toml_mistakes_are_diagnosed() {
             panic!("`{text}` must be refused");
         };
         assert_eq!(error.diagnostic.code, codes::LAYER, "{text}");
-        assert!(error.to_string().to_lowercase().contains(needle), "{text}: {error}");
+        assert!(
+            error.to_string().to_lowercase().contains(needle),
+            "{text}: {error}"
+        );
     }
     let missing = Layer::load(&MemorySource::new()).err();
     assert!(missing.is_some_and(|e| e.diagnostic.code == codes::LAYER));
