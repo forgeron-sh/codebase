@@ -43,3 +43,11 @@ pub fn parse(source: &str) -> Result<Contract, Vec<Diagnostic>> {
 pub fn check(source: &str, today: Date) -> Result<Contract, Vec<Diagnostic>> {
     parse::analyse(source, Some(today))
 }
+
+/// The JSON Schema (2020-12) of the contract, generated from the Rust types, with a final
+/// newline. It is committed at `schema/codebase-1.json`.
+#[must_use]
+pub fn json_schema() -> String {
+    let schema = schemars::schema_for!(Contract);
+    serde_json::to_string_pretty(&schema).map_or_else(|_| String::new(), |text| text + "\n")
+}

@@ -502,9 +502,21 @@ pub struct Delegate {
     pub selftest: Option<String>,
 }
 
+/// `rule`, `expires` and `owner` are optional for serde, so that a waiver without them is
+/// reported as `CBK-0110` with its position; the JSON Schema states them as required.
+fn require_waiver_keys(schema: &mut schemars::Schema) {
+    if let Some(object) = schema.as_object_mut() {
+        object.insert(
+            "required".to_owned(),
+            serde_json::json!(["expires", "owner", "rule"]),
+        );
+    }
+}
+
 /// A rule switched off for a while. `rule`, `expires` and `owner` are required.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(transform = require_waiver_keys)]
 pub struct Waiver {
     /// The id of the rule.
     #[schemars(required)]

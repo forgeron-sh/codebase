@@ -1,0 +1,1115 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase.toml, schema 1",
+  "description": "The contract of a repository.",
+  "type": "object",
+  "properties": {
+    "agents": {
+      "description": "Agent instruction files.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Agents"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ci": {
+      "description": "Continuous integration.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Ci"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "deps": {
+      "description": "Rules on the edges between projects.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Deps"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "ecosystems": {
+      "description": "Ecosystem workspaces: `cargo`, `npm`, `go`, `python`.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Ecosystem"
+      }
+    },
+    "env": {
+      "description": "The environment of tasks. Parsed and validated, not acted on yet.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Env"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extends": {
+      "description": "Org policy and layers: `gh:<owner>/<repo>[//<subdir>]@<ref>`, `git:<url>[//<subdir>]@<ref>` or `path:<dir>`.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "hooks": {
+      "description": "Git hooks.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Hooks"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "kinds": {
+      "description": "Kinds of project, by glob.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Kind"
+      }
+    },
+    "licences": {
+      "description": "Outbound licences.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Licences"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "locked": {
+      "description": "Keys an earlier layer fixes, as dotted paths (`env.mode`, `kinds.app.requires`).",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "name": {
+      "description": "Repository name used in reports; defaults to the git remote's.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "policy": {
+      "description": "Defaults of the policy.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Policy"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "project": {
+      "description": "Overrides for single projects, keyed by path.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Project"
+      }
+    },
+    "rule": {
+      "description": "Rules, merged by `id`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Rule"
+      }
+    },
+    "schema": {
+      "description": "The schema version of this file. Required.",
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "shape": {
+      "description": "One of the shapes the extended layers define.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "tasks": {
+      "description": "Tasks, in Assay's vocabulary. Parsed and validated, not acted on yet.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Task"
+      }
+    },
+    "toolchain": {
+      "description": "Toolchain pins. Parsed and validated, not acted on yet.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Toolchain"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "waiver": {
+      "description": "Waivers: a rule switched off for a while, with an owner.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Waiver"
+      }
+    },
+    "workflows": {
+      "description": "Named graphs of tasks.",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/Workflow"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema"
+  ],
+  "$defs": {
+    "Agents": {
+      "description": "Agent instruction files.",
+      "type": "object",
+      "properties": {
+        "aliases": {
+          "description": "Files that contain `@<instructions>`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "instructions": {
+          "description": "The single source.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Ci": {
+      "description": "Continuous integration.",
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "required_check": {
+          "description": "The job name that gates merges.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Classify": {
+      "description": "What to do with a project that matches no kind.",
+      "oneOf": [
+        {
+          "description": "A warning (the default).",
+          "type": "string",
+          "const": "warn"
+        },
+        {
+          "description": "An error: every project must have a kind.",
+          "type": "string",
+          "const": "all"
+        }
+      ]
+    },
+    "Delegate": {
+      "description": "A rule owned by a task.",
+      "type": "object",
+      "properties": {
+        "selftest": {
+          "description": "The task that proves the delegated rule fires.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "task"
+      ]
+    },
+    "Deps": {
+      "description": "Rules on project edges.",
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DepsRule"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "DepsRule": {
+      "description": "A rule on project edges: exactly one of `deny` and `allow_only`.",
+      "type": "object",
+      "properties": {
+        "allow_only": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Edge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "deny": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Edge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "locked": {
+          "description": "A locked rule cannot be overridden or waived by a later layer.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "Ecosystem": {
+      "description": "A native workspace.",
+      "type": "object",
+      "properties": {
+        "exact_versions": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ExactVersions"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "manager": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "projects": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EcosystemProjects"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workspaces": {
+          "description": "Files the members are read from.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "EcosystemProjects": {
+      "description": "One project per workspace, or one per member.",
+      "type": "string",
+      "enum": [
+        "workspace",
+        "members"
+      ]
+    },
+    "Edge": {
+      "description": "The two ends of an edge, as selectors.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/OneOrMany"
+        },
+        "to": {
+          "$ref": "#/$defs/OneOrMany"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "Env": {
+      "description": "The environment of tasks.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "Environment files; never `.env`, secrets are never inputs.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hashed": {
+          "description": "Passed and part of every task key.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pass": {
+          "description": "Passed, not hashed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "EnvMode": {
+      "description": "How the environment of a task is built.",
+      "oneOf": [
+        {
+          "description": "Only what is passed or hashed. The default.",
+          "type": "string",
+          "const": "strict"
+        },
+        {
+          "description": "Everything; must be justified in a waiver.",
+          "type": "string",
+          "const": "loose"
+        }
+      ]
+    },
+    "ExactVersions": {
+      "description": "How exact the versions in native manifests must be.",
+      "type": "string",
+      "enum": [
+        "all",
+        "apps-only",
+        "none"
+      ]
+    },
+    "Hooks": {
+      "description": "Git hooks: each is a list of commands.",
+      "type": "object",
+      "properties": {
+        "commit-msg": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pre-commit": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pre-push": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Kind": {
+      "description": "A role of project, found by glob.",
+      "type": "object",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "language": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "licence": {
+          "description": "Default licence (SPDX expression) of this kind.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outside_workspace": {
+          "description": "The project must not be a member of the native workspace.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "paths": {
+          "description": "Globs of the project roots. A path matches at most one kind.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requires": {
+          "description": "Files every project of this kind has; `?` marks an optional one, `!x` removes `x`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "LicenceDependencies": {
+      "description": "Who checks third-party licences.",
+      "type": "object",
+      "properties": {
+        "delegate": {
+          "description": "A task, as `task:<name>`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delegate"
+      ]
+    },
+    "LicenceOverride": {
+      "description": "A licence for some folders.",
+      "type": "object",
+      "properties": {
+        "licence": {
+          "type": "string"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requires": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "paths",
+        "licence"
+      ]
+    },
+    "Licences": {
+      "description": "Outbound licences.",
+      "type": "object",
+      "properties": {
+        "default": {
+          "description": "SPDX expression.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "dependencies": {
+          "description": "Inbound (third-party) licence checks.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LicenceDependencies"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "file": {
+          "description": "The text expected at each licence root.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "override": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LicenceOverride"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "Network": {
+      "description": "Whether a task may use the network.",
+      "type": "string",
+      "enum": [
+        "none",
+        "any"
+      ]
+    },
+    "OneOrMany": {
+      "description": "One selector or a list of them.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "Policy": {
+      "description": "Defaults of the policy.",
+      "type": "object",
+      "properties": {
+        "classify": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Classify"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "severity_default": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waiver_max_days": {
+          "description": "The longest a waiver may last, in days. Defaults to 90 (DEC-0017).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "Project": {
+      "description": "An override for one project (or a glob of projects).",
+      "type": "object",
+      "properties": {
+        "depends_on": {
+          "description": "Cross-ecosystem edges no manifest can state.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "licence": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "description": "Adds to the tags of the kind.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tasks": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/Task"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "RequireMention": {
+      "description": "A file must mention a property of each project.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string"
+        },
+        "of": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "of"
+      ]
+    },
+    "Resources": {
+      "description": "What the scheduler needs to place a task.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cpus": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "memory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Rule": {
+      "description": "A rule: exactly one of `require_mention`, `expr` and `delegate`.",
+      "type": "object",
+      "properties": {
+        "delegate": {
+          "description": "An external tool owns the rule.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Delegate"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expr": {
+          "description": "Level 2, a CEL expression.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fix": {
+          "description": "How to fix a violation; may use `{{ project.path }}`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "for": {
+          "description": "Selector of the projects the rule applies to.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "locked": {
+          "description": "A locked rule cannot be overridden or waived by a later layer.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "require_mention": {
+          "description": "Level 1, declarative.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RequireMention"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "severity": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Severity"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waiver_max_days": {
+          "description": "Overrides the longest waiver, in days, for this rule.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
+    "Severity": {
+      "description": "How serious a finding is.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ]
+    },
+    "Task": {
+      "description": "A task, in Assay's vocabulary (DEC-0008).",
+      "type": "object",
+      "properties": {
+        "cache": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "env": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Env"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "for": {
+          "description": "Selector of the projects that inherit it: `kind:`, `lang:`, `tag:`, `path:`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "inputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "needs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "network": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Network"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "persistent": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "protected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "ready_when": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resources": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retries": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "run": {
+          "description": "Command line, run by Codebase's own parser. Exclusive with `script`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "script": {
+          "description": "A real shell script. Exclusive with `run`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "timeout": {
+          "description": "A duration: `30s`, `5m`, `1h`, `500ms`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolSpec": {
+      "description": "The table form of a toolchain entry.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "description": "Read the pin from a native file, never duplicated (`rust-toolchain.toml`, `go.mod`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "manager": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Toolchain": {
+      "description": "Toolchain pins. Values are exact versions; ranges are refused.",
+      "type": "object",
+      "properties": {
+        "bun": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolchainEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "go": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolchainEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "node": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolchainEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "python": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolchainEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rust": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ToolchainEntry"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tools": {
+          "description": "Standalone binaries described as data.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ToolchainEntry"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ToolchainEntry": {
+      "description": "An exact version, or a table saying where to read or install it.",
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "$ref": "#/$defs/ToolSpec"
+        }
+      ]
+    },
+    "Waiver": {
+      "description": "A rule switched off for a while. `rule`, `expires` and `owner` are required.",
+      "type": "object",
+      "properties": {
+        "created": {
+          "description": "`YYYY-MM-DD`. The waiver lasts at most 90 days from here (or from today) unless the policy allows more.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expires": {
+          "description": "`YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "owner": {
+          "description": "Who answers for it.",
+          "type": "string"
+        },
+        "project": {
+          "description": "A project path; all projects when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "description": "The id of the rule.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expires",
+        "owner",
+        "rule"
+      ]
+    },
+    "Workflow": {
+      "description": "A named graph of tasks.",
+      "type": "object",
+      "properties": {
+        "steps": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
