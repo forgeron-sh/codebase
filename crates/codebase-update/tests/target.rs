@@ -127,7 +127,10 @@ fn the_latest_version_is_the_highest_semver_tag() -> Test {
     assert_eq!(all.len(), 5, "{all:?}");
     let base = source(&repo, "base")?;
     assert_eq!(latest_tag(&base, &all)?, "v2.0.0");
-    assert_eq!(target_reference("base", &base, &[], &all)?, Some("v2.0.0".to_owned()));
+    assert_eq!(
+        target_reference("base", &base, &[], &all)?,
+        Some("v2.0.0".to_owned())
+    );
     Ok(())
 }
 
@@ -135,10 +138,16 @@ fn the_latest_version_is_the_highest_semver_tag() -> Test {
 fn versions_are_compared_as_numbers_and_the_v_is_optional() -> Test {
     let source = LayerSource::parse("git:/policy//layers/base")?;
     let tags = |names: &[&str]| -> Vec<String> { names.iter().map(|n| (*n).to_owned()).collect() };
-    assert_eq!(latest_tag(&source, &tags(&["v1.9.0", "v1.10.0"]))?, "v1.10.0");
+    assert_eq!(
+        latest_tag(&source, &tags(&["v1.9.0", "v1.10.0"]))?,
+        "v1.10.0"
+    );
     assert_eq!(latest_tag(&source, &tags(&["1.2.0", "v1.1.0"]))?, "1.2.0");
     assert_eq!(
-        latest_tag(&source, &tags(&["v1.0.0", "v1.0.0-beta", "v1.0.0+build.5", "vx", "1.0"]))?,
+        latest_tag(
+            &source,
+            &tags(&["v1.0.0", "v1.0.0-beta", "v1.0.0+build.5", "vx", "1.0"])
+        )?,
         "v1.0.0"
     );
     Ok(())
@@ -151,7 +160,10 @@ fn a_request_for_a_layer_is_honoured_for_that_layer_only() -> Test {
     let all = tags(&repo)?;
     let requests = [parse_request("base@v1.1.0")?];
     assert_eq!(requests.first().map(|r| r.layer.as_str()), Some("base"));
-    assert_eq!(requests.first().map(|r| r.reference.as_str()), Some("v1.1.0"));
+    assert_eq!(
+        requests.first().map(|r| r.reference.as_str()),
+        Some("v1.1.0")
+    );
     assert_eq!(
         target_reference("base", &source(&repo, "base")?, &requests, &all)?,
         Some("v1.1.0".to_owned())
@@ -192,7 +204,10 @@ fn no_semver_tag_is_an_error_naming_the_source() -> Test {
         return Err("no tag is a release".into());
     };
     assert!(
-        error.diagnostic.what.contains("git:/somewhere/policy//layers/base"),
+        error
+            .diagnostic
+            .what
+            .contains("git:/somewhere/policy//layers/base"),
         "{}",
         error.diagnostic.what
     );
@@ -238,7 +253,10 @@ fn a_retagged_tag_with_another_tree_is_refused() -> Test {
     assert_eq!(check_target(&locked, &other, false)?, Verdict::Unchanged);
     // Move v1.0.0 to a commit with another tree.
     git(&repo, &["checkout", "-q", "v1.0.0"])?;
-    fs::write(repo.join("layers/base/files/AGENTS.md"), "Changed after the tag.\n")?;
+    fs::write(
+        repo.join("layers/base/files/AGENTS.md"),
+        "Changed after the tag.\n",
+    )?;
     git(&repo, &["add", "-A"])?;
     git(&repo, &["commit", "-q", "-m", "moved"])?;
     git(&repo, &["tag", "-f", "v1.0.0"])?;

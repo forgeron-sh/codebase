@@ -283,7 +283,8 @@ fn a_working_tree_that_cannot_be_read_is_an_error() -> Test {
         .map(|l| source_of(l.name(), "v1.1.0"))
         .collect();
     let new = render_new(&target, &sources, &answers.answers, &repo.record.projects)?;
-    let read = |path: &str| -> Result<Option<Vec<u8>>, String> { Err(format!("cannot read {path}")) };
+    let read =
+        |path: &str| -> Result<Option<Vec<u8>>, String> { Err(format!("cannot read {path}")) };
     let result = plan(&PlanInputs {
         old: &base,
         new: &new,

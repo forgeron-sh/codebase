@@ -11,7 +11,8 @@ use codebase_template::{Answer, codes};
 use codebase_update::{new_answers, render_new, render_old};
 use common::{Test, layers, made_from_v1, sha, source_of, text};
 
-const KIT_TXT_HASH: &str = "sha256:5a1f0dc9b09da1daee5b65c990c6a23d1570cda815f4647c92b3d2021f903df8";
+const KIT_TXT_HASH: &str =
+    "sha256:5a1f0dc9b09da1daee5b65c990c6a23d1570cda815f4647c92b3d2021f903df8";
 const POLICY_V1_HASH: &str =
     "sha256:57fafdc14e55224f80c36c48648fb1dd03d3e3c479f06f6d1f2c25b05865b5dc";
 
@@ -52,7 +53,10 @@ fn the_old_render_matches_every_recorded_hash() -> Test {
         .files
         .get("tools/lint/README.md")
         .ok_or("README")?;
-    assert_eq!(String::from_utf8(readme.content.clone())?, "# lint\n\nA tool.\n");
+    assert_eq!(
+        String::from_utf8(readme.content.clone())?,
+        "# lint\n\nA tool.\n"
+    );
     // And what the old render says is what the repository holds.
     for (path, entry) in &base.rendering.files {
         assert_eq!(repo.files.get(path), Some(&entry.content), "{path}");
@@ -86,14 +90,20 @@ fn a_hand_edited_hash_marks_exactly_that_path_two_way() -> Test {
     let diagnostic = base.diagnostics.first().ok_or("diagnostic")?;
     assert_eq!(diagnostic.code, "CBK-0412");
     assert_eq!(codes::BASE_NOT_REPRODUCED, "CBK-0412");
-    assert!(diagnostic.what.contains("`POLICY.md`"), "{}", diagnostic.what);
+    assert!(
+        diagnostic.what.contains("`POLICY.md`"),
+        "{}",
+        diagnostic.what
+    );
     assert!(
         diagnostic.what.contains(&format!("recorded {recorded}")),
         "{}",
         diagnostic.what
     );
     assert!(
-        diagnostic.what.contains(&format!("rendered {POLICY_V1_HASH}")),
+        diagnostic
+            .what
+            .contains(&format!("rendered {POLICY_V1_HASH}")),
         "{}",
         diagnostic.what
     );
@@ -109,9 +119,10 @@ fn a_hand_edited_hash_of_a_project_file_is_found_too() -> Test {
         .projects
         .get_mut("tools/lint")
         .ok_or("project")?;
-    project
-        .files
-        .insert("tools/lint/README.md".to_owned(), format!("sha256:{}", "1".repeat(64)));
+    project.files.insert(
+        "tools/lint/README.md".to_owned(),
+        format!("sha256:{}", "1".repeat(64)),
+    );
     let base = render_old(&repo.lock, &repo.record, &repo.layers)?;
     assert_eq!(
         base.two_way,
@@ -146,7 +157,9 @@ fn a_path_layer_whose_tree_changed_marks_every_path_it_contributes_to() -> Test 
     assert!(base.diagnostics.iter().all(|d| d.code == "CBK-0412"));
     for path in &expected {
         assert!(
-            base.diagnostics.iter().any(|d| d.what.contains(path.as_str())),
+            base.diagnostics
+                .iter()
+                .any(|d| d.what.contains(path.as_str())),
             "{path}"
         );
     }
@@ -181,7 +194,12 @@ fn answered(repo: &common::Repo) -> BTreeMap<String, Answer> {
 fn a_new_question_gets_its_default() -> Test {
     let repo = made_from_v1()?;
     let target = layers("v1.1.0")?;
-    let result = new_answers(&answered(&repo), &target, &BTreeMap::new(), &BTreeMap::new())?;
+    let result = new_answers(
+        &answered(&repo),
+        &target,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )?;
     assert_eq!(result.added, vec!["team".to_owned()]);
     assert!(result.dropped.is_empty());
     assert_eq!(
@@ -202,7 +220,10 @@ fn a_new_question_takes_the_answer_the_caller_gives() -> Test {
     let target = layers("v1.1.0")?;
     let given = BTreeMap::from([("team".to_owned(), "core".to_owned())]);
     let result = new_answers(&answered(&repo), &target, &given, &BTreeMap::new())?;
-    assert_eq!(result.answers.get("team"), Some(&Answer::Str("core".to_owned())));
+    assert_eq!(
+        result.answers.get("team"),
+        Some(&Answer::Str("core".to_owned()))
+    );
     Ok(())
 }
 
@@ -249,7 +270,12 @@ fn an_unacceptable_answer_is_an_error() -> Test {
 fn a_removed_question_is_dropped_and_listed() -> Test {
     let repo = made_from_v1()?;
     let target = layers("v2.0.0")?;
-    let result = new_answers(&answered(&repo), &target, &BTreeMap::new(), &BTreeMap::new())?;
+    let result = new_answers(
+        &answered(&repo),
+        &target,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )?;
     assert_eq!(result.dropped, vec!["strict".to_owned()]);
     assert_eq!(result.added, vec!["team".to_owned()]);
     assert_eq!(result.answers.get("strict"), None);
@@ -264,7 +290,12 @@ fn a_removed_question_is_dropped_and_listed() -> Test {
 fn the_new_render_has_the_files_of_the_target_and_of_its_kind_templates() -> Test {
     let repo = made_from_v1()?;
     let target = layers("v2.0.0")?;
-    let result = new_answers(&answered(&repo), &target, &BTreeMap::new(), &BTreeMap::new())?;
+    let result = new_answers(
+        &answered(&repo),
+        &target,
+        &BTreeMap::new(),
+        &BTreeMap::new(),
+    )?;
     let sources: Vec<String> = target
         .iter()
         .map(|l| source_of(l.name(), "v2.0.0"))

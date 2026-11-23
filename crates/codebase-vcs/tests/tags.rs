@@ -97,7 +97,10 @@ fn lists_every_tag_with_the_commit_it_points_at() -> Test {
 
     let tags = list_tags(&url(&repo))?;
     let names: Vec<&str> = tags.iter().map(|t| t.name.as_str()).collect();
-    assert_eq!(names, ["1.1.0", "latest", "v1.0.0", "v2.0.0", "v2.1.0-rc.1"]);
+    assert_eq!(
+        names,
+        ["1.1.0", "latest", "v1.0.0", "v2.0.0", "v2.1.0-rc.1"]
+    );
     for tag in &tags {
         let expected = git(&repo, &["rev-parse", &format!("{}^{{commit}}", tag.name)])?;
         assert_eq!(tag.commit, expected, "{}", tag.name);
