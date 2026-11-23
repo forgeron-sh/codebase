@@ -80,6 +80,26 @@ for repo in fleet (filtered):
 
 Mode 2 (hosted): the same logic as a service triggered by policy repo releases, with a dashboard of PR states.
 
+### 5.1 Which repositories the bot updates
+
+Membership of the fleet is a GitHub **custom property** `codebase` on the repository, set by an organisation admin (or by Forgeron when the platform creates a customer repository). It is the single source of truth, shared with the gates (§7).
+
+| Property value | In `status` | Bot |
+| --- | --- | --- |
+| `enrolled` | listed with its report | updated |
+| `paused` | listed, marked paused | skipped (an incident, a freeze, a customer who asked to wait) |
+| absent | listed as "not enrolled" | never touched |
+
+The bot then selects, among the enrolled repositories, the ones that need work:
+
+1. The default branch has a `codebase.lock`. Without it the repo is reported as "enrolled, not initialised: run `codebase init`" and skipped.
+2. The lock is behind the target for at least one layer (the same test as `check-update`, exit 10 or 11). Up-to-date repos are skipped silently.
+3. Archived repositories and forks are skipped.
+
+The operator narrows a run, never widens it: `--repos a,b`, `--exclude c`, `--layer base`, `--to base@3.3.0`, `--dry-run`. A run lists its selection first and, in `--dry-run`, stops there.
+
+No list of repositories is kept in the policy repo. A second list would drift from the property and from the GitHub App's installation scope. Counter: a list in git is reviewable and versioned. Answer: property changes are in the organisation's audit log, and the dry-run output is the reviewable plan of each run. Without GitHub custom properties (a personal account, another forge) there is no fleet in v1 (DEC-0036); whether the property is available on every plan is to verify.
+
 ## 6. GitHub App: permissions and tokens
 
 Least privilege, per feature:
@@ -137,3 +157,4 @@ GitHub only in v1 (DEC-0036). GitLab has merge request APIs and a CI artifact mo
 4. **Gates = ruleset sync targeting a custom property; GitHub enforces.**
 5. **Price per active repository (hypothesis); test against per-seat.**
 6. **Forgeron customer repositories are the first external fleet.**
+7. **Fleet membership is the `codebase` custom property (`enrolled`, `paused`); the bot updates enrolled repos whose lock is behind the target, and the operator can only narrow a run** (DEC-0045). Counter: a list in the policy repo is versioned in git. Answer: it would drift from the property and the App scope; the audit log and `--dry-run` give the review.

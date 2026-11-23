@@ -34,7 +34,7 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | [11-architecture-and-codebase.md](11-architecture-and-codebase.md) | crates and boundaries, plugin ABI, runtime, lints, tests, release, compatibility, dogfooding, Bench needs, `checks.toml` |
 | [12-roadmap.md](12-roadmap.md) | initiatives and missions, entry/exit criteria, estimates, OSS timeline, dogfooding, kill criteria, staffing |
 | [13-forgotten-and-wrong.md](13-forgotten-and-wrong.md) | what the plan forgets or gets wrong, corrections to the research |
-| [14-decisions-log.md](14-decisions-log.md) | DEC-0005 to DEC-0044 in Jig format, positions on DEC-0001 to DEC-0004 |
+| [14-decisions-log.md](14-decisions-log.md) | DEC-0005 to DEC-0045 in Jig format, positions on DEC-0001 to DEC-0004 |
 | [15-open-questions.md](15-open-questions.md) | 20 questions for the owners, ordered by how much they block, with defaults |
 | [16-jig-bench-integration.md](16-jig-bench-integration.md) | overlaps with Jig and Bench, what Codebase must not duplicate, the `jig` and `bench` layers |
 | [sources.md](sources.md) | numbered sources, contradictions with the research, unverified claims |
