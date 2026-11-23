@@ -1,0 +1,5 @@
+--- a/dir/file.txt
++++ b/dir/file.txt
+@@ -0,0 +1,2 @@
++title
++theirs

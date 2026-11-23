@@ -1,0 +1,14 @@
+--- a/dir/file.txt
++++ b/dir/file.txt
+@@ -1,9 +1,9 @@
+ b01
+-b02
++U2
+ b03
+ b04
+ b05
+ b06
+ b07
+-b08
++U8
+ b09

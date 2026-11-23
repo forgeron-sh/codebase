@@ -1,0 +1,3 @@
+# the line-ending and binary fixtures are byte-exact
+binary-*/* -text
+crlf-*/* -text
