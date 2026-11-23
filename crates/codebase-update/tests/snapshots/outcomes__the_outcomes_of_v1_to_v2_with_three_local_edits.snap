@@ -1,0 +1,14 @@
+---
+source: crates/codebase-update/tests/outcomes.rs
+expression: listing_text()?
+---
+AGENTS.md  regions  merged  local-and-upstream
+NOTES.md  seeded  kept  seeded
+OLD.md  managed  deleted  no-local-changes
+POLICY.md  managed  conflict  conflict  [lines 5-9]
+SUPPORT.md  managed  created  new-upstream
+kit.txt  managed  unchanged  up-to-date
+tools.toml  patch  conflict  conflict  [keys tools.fmt.indent]
+tools/lint/CHANGELOG.md  seeded  created  seeded
+tools/lint/README.md  seeded  kept  seeded
+conflicts: 2
