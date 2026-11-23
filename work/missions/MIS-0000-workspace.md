@@ -2,7 +2,7 @@
 id = "MIS-0000"
 title = "Rust workspace, lints, CI and the xtask"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = []
 decided = ["DEC-0001", "DEC-0004", "DEC-0035"]
 touches = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml", ".config/", "xtask/", "crates/", ".github/workflows/", ".gitignore"]
@@ -51,4 +51,10 @@ The pinned toolchain cannot be installed. A needed dependency has a GPL, AGPL or
 
 ## Log
 
-(empty)
+- 2026-11-23: toolchain 1.93.0 installed with rustup (`--profile minimal -c rustfmt -c clippy`). Tools installed with `cargo install --locked`: cargo-nextest 0.9.152, cargo-deny 0.22.0. clap pinned `=4.6.9`.
+- J1 passed locally: `cargo fmt --check && cargo clippy --workspace --all-targets --locked -- -D warnings && cargo nextest run --workspace --locked` exits 0 (nextest, no fallback).
+- J2 passed locally: `cargo deny check` and `cargo xtask lint-selftest` exit 0. The selftest covers the 11 workspace lints and the bans (gix, minijinja, the internal crate directions, GPL, AGPL, LGPL), each with a failing fixture and a passing one.
+- J3 is UNVERIFIED: `.github/workflows/ci.yml` (job `check`, matrix ubuntu-24.04, macos-15, windows-2025) is written and its YAML parses, but it has not run on GitHub. The mission stays `running` until the branch is green on the three systems.
+- Deviations from `touches`: `.cargo/config.toml` (the `cargo xtask` alias) and the checks `crates/codebase/tests/version.rs`, `xtask/tests/j2.rs` are the only additions outside the list. The J2 test runs the two J2 commands from nextest.
+- No ban can forbid a dependency on the binary `codebase` (a ban also matches the workspace root); the wrapper lists of the other crates never name a user of `codebase`. Banning `codebase-vcs` and the like beyond `codebase` is enforced; `codebase-starlark` and the other crates of design/11 get their bans with their own missions.
+- The `clippy.toml` `disallowed-types` / `disallowed-methods` of design/11 section 2 are not set: the crates they protect (engine, tools, sandbox) do not exist yet.
