@@ -7,7 +7,7 @@ depends_on = ["MIS-0003"]
 decided = ["DEC-0009", "DEC-0012", "DEC-0033"]
 touches = ["crates/codebase-rules/", "crates/codebase-report/", "crates/codebase/", "tests/fixtures/delegate/", "tests/expect/"]
 risk = "T1"
-needs_owner = ["the same Forgeron pin as MIS-0003 (J2 only)"]
+needs_owner = []
 +++
 
 ## Objective
@@ -40,7 +40,7 @@ Downloading tools. Caching. Parsing source code for import graphs in Codebase it
 | --- | --- | --- |
 | J1 | reports are golden-tested in text, JSON, SARIF and GitHub formats | `cargo nextest run -p codebase-report` with `insta` snapshots, plus SARIF validated against the 2.1.0 JSON Schema in the test |
 | J2 | delegate rules run and are certified | `cargo nextest run -p codebase-rules --test delegate` with a fake delegate script (always available) and, when present on `PATH`, dependency-cruiser and cargo-deny fixtures; missing tool gives exit 4 |
-| J3 | on the pinned Forgeron copy, delegated import rules reproduce what its scripts report | `cargo nextest run -p codebase --test forgeron_parity -- delegate` (blocked on the owner's pin) |
+| J3 | a delegated import rule is certified end to end | `cargo nextest run -p codebase-rules --test delegate_depcruise` (skipped with a notice when dependency-cruiser is not on `PATH`, required in CI): the self-test fixtures give the expected result and a wrong config makes the self-test fail |
 
 ## Stop when
 

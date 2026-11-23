@@ -26,7 +26,7 @@ Level 1 covers most rules. A short expression covers the next ones ("an app neve
 
 ## Spikes
 
-- **TC-01 L2 language.** Baseline: level 1 only. Candidate: the `cel` crate (and `cel-interpreter` if that is the maintained one). Task: write ten hard project-level rules of Forgeron (list in `design/02` §4 and `design/03` §3.3, chosen with the owner if unclear) in CEL. Pass: at least 9 of 10 expressible, evaluation of 1,000 rules over 100 projects under 50 ms, licence permissive, no unsafe needed in our code, error positions available. If CEL fails, evaluate regorus once; if that fails too, stop (DEC-0010 is revisited, level 2 is dropped from v0).
+- **TC-01 L2 language.** Baseline: level 1 only. Candidate: the `cel` crate (and `cel-interpreter` if that is the maintained one). Task: write ten hard project-level rules in CEL: the project-level rules of the worked examples in `design/02` §4 and §5, plus those of the shop contract of MIS-0008. Pass: at least 9 of 10 expressible, evaluation of 1,000 rules over 100 projects under 50 ms, licence permissive, no unsafe needed in our code, error positions available. If CEL fails, evaluate regorus once; if that fails too, stop (DEC-0010 is revisited, level 2 is dropped from v0).
 
 ## Out of scope
 

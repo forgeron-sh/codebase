@@ -7,7 +7,7 @@ depends_on = ["MIS-0002"]
 decided = ["DEC-0007", "DEC-0009", "DEC-0017", "DEC-0039"]
 touches = ["crates/codebase-rules/", "crates/codebase-report/", "crates/codebase/", "tests/fixtures/rules/", "tests/expect/", "Cargo.toml", "Cargo.lock"]
 risk = "T1"
-needs_owner = ["a pinned copy or commit of Forgeron and the findings its own scripts report on it (needed by J2 only)"]
+needs_owner = []
 +++
 
 ## Objective
@@ -35,19 +35,19 @@ Level 2 (MIS-0005), delegate rules (MIS-0004), autofix beyond "create the file f
 
 ## Context
 
-`design/03` §3, §6, §7, §9, §10; `design/02` §3.10; `design/10` §4, §5.
+`design/03` §3, §6, §7, §9, §10; `design/02` §3.10; `design/10` §4, §5. The worked examples of `design/02` §4 and §5 (derived from two real repositories) are a source of realistic rules.
 
 ## Milestones and acceptance checks
 
 | Id | Result | Check |
 | --- | --- | --- |
 | J1 | every primitive has pass and fail fixtures and the self-test is green | `cargo nextest run -p codebase-rules` and `cargo run -p codebase -- rules test tests/fixtures/rules/` exit 0, and a test proves the self-test fails when a rule's fail fixture is removed |
-| J2 | on the pinned Forgeron copy the findings equal the expected set exactly, no more and no fewer | `cargo nextest run -p codebase --test forgeron_parity` against `tests/expect/forgeron/` (blocked on the owner's pin; J1 and J3 do not wait for it) |
+| J2 | findings are exact on a mid-size generated repository | `cargo nextest run -p codebase --test rules_exact`: a fixture repository with one violation per primitive; findings equal `tests/expect/rules/*.json` with no more and no fewer (the shop of MIS-0008 later reuses the same rules) |
 | J3 | severities, waivers and exit codes behave as specified | `cargo nextest run -p codebase --test check_cli`: exit 0, 1, 2, 3, 4 each reproduced; expired waiver reported; locked rule cannot be waived; `--strict` and `becomes_error` covered |
 
 ## Stop when
 
-A rule needs I/O beyond the model. Parity needs a code-level import graph (then it is a delegate rule, MIS-0004). The owner's Forgeron pin is not available: finish J1 and J3, set J2 `blocked`.
+A rule needs I/O beyond the model. A fixture needs a code-level import graph (then it is a delegate rule, MIS-0004).
 
 ## Log
 
