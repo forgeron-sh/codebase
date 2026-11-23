@@ -13,7 +13,7 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 - **Toolchains** : posséder Node, Bun et les binaires simples ; déléguer Rust à rustup, Go à `GOTOOLCHAIN`, Python à uv. Lockfile par plateforme avec sha256 et provenance.
 - **Cache** : SHA-256 (compatibilité bazel-remote), écritures distantes réservées aux refs de confiance vérifiées par le serveur via OIDC, aucun cache pour les builds de release. Cache désactivé par défaut tant que le corpus différentiel n'est pas propre 8 semaines.
 - **Télémétrie en opt-in** : les lignes directrices 2/2023 de l'EDPB couvrent un logiciel qui « appelle la maison », même sans donnée personnelle.
-- **Le nom est à changer avant toute sortie publique** : `hallmark` est pris sur npm (un linter Markdown), crates.io et PyPI, un skill d'agent de 59k étoiles porte ce nom, et HALLMARK+ semble couvrir les classes 9 et 42.
+- **Le nom est décidé : Codebase** (DEC-0001, 2026-11-23). C'est un mot générique : disponibilité (npm, crates.io, PyPI), domaine, marque et visibilité de recherche sont à vérifier avant la première sortie publique. L'analyse faite pour l'ancien nom Hallmark est conservée dans `13` §N comme méthode.
 - **Risque principal** : un développeur pour plusieurs produits. Jig (bientôt renommé « mini factory ») et Bench ne sont plus des dépendances : le processus est interne (`work/README.md`). Il faut séquencer le portefeuille avant d'engager le moteur.
 - **Premier vrai client de flotte** : les dépôts clients de Forgeron (un dépôt par client), où la plateforme ouvre déjà des PR.
 
@@ -51,7 +51,7 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | 7 | Update | Copier-style regenerate + three-way merge with per-file ownership and recorded hashes; data-only migrations | 04 §5; DEC-0014 |
 | 8 | Toolchains | own Node/Bun/binaries, delegate Rust/Go/Python to their managers; per-platform lock with provenance | 05; DEC-0018, DEC-0019 |
 | 9 | Cache correctness and trust | SHA-256 keys, machine-wide store shared by worktrees, cache default-off until 8 clean weeks, trusted-ref writes enforced by the server | 06, 07, 08; DEC-0022–0027 |
-| 10 | Name, licence, telemetry | rename before public release; Apache-2.0 core, AGPL or closed service; telemetry opt-in | 01, 13 §N; DEC-0005, DEC-0028, DEC-0030 |
+| 10 | Name, licence, telemetry | name decided (Codebase); clearance checks before public release; Apache-2.0 core, AGPL or closed service; telemetry opt-in | 01, 13 §N; DEC-0005, DEC-0028, DEC-0030 |
 
 ## Top risks
 
