@@ -2,7 +2,7 @@
 id = "MIS-0005"
 title = "Level-2 rules: CEL expressions"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0003"]
 decided = ["DEC-0009", "DEC-0010"]
 touches = ["crates/codebase-rules/", "tests/fixtures/rules/", "deny.toml", "Cargo.toml", "Cargo.lock"]
