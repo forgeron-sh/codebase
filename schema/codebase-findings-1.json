@@ -36,6 +36,13 @@
           "description": "`CBK-03nn`: the family of the finding.",
           "type": "string"
         },
+        "detail": {
+          "description": "What a delegated tool said that has no field of its own, kept as the tool printed it\n(lines separated by `\\n`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "docs": {
           "description": "The documentation of the rule.",
           "type": "string"

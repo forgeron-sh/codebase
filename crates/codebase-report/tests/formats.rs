@@ -160,7 +160,9 @@ fn sarif_results_point_into_the_rules_of_the_driver() -> Test {
             .get("ruleIndex")
             .and_then(Value::as_u64)
             .ok_or("ruleIndex")?;
-        let rule = rules.get(usize::try_from(index)?).ok_or("a rule at the index")?;
+        let rule = rules
+            .get(usize::try_from(index)?)
+            .ok_or("a rule at the index")?;
         assert_eq!(rule.get("id"), result.get("ruleId"));
     }
     Ok(())

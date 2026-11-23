@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codebase_contract::{Contract, Date, Diagnostic, check, codes as contract_codes, parse};
 use codebase_model::CONTRACT_FILE;
-use codebase_report::{to_json, to_text};
+use codebase_report::{to_github, to_json, to_sarif, to_text};
 use codebase_rules::{Evaluation, Failure, Input, evaluate, exit_code};
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model};
@@ -24,6 +24,8 @@ const EXIT_INTERNAL: u8 = 3;
 pub(crate) enum Format {
     Text,
     Json,
+    Sarif,
+    Github,
 }
 
 /// What the command line asked for.
@@ -182,6 +184,8 @@ fn print_findings(evaluation: &Evaluation, format: Format) {
             evaluation.waived.len(),
             evaluation.rules,
         ),
+        Format::Sarif => to_sarif(&evaluation.findings),
+        Format::Github => to_github(&evaluation.findings),
     };
     print!("{rendered}");
 }
