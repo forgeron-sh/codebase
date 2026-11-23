@@ -4,7 +4,7 @@ Codebase is the contract of a repository. As a hallmark certifies that a metal c
 
 ## Status
 
-Design is done and the first initiative (INI-0001) is ready to start. No line of the `codebase` CLI is written yet. The work is organised in missions: the first is `work/missions/MIS-0000-workspace.md`.
+The first initiative (INI-0001, v0) is done: the contract, `codebase check` with levels 1 and 2 (CEL) rules and delegate rules, `codebase new` and `codebase add` from the official layers `base`, `ts` and `rust`, and a built example, an online shop. Codebase certifies itself. Update, fleet and task running are not written yet. The organisation of the work is below.
 
 - `work/` how work is done, decisions, initiatives, missions.
 - `design/` the design study, starting at `design/00-index.md` (French summary at the top).

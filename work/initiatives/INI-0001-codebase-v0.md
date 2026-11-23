@@ -1,7 +1,7 @@
 +++
 id = "INI-0001"
 title = "Codebase v0: the contract, the check and the scaffold, proven on a built example, an online shop"
-status = "ready"
+status = "done"
 justified_by = ["DEC-0002"]
 +++
 
@@ -31,3 +31,7 @@ justified_by = ["DEC-0002"]
 | MIS-0008 | proof on a built example: an online shop | MIS-0004, MIS-0007 |
 
 Only the `base` layer needs an owner input: the security contact and the licence default (MIS-0007).
+
+## Result
+
+Done on 2026-11-23, nine missions (MIS-0000 to MIS-0008), all merged, CI green on Linux, macOS and Windows. The evidence for each exit criterion is in the Log of MIS-0008 (J5). Open points for the owner: DEC-0047 (MiniJinja identical to Copier on 6 of 10 templates, gate 8 of 10 not met), the speed of level-2 rules sits at the amended gate with no margin (DEC-0049), `check --fix` does not exist, the vendored SARIF schema under the OASIS RAND licence, and the name clearance before a public release.
