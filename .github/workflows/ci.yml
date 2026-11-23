@@ -56,6 +56,9 @@ jobs:
       - name: Tests
         run: cargo nextest run --workspace --locked
 
+      - name: Differential tests
+        run: cargo nextest run -p codebase-ecosystems --test differential --run-ignored only --locked
+
       - name: Licences and bans
         run: cargo deny check
 
