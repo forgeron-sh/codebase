@@ -52,4 +52,4 @@ The spike fails on every candidate. A manifest feature needs a resolver to model
 
 ## Log
 
-(empty)
+- 2026-11-23: spike TC-05 run first. Linux x86_64, git 2.43.0, rustc 1.93.0, synthetic repo of 5,000 files. Listing with blob ids: `git ls-files -s -z` 3.7 ms warm median, gix 0.90.0 (features `sha1`, `index`, `worktree-mutation`; builds on 1.93.0) 1.0 ms. Reading 100 blobs: 164 ms with one `git show` per file, 6.2 ms with one `git cat-file --batch`, 1.4 ms with gix. Shallow clone, cone sparse checkout (files skipped on disk are read by blob id) and linked worktree all work with both and list the same 5,000 entries. gix costs 171 crates. NOT verified: macOS and Windows for either candidate (no machine here), and the 200 ms budget there. Outcome: ship the `git` subprocess baseline, recorded in DEC-0046 (`kind = "tech"`, accepted). No dependency added; `deny.toml` keeps the ban on `gix`.
