@@ -1,0 +1,24 @@
+schema = 1
+name = "my-shop"
+
+[licences]
+default = "MIT"
+file = "LICENSE"
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:*"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+severity = "error"
+
+[kinds.package]
+description = "A TypeScript library."
+paths = ["packages/*"]
+requires = ["README.md", "package.json"]
+licence = "MIT"
+
+[kinds.crate]
+description = "A Rust crate."
+paths = ["crates/*"]
+requires = ["README.md", "Cargo.toml"]
+licence = "MIT"

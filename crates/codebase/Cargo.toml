@@ -19,7 +19,9 @@ codebase-vcs.workspace = true
 codebase-rules.workspace = true
 codebase-template.workspace = true
 codebase-report.workspace = true
+toml.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true
 serde_json.workspace = true
+sha2.workspace = true

@@ -1,0 +1,12 @@
+schema = 1
+name = {{ project_name | toml_quote }}
+
+[licences]
+default = {{ licence | toml_quote }}
+file = "LICENSE"
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:*"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+severity = "error"

@@ -41,6 +41,15 @@ wrappers = ["codebase-vcs"]
 crate = "minijinja"
 wrappers = ["codebase-template"]
 
+# Format-preserving edits of native manifests (DEC-0048) belong to the template crate too.
+[[bans.deny]]
+crate = "toml_edit"
+wrappers = ["codebase-template"]
+
+[[bans.deny]]
+crate = "jsonc-parser"
+wrappers = ["codebase-template"]
+
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase.
 [[bans.deny]]
 crate = "codebase-contract"

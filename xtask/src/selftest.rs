@@ -110,6 +110,36 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: Some("error[banned]"),
     },
     BanCase {
+        name: "minijinja-in-template",
+        root: k("codebase-template", &["minijinja"], "MIT"),
+        others: &[k("minijinja", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "toml-edit-outside-template",
+        root: k("codebase-rules", &["toml_edit"], "MIT"),
+        others: &[k("toml_edit", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "toml-edit-in-template",
+        root: k("codebase-template", &["toml_edit"], "MIT"),
+        others: &[k("toml_edit", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "jsonc-parser-outside-template",
+        root: k("codebase-rules", &["jsonc-parser"], "MIT"),
+        others: &[k("jsonc-parser", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "jsonc-parser-in-template",
+        root: k("codebase-template", &["jsonc-parser"], "MIT"),
+        others: &[k("jsonc-parser", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "contract-depends-on-model",
         root: k("codebase-contract", &["codebase-model"], "MIT"),
         others: &[k("codebase-model", &[], "MIT")],

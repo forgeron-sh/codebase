@@ -1,0 +1,5 @@
+{
+  "name": "my-shop",
+  "private": true,
+  "workspaces": ["packages/*"]
+}

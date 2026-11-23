@@ -1,0 +1,19 @@
+name = "ts"
+version = "1.0.0"
+schema = 1
+language = "ts"
+
+[files."codebase.toml"]
+ownership = "patch"
+patch = { toml_path = "kinds.package", merge = "deep" }
+
+[files."package.json"]
+ownership = "managed"
+
+[kind.package]
+dir = "packages/{{ name }}"
+
+[[kind.package.insert]]
+file = "docs/ARCHITECTURE.md"
+before = "<!-- codebase:projects -->"
+line = "- `{{ dir }}`: package ({{ language }})"
