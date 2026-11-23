@@ -26,7 +26,7 @@ fn problem(what: impl Into<String>, fix: impl Into<String>) -> Vec<Diagnostic> {
 
 fn describe(failure: &Failure) -> String {
     match failure {
-        Failure::Template(error) => error.diagnostic.what.clone(),
+        Failure::Template(error) | Failure::Invalid(error) => error.diagnostic.what.clone(),
         Failure::Git(error) => error.message.clone(),
         Failure::Message(text) => text.clone(),
     }

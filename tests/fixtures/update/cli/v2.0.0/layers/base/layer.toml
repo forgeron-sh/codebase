@@ -20,4 +20,4 @@ ownership = "seeded"
 
 [[question]]
 id = "reviewer"
-type = "str"
+type = "path?"

@@ -151,6 +151,22 @@ fn not_reproduced(path: &str, why: &str, detail: &str) -> Diagnostic {
 ///
 /// A locked layer is not among `layers`, or a template does not render.
 pub fn render_old(lock: &Lock, record: &AnswersFile, layers: &[Layer]) -> Result<Base> {
+    render_old_moved(lock, record, layers, &[])
+}
+
+/// Like [`render_old`], for layers whose tag was accepted after it moved (`--accept-moved-tag`):
+/// what they rendered when the repository was made is not known, so every path they contribute
+/// to is `two_way`. `moved` names those layers.
+///
+/// # Errors
+///
+/// A locked layer is not among `layers`, or a template does not render.
+pub fn render_old_moved(
+    lock: &Lock,
+    record: &AnswersFile,
+    layers: &[Layer],
+    moved: &[String],
+) -> Result<Base> {
     let mut ordered = Vec::new();
     for locked in &lock.layers {
         let layer = layers
@@ -170,7 +186,23 @@ pub fn render_old(lock: &Lock, record: &AnswersFile, layers: &[Layer]) -> Result
 
     let mut found: BTreeMap<String, Diagnostic> = BTreeMap::new();
     for (locked, layer) in lock.layers.iter().zip(&ordered) {
-        if locked.source.starts_with("path:") && layer.tree_hash() != locked.tree {
+        if moved.contains(&locked.name) {
+            for (path, entry) in &rendering.files {
+                if entry.layers.contains(&locked.name) {
+                    found.insert(
+                        path.clone(),
+                        not_reproduced(
+                            path,
+                            "a layer whose tag moved cannot render the version that was locked",
+                            &format!(
+                                "layer `{}` was accepted with `--accept-moved-tag`, its old content is not known",
+                                locked.name
+                            ),
+                        ),
+                    );
+                }
+            }
+        } else if locked.source.starts_with("path:") && layer.tree_hash() != locked.tree {
             for (path, entry) in &rendering.files {
                 if entry.layers.contains(&locked.name) {
                     found.insert(

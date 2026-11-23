@@ -22,8 +22,8 @@ use codebase_template::{
 use crate::check::system_today;
 use crate::layers::{Failure, Resolved, Resolver};
 
-const LOCK_FILE: &str = "codebase.lock";
-const ANSWERS_FILE: &str = ".codebase/answers.toml";
+pub(crate) const LOCK_FILE: &str = "codebase.lock";
+pub(crate) const ANSWERS_FILE: &str = ".codebase/answers.toml";
 
 /// What `codebase new` was asked.
 pub(crate) struct NewOptions {
@@ -50,11 +50,11 @@ fn sha(bytes: &[u8]) -> String {
     format!("sha256:{}", sha256_hex(bytes))
 }
 
-fn io_error(what: &str, path: &Path, error: &std::io::Error) -> Failure {
+pub(crate) fn io_error(what: &str, path: &Path, error: &std::io::Error) -> Failure {
     Failure::message(format!("cannot {what} `{}`: {error}", path.display()))
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
     }
@@ -72,7 +72,7 @@ fn not_empty(what: String, fix: &str) -> Failure {
 }
 
 /// The name of a directory as a default for `project_name`: lowercase words with dashes.
-fn dir_name(path: &Path) -> String {
+pub(crate) fn dir_name(path: &Path) -> String {
     let name = path
         .file_name()
         .map(|name| name.to_string_lossy().to_lowercase())
@@ -88,7 +88,7 @@ fn dir_name(path: &Path) -> String {
     out.trim_matches('-').to_owned()
 }
 
-fn read_answers_file(path: &str) -> Result<BTreeMap<String, String>, Failure> {
+pub(crate) fn read_answers_file(path: &str) -> Result<BTreeMap<String, String>, Failure> {
     let text =
         fs::read_to_string(path).map_err(|error| io_error("read", Path::new(path), &error))?;
     let table: toml::Table = text.parse().map_err(|error: toml::de::Error| {
@@ -129,21 +129,26 @@ fn read_answers_file(path: &str) -> Result<BTreeMap<String, String>, Failure> {
 }
 
 /// Asks the questions that need an answer, on standard input and output. A line that is empty,
-/// or the end of the input, takes the default.
-fn ask(
+/// or the end of the input, takes the default. `known` are the answers that exist already (an
+/// update's recorded answers): they are not asked, and the defaults of the other questions
+/// may use them.
+pub(crate) fn ask(
     layers: &[Layer],
     given: &mut BTreeMap<String, String>,
+    known: &BTreeMap<String, String>,
     builtins: &BTreeMap<String, String>,
 ) -> Result<(), Failure> {
     let asked: Vec<Question> = questions(layers)?
         .into_iter()
-        .filter(|q| q.ask && !given.contains_key(&q.id))
+        .filter(|q| q.ask && !given.contains_key(&q.id) && !known.contains_key(&q.id))
         .collect();
     let stdin = std::io::stdin();
     let mut input = stdin.lock();
     let mut open = true;
     for question in asked {
-        let default = Answers::default_of(layers, &question.id, given, builtins)?;
+        let mut basis = known.clone();
+        basis.extend(given.iter().map(|(id, text)| (id.clone(), text.clone())));
+        let default = Answers::default_of(layers, &question.id, &basis, builtins)?;
         let shown = default.clone().unwrap_or_default();
         let choices = if question.kind == QuestionKind::Choice {
             format!(" ({})", question.choices.join(", "))
@@ -209,7 +214,7 @@ fn layer_sources(
     Ok(out)
 }
 
-fn locked(resolved: &Resolved) -> LockedLayer {
+pub(crate) fn locked(resolved: &Resolved) -> LockedLayer {
     LockedLayer {
         name: resolved.layer.name().to_owned(),
         version: resolved.layer.version().to_owned(),
@@ -337,7 +342,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
         None => BTreeMap::new(),
     };
     if !options.defaults && options.answers.is_none() {
-        ask(&layers, &mut given, &builtins)?;
+        ask(&layers, &mut given, &BTreeMap::new(), &builtins)?;
     }
     let answers = Answers::resolve(&layers, &given, &builtins)?;
     // The sources of the layers are what the generated `codebase.toml` extends.
@@ -399,7 +404,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     Ok(())
 }
 
-fn read_text(path: &Path, what: &str, fix: &str) -> Result<String, Failure> {
+pub(crate) fn read_text(path: &Path, what: &str, fix: &str) -> Result<String, Failure> {
     fs::read_to_string(path).map_err(|error| {
         TemplateError::new(
             codes::LOCK,

@@ -443,6 +443,19 @@ fn recorded<'a>(record: &'a AnswersFile, path: &str) -> Option<&'a str> {
 ///
 /// A file of the working tree cannot be read (`CBK-0401`).
 pub fn merge_update(inputs: &MergeInputs<'_>) -> Result<Vec<Outcome>> {
+    merge_update_labelled(inputs, &|_| inputs.options.upstream_label.to_owned())
+}
+
+/// Like [`merge_update`], with a label for the upstream side of each path (the text after
+/// `>>>>>>>`): a path made by one layer is labelled with that layer's name and version.
+///
+/// # Errors
+///
+/// A file of the working tree cannot be read (`CBK-0401`).
+pub fn merge_update_labelled(
+    inputs: &MergeInputs<'_>,
+    upstream_label: &dyn Fn(&str) -> String,
+) -> Result<Vec<Outcome>> {
     let mut outcomes = Vec::new();
     for entry in &inputs.plan.entries {
         let path = entry.path.as_str();
@@ -465,6 +478,11 @@ pub fn merge_update(inputs: &MergeInputs<'_>) -> Result<Vec<Outcome>> {
             recorded: recorded(inputs.record, path),
             diagnostic,
         });
+        let label = upstream_label(path);
+        let options = UpdateOptions {
+            upstream_label: &label,
+            ..inputs.options
+        };
         outcomes.push(merge_file(
             &FileInputs {
                 path,
@@ -474,7 +492,7 @@ pub fn merge_update(inputs: &MergeInputs<'_>) -> Result<Vec<Outcome>> {
                 working: working.as_deref(),
                 two_way,
             },
-            &inputs.options,
+            &options,
         ));
     }
     outcomes.sort_by(|a, b| a.path.cmp(&b.path));

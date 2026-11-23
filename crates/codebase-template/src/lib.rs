@@ -15,6 +15,7 @@ mod answers;
 mod digest;
 mod engine;
 mod error;
+mod extends;
 mod fsdir;
 mod layer;
 mod lock;
@@ -27,6 +28,7 @@ mod source;
 pub use answers::{Answer, Answers, MAX_ASKED, check_answer, default_text, questions};
 pub use digest::sha256_hex;
 pub use error::{Result, TemplateError, codes};
+pub use extends::{ReferenceChange, Rewritten, rewrite_extends};
 pub use fsdir::read_directory;
 pub use layer::{
     FileDecl, InsertSpec, KindSpec, Layer, Merge, Ownership, PatchFormat, PatchSpec, PatchTarget,

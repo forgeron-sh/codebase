@@ -114,10 +114,11 @@ pub fn fresh_at(
     new_at(&parent, "demo", repo, tag)
 }
 
+/// The files of a working tree by `/` path, and what `git status --porcelain` says.
+pub type Snapshot = (BTreeMap<String, Vec<u8>>, String);
+
 /// Every file of the working tree, and `git status --porcelain`.
-pub fn snapshot(
-    dir: &Path,
-) -> Result<(BTreeMap<String, Vec<u8>>, String), Box<dyn std::error::Error>> {
+pub fn snapshot(dir: &Path) -> Result<Snapshot, Box<dyn std::error::Error>> {
     Ok((
         tree(dir)?,
         git(dir, &["status", "--porcelain", "--untracked-files=all"])?,
