@@ -233,8 +233,23 @@ fn find_program(
             || ".COM;.EXE;.BAT;.CMD".to_owned(),
             |v| v.to_string_lossy().into_owned(),
         );
-        let mut all = vec![String::new()];
-        all.extend(list.split(';').filter(|e| !e.is_empty()).map(str::to_owned));
+        let extensions: Vec<String> = list
+            .split(';')
+            .filter(|e| !e.is_empty())
+            .map(str::to_owned)
+            .collect();
+        // npm installs `tool` (a shell script, which Windows cannot run), `tool.cmd` and
+        // `tool.ps1` side by side: the bare name is only tried when it already carries one of
+        // the executable extensions, so that `tool` resolves to `tool.cmd`.
+        let lower = program.to_ascii_lowercase();
+        let has_extension = extensions
+            .iter()
+            .any(|e| lower.ends_with(&e.to_ascii_lowercase()));
+        let mut all = Vec::new();
+        if has_extension {
+            all.push(String::new());
+        }
+        all.extend(extensions);
         all
     } else {
         vec![String::new()]
