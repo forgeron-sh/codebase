@@ -1,0 +1,7 @@
+[[finding]]
+project = "."
+path = "SECURITY.md"
+
+[[finding]]
+project = "."
+path = "CONTRIBUTING.md"

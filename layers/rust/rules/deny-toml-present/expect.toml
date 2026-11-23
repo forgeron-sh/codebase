@@ -1,0 +1,3 @@
+[[finding]]
+project = "."
+path = "deny.toml"

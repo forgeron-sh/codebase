@@ -1,0 +1,4 @@
+[[finding]]
+project = "apps/web"
+path = "apps/web/package.json"
+line = 5
