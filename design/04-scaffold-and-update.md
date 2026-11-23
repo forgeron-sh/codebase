@@ -182,6 +182,34 @@ exit 0: up to date · 10: minor/patch available · 11: breaking available · 2: 
 
 Distinct exit codes allow CI policies ("fail when a breaking update is older than 30 days"), the way `cruft check` and `copier check-update` are used in CI [CR1][X57].
 
+### 5.6 Handing a conflict to an agent
+
+The goal: simple by default, able to do complex things. A human resolves a conflict with markers and `--continue`. An agent gets the same job through a **handoff**, so a hard update can be finished by an AI agent without the user explaining anything.
+
+When `update` stops on conflicts it writes `.codebase/update/` (git-ignored) and prints one line: `Hand off to an agent: codebase update --handoff`.
+
+```text
+.codebase/update/
+  state.json     machine-readable: from/to versions, per-path status, what remains
+  GUIDE.md       the brief an agent reads first
+  conflicts/     per conflicted file: base (o), yours (w), upstream (n), with the markers in the tree
+```
+
+`GUIDE.md` is generated from the same metadata as the plan and contains, in this order:
+
+1. **The goal**: update `base 3.2.0 → 3.3.0`, keep the local intent, end with `codebase check` green.
+2. **Per conflicted file**: the path, its ownership, why upstream changed (the layer's changelog entry), what the local side changed (a diff of `o` to `w`), and the exact line ranges in conflict.
+3. **Rules of resolution**: never touch `seeded` files; keep local customisations unless upstream's change is a required fix; do not edit `codebase.lock` or `.codebase/answers.toml` by hand.
+4. **How to finish**: remove every marker, then run `codebase update --continue`. If it fails, the findings are printed with `fix` text; `codebase update --abort` undoes everything.
+
+Rules of the handoff:
+
+- **Codebase never calls a model itself.** It prepares the brief and verifies the result. The agent is the user's (Claude Code, Codex or another), launched by the user or by the bot, with its own permissions.
+- **The agent edits files with its normal tools.** Over MCP, `update_status` (state and remaining conflicts) and `update_conflict <path>` (the three versions) are read-only; there is no write tool (10 §8).
+- **The verifier is Codebase, not the agent.** `--continue` refuses while markers remain, re-runs `check` and rejects edits outside the conflicted files unless the guide allowed them. An agent cannot declare itself done.
+- **In bot mode** the PR is a draft with the guide attached as a comment; an agent can be asked to resolve it, and the human reviews the diff of `w` against the resolution (the same diff as any PR).
+- **Everything stays deterministic around the agent**: the guide is a pure function of `state.json`, so it can be golden-tested.
+
 ## 6. Distribution and versioning of layers
 
 | Option | Pros | Cons | Decision |
@@ -274,3 +302,4 @@ Most users will not start from `new`. `codebase init` on an existing repo:
 4. **Migrations are data; shell steps need explicit trust.** Counter: Copier users rely on command migrations. Answer: they get them behind `trust = "exec"`.
 5. **Adoption writes current findings as expiring waivers.** Counter: it can hide problems. Answer: the waiver list is visible in `status` and expires.
 6. **Shared files use marked regions so Codebase and Jig never fight over `AGENTS.md`** (DEC-0037).
+7. **A conflicted update can be handed to an AI agent through a generated guide; Codebase verifies the result and never calls a model** (DEC-0044). Counter: an agent may resolve conflicts wrongly. Answer: `--continue` re-runs `check`, refuses leftover markers and out-of-scope edits, and the PR diff stays human-reviewed.

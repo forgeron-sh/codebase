@@ -60,6 +60,7 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0041 | product | Language layer order | all four; TS+Rust first | **TS + Rust; Python, Go on first external request** | H | external request | 13 I10 |
 | DEC-0042 | process | Release engineering | | **attestations + minisign + SBOM + reproducible-rebuild job; dist pending BN-20** [X61][X62] | M | | 11 §9 |
 | DEC-0043 | architecture | Ownership of task execution across the group | Codebase local, Assay sandboxed, Jig delegates; or one engine | **Codebase = local runner; Assay = sandboxed evidence; shared format + key spec doc** (owner + Fonderie decision) | L | Fonderie prefers to reuse Codebase's engine | 13 I1, 16 §3 |
+| DEC-0044 | architecture | Agent handoff for conflicted updates | none; guide + state for an agent; Codebase calls a model itself | **guide + state, verified by Codebase; no model call** | H | agents resolve wrongly; mitigated by `--continue` verification | 04 §5.6, 10 §8 |
 
 ## Example files, ready to copy
 
