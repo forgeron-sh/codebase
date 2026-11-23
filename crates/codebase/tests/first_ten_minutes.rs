@@ -177,10 +177,12 @@ fn breaking_something_is_explained() -> Test {
     let output = codebase(&dir, &["check", "--strict"])?;
     assert_eq!(code(&output), 1, "{}", out(&output));
     let stdout = out(&output);
+    // The transcript opens with the error. Here the first lines are the info of the secret
+    // scan, which only `--delegates` runs (an info sorts before the findings of a project);
+    // the finding of the missing file follows.
     assert!(
-        first_line(&stdout).starts_with("warning[CBK-0310]: `.` is missing `SECURITY.md`"),
-        "first line: {}",
-        first_line(&stdout)
+        stdout.contains("warning[CBK-0310]: `.` is missing `SECURITY.md`"),
+        "the finding is missing:\n{stdout}"
     );
     for label in [
         "  --> SECURITY.md",
