@@ -17,6 +17,15 @@ use super::{Scratch, Test, code, codebase, err, git, init_repository, repo_root,
 
 pub const TODAY: &str = "2026-11-23";
 
+/// Stages every file, hashing each one again. Two versions of a fixture that have the same size
+/// and are written within one tick of a coarse file clock (Windows) look unchanged to git's
+/// racy-timestamp check, and would be committed with the old content.
+pub fn stage_all(dir: &Path) -> Test {
+    git(dir, &["read-tree", "--empty"])?;
+    git(dir, &["add", "-A"])?;
+    Ok(())
+}
+
 fn copy_dir(from: &Path, to: &Path) -> Test {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {
@@ -45,7 +54,7 @@ pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::erro
             &repo_root().join("tests/fixtures/update/cli").join(version),
             &repo,
         )?;
-        git(&repo, &["add", "-A"])?;
+        stage_all(&repo)?;
         git(
             &repo,
             &["commit", "-q", "-m", &format!("release {version}")],
@@ -130,7 +139,7 @@ pub fn edit_and_commit(dir: &Path, path: &str, from: &str, to: &str) -> Test {
     let text = fs::read_to_string(dir.join(path))?;
     assert!(text.contains(from), "{path} has no `{from}`");
     fs::write(dir.join(path), text.replacen(from, to, 1))?;
-    git(dir, &["add", "-A"])?;
+    stage_all(dir)?;
     git(dir, &["commit", "-q", "-m", "chore: a local edit"])?;
     Ok(())
 }
