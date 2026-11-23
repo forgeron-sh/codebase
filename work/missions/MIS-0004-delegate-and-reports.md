@@ -2,7 +2,7 @@
 id = "MIS-0004"
 title = "Delegate rules and report formats"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0003"]
 decided = ["DEC-0009", "DEC-0012", "DEC-0033"]
 touches = ["crates/codebase-rules/", "crates/codebase-report/", "crates/codebase/", "tests/fixtures/delegate/", "tests/expect/"]
