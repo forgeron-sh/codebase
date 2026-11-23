@@ -2,7 +2,7 @@
 id = "MIS-0002"
 title = "The workspace model: git files, npm and Cargo readers, kinds, edges"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0001"]
 decided = ["DEC-0007", "DEC-0004"]
 touches = ["crates/codebase-model/", "crates/codebase-ecosystems/", "crates/codebase-vcs/", "crates/codebase/", "tests/fixtures/model/", "Cargo.toml", "Cargo.lock", "deny.toml"]
