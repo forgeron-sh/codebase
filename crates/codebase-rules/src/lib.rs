@@ -17,6 +17,7 @@ mod commit;
 mod config;
 mod content;
 mod datapath;
+pub mod delegate;
 mod deps;
 mod index;
 mod licence;
@@ -36,6 +37,7 @@ use codebase_model::contract::{Date, Diagnostic, Severity};
 use codebase_model::{CONTRACT_FILE, FileSource, Finding, Locator, Step, Workspace};
 
 pub use codebase_model::contract::Contract;
+pub use delegate::Host;
 pub use selector::{Selector, SelectorError};
 
 use config::Check;
@@ -77,6 +79,12 @@ pub enum Failure {
     Contract(Vec<Diagnostic>),
     /// A file could not be read, or the files could not be listed: exit 3.
     Source { path: String, message: String },
+    /// The tool of a delegate rule is not on the `PATH`: exit 4. `install` says how to get it.
+    Environment {
+        rule: String,
+        program: String,
+        install: String,
+    },
 }
 
 impl fmt::Display for Failure {
@@ -91,6 +99,14 @@ impl fmt::Display for Failure {
             }
             Self::Source { path, message } if path.is_empty() => f.write_str(message),
             Self::Source { path, message } => write!(f, "cannot read `{path}`: {message}"),
+            Self::Environment {
+                rule,
+                program,
+                install,
+            } => write!(
+                f,
+                "rule `{rule}` needs `{program}`, which is not on the PATH: {install}"
+            ),
         }
     }
 }
@@ -127,6 +143,17 @@ const BUILT_IN: &[&str] = &[
 /// [`Failure::Contract`] when a selector or a pattern of a rule is wrong, [`Failure::Source`]
 /// when a file cannot be read.
 pub fn evaluate(input: &Input<'_>) -> Result<Evaluation, Failure> {
+    evaluate_with(input, None)
+}
+
+/// [`evaluate`], and with a [`Host`] the delegate rules run their tools. Without one they are
+/// reported as not evaluated (CBK-0340), because running a tool is the only thing a rule does
+/// that touches the machine.
+///
+/// # Errors
+///
+/// As [`evaluate`], and [`Failure::Environment`] when a tool is not on the `PATH`.
+pub fn evaluate_with(input: &Input<'_>, host: Option<&Host>) -> Result<Evaluation, Failure> {
     let contract = input.contract;
     let compiled = config::compile(contract, input).map_err(Failure::Contract)?;
     let ctx = Ctx::new(input)?;
@@ -183,21 +210,18 @@ pub fn evaluate(input: &Input<'_>) -> Result<Evaluation, Failure> {
         let meta = &rule.meta;
         match &rule.check {
             Check::CommitMsg(_) => continue,
-            Check::NotEvaluated(what) => {
-                let line = Locator::new(input.contract_text)
-                    .line(&[Step::Key("rule"), Step::Index(rule.index)]);
-                out.push(
-                    Finding::new(
-                        &meta.id,
-                        codes::NOT_EVALUATED,
-                        Severity::Info,
-                        format!("rule `{}` is {what}, which this version does not evaluate", meta.id),
-                        "only level-1 rules are evaluated here; this one is not part of the result",
-                        "none yet: level 2 and delegate rules come with a later version of codebase",
-                    )
-                    .at(CONTRACT_FILE, line),
-                );
-            }
+            Check::Delegate(spec) => match host {
+                Some(host) => {
+                    let location = Locator::new(input.contract_text).location(&[
+                        Step::Key("rule"),
+                        Step::Index(rule.index),
+                        Step::Key("delegate"),
+                    ]);
+                    out.extend(delegate::run(contract, meta, spec, host, location)?);
+                }
+                None => out.push(not_evaluated(input, rule.index, meta, "a delegate rule")),
+            },
+            Check::NotEvaluated(what) => out.push(not_evaluated(input, rule.index, meta, what)),
             Check::Requires(patterns) => paths::requires(&ctx, meta, &projects, patterns, &mut out),
             Check::Forbids(patterns) => paths::forbids(&ctx, meta, &projects, patterns, &mut out),
             Check::Mention { file, of } => {
@@ -290,6 +314,23 @@ pub fn evaluate(input: &Input<'_>) -> Result<Evaluation, Failure> {
     })
 }
 
+/// The info that says a rule was not part of the result.
+fn not_evaluated(input: &Input<'_>, index: usize, meta: &Meta, what: &str) -> Finding {
+    let line = Locator::new(input.contract_text).line(&[Step::Key("rule"), Step::Index(index)]);
+    Finding::new(
+        &meta.id,
+        codes::NOT_EVALUATED,
+        Severity::Info,
+        format!(
+            "rule `{}` is {what}, which this version does not evaluate",
+            meta.id
+        ),
+        "only level-1 rules are evaluated here; this one is not part of the result",
+        "none yet: level 2 and delegate rules come with a later version of codebase",
+    )
+    .at(CONTRACT_FILE, line)
+}
+
 fn workspace_notices(workspace: &Workspace) -> Vec<codebase_model::Notice> {
     workspace.notices.clone()
 }
@@ -331,6 +372,7 @@ fn commit_message(
             | Check::Json(_)
             | Check::Toml(_)
             | Check::Codeowners { .. }
+            | Check::Delegate(_)
             | Check::NotEvaluated(_) => None,
         })
         .collect();

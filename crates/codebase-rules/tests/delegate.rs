@@ -332,7 +332,9 @@ fn a_missing_tool_is_an_environment_failure_with_the_install_command() -> Test {
                 assert!(install.contains(hint), "{program}: {install}");
                 assert!(install.contains(also), "{program}: {install}");
             }
-            other => return Err(format!("expected an environment failure: {other:?}").into()),
+            other @ (Failure::Contract(_) | Failure::Source { .. }) => {
+                return Err(format!("expected an environment failure: {other:?}").into());
+            }
         }
     }
     Ok(())
@@ -361,7 +363,9 @@ fn contract_codes(failure: Failure) -> Result<Vec<String>, Box<dyn Error>> {
         Failure::Contract(diagnostics) => {
             Ok(diagnostics.into_iter().map(|d| d.code.to_owned()).collect())
         }
-        other => Err(format!("a contract failure expected, got {other:?}").into()),
+        other @ (Failure::Source { .. } | Failure::Environment { .. }) => {
+            Err(format!("a contract failure expected, got {other:?}").into())
+        }
     }
 }
 

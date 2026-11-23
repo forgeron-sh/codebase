@@ -14,6 +14,7 @@ use std::process::ExitCode;
 use codebase_contract::{Contract, Date, merge, parse};
 use codebase_ecosystems::build_workspace;
 use codebase_model::{FileSource, Finding, SourceError};
+use codebase_rules::delegate::certify;
 use codebase_rules::selftest::{compare, parse_expect};
 use codebase_rules::{Failure, Input, evaluate};
 
@@ -148,7 +149,9 @@ fn findings_of(
                 .collect::<Vec<_>>()
                 .join("; ")
         ),
-        Failure::Source { .. } => format!("internal error: {failure}"),
+        Failure::Source { .. } | Failure::Environment { .. } => {
+            format!("internal error: {failure}")
+        }
     })?;
     Ok(evaluation
         .findings
@@ -158,7 +161,7 @@ fn findings_of(
 }
 
 /// Every problem of one rule directory; empty when the rule passes its self-test.
-fn test_rule(dir: &Path, today: Date) -> Vec<String> {
+fn test_rule(dir: &Path, today: Date) -> Result<Vec<String>, Failure> {
     let name = dir
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
@@ -176,19 +179,19 @@ fn test_rule(dir: &Path, today: Date) -> Vec<String> {
         }
     }
     if !problems.is_empty() {
-        return problems;
+        return Ok(problems);
     }
     let rule_text = match fs::read_to_string(dir.join("rule.toml")) {
         Ok(text) => text,
-        Err(error) => return vec![format!("cannot read rule.toml: {error}")],
+        Err(error) => return Ok(vec![format!("cannot read rule.toml: {error}")]),
     };
     let rule_contract = match parse(&rule_text) {
         Ok(contract) => contract,
         Err(diagnostics) => {
-            return diagnostics
+            return Ok(diagnostics
                 .iter()
                 .map(|d| format!("rule.toml is invalid: {}", d.what))
-                .collect();
+                .collect());
         }
     };
     let defined = rule_contract.rule.iter().any(|r| r.id == name)
@@ -202,15 +205,33 @@ fn test_rule(dir: &Path, today: Date) -> Vec<String> {
         problems.push(format!(
             "rule.toml defines no rule named `{name}`: the directory is named after the rule"
         ));
-        return problems;
+        return Ok(problems);
     }
     let expect = match fs::read_to_string(dir.join("expect.toml"))
         .map_err(|e| e.to_string())
         .and_then(|text| parse_expect(&text))
     {
         Ok(expect) => expect,
-        Err(error) => return vec![format!("expect.toml: {error}")],
+        Err(error) => return Ok(vec![format!("expect.toml: {error}")]),
     };
+    if rule_contract
+        .rule
+        .iter()
+        .any(|rule| rule.id == name && rule.delegate.is_some())
+    {
+        // A delegate rule runs its tool on the two trees: the tool has the last word.
+        let environment = std::env::vars_os().collect();
+        problems.extend(certify(
+            &rule_contract,
+            &name,
+            &dir.join("pass"),
+            &dir.join("fail"),
+            &expect,
+            &environment,
+            today,
+        )?);
+        return Ok(problems);
+    }
     match findings_of(&name, &rule_contract, &dir.join("pass"), today) {
         Ok(found) if found.is_empty() => {}
         Ok(found) => {
@@ -232,7 +253,7 @@ fn test_rule(dir: &Path, today: Date) -> Vec<String> {
         }
         Err(error) => problems.push(format!("fail: {error}")),
     }
-    problems
+    Ok(problems)
 }
 
 /// `codebase rules test [DIR]`.
@@ -273,7 +294,22 @@ pub(crate) fn run(dir: &str) -> ExitCode {
         let name = rule
             .file_name()
             .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-        let problems = test_rule(rule, today);
+        let problems = match test_rule(rule, today) {
+            Ok(problems) => problems,
+            Err(Failure::Environment {
+                rule: id,
+                program,
+                install,
+            }) => {
+                eprintln!("error: rule `{id}` needs `{program}`, which is not on the PATH");
+                eprintln!("   = fix: {install}");
+                return ExitCode::from(4);
+            }
+            Err(failure) => {
+                eprintln!("error: {failure}");
+                return ExitCode::from(3);
+            }
+        };
         if problems.is_empty() {
             println!("ok   {name}");
         } else {

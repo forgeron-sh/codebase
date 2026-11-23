@@ -46,6 +46,13 @@ fn command() -> Command {
                         .help("Exit 1 on warnings too"),
                 )
                 .arg(
+                    Arg::new("delegates")
+                        .long("delegates")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with("contract")
+                        .help("Run the delegate rules: start their tools (dependency-cruiser, cargo-deny...)"),
+                )
+                .arg(
                     Arg::new("format")
                         .long("format")
                         .value_name("FORMAT")
@@ -176,6 +183,7 @@ fn main() -> ExitCode {
         Some(("check", check_matches)) => check::run(&check::Options {
             strict: check_matches.get_flag("strict"),
             staged: check_matches.get_flag("staged"),
+            delegates: check_matches.get_flag("delegates"),
             format: format_of(check_matches),
             today: check_matches.get_one::<Date>("today").copied(),
         }),

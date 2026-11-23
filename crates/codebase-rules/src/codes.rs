@@ -49,3 +49,12 @@ pub const WAIVER_LOCKED: &str = "CBK-0332";
 pub const NOT_EVALUATED: &str = "CBK-0340";
 /// `extends` is not resolved by this version.
 pub const EXTENDS: &str = "CBK-0341";
+
+/// A finding a delegated tool reported, mapped from its output.
+pub const DELEGATE_FINDING: &str = "CBK-0350";
+/// A delegated task that failed, with nothing in its output to map (or that timed out).
+pub const DELEGATE_FAILED: &str = "CBK-0351";
+/// The self-test of a delegate rule fails: the rule is not certified.
+pub const DELEGATE_SELFTEST: &str = "CBK-0352";
+/// The output of a delegated task is not what `parse` expects.
+pub const DELEGATE_OUTPUT: &str = "CBK-0353";

@@ -297,6 +297,13 @@
       "description": "A rule owned by a task.",
       "type": "object",
       "properties": {
+        "parse": {
+          "description": "How the output of the task becomes findings: `exit-code` (the default), `sarif` or\n`json:<tool>` (`json:depcruise`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "selftest": {
           "description": "The task that proves the delegated rule fires.",
           "type": [
