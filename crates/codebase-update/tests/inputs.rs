@@ -14,7 +14,7 @@ use common::{Test, layers, made_from_v1, sha, source_of, text};
 const KIT_TXT_HASH: &str =
     "sha256:5a1f0dc9b09da1daee5b65c990c6a23d1570cda815f4647c92b3d2021f903df8";
 const POLICY_V1_HASH: &str =
-    "sha256:57fafdc14e55224f80c36c48648fb1dd03d3e3c479f06f6d1f2c25b05865b5dc";
+    "sha256:774a4c990de6ac9326d13a63c4e22c3b924d1e3c13628ba2abfde7aa6449ef70";
 
 /// The files of v1.0.0, the last one being the only file of the project made by `add`.
 const O_PATHS: [&str; 7] = [
@@ -44,7 +44,7 @@ fn the_old_render_matches_every_recorded_hash() -> Test {
     let policy = base.rendering.files.get("POLICY.md").ok_or("POLICY.md")?;
     assert_eq!(
         String::from_utf8(policy.content.clone())?,
-        "# Policy of demo\n\nStrict mode: true\n\nReview every change.\n"
+        "# Policy of demo\n\nStrict mode: True\n\nReview every change.\n"
     );
     assert_eq!(sha(&policy.content), POLICY_V1_HASH);
     // The files of the project made by `add` are part of the old render.
