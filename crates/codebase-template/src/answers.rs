@@ -249,6 +249,35 @@ impl Answers {
         Ok(Self { values })
     }
 
+    /// The default that `id` would get now: the questions before it are resolved from `given`
+    /// and their defaults, then its own default is rendered. For prompting.
+    ///
+    /// # Errors
+    ///
+    /// An earlier answer is not acceptable, or the default does not render.
+    pub fn default_of(
+        layers: &[Layer],
+        id: &str,
+        given: &BTreeMap<String, String>,
+        builtins: &BTreeMap<String, String>,
+    ) -> Result<Option<String>> {
+        let all = questions(layers)?;
+        let Some(index) = all.iter().position(|q| q.id == id) else {
+            return Ok(None);
+        };
+        let before = all.get(..index).unwrap_or(&[]);
+        let known_given: BTreeMap<String, String> = given
+            .iter()
+            .filter(|(key, _)| before.iter().any(|q| &q.id == *key))
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect();
+        let known = resolve_questions(before, &known_given, builtins, &BTreeMap::new())?;
+        match all.get(index) {
+            Some(question) => default_text(question, builtins, &known),
+            None => Ok(None),
+        }
+    }
+
     /// Answers read back from `.codebase/answers.toml`.
     #[must_use]
     pub fn from_values(values: BTreeMap<String, Answer>) -> Self {

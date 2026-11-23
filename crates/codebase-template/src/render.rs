@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use minijinja::Value;
 use regex::Regex;
 
-use crate::answers::{Answers, resolve_questions};
+use crate::answers::{Answer, Answers, resolve_questions};
 use crate::engine::Engine;
 use crate::error::{Result, TemplateError, codes};
 use crate::layer::{Layer, Ownership, PatchSpec};
@@ -58,6 +58,9 @@ pub struct KindOutput {
     /// The files of the project, by path from the root.
     pub files: BTreeMap<String, GeneratedFile>,
     pub inserts: Vec<Insert>,
+    /// What the project was made with: the answers to the questions of the kind and the other
+    /// values the caller gave (such as `lang`), to record so that the template can be re-run.
+    pub answers: BTreeMap<String, Answer>,
 }
 
 /// The files whose layers each write a block, whatever they declare (design/04 section 4).
@@ -368,10 +371,16 @@ pub fn render_kind(
             )?,
         });
     }
+    let mut recorded: BTreeMap<String, Answer> = plain
+        .iter()
+        .map(|(key, value)| (key.clone(), Answer::Str(value.clone())))
+        .collect();
+    recorded.extend(resolved);
     Ok(KindOutput {
         dir,
         files,
         inserts,
+        answers: recorded,
     })
 }
 

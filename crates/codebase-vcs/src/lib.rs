@@ -17,6 +17,10 @@ use std::sync::Mutex;
 
 use codebase_model::{FileSource, SourceError};
 
+mod fetch;
+
+pub use fetch::{FetchedTree, Fetcher};
+
 /// Why a repository cannot be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GitErrorKind {
@@ -52,7 +56,7 @@ pub struct GitSource {
 }
 
 /// A `git` command with a configuration that does not depend on the machine.
-fn git(dir: &Path) -> Command {
+pub(crate) fn git(dir: &Path) -> Command {
     let mut command = Command::new("git");
     command
         .arg("-C")
@@ -240,7 +244,7 @@ struct BlobReader {
 }
 
 impl BlobReader {
-    fn spawn(dir: &Path) -> std::io::Result<Self> {
+    pub(crate) fn spawn(dir: &Path) -> std::io::Result<Self> {
         let mut child = git(dir)
             .args(["cat-file", "--batch"])
             .stdin(Stdio::piped())
@@ -258,7 +262,7 @@ impl BlobReader {
     }
 
     /// The content of the blob, `None` when git does not have it.
-    fn read(&mut self, oid: &str) -> std::io::Result<Option<Vec<u8>>> {
+    pub(crate) fn read(&mut self, oid: &str) -> std::io::Result<Option<Vec<u8>>> {
         self.stdin.write_all(oid.as_bytes())?;
         self.stdin.write_all(b"\n")?;
         self.stdin.flush()?;

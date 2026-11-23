@@ -1,0 +1,568 @@
+//! `codebase new` and `codebase add` (design/04 section 9, design/10 section 1).
+//!
+//! `new` resolves the layers of a shape, asks at most six questions, renders the repository in
+//! memory, and only then writes it, with `codebase.lock` (what the layers were) and
+//! `.codebase/answers.toml` (the answers and the hash of every generated file). `add` renders
+//! the kind template of one of the locked layers into a new project.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::{BufRead, Write};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+
+use codebase_contract::Date;
+use codebase_template::{
+    Answers, AnswersFile, GeneratedFile, Layer, LayerSource, Lock, LockedLayer, Ownership,
+    ProjectRecord, Question, QuestionKind, Rendered, Shape, TemplateError, Verdict, apply_insert,
+    check_answer, codes, merge_regions, questions, render, render_kind, sha256_hex, verify_pin,
+};
+
+use crate::check::system_today;
+use crate::layers::{Failure, Resolved, Resolver};
+
+const LOCK_FILE: &str = "codebase.lock";
+const ANSWERS_FILE: &str = ".codebase/answers.toml";
+
+/// What `codebase new` was asked.
+pub(crate) struct NewOptions {
+    pub(crate) dir: String,
+    pub(crate) shape: Option<String>,
+    pub(crate) policy: Option<String>,
+    pub(crate) layers: Vec<String>,
+    pub(crate) defaults: bool,
+    pub(crate) answers: Option<String>,
+    pub(crate) into_existing: bool,
+    pub(crate) today: Option<Date>,
+}
+
+/// What `codebase add` was asked.
+pub(crate) struct AddOptions {
+    pub(crate) kind: String,
+    pub(crate) name: String,
+    pub(crate) lang: Option<String>,
+    pub(crate) set: Vec<String>,
+    pub(crate) accept_moved_tag: bool,
+}
+
+fn sha(bytes: &[u8]) -> String {
+    format!("sha256:{}", sha256_hex(bytes))
+}
+
+fn io_error(what: &str, path: &Path, error: &std::io::Error) -> Failure {
+    Failure::message(format!("cannot {what} `{}`: {error}", path.display()))
+}
+
+fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
+    }
+    fs::write(path, bytes).map_err(|error| io_error("write", path, &error))
+}
+
+fn not_empty(what: String, fix: &str) -> Failure {
+    TemplateError::new(
+        codes::NOT_EMPTY,
+        what,
+        "a generated file never overwrites a file that is already there",
+        fix,
+    )
+    .into()
+}
+
+/// The name of a directory as a default for `project_name`: lowercase words with dashes.
+fn dir_name(path: &Path) -> String {
+    let name = path
+        .file_name()
+        .map(|name| name.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let mut out = String::new();
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.trim_matches('-').to_owned()
+}
+
+fn read_answers_file(path: &str) -> Result<BTreeMap<String, String>, Failure> {
+    let text =
+        fs::read_to_string(path).map_err(|error| io_error("read", Path::new(path), &error))?;
+    let table: toml::Table = text.parse().map_err(|error: toml::de::Error| {
+        Failure::from(TemplateError::new(
+            codes::UNREADABLE,
+            format!(
+                "`{path}` is not a TOML table of answers: {}",
+                error.message()
+            ),
+            "`--answers` takes a file of `id = value` lines",
+            "write one answer per line, for example `licence = \"MIT\"`",
+        ))
+    })?;
+    let mut out = BTreeMap::new();
+    for (key, value) in table {
+        let text = match value {
+            toml::Value::String(text) => text,
+            toml::Value::Boolean(flag) => flag.to_string(),
+            toml::Value::Integer(number) => number.to_string(),
+            toml::Value::Float(_)
+            | toml::Value::Datetime(_)
+            | toml::Value::Array(_)
+            | toml::Value::Table(_) => {
+                return Err(TemplateError::new(
+                    codes::QUESTION,
+                    format!(
+                        "the answer `{key}` of `{path}` is not a string, a boolean or an integer"
+                    ),
+                    "answers are strings, booleans and integers",
+                    "write the answer as a string",
+                )
+                .into());
+            }
+        };
+        out.insert(key, text);
+    }
+    Ok(out)
+}
+
+/// Asks the questions that need an answer, on standard input and output. A line that is empty,
+/// or the end of the input, takes the default.
+fn ask(
+    layers: &[Layer],
+    given: &mut BTreeMap<String, String>,
+    builtins: &BTreeMap<String, String>,
+) -> Result<(), Failure> {
+    let asked: Vec<Question> = questions(layers)?
+        .into_iter()
+        .filter(|q| q.ask && !given.contains_key(&q.id))
+        .collect();
+    let stdin = std::io::stdin();
+    let mut input = stdin.lock();
+    let mut open = true;
+    for question in asked {
+        let default = Answers::default_of(layers, &question.id, given, builtins)?;
+        let shown = default.clone().unwrap_or_default();
+        let choices = if question.kind == QuestionKind::Choice {
+            format!(" ({})", question.choices.join(", "))
+        } else {
+            String::new()
+        };
+        let help = question
+            .help
+            .as_deref()
+            .map_or_else(String::new, |help| format!(" - {help}"));
+        loop {
+            print!("? {}{choices}{help} [{shown}] \u{203a} ", question.id);
+            std::io::stdout().flush().ok();
+            let mut line = String::new();
+            let read = if open {
+                input.read_line(&mut line).unwrap_or(0)
+            } else {
+                0
+            };
+            if read == 0 {
+                open = false;
+                println!();
+                break;
+            }
+            let text = line.trim_end_matches(['\n', '\r']).to_owned();
+            if text.is_empty() {
+                break;
+            }
+            match check_answer(&question, &text) {
+                Ok(_) => {
+                    given.insert(question.id.clone(), text);
+                    break;
+                }
+                Err(error) => eprintln!("{error}"),
+            }
+        }
+    }
+    Ok(())
+}
+
+/// The sources of the layers of a `new`: the shape's, then the `--layer`s, each once.
+fn layer_sources(
+    names: &[String],
+    policy: Option<&LayerSource>,
+) -> Result<Vec<LayerSource>, Failure> {
+    let mut out: Vec<LayerSource> = Vec::new();
+    for name in names {
+        let source = if name.contains(':') {
+            LayerSource::parse(name)?
+        } else {
+            policy
+                .ok_or_else(|| {
+                    Failure::message(format!(
+                        "the layer `{name}` is a name, which needs `--policy <source>` to say where the layers are"
+                    ))
+                })?
+                .join(&format!("layers/{name}"))
+        };
+        if !out.contains(&source) {
+            out.push(source);
+        }
+    }
+    Ok(out)
+}
+
+fn locked(resolved: &Resolved) -> LockedLayer {
+    LockedLayer {
+        name: resolved.layer.name().to_owned(),
+        version: resolved.layer.version().to_owned(),
+        source: resolved.source.to_string(),
+        tag: resolved.pin.tag.clone(),
+        commit: resolved.pin.commit.clone(),
+        tree: resolved.pin.tree.clone(),
+    }
+}
+
+fn into_existing_write(
+    target: &Path,
+    path: &str,
+    file: &GeneratedFile,
+    into_existing: bool,
+    kept: &mut Vec<String>,
+    merged: &mut Vec<String>,
+) -> Result<(), Failure> {
+    let full = target.join(path);
+    if !full.exists() {
+        return write_file(&full, &file.content);
+    }
+    if !into_existing {
+        return Err(not_empty(
+            format!("`{path}` already exists"),
+            "choose a directory that is empty",
+        ));
+    }
+    if file.ownership == Ownership::Regions && !file.regions.is_empty() {
+        let existing =
+            fs::read_to_string(&full).map_err(|error| io_error("read", &full, &error))?;
+        let text = merge_regions(Some(&existing), &file.regions);
+        if text != existing {
+            write_file(&full, text.as_bytes())?;
+            merged.push(path.to_owned());
+        }
+    } else {
+        kept.push(path.to_owned());
+    }
+    Ok(())
+}
+
+/// `codebase new <dir> --shape <shape> --layer <layer>...`.
+pub(crate) fn new(options: &NewOptions) -> ExitCode {
+    match run_new(options) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => failure.report(),
+    }
+}
+
+fn run_new(options: &NewOptions) -> Result<(), Failure> {
+    let cwd = std::env::current_dir()
+        .map_err(|error| Failure::message(format!("cannot find the current directory: {error}")))?;
+    let target = if Path::new(&options.dir).is_absolute() {
+        PathBuf::from(&options.dir)
+    } else {
+        cwd.join(&options.dir)
+    };
+    if target.is_file() {
+        return Err(not_empty(
+            format!("`{}` is a file", options.dir),
+            "choose a directory that does not exist yet",
+        ));
+    }
+    // A directory that only holds `.git` (after `git init`) is empty for this purpose.
+    let existing = fs::read_dir(&target)
+        .map(|entries| {
+            entries
+                .filter_map(std::result::Result::ok)
+                .filter(|entry| entry.file_name() != ".git")
+                .count()
+        })
+        .unwrap_or(0);
+    if existing > 0 && !options.into_existing {
+        return Err(not_empty(
+            format!("the directory `{}` is not empty", options.dir),
+            "choose an empty directory, or pass `--into-existing` to add the files that are missing",
+        ));
+    }
+    if target.join(LOCK_FILE).exists() {
+        return Err(not_empty(
+            format!("`{}` already has a `{LOCK_FILE}`", options.dir),
+            "this directory was made by `codebase new` already",
+        ));
+    }
+    let today = options.today.or_else(system_today).ok_or_else(|| {
+        Failure::message("the system clock cannot be read; pass `--today YYYY-MM-DD`")
+    })?;
+    let builtins = BTreeMap::from([
+        ("dir_name".to_owned(), dir_name(&target)),
+        ("today".to_owned(), today.to_string()),
+    ]);
+
+    let policy = options
+        .policy
+        .as_deref()
+        .map(LayerSource::parse)
+        .transpose()?;
+    let mut resolver = Resolver::new(cwd);
+    let shape = match (&options.shape, &policy) {
+        (Some(name), Some(policy)) => Some(Shape::parse(&resolver.read_shape(policy, name)?)?),
+        (Some(_), None) => {
+            return Err(Failure::message(
+                "`--shape` needs `--policy <source>` to say where the shapes are (path:<dir>, gh:<owner>/<repo>@<tag> or git:<url>@<tag>)",
+            ));
+        }
+        (None, _) => None,
+    };
+    let mut names: Vec<String> = shape.as_ref().map(|s| s.layers.clone()).unwrap_or_default();
+    names.extend(options.layers.iter().cloned());
+    if names.is_empty() {
+        return Err(Failure::message(
+            "give `--shape <shape>` or at least one `--layer <layer>`",
+        ));
+    }
+    let sources = layer_sources(&names, policy.as_ref())?;
+    let mut resolved = Vec::new();
+    for source in &sources {
+        resolved.push(resolver.resolve(source)?);
+    }
+    let layers: Vec<Layer> = resolved.iter().map(|r| r.layer.clone()).collect();
+
+    let mut given = match &options.answers {
+        Some(file) => read_answers_file(file)?,
+        None => BTreeMap::new(),
+    };
+    if !options.defaults && options.answers.is_none() {
+        ask(&layers, &mut given, &builtins)?;
+    }
+    let answers = Answers::resolve(&layers, &given, &builtins)?;
+    let mut rendered: Rendered = render(&layers, &answers)?;
+    if let Some(shape) = &shape {
+        shape.apply_skeleton(&mut rendered);
+    }
+
+    let lock = Lock::from_render(resolved.iter().map(locked).collect(), &rendered);
+    let record = AnswersFile {
+        answers: answers.values().clone(),
+        files: rendered
+            .files
+            .iter()
+            .map(|(path, file)| (path.clone(), sha(&file.content)))
+            .collect(),
+        projects: BTreeMap::new(),
+    };
+
+    fs::create_dir_all(&target).map_err(|error| io_error("create", &target, &error))?;
+    let (mut kept, mut merged) = (Vec::new(), Vec::new());
+    for (path, file) in &rendered.files {
+        into_existing_write(
+            &target,
+            path,
+            file,
+            options.into_existing,
+            &mut kept,
+            &mut merged,
+        )?;
+    }
+    write_file(&target.join(LOCK_FILE), lock.to_toml().as_bytes())?;
+    write_file(&target.join(ANSWERS_FILE), record.to_toml().as_bytes())?;
+
+    let from: Vec<String> = resolved
+        .iter()
+        .map(|r| format!("{}@{}", r.layer.name(), r.layer.version()))
+        .collect();
+    println!(
+        "Created {}/ from {} ({} files). Answers in {ANSWERS_FILE}.",
+        options.dir,
+        from.join(", "),
+        rendered.files.len() - kept.len()
+    );
+    for path in &merged {
+        eprintln!("merged {path} (the blocks of the layers were added to the file that was there)");
+    }
+    for path in &kept {
+        eprintln!("kept {path} (it was already there and is not touched)");
+    }
+    println!("Next: cd {} && git init && codebase check", options.dir);
+    Ok(())
+}
+
+fn read_text(path: &Path, what: &str, fix: &str) -> Result<String, Failure> {
+    fs::read_to_string(path).map_err(|error| {
+        TemplateError::new(
+            codes::LOCK,
+            format!("cannot read `{}`: {error}", path.display()),
+            format!("{what} says how this repository was made"),
+            fix,
+        )
+        .into()
+    })
+}
+
+/// `codebase add <kind> <name>`.
+pub(crate) fn add(options: &AddOptions) -> ExitCode {
+    match run_add(options) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => failure.report(),
+    }
+}
+
+fn run_add(options: &AddOptions) -> Result<(), Failure> {
+    let root = std::env::current_dir()
+        .map_err(|error| Failure::message(format!("cannot find the current directory: {error}")))?;
+    let fix = "run `codebase add` at the root of a repository made by `codebase new`";
+    let lock = Lock::parse(&read_text(&root.join(LOCK_FILE), "codebase.lock", fix)?)?;
+    let mut record = AnswersFile::parse(&read_text(&root.join(ANSWERS_FILE), ANSWERS_FILE, fix)?)?;
+
+    let mut resolver = Resolver::new(root.clone());
+    let mut layers: Vec<Layer> = Vec::new();
+    let mut updated: Vec<LockedLayer> = Vec::new();
+    let mut moved = false;
+    for entry in &lock.layers {
+        let source = LayerSource::parse(&entry.source)?;
+        let resolved = resolver.resolve(&source)?;
+        if verify_pin(entry, &resolved.pin, options.accept_moved_tag)? == Verdict::Moved {
+            moved = true;
+            updated.push(locked(&resolved));
+        } else {
+            updated.push(entry.clone());
+        }
+        layers.push(resolved.layer);
+    }
+
+    let wanted = |layer: &&Layer| {
+        layer.kind(&options.kind).is_some()
+            && options
+                .lang
+                .as_deref()
+                .is_none_or(|lang| layer.name() == lang || layer.language() == Some(lang))
+    };
+    let candidates: Vec<&Layer> = layers.iter().filter(wanted).collect();
+    let owner = match candidates.as_slice() {
+        [one] => *one,
+        [] => {
+            let kinds: Vec<String> = layers
+                .iter()
+                .flat_map(|l| l.kind_names().into_iter().map(str::to_owned))
+                .collect();
+            let lang = options
+                .lang
+                .as_deref()
+                .map_or_else(String::new, |lang| format!(" for `--lang {lang}`"));
+            return Err(TemplateError::new(
+                codes::UNKNOWN_KIND,
+                format!("no layer defines the kind `{}`{lang}", options.kind),
+                "`codebase add` renders the kind template of a layer of this repository",
+                format!("the kinds of the locked layers are: {}", kinds.join(", ")),
+            )
+            .into());
+        }
+        several => {
+            let names: Vec<&str> = several.iter().map(|l| l.name()).collect();
+            return Err(TemplateError::new(
+                codes::UNKNOWN_KIND,
+                format!(
+                    "the layers {} all define the kind `{}`",
+                    names.join(", "),
+                    options.kind
+                ),
+                "`codebase add` needs to know which layer's template to render",
+                "pass `--lang <language or layer>`",
+            )
+            .into());
+        }
+    };
+
+    let answers = Answers::from_values(record.answers.clone());
+    let mut extra: BTreeMap<String, String> = BTreeMap::new();
+    if let Some(lang) = &options.lang {
+        extra.insert("lang".to_owned(), lang.clone());
+    }
+    for pair in &options.set {
+        let Some((key, value)) = pair.split_once('=') else {
+            return Err(Failure::message(format!(
+                "`--set {pair}` is not `key=value`"
+            )));
+        };
+        extra.insert(key.to_owned(), value.to_owned());
+    }
+    let output = render_kind(owner, &options.kind, &options.name, &answers, &extra)?;
+
+    let project = root.join(&output.dir);
+    if project.exists() {
+        return Err(not_empty(
+            format!("`{}` already exists", output.dir),
+            "choose another name, or remove the directory",
+        ));
+    }
+    let mut edits: Vec<(PathBuf, String)> = Vec::new();
+    for insert in &output.inserts {
+        let path = root.join(&insert.file);
+        match fs::read_to_string(&path) {
+            Ok(text) => {
+                let edited = apply_insert(&text, insert);
+                if edited != text {
+                    edits.push((path, edited));
+                }
+            }
+            Err(_) => eprintln!(
+                "warning: `{}` does not exist, so `{}` was not added to it",
+                insert.file, insert.line
+            ),
+        }
+    }
+
+    for (path, file) in &output.files {
+        write_file(&root.join(path), &file.content)?;
+    }
+    for (path, text) in &edits {
+        write_file(path, text.as_bytes())?;
+    }
+    record.projects.insert(
+        output.dir.clone(),
+        ProjectRecord {
+            kind: options.kind.clone(),
+            layer: owner.name().to_owned(),
+            answers: output.answers.clone(),
+            files: output
+                .files
+                .iter()
+                .map(|(path, file)| (path.clone(), sha(&file.content)))
+                .collect(),
+        },
+    );
+    write_file(&root.join(ANSWERS_FILE), record.to_toml().as_bytes())?;
+    if moved {
+        let new_lock = Lock {
+            layers: updated,
+            files: lock.files,
+        };
+        write_file(&root.join(LOCK_FILE), new_lock.to_toml().as_bytes())?;
+    }
+    println!(
+        "Added {} `{}` in {}/ from {}@{} ({} files).",
+        options.kind,
+        options.name,
+        output.dir,
+        owner.name(),
+        owner.version(),
+        output.files.len()
+    );
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::dir_name;
+    use std::path::Path;
+
+    #[test]
+    fn a_directory_name_becomes_a_project_name() {
+        assert_eq!(dir_name(Path::new("/x/Demo_App")), "demo-app");
+        assert_eq!(dir_name(Path::new("/x/acme-tools")), "acme-tools");
+        assert_eq!(dir_name(Path::new("/x/--odd  name--")), "odd-name");
+    }
+}

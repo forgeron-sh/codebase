@@ -1,7 +1,9 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
 mod check;
+mod layers;
 mod rules_test;
+mod scaffold;
 mod workspace;
 
 use std::fs;
@@ -90,6 +92,74 @@ fn command() -> Command {
                         .default_value("text"),
                 )
                 .arg(today_arg()),
+        )
+        .subcommand(
+            Command::new("new")
+                .about("Create a repository from the layers of a shape")
+                .arg(Arg::new("dir").value_name("DIR").required(true))
+                .arg(
+                    Arg::new("shape")
+                        .long("shape")
+                        .value_name("SHAPE")
+                        .help("The shape (a file of the policy's shapes/ directory)"),
+                )
+                .arg(
+                    Arg::new("policy")
+                        .long("policy")
+                        .value_name("SOURCE")
+                        .help("Where shapes/ and layers/ are: path:<dir>, gh:<owner>/<repo>@<tag> or git:<url>@<tag>"),
+                )
+                .arg(
+                    Arg::new("layer")
+                        .long("layer")
+                        .value_name("LAYER")
+                        .action(ArgAction::Append)
+                        .help("Another layer: a name under the policy's layers/, or a source"),
+                )
+                .arg(
+                    Arg::new("defaults")
+                        .long("defaults")
+                        .action(ArgAction::SetTrue)
+                        .help("Take the default of every question, ask nothing"),
+                )
+                .arg(
+                    Arg::new("answers")
+                        .long("answers")
+                        .value_name("FILE")
+                        .help("A TOML file of answers (`id = value`); the rest take their defaults"),
+                )
+                .arg(
+                    Arg::new("into-existing")
+                        .long("into-existing")
+                        .action(ArgAction::SetTrue)
+                        .help("Allow a directory that is not empty: files that exist are kept"),
+                )
+                .arg(today_arg()),
+        )
+        .subcommand(
+            Command::new("add")
+                .about("Add a project from the kind template of a layer")
+                .arg(Arg::new("kind").value_name("KIND").required(true))
+                .arg(Arg::new("name").value_name("NAME").required(true))
+                .arg(
+                    Arg::new("lang")
+                        .long("lang")
+                        .value_name("LANG")
+                        .help("The layer (or its language) whose template to render"),
+                )
+                .arg(
+                    Arg::new("set")
+                        .long("set")
+                        .value_name("KEY=VALUE")
+                        .action(ArgAction::Append)
+                        .help("An answer to a question of the kind"),
+                )
+                .arg(
+                    Arg::new("accept-moved-tag")
+                        .long("accept-moved-tag")
+                        .action(ArgAction::SetTrue)
+                        .help("Accept a layer whose tag now points at other content, and update the lock"),
+                ),
         )
         .subcommand(
             Command::new("workspace")
@@ -202,6 +272,38 @@ fn main() -> ExitCode {
             format_of(commit_matches),
             commit_matches.get_one::<Date>("today").copied(),
         ),
+        Some(("new", new_matches)) => scaffold::new(&scaffold::NewOptions {
+            dir: new_matches
+                .get_one::<String>("dir")
+                .cloned()
+                .unwrap_or_default(),
+            shape: new_matches.get_one::<String>("shape").cloned(),
+            policy: new_matches.get_one::<String>("policy").cloned(),
+            layers: new_matches
+                .get_many::<String>("layer")
+                .map(|values| values.cloned().collect())
+                .unwrap_or_default(),
+            defaults: new_matches.get_flag("defaults"),
+            answers: new_matches.get_one::<String>("answers").cloned(),
+            into_existing: new_matches.get_flag("into-existing"),
+            today: new_matches.get_one::<Date>("today").copied(),
+        }),
+        Some(("add", add_matches)) => scaffold::add(&scaffold::AddOptions {
+            kind: add_matches
+                .get_one::<String>("kind")
+                .cloned()
+                .unwrap_or_default(),
+            name: add_matches
+                .get_one::<String>("name")
+                .cloned()
+                .unwrap_or_default(),
+            lang: add_matches.get_one::<String>("lang").cloned(),
+            set: add_matches
+                .get_many::<String>("set")
+                .map(|values| values.cloned().collect())
+                .unwrap_or_default(),
+            accept_moved_tag: add_matches.get_flag("accept-moved-tag"),
+        }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }
