@@ -38,8 +38,8 @@ pub(crate) enum Check {
     CommitMsg(CommitConfig),
     /// A rule an external tool owns.
     Delegate(Spec),
-    /// A level this version does not evaluate: the word for the report.
-    NotEvaluated(&'static str),
+    /// A level-2 rule: a CEL expression.
+    Expr(crate::expr::Expr),
 }
 
 /// What of a project a file must mention.
@@ -284,8 +284,20 @@ fn check_of(builder: &mut Builder<'_>, rule: &Rule, at: &[Step<'_>]) -> Option<C
     if let Some(commit) = &rule.commit_msg {
         return Some(Check::CommitMsg(CommitConfig::new(Some(commit))));
     }
-    if rule.expr.is_some() {
-        return Some(Check::NotEvaluated("a level-2 expression"));
+    if let Some(text) = &rule.expr {
+        return match crate::expr::compile(text) {
+            Ok(expr) => Some(Check::Expr(expr)),
+            Err(problem) => {
+                builder.errors.push(Diagnostic::new(
+                    codes::EXPRESSION,
+                    format!("the expression of rule `{id}` is not valid: {problem}"),
+                    "an expression is CEL, written for the API of version 1; each error is `line:column: what`",
+                    "fix the syntax of `expr`; strings use single or double quotes, `&&` and `||` join conditions",
+                    builder.locator.location(&key("expr")),
+                ));
+                None
+            }
+        };
     }
     match Spec::of(rule) {
         Some(Ok(spec)) => return Some(Check::Delegate(spec)),

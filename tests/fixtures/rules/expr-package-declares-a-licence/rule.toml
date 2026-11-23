@@ -1,0 +1,12 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[[rule]]
+id = "expr-package-declares-a-licence"
+for = "kind:package"
+expr = "ws.read_json(project.id + '/package.json').license == 'Apache-2.0'"

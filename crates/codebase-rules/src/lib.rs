@@ -9,7 +9,7 @@
 //! The primitives: `requires`, `forbids`, `require_mention`, `file_contains`, `file_matches`,
 //! `json_path`, `toml_path`, `deps.rule` (`deny`, `allow`, `allow_only`), `versions.exact`,
 //! `licence` per path, `toolchain.pinned`, `commit-msg` and `codeowners.covers`. The levels
-//! above are not evaluated and are reported as such (`expr`), except `delegate` rules, which run
+//! above are evaluated here: level 2, CEL expressions (`expr`, see [`EXPR_API`]), and `delegate` rules, which run
 //! their tool when the caller gives [`evaluate_with`] a [`Host`] (see [`delegate`]).
 
 mod codeowners;
@@ -20,6 +20,7 @@ mod content;
 mod datapath;
 pub mod delegate;
 mod deps;
+mod expr;
 mod index;
 mod licence;
 mod meta;
@@ -39,6 +40,7 @@ use codebase_model::{CONTRACT_FILE, FileSource, Finding, Locator, Step, Workspac
 
 pub use codebase_model::contract::Contract;
 pub use delegate::Host;
+pub use expr::{EXPR_API, MAX_ITERATIONS};
 pub use selector::{Selector, SelectorError};
 
 use config::Check;
@@ -158,6 +160,13 @@ pub fn evaluate_with(input: &Input<'_>, host: Option<&Host>) -> Result<Evaluatio
     let contract = input.contract;
     let compiled = config::compile(contract, input).map_err(Failure::Contract)?;
     let ctx = Ctx::new(input)?;
+    let engine = compiled
+        .rules
+        .iter()
+        .any(|rule| matches!(rule.check, Check::Expr(_)))
+        .then(|| expr::Engine::new(&ctx))
+        .transpose()?;
+    let session = engine.as_ref().map(expr::Engine::session).transpose()?;
     let policy = contract.policy.as_ref().and_then(|p| p.severity_default);
     let mut out: Vec<Finding> = Vec::new();
     let mut ran: BTreeSet<String> = BTreeSet::new();
@@ -222,7 +231,19 @@ pub fn evaluate_with(input: &Input<'_>, host: Option<&Host>) -> Result<Evaluatio
                 }
                 None => out.push(not_evaluated(input, rule.index, meta, "a delegate rule")),
             },
-            Check::NotEvaluated(what) => out.push(not_evaluated(input, rule.index, meta, what)),
+            Check::Expr(expression) => {
+                if let Some(session) = &session {
+                    expr::run(
+                        session,
+                        &ctx,
+                        meta,
+                        rule.selector.as_ref(),
+                        expression,
+                        rule.index,
+                        &mut out,
+                    )?;
+                }
+            }
             Check::Requires(patterns) => paths::requires(&ctx, meta, &projects, patterns, &mut out),
             Check::Forbids(patterns) => paths::forbids(&ctx, meta, &projects, patterns, &mut out),
             Check::Mention { file, of } => {
@@ -374,7 +395,7 @@ fn commit_message(
             | Check::Toml(_)
             | Check::Codeowners { .. }
             | Check::Delegate(_)
-            | Check::NotEvaluated(_) => None,
+            | Check::Expr(_) => None,
         })
         .collect();
     let builtin = (

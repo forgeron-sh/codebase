@@ -11,6 +11,7 @@ use codebase_model::{Project, glob_matches};
 use crate::{Failure, Input};
 
 /// The files of the repository, sorted, with prefix queries.
+#[derive(Clone)]
 pub(crate) struct FileIndex {
     files: BTreeSet<String>,
 }

@@ -1,0 +1,7 @@
+{
+  "name": "@shop/admin",
+  "version": "1.0.0",
+  "dependencies": {
+    "@shop/api": "workspace:*"
+  }
+}

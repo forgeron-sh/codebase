@@ -1,0 +1,9 @@
+schema = 1
+
+[kinds.crate]
+paths = ["crates/*"]
+
+[[rule]]
+id = "expr-cargo-lints-inherited"
+for = "kind:crate"
+expr = "ws.read_toml(project.id + '/Cargo.toml').lints.workspace == true"
