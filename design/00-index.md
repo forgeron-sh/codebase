@@ -5,7 +5,7 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 ## Résumé (français)
 
 - **Le produit, c'est le contrat, pas le moteur.** Le vide du marché est la conformité d'un dépôt, sa mise à jour et la vue de flotte, en plusieurs langages. L'exécution (tâches, cache) est un marché encombré et gratuit (Turborepo, Nx, moon sous MIT).
-- **Ordre recommandé** : `check` + `new`/`add` (INI-0001), puis `update` + `status` de flotte, puis toolchains + runner sans cache, puis cache local derrière une barrière de correction, puis cache distant REAPI et CI, enfin le service.
+- **Ordre recommandé** : `check` + `new`/`add` (INI-0001), puis `update` avec reprise des conflits par un agent (INI-0002), puis la flotte : `status --org` et le bot de mise à jour (INI-0009), puis toolchains + runner sans cache, puis cache local derrière une barrière de correction, puis cache distant REAPI et CI, enfin le service.
 - **Pas d'interface d'adaptateur moon** : un seul moteur, avec `import moon` pour migrer. Forgeron n'utilise moon que pour `typecheck`. Le besoin réel des propriétaires est la mémoire et le partage entre worktrees d'agents, pas un cache façon Turborepo.
 - **Lire les manifestes natifs** (Cargo.toml, package.json, pyproject, go.mod), ne déclarer que ce qu'ils ne disent pas : kinds, règles, licences par dossier, arêtes entre écosystèmes.
 - **Un seul format de tâches dans le groupe** : le vocabulaire de `checks.toml` (Assay), déjà utilisé par Fonderie. Deux moteurs de tâches dans le portefeuille sans format commun seraient une erreur : il faut un format et une spécification de clé communs.
