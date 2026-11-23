@@ -36,7 +36,7 @@
       "path": "packages/ui/package.json",
       "line": 9,
       "message": "`packages/ui` depends on `apps/api`",
-      "why": "An app is deployed, never imported. Move shared code to packages. This becomes an error on 2027-03-01.",
+      "why": "An app is deployed, never imported. Move shared code to packages/. This becomes an error on 2027-03-01.",
       "fix": "remove the dependency on `apps/api` from `packages/ui/package.json`, or add an `allow` for it to rule `apps-are-leaves`",
       "docs": "https://docs.codebase.invalid/r/apps-are-leaves"
     }

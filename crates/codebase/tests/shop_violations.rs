@@ -115,12 +115,24 @@ fn run_case(name: &str) -> Test {
         out(&output),
         err(&output)
     );
-    assert!(err(&output).is_empty(), "{name}: {}", err(&output));
-    assert_eq!(
-        out(&output),
-        expected(name)?,
-        "{name}: the findings differ from tests/expect/shop/{name}.json"
-    );
+    if case.text("expect") == Some("stderr") {
+        // The contract is refused before a rule runs: a diagnostic on stderr, no findings.
+        let want: Value = serde_json::from_str(&expected(name)?)?;
+        assert!(out(&output).is_empty(), "{name}: {}", out(&output));
+        assert_eq!(
+            Some(err(&output).as_str()),
+            want.get("stderr").and_then(Value::as_str),
+            "{name}: the diagnostic differs from tests/expect/shop/{name}.json"
+        );
+        assert_eq!(want.get("exit").and_then(Value::as_i64), Some(case.exit()));
+    } else {
+        assert!(err(&output).is_empty(), "{name}: {}", err(&output));
+        assert_eq!(
+            out(&output),
+            expected(name)?,
+            "{name}: the findings differ from tests/expect/shop/{name}.json"
+        );
+    }
 
     apply(&dir, &pristine(), &case.ops("fix"))?;
     stage(&dir)?;
@@ -226,6 +238,10 @@ fn the_expected_findings_are_valid_against_the_schema() -> Test {
     for entry in fs::read_dir(repo_root().join("tests/expect/shop"))? {
         let path = entry?.path();
         let document: Value = serde_json::from_str(&fs::read_to_string(&path)?)?;
+        if document.get("stderr").is_some() {
+            // A contract refused before any rule runs has a diagnostic, not a findings document.
+            continue;
+        }
         assert!(
             validator.is_valid(&document),
             "{} is not valid",
@@ -250,6 +266,13 @@ fn each_fix_is_named_by_the_finding_it_answers() -> Test {
             continue;
         }
         let report: Value = serde_json::from_str(&expected(name)?)?;
+        if let Some(stderr) = report.get("stderr").and_then(Value::as_str) {
+            assert!(
+                stderr.contains("= fix: remove the waiver"),
+                "{name}: {stderr}"
+            );
+            continue;
+        }
         let findings = report
             .get("findings")
             .and_then(Value::as_array)

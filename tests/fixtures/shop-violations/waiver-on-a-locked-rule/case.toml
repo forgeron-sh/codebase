@@ -1,5 +1,6 @@
-description = "A waiver of the rule that keeps the pricing crate behind the API, which is locked."
-exit = 1
+description = "A waiver of the rule that keeps the pricing crate behind the API, which is locked: the contract is refused (exit 2) before any rule runs."
+exit = 2
+expect = "stderr"
 
 [[break]]
 op = "append"
