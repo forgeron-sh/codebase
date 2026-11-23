@@ -383,7 +383,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     println!(
         "Created {}/ from {} ({} files). Answers in {ANSWERS_FILE}.",
         options.dir,
-        from.join(", "),
+        from.join(" + "),
         rendered.files.len() - kept.len()
     );
     for path in &merged {
