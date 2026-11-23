@@ -14,11 +14,11 @@ Shared files with Jig
 
 ## Options
 
-Hallmark owns AGENTS.md; Jig owns it; regions
+Codebase owns AGENTS.md; Jig owns it; regions
 
 ## Recommendation
 
-**marked regions; Jig's `brief` region is foreign to Hallmark** [I3]
+**marked regions; Jig's `brief` region is foreign to Codebase** [I3]
 
 ## Reversibility and revisit
 

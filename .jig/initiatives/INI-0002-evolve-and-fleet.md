@@ -6,7 +6,7 @@ justified_by = ["DEC-0014", "DEC-0029"]
 
 ## Outcome
 
-`hallmark update` with three-way merge, migrations and `check-update`; `status --org` from CI artifacts; one base-layer change rolled to every group repository by update PRs, at least 80 % without manual conflict.
+`codebase update` with three-way merge, migrations and `check-update`; `status --org` from CI artifacts; one base-layer change rolled to every group repository by update PRs, at least 80 % without manual conflict.
 
 ## Entry criteria
 

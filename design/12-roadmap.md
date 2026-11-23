@@ -1,6 +1,6 @@
 # 12. Roadmap
 
-Tiers become Jig initiatives (`INI-`), milestones become Jig missions (`MIS-`) whose acceptance checks are written in `checks.toml` and frozen at `ready`, before any implementer starts [I3]. INI-0001 already exists in Hallmark's `.jig/` (contract, check and scaffold, proven on Forgeron and Fonderie) [I5]. All efforts are **estimates** for one experienced Rust developer working with agents, assuming Jig-style missions; they are reasoning, not measurements.
+Tiers become Jig initiatives (`INI-`), milestones become Jig missions (`MIS-`) whose acceptance checks are written in `checks.toml` and frozen at `ready`, before any implementer starts [I3]. INI-0001 already exists in Codebase's `.jig/` (contract, check and scaffold, proven on Forgeron and Fonderie) [I5]. All efforts are **estimates** for one experienced Rust developer working with agents, assuming Jig-style missions; they are reasoning, not measurements.
 
 ## 1. Ordering rationale
 
@@ -16,7 +16,7 @@ Tiers become Jig initiatives (`INI-`), milestones become Jig missions (`MIS-`) w
 | --- | --- | --- | --- | --- |
 | **INI-0001** (exists) | v0: contract, check, scaffold on Forgeron and Fonderie | design accepted (decisions DEC-0005 to DEC-0013 accepted or rejected); name decision taken or deferred explicitly | see §3; `check` replaces `templates:check`, pins, project-level import rules on Forgeron; certifies dependency-cruiser + self-test; Fonderie passes with the Rust layer; `new` output passes its own check on 3 OSes; JSON Schema published | 10–14 weeks |
 | INI-0002 | Evolve and fleet | INI-0001 done; base layer v1 used by the 5 group repos | `update` with three-way merge, migrations, `check-update`; `status --org` from CI artifacts; one base-layer change rolled to all group repos by `fleet update` PRs, ≥ 80 % without manual conflict | 6–9 weeks |
-| INI-0003 | Toolchains and runner (no cache) | INI-0001 done | `hallmark setup/exec/run` with own Node/Bun/tools, rustup/uv/GOTOOLCHAIN delegation, lock per platform; task graph, strict env, resource broker, workflows; Forgeron's `bun run check` and pre-push run through `hallmark run check`; `.prototools`, `.moon/`, `moon.yml`, lefthook, lock script deleted from Forgeron | 8–12 weeks |
+| INI-0003 | Toolchains and runner (no cache) | INI-0001 done | `codebase setup/exec/run` with own Node/Bun/tools, rustup/uv/GOTOOLCHAIN delegation, lock per platform; task graph, strict env, resource broker, workflows; Forgeron's `bun run check` and pre-push run through `codebase run check`; `.prototools`, `.moon/`, `moon.yml`, lefthook, lock script deleted from Forgeron | 8–12 weeks |
 | INI-0004 | Local cache behind a gate | INI-0003 done; corpus of ≥ 15 repos assembled | machine-wide CAS shared by worktrees; keys per spec; `--summarize`, `explain hash`; differential corpus clean 8 consecutive weeks → cache on by default | 8–12 weeks + 8 weeks soak |
 | INI-0005 | Public beta | INI-0002 and INI-0003 done; rename decided; docs site; installers signed | 10 external repos run `check` in CI for 4 weeks; migration importers for moon, turbo, Copier | 6–8 weeks (overlaps) |
 | INI-0006 | Remote cache and CI | INI-0004 cache on by default | REAPI client tested against bazel-remote; trusted-ref policy; Action with annotations/SARIF; sharding; flaky detection; observe mode in scheduled CI | 8–12 weeks |
@@ -47,7 +47,7 @@ id = "MIS-0003"
 title = "Level-1 rules, waivers and exit codes"
 initiative = "INI-0001"
 objective = """
-hallmark check evaluates every level-1 primitive of design/03 §3.2 over the workspace model, with severities,
+codebase check evaluates every level-1 primitive of design/03 §3.2 over the workspace model, with severities,
 expiring waivers and the exit codes of design/03 §6. On a pinned copy of Forgeron it reports what
 templates:check, the toolchain pins and the project-level import rules report, and nothing else.
 """
@@ -55,8 +55,8 @@ why = "The certify loop is the product's core; everything else builds on its fin
 decided = ["DEC-0007", "DEC-0009", "DEC-0017"]
 constraints = ["Rules are pure functions of the model: no network, no env, no clock except the injected now"]
 out_of_scope = ["Level 2 (MIS-0005)", "Delegate rules (MIS-0004)", "Autofix beyond create-from-layer"]
-context = ["design/03-workspace-model-and-lint.md#3", "design/02-contract-hallmark-toml.md#3"]
-touches = ["crates/hallmark-rules/", "crates/hallmark-report/", "Cargo.toml", "Cargo.lock"]
+context = ["design/03-workspace-model-and-lint.md#3", "design/02-contract-codebase-toml.md#3"]
+touches = ["crates/codebase-rules/", "crates/codebase-report/", "Cargo.toml", "Cargo.lock"]
 depends_on = ["MIS-0002"]
 assumptions = ["Forgeron's scripts at the pinned commit are the oracle for parity"]
 stop_when = ["A rule needs I/O beyond the model", "Parity needs a code-level import graph"]
@@ -71,7 +71,7 @@ wall_hours = 10
 
 [[milestones]]
 id = "J1"
-result = "Every level-1 primitive has a pass and a fail fixture, and `hallmark rules test` is green"
+result = "Every level-1 primitive has a pass and a fail fixture, and `codebase rules test` is green"
 check = "rules-selftest"
 
 [[milestones]]
@@ -98,26 +98,26 @@ Releasing before the rename creates a name users learn and a crate/npm squat pro
 
 | Milestone | Repo | What changes there | Proof |
 | --- | --- | --- | --- |
-| D1 (INI-0001) | Hallmark | `hallmark check` in its own CI | `dogfood` check |
-| D2 (INI-0001) | Forgeron | `hallmark.toml` added alongside existing tooling; `hallmark check` in CI next to `bun run check` | parity for 4 weeks |
-| D3 (INI-0001) | Fonderie | `hallmark.toml` with Rust + jig layers; base files (README, SECURITY, CONTRIBUTING) that Fonderie lacks are added by `--fix` | green |
+| D1 (INI-0001) | Codebase | `codebase check` in its own CI | `dogfood` check |
+| D2 (INI-0001) | Forgeron | `codebase.toml` added alongside existing tooling; `codebase check` in CI next to `bun run check` | parity for 4 weeks |
+| D3 (INI-0001) | Fonderie | `codebase.toml` with Rust + jig layers; base files (README, SECURITY, CONTRIBUTING) that Fonderie lacks are added by `--fix` | green |
 | D4 (INI-0002) | Jig, Bench | enrolled; first `fleet update` PRs to all five | merged PRs |
-| D5 (INI-0003) | Forgeron | `.prototools`, `.moon/`, 39 `moon.yml`, lefthook, `pre-push.sh`, `with-check-lock.sh` removed; CI uses `hallmark setup` | one month without reverting |
+| D5 (INI-0003) | Forgeron | `.prototools`, `.moon/`, 39 `moon.yml`, lefthook, `pre-push.sh`, `with-check-lock.sh` removed; CI uses `codebase setup` | one month without reverting |
 | D6 (INI-0004) | Forgeron + agent worktrees | shared store across `.claude/worktrees/*` | hit rate across worktrees reported by `cache stats` |
 | D7 (INI-0007) | Forgeron customers | the `forgeron-tools` layer and bot PRs on a pilot customer repo | pilot |
 
-Forgeron changes are Forgeron missions, decided in Forgeron's DECISIONS.md, not done from Hallmark's side.
+Forgeron changes are Forgeron missions, decided in Forgeron's DECISIONS.md, not done from Codebase's side.
 
 ## 6. Kill criteria and checkpoints
 
 | Checkpoint | Question | Kill / pivot if |
 | --- | --- | --- |
 | End of INI-0001 | Do the group's repos use `check` daily? | `check` is disabled or ignored in two of three repos after 4 weeks: the contract is wrong; stop and redesign before INI-0002 |
-| End of INI-0003 | Is owning execution still worth it? | Forgeron's CI is slower or flakier with `hallmark run` than before, or the runner work exceeded 1.5× estimate: freeze the engine at "runner, no cache" and recommend moon/turbo for caching |
+| End of INI-0003 | Is owning execution still worth it? | Forgeron's CI is slower or flakier with `codebase run` than before, or the runner work exceeded 1.5× estimate: freeze the engine at "runner, no cache" and recommend moon/turbo for caching |
 | INI-0004 soak | Is the cache trustworthy? | any false hit in the corpus in weeks 5–8 resets the soak; two resets: ship without cache by default and re-evaluate (fallback: `export moon`/turbo for cache users) |
 | 6 months after public beta | Is there a product? | fewer than 10 external repos with `check` in CI and no fleet customer: keep it as the group's internal tool, stop INI-0007 |
 | Any time | Turborepo or GitHub ships repo conformance + template sync | re-scope to what remains unique (likely fleet + update across ecosystems) |
-| Any time | the owners' portfolio | if Forgeron's roadmap slips because of Hallmark, pause Hallmark after the current mission (13 §B1) |
+| Any time | the owners' portfolio | if Forgeron's roadmap slips because of Codebase, pause Codebase after the current mission (13 §B1) |
 
 ## 7. Staffing assumptions
 

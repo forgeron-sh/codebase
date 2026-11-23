@@ -1,32 +1,32 @@
-# 02. The contract: `hallmark.toml`
+# 02. The contract: `codebase.toml`
 
-The contract is the one stable thing in Hallmark. Commands, engines, rule languages and services can change; a repository that wrote a valid `hallmark.toml` for schema 1 must keep working. This file proposes the schema, shows it on Forgeron and Fonderie, and decides how it relates to the files a repository already has.
+The contract is the one stable thing in Codebase. Commands, engines, rule languages and services can change; a repository that wrote a valid `codebase.toml` for schema 1 must keep working. This file proposes the schema, shows it on Forgeron and Fonderie, and decides how it relates to the files a repository already has.
 
 Decisions referenced here are in [14-decisions-log.md](14-decisions-log.md). Sources are numbered in [sources.md](sources.md).
 
 ## 1. Design principles
 
-1. **Read, do not duplicate.** Every fact a native file already states (a crate's name, a package's dependencies, a workspace's members, a Rust toolchain channel) is read from that file. `hallmark.toml` states only what no native file can say: the kind of a project, rules between kinds, licences per folder, cross-ecosystem edges, tasks, policy. This is the Dagger lesson from the landscape research (§10, "read native config instead of a new DSL") and the turbo .NET lesson in reverse (turbo makes users keep two dependency lists in sync by hand [T14]). Decision DEC-0007.
+1. **Read, do not duplicate.** Every fact a native file already states (a crate's name, a package's dependencies, a workspace's members, a Rust toolchain channel) is read from that file. `codebase.toml` states only what no native file can say: the kind of a project, rules between kinds, licences per folder, cross-ecosystem edges, tasks, policy. This is the Dagger lesson from the landscape research (§10, "read native config instead of a new DSL") and the turbo .NET lesson in reverse (turbo makes users keep two dependency lists in sync by hand [T14]). Decision DEC-0007.
 2. **Roles, not languages.** A project has a `kind` (app, package, tool, template, doc, crate-set...). Its language is a property detected from its manifest, not a folder.
 3. **Kinds are declared once, by glob.** No per-project file is required. A project gets a `[project."path"]` entry only to override.
 4. **Tasks speak Assay's vocabulary.** `run`, `inputs`, `needs`, `env`, `timeout`, `network`, `protected` are the field names Fonderie's Assay and Jig's `checks.toml` already use [I2][I3]. A `checks.toml` at the root is read as a task source. A fourth task format (after moon.yml, checks.toml and package.json scripts) would be a mistake. Decision DEC-0008.
 5. **Everything that affects a cache key is in the contract or in a file the contract names.** Inputs, outputs, env, toolchain, dependencies. Execution can come later without a schema break.
 6. **Unknown keys are errors, with a suggestion.** A typo in a policy file that silently disables a rule is the worst failure mode of a conformance tool.
-7. **Versioned by an integer, migrated by the tool.** `schema = 1`. Hallmark N reads schemas N and N-1; `hallmark migrate` rewrites the file.
+7. **Versioned by an integer, migrated by the tool.** `schema = 1`. Codebase N reads schemas N and N-1; `codebase migrate` rewrites the file.
 
 ## 2. File layout in a repository
 
 ```text
-hallmark.toml            the contract (committed)
-hallmark.lock            resolved policy, layers and toolchains, with digests (committed)
-.hallmark/
+codebase.toml            the contract (committed)
+codebase.lock            resolved policy, layers and toolchains, with digests (committed)
+.codebase/
   answers.toml           scaffold answers and the base version applied (committed)
-  waivers.toml           optional; waivers can also live inline in hallmark.toml (committed)
+  waivers.toml           optional; waivers can also live inline in codebase.toml (committed)
   cache/                 never committed (and never used: the store is machine-wide, see 06)
 checks.toml              optional; Jig/Assay checks, read as tasks of kind "check"
 ```
 
-`.hallmark/answers.toml` is separate from `hallmark.toml` because it is written by `new`/`update`, not by people, and a merge conflict in it should not touch the contract.
+`.codebase/answers.toml` is separate from `codebase.toml` because it is written by `new`/`update`, not by people, and a merge conflict in it should not touch the contract.
 
 ## 3. The schema, section by section
 
@@ -37,7 +37,7 @@ Versions of third-party tools in the examples below (gitleaks, cargo-nextest, ca
 ```toml
 schema = 1                                   # integer; required
 name = "forgeron"                            # repository name used in reports; defaults to the git remote's
-extends = ["gh:bloomery-sh/policy//base@v3"] # org policy and layers, resolved into hallmark.lock
+extends = ["gh:bloomery-sh/policy//base@v3"] # org policy and layers, resolved into codebase.lock
 shape = "polyglot-monorepo"                  # one of the shapes the extended layers define
 ```
 
@@ -119,7 +119,7 @@ requires = ["LICENSE"]                         # each override root carries its 
 delegate = "task:licences"                     # Forgeron: scripts/licenses.ts; Fonderie: cargo deny
 ```
 
-Hallmark checks outbound licences itself (manifest `license` fields, LICENSE files, SPDX headers if required). Inbound (third-party) licence compliance is delegated to the ecosystem tool through a task, because cargo-deny [X69], Forgeron's own script [I1] and Jig's A-02 rule [I3] already do it. See [16](16-jig-bench-integration.md).
+Codebase checks outbound licences itself (manifest `license` fields, LICENSE files, SPDX headers if required). Inbound (third-party) licence compliance is delegated to the ecosystem tool through a task, because cargo-deny [X69], Forgeron's own script [I1] and Jig's A-02 rule [I3] already do it. See [16](16-jig-bench-integration.md).
 
 ### 3.6 Toolchains
 
@@ -136,7 +136,7 @@ gitleaks = "8.30.1"
 wasm-bindgen = { version = "0.2.105", source = "cargo-binstall:wasm-bindgen-cli" }
 ```
 
-Values are exact versions. Ranges are refused here (they belong in native manifests, if anywhere). `from` tells Hallmark to read a native pin and check it is exact.
+Values are exact versions. Ranges are refused here (they belong in native manifests, if anywhere). `from` tells Codebase to read a native pin and check it is exact.
 
 ### 3.7 Environment
 
@@ -170,15 +170,15 @@ run = "cargo nextest run --workspace --locked"
 inputs = ["/crates/**", "/Cargo.toml", "/Cargo.lock", "/rust-toolchain.toml"]
 cache = false                                  # cargo has its own incremental cache
 
-[workflows.check]                              # what `hallmark run check` runs, as a graph
-steps = ["hallmark:check", "lint", "format-check", "typecheck", "test", "licences"]
+[workflows.check]                              # what `codebase run check` runs, as a graph
+steps = ["codebase:check", "lint", "format-check", "typecheck", "test", "licences"]
 ```
 
 Field semantics:
 
 | Field | Meaning | Hashed |
 | --- | --- | --- |
-| `run` | command line, run by Hallmark's own shell-less parser (argv split, `&&` chains, env prefix); `script` for real shell | yes |
+| `run` | command line, run by Codebase's own shell-less parser (argv split, `&&` chains, env prefix); `script` for real shell | yes |
 | `for` | selector of the projects that inherit it: `kind:`, `lang:`, `tag:`, `path:`, combined with `&`, `|`, `!` | no (selection) |
 | `inputs` | globs relative to the project; `/` = repo root; `^:outputs` = outputs of dependency projects' same task; `@file:` = a named file set | yes (content) |
 | `outputs` | globs captured and restored | yes (declaration) |
@@ -205,7 +205,7 @@ workspaces = ["package.json"]
 exact_versions = "all"
 ```
 
-Hallmark reads `package.json#workspaces`, `Cargo.toml [workspace] members`, `go.work`, `[tool.uv.workspace]` in `pyproject.toml`. A Cargo workspace may be one project (Forgeron's `crates`, Fonderie's whole repo) or one project per member (`projects = "members"`).
+Codebase reads `package.json#workspaces`, `Cargo.toml [workspace] members`, `go.work`, `[tool.uv.workspace]` in `pyproject.toml`. A Cargo workspace may be one project (Forgeron's `crates`, Fonderie's whole repo) or one project per member (`projects = "members"`).
 
 ### 3.10 Rules, policy, waivers
 
@@ -244,9 +244,9 @@ Rule semantics and the three levels are in [03](03-workspace-model-and-lint.md).
 
 ```toml
 [hooks]                                         # one dispatcher in .git/hooks, chains entries
-pre-commit = ["hallmark check --staged", "jig check"]
-commit-msg = ["hallmark commit-msg"]            # Conventional Commits, built in
-pre-push  = ["hallmark run check --affected"]
+pre-commit = ["codebase check --staged", "jig check"]
+commit-msg = ["codebase commit-msg"]            # Conventional Commits, built in
+pre-push  = ["codebase run check --affected"]
 
 [agents]
 instructions = "AGENTS.md"                      # single source
@@ -342,21 +342,21 @@ run = "vitest run --maxWorkers=4"
 resources = { memory = "6GiB", class = "heavy" }       # replaces with-check-lock.sh (06 §10)
 
 [workflows.check]
-steps = ["hallmark:check", "lint", "format-check", "typecheck", "knip", "deps", "deps-selftest",
+steps = ["codebase:check", "lint", "format-check", "typecheck", "knip", "deps", "deps-selftest",
          "neutral", "effects", "tokens-check", "test", "licences"]
 
 [hooks]
-commit-msg = ["hallmark commit-msg"]
-pre-push = ["hallmark run check --skip-if-only 'docs/**,**/*.md'"]   # replaces scripts/pre-push.sh
+commit-msg = ["codebase commit-msg"]
+pre-push = ["codebase run check --skip-if-only 'docs/**,**/*.md'"]   # replaces scripts/pre-push.sh
 
 [agents]
 instructions = "AGENTS.md"
 aliases = ["CLAUDE.md"]
 ```
 
-What disappears from Forgeron when this lands: `.prototools`, `.moon/`, 39 `moon.yml`, `scripts/check-templates.ts`, `scripts/pre-push.sh`, `scripts/with-check-lock.sh`, `lefthook.yml`, `commitlint.config.js` (≈ 45 files). What stays: `package.json` and `Cargo.toml` (native), `.dependency-cruiser.cjs` and its self-test (code-level rules), the licence script (until a TS licence rule exists), `release-please-config.json` (release is not Hallmark's job, [13](13-forgotten-and-wrong.md) §R).
+What disappears from Forgeron when this lands: `.prototools`, `.moon/`, 39 `moon.yml`, `scripts/check-templates.ts`, `scripts/pre-push.sh`, `scripts/with-check-lock.sh`, `lefthook.yml`, `commitlint.config.js` (≈ 45 files). What stays: `package.json` and `Cargo.toml` (native), `.dependency-cruiser.cjs` and its self-test (code-level rules), the licence script (until a TS licence rule exists), `release-please-config.json` (release is not Codebase's job, [13](13-forgotten-and-wrong.md) §R).
 
-Also found while writing this: `.github/actions/setup/action.yml` repeats `bun-version: 1.4.3` and `node-version: 24.21.0` from `.prototools` [I1]. Two pins of one fact: the first rule Hallmark's base layer should carry is "CI reads toolchains from the contract" (`hallmark setup` in CI, [08](08-remote-cache-and-ci.md) §6).
+Also found while writing this: `.github/actions/setup/action.yml` repeats `bun-version: 1.4.3` and `node-version: 24.21.0` from `.prototools` [I1]. Two pins of one fact: the first rule Codebase's base layer should carry is "CI reads toolchains from the contract" (`codebase setup` in CI, [08](08-remote-cache-and-ci.md) §6).
 
 ## 5. Worked example: Fonderie
 
@@ -411,23 +411,23 @@ cargo-deny = "0.18.9"
 
 [tasks.check]
 for = "path:."
-run = "cargo xtask check"               # Fonderie keeps its xtask; Hallmark certifies, it does not replace
+run = "cargo xtask check"               # Fonderie keeps its xtask; Codebase certifies, it does not replace
 cache = false
 ```
 
 Two findings from this example:
 
-- **Fonderie's `deny.toml` already expresses project-level dependency rules** (`bans.deny` with `wrappers`) [I2]. Hallmark's `deps.rule` duplicates them. The decision is to keep `deny.toml` as the enforcement for Rust and let Hallmark *read* it for the fleet view, or generate it. I recommend reading, not generating, in v1 (generation is a second source of truth that people will edit anyway).
-- **The value of Hallmark on Fonderie is the base layer and fleet status, not the engine.** Cargo already caches; xtask already orders gates. Execution features bring nothing here today. This is evidence for the ordering in [12](12-roadmap.md).
+- **Fonderie's `deny.toml` already expresses project-level dependency rules** (`bans.deny` with `wrappers`) [I2]. Codebase's `deps.rule` duplicates them. The decision is to keep `deny.toml` as the enforcement for Rust and let Codebase *read* it for the fleet view, or generate it. I recommend reading, not generating, in v1 (generation is a second source of truth that people will edit anyway).
+- **The value of Codebase on Fonderie is the base layer and fleet status, not the engine.** Cargo already caches; xtask already orders gates. Execution features bring nothing here today. This is evidence for the ordering in [12](12-roadmap.md).
 
 ## 6. Inheritance: org policy > repository > project
 
 ```text
 bloomery-sh/policy (repo)            the org layer: kinds, rules, locked keys
   base/  ts/  rust/  jig/  python/  go/   layers, each a directory with layer.toml + templates
-      │  extends (pinned in hallmark.lock)
+      │  extends (pinned in codebase.lock)
       ▼
-repo hallmark.toml                   adds kinds, overrides non-locked keys, adds rules, waivers
+repo codebase.toml                   adds kinds, overrides non-locked keys, adds rules, waivers
       │  for = selectors, [project."x"]
       ▼
 project                              effective values
@@ -451,22 +451,22 @@ delegate = { task = "secrets" }
 locked = true          # a repo cannot remove, waive or downgrade it
 ```
 
-`hallmark explain --config tasks.test@packages/sdk` prints the effective value and which layer set each field. This is moon's `inheritedBy` idea with explicit provenance [M8], plus safe-settings' most-specific-wins hierarchy [SS1].
+`codebase explain --config tasks.test@packages/sdk` prints the effective value and which layer set each field. This is moon's `inheritedBy` idea with explicit provenance [M8], plus safe-settings' most-specific-wins hierarchy [SS1].
 
 ## 7. Versioning and migration of the schema itself
 
 - `schema` is an integer. A new optional field does not bump it. A removed field, a renamed field or a changed default bumps it.
-- Hallmark version X supports `schema ∈ {N, N-1}` and prints a deprecation with the migration command for N-1.
-- `hallmark migrate` is a deterministic, idempotent rewrite with a test corpus: each migration ships `before.toml`, `after.toml` and a round-trip test. It preserves comments (use `toml_edit`, not `toml` serialisation).
-- Layers declare `requires_hallmark = ">=0.7"` and `schema = 1`. A repo whose binary is too old gets a clear error with the install command, not a parse error.
+- Codebase version X supports `schema ∈ {N, N-1}` and prints a deprecation with the migration command for N-1.
+- `codebase migrate` is a deterministic, idempotent rewrite with a test corpus: each migration ships `before.toml`, `after.toml` and a round-trip test. It preserves comments (use `toml_edit`, not `toml` serialisation).
+- Layers declare `requires_codebase = ">=0.7"` and `schema = 1`. A repo whose binary is too old gets a clear error with the install command, not a parse error.
 - Cache keys include `key_schema` (see [06](06-engine.md) §4), independent of the contract schema.
 
 ## 8. Validation, JSON Schema and editor support
 
-- The schema is defined once in Rust types (`serde` + `schemars`, already in Fonderie's stack [I2]) and exported as JSON Schema 2020-12 at `https://<domain>/schema/hallmark-1.json`, versioned, never edited after publication.
+- The schema is defined once in Rust types (`serde` + `schemars`, already in Fonderie's stack [I2]) and exported as JSON Schema 2020-12 at `https://<domain>/schema/codebase-1.json`, versioned, never edited after publication.
 - Taplo and the Even Better TOML VS Code extension read a `#:schema` directive or a SchemaStore catalogue entry (from background knowledge, **unverified** in this session). Publish to SchemaStore once the name is final ([13](13-forgotten-and-wrong.md) §N).
-- JSON Schema cannot express cross-field rules (overlapping kinds, a `depends_on` to a missing project). Those are reported by `hallmark check --contract`, which runs in under 50 ms on Forgeron's size because it reads no source file.
-- `hallmark lsp` (tier 2, [10](10-developer-experience.md) §7): diagnostics from `check --contract`, completion of project ids, kinds, tags and task names, hover showing the effective value and its provenance. The JSON Schema gets 70 % of the value for 5 % of the cost; the LSP is for the cross-file part.
+- JSON Schema cannot express cross-field rules (overlapping kinds, a `depends_on` to a missing project). Those are reported by `codebase check --contract`, which runs in under 50 ms on Forgeron's size because it reads no source file.
+- `codebase lsp` (tier 2, [10](10-developer-experience.md) §7): diagnostics from `check --contract`, completion of project ids, kinds, tags and task names, hover showing the effective value and its provenance. The JSON Schema gets 70 % of the value for 5 % of the cost; the LSP is for the cross-file part.
 
 ## 9. When the contract and native files disagree
 
@@ -479,12 +479,12 @@ locked = true          # a repo cannot remove, waive or downgrade it
 | a native workspace member matches no kind | "unclassified" (3.2) |
 | kind glob matches a folder without a manifest | allowed (docs, assets); `requires` still applies |
 
-The rule: **the native file wins for what it owns** (dependencies, versions, members); **the contract wins for what only it owns** (kinds, rules, licences, cross-ecosystem edges, toolchain pins). When both state a toolchain version, the contract is the source and Hallmark offers to rewrite the native file.
+The rule: **the native file wins for what it owns** (dependencies, versions, members); **the contract wins for what only it owns** (kinds, rules, licences, cross-ecosystem edges, toolchain pins). When both state a toolchain version, the contract is the source and Codebase offers to rewrite the native file.
 
 ## 10. Decisions of this file
 
 1. **Read native manifests; declare only what they cannot state** (DEC-0007). Strongest counter-argument: reading every ecosystem's manifest correctly is a long tail (npm workspaces protocol variants, Cargo `workspace = true` inheritance, uv workspaces, Go replace directives). It is still cheaper than asking users to sync two lists, which is exactly the failure turbo documents [T14]. I would change my mind if parsing a manifest family proved unreliable enough that users preferred declaring edges; then add `edges = "declared"` per ecosystem.
-2. **Tasks use Assay's field names and `checks.toml` is a task source** (DEC-0008). Counter: Assay's format was designed for sandboxed checks with images; `image` and `requires` mean nothing to a local runner. They are accepted and recorded, as Jig already does with `isolation = "local"` [I3]. Change my mind if Fonderie changes the format incompatibly; then Hallmark pins a version of it.
+2. **Tasks use Assay's field names and `checks.toml` is a task source** (DEC-0008). Counter: Assay's format was designed for sandboxed checks with images; `image` and `requires` mean nothing to a local runner. They are accepted and recorded, as Jig already does with `isolation = "local"` [I3]. Change my mind if Fonderie changes the format incompatibly; then Codebase pins a version of it.
 3. **No input = no cache.** Counter: users will see fewer cache hits at first than with Turborepo. That is the right trade for a tool whose promise is certification.
-4. **Unknown keys are errors.** Counter: forward compatibility with newer layers. Answered by `requires_hallmark` in layers.
+4. **Unknown keys are errors.** Counter: forward compatibility with newer layers. Answered by `requires_codebase` in layers.
 5. **Schema as Rust types, exported to JSON Schema; LSP later.**

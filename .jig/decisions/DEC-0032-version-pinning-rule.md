@@ -18,7 +18,7 @@ exact everywhere; per ecosystem and kind
 
 ## Recommendation
 
-**per ecosystem/kind; lockfile committed everywhere**; amends Hallmark's AGENTS.md rule
+**per ecosystem/kind; lockfile committed everywhere**; amends Codebase's AGENTS.md rule
 
 ## Reversibility and revisit
 

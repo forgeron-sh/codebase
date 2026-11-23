@@ -18,7 +18,7 @@ none; publish pure model crates + `workspace --json`
 
 ## Recommendation
 
-**publish `hallmark-contract`/`hallmark-model`; JSON as the stable interface**
+**publish `codebase-contract`/`codebase-model`; JSON as the stable interface**
 
 ## Reversibility and revisit
 

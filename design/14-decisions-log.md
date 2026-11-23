@@ -2,9 +2,9 @@
 
 ## How this log maps onto Jig
 
-Hallmark's repository follows Jig [I3][I5]. A decision is a Markdown file `.jig/decisions/DEC-nnnn-<slug>.md` with TOML front matter (`id`, `title`, `kind`, `supersedes`, `enforced_by`, `advisory`, `affects`, `recommendation`, and for `kind = "tech"`: `covers`, `evidence`), and its status (`proposed` → `accepted` | `rejected`, then `superseded`) is an event in `refs/jig/log`, never a field in the file [I3]. Ids are per repository, never reused; another repository cites them as `hallmark:DEC-0012`, and Bench verdicts are cited as `bench:DEC-nnnn` [I4].
+Codebase's repository follows Jig [I3][I5]. A decision is a Markdown file `.jig/decisions/DEC-nnnn-<slug>.md` with TOML front matter (`id`, `title`, `kind`, `supersedes`, `enforced_by`, `advisory`, `affects`, `recommendation`, and for `kind = "tech"`: `covers`, `evidence`), and its status (`proposed` → `accepted` | `rejected`, then `superseded`) is an event in `refs/jig/log`, never a field in the file [I3]. Ids are per repository, never reused; another repository cites them as `codebase:DEC-0012`, and Bench verdicts are cited as `bench:DEC-nnnn` [I4].
 
-So this log uses **Jig's ids directly**, continuing Hallmark's existing sequence: DEC-0001 to DEC-0004 already exist as proposed [I5]; the new ones start at DEC-0005. Every new entry is **proposed**: to be written into `.jig/decisions/` by the owner (this study writes only under `design/`), then accepted or rejected with `jig decide accept|reject` once the CLI exists, or by hand-seeded events until then, as the existing four were [I5]. Kinds follow Jig's list (`product | architecture | tech | process`) [I3]. A `tech` decision stays proposed until Bench's verdict exists or the owner records the "small utility, no spike" exemption Bench's DEC-0006 allows [I4].
+So this log uses **Jig's ids directly**, continuing Codebase's existing sequence: DEC-0001 to DEC-0004 already exist as proposed [I5]; the new ones start at DEC-0005. Every new entry is **proposed**: to be written into `.jig/decisions/` by the owner (this study writes only under `design/`), then accepted or rejected with `jig decide accept|reject` once the CLI exists, or by hand-seeded events until then, as the existing four were [I5]. Kinds follow Jig's list (`product | architecture | tech | process`) [I3]. A `tech` decision stays proposed until Bench's verdict exists or the owner records the "small utility, no spike" exemption Bench's DEC-0006 allows [I4].
 
 Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensive once users depend on it).
 
@@ -12,7 +12,7 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 
 | Id | Title | Study's position |
 | --- | --- | --- |
-| DEC-0001 | Name Hallmark, CLI `hallmark` | Keep as codename; superseded by DEC-0005 if accepted. Fix `kind = "naming"` (DEC-0040) |
+| DEC-0001 | Name Codebase, CLI `codebase` | Keep as codename; superseded by DEC-0005 if accepted. Fix `kind = "naming"` (DEC-0040) |
 | DEC-0002 | Contract of a repository, not a build system | Accept; sharpened by DEC-0006, DEC-0024 |
 | DEC-0003 | Execution embedded; moon/proto as migration adapter | Accept the direction, reject the adapter as runtime interface: partly superseded by DEC-0006 |
 | DEC-0004 | One static Rust binary with strict lints | Accept; fix `kind = "stack"` (DEC-0040); licence settled by DEC-0030 |
@@ -48,18 +48,18 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0029 | architecture | Fleet data location | CI artifacts; policy branch; App DB; Forgeron | **artifacts → policy branch (OSS); App DB (paid); owners' dashboard as a Forgeron tool** | M | first paying customer | 09 §3 |
 | DEC-0030 | product | Licences | Apache everything; Apache CLI + AGPL service; closed service | **Apache-2.0 CLI, layers, cache server, Action; service AGPL-3.0 or closed (owner)**, following D-085's pattern [I1] | L | investor/customer constraints | 01 §5 |
 | DEC-0031 | process | `CLAUDE.md` form | symlink; `@AGENTS.md` file | **file**, portable to Windows | H | | 13 I6 |
-| DEC-0032 | process | Version pinning rule | exact everywhere; per ecosystem and kind | **per ecosystem/kind; lockfile committed everywhere**; amends Hallmark's AGENTS.md rule | H | | 13 I2 |
+| DEC-0032 | process | Version pinning rule | exact everywhere; per ecosystem and kind | **per ecosystem/kind; lockfile committed everywhere**; amends Codebase's AGENTS.md rule | H | | 13 I2 |
 | DEC-0033 | architecture | Secret scanning | build; delegate gitleaks; trufflehog | **delegate to gitleaks (MIT); not trufflehog (AGPL) in defaults** [X69] | H | gitleaks unmaintained | 07 §7 |
 | DEC-0034 | architecture | Agent interface | none; CLI JSON; MCP server | **MCP server, read-mostly; writes via the agent's own edits** | H | | 10 §8 |
 | DEC-0035 | process | Platform tiers | | **Tier 1 for check/new/update on macOS/Linux/Windows from day one; engine/tools Windows tier 2** | M | first Windows user of `run` | 11 §10 |
 | DEC-0036 | product | Forges | GitHub; GitHub + GitLab | **GitHub only; Forge trait at the second forge** | H | a customer on GitLab | 09 §10 |
-| DEC-0037 | architecture | Shared files with Jig | Hallmark owns AGENTS.md; Jig owns it; regions | **marked regions; Jig's `brief` region is foreign to Hallmark** [I3] | H | | 04 §4, 16 |
-| DEC-0038 | architecture | Shared code with Jig/Bench | none; publish pure model crates + `workspace --json` | **publish `hallmark-contract`/`hallmark-model`; JSON as the stable interface** | M | Jig prefers its own manifest reader | 16 §4 |
+| DEC-0037 | architecture | Shared files with Jig | Codebase owns AGENTS.md; Jig owns it; regions | **marked regions; Jig's `brief` region is foreign to Codebase** [I3] | H | | 04 §4, 16 |
+| DEC-0038 | architecture | Shared code with Jig/Bench | none; publish pure model crates + `workspace --json` | **publish `codebase-contract`/`codebase-model`; JSON as the stable interface** | M | Jig prefers its own manifest reader | 16 §4 |
 | DEC-0039 | process | Error standard | | **code, what, why, fix, docs, location** | H | | 10 §4 |
 | DEC-0040 | process | Fix kinds of DEC-0001/DEC-0004 | | **rewrite as `process`/`architecture` (or extend schema via Jig DEC-0024)** | H | | 13 I7 |
 | DEC-0041 | product | Language layer order | all four; TS+Rust first | **TS + Rust; Python, Go on first external request** | H | external request | 13 I10 |
 | DEC-0042 | process | Release engineering | | **attestations + minisign + SBOM + reproducible-rebuild job; dist pending BN-20** [X61][X62] | M | | 11 §9 |
-| DEC-0043 | architecture | Ownership of task execution across the group | Hallmark local, Assay sandboxed, Jig delegates; or one engine | **Hallmark = local runner; Assay = sandboxed evidence; shared format + key spec doc** (owner + Fonderie decision) | L | Fonderie prefers to reuse Hallmark's engine | 13 I1, 16 §3 |
+| DEC-0043 | architecture | Ownership of task execution across the group | Codebase local, Assay sandboxed, Jig delegates; or one engine | **Codebase = local runner; Assay = sandboxed evidence; shared format + key spec doc** (owner + Fonderie decision) | L | Fonderie prefers to reuse Codebase's engine | 13 I1, 16 §3 |
 
 ## Example files, ready to copy
 
@@ -80,7 +80,7 @@ DEC-0003 puts the engine behind an interface shared with a moon/proto adapter. F
 
 ## Options
 - a. An `Engine` trait with a moon implementation and a native one.
-- b. One engine; `hallmark import moon` converts configuration once; `hallmark export moon` is optional.
+- b. One engine; `codebase import moon` converts configuration once; `codebase export moon` is optional.
 
 ## Recommendation
 b. The trait has one implementation meant to be deleted, constrains the contract to moon's semantics, and still requires installing moon and proto.
@@ -118,4 +118,4 @@ recommendation = "b"
 +++
 ```
 
-Once accepted, decisions that can be enforced should name their enforcement (Jig rule D-01 [I3]): DEC-0017 (waiver expiry) and DEC-0032 (pinning) are enforced by Hallmark's own rules in its layers; DEC-0022 by the key golden test; DEC-0028 by a protected test; DEC-0031 by a base-layer rule.
+Once accepted, decisions that can be enforced should name their enforcement (Jig rule D-01 [I3]): DEC-0017 (waiver expiry) and DEC-0032 (pinning) are enforced by Codebase's own rules in its layers; DEC-0022 by the key golden test; DEC-0028 by a protected test; DEC-0031 by a base-layer rule.

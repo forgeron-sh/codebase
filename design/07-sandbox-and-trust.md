@@ -1,6 +1,6 @@
 # 07. Sandbox and trust
 
-What can Hallmark actually enforce about what a task reads, writes and reaches? Who may write the shared cache? What happens when a cache, a layer or a toolchain download is hostile? This file is honest about limits first, then decides.
+What can Codebase actually enforce about what a task reads, writes and reaches? Who may write the shared cache? What happens when a cache, a layer or a toolchain download is hostile? This file is honest about limits first, then decides.
 
 ## 1. What is enforceable, per OS
 
@@ -38,7 +38,7 @@ Limits stated in the docs, not hidden:
 - Requires a kernel with Landlock enabled; when absent, `sandbox = "strict"` fails with HMK-0801 unless `sandbox_fallback = "warn"`.
 - Inside Docker or another sandbox, Landlock still works (it stacks), unlike namespace-based sandboxes [B3].
 
-Crate: `landlock` 0.4.8, MIT/Apache [X40]. The sandbox runs in a pre-exec hook of the child, in a tiny helper (`hallmark-sandbox`), because Landlock is irreversible and thread-sensitive (ABI 8 added a flag to restrict all threads [X40]): apply it in a single-threaded child just before `execve`, never in the multithreaded Hallmark process.
+Crate: `landlock` 0.4.8, MIT/Apache [X40]. The sandbox runs in a pre-exec hook of the child, in a tiny helper (`codebase-sandbox`), because Landlock is irreversible and thread-sensitive (ABI 8 added a flag to restrict all threads [X40]): apply it in a single-threaded child just before `execve`, never in the multithreaded Codebase process.
 
 ## 3. Observe mode: detecting undeclared inputs and outputs
 
@@ -55,17 +55,17 @@ The goal: a report, in CI, of every file a task read under the repository that i
 | macOS: fs_usage / dtrace | requires root and SIP adjustments (**unverified**) | root | | no |
 | Any OS: before/after tree diff | writes only (undeclared outputs), not reads | none | low | **yes, all OSes** |
 
-Decision (DEC-0025): **observe mode = ptrace tracer on Linux (seccomp-unotify later), plus before/after write diff on every OS.** Run it in a scheduled CI job (`hallmark run --observe test`), not on every developer run. Output:
+Decision (DEC-0025): **observe mode = ptrace tracer on Linux (seccomp-unotify later), plus before/after write diff on every OS.** Run it in a scheduled CI job (`codebase run --observe test`), not on every developer run. Output:
 
 ```text
-$ hallmark run --observe test --affected
+$ codebase run --observe test --affected
 observe: packages/sdk#test read 3 files outside its inputs
   packages/sdk/vitest.setup.ts           (add "vitest.setup.ts" to inputs)
   packages/tsconfig/base.json            (add "/packages/tsconfig/base.json" or depend on packages/tsconfig)
   /Users/…/.npmrc                        (outside the repo: ignored; declare in [env.files] if it matters)
 observe: crates#test wrote 1 file outside its outputs
   crates/fg-math/src/generated.rs        (a test writing into src/ is usually a bug)
-Fix all: hallmark run --observe test --fix-inputs   (writes the suggestions into hallmark.toml after confirmation)
+Fix all: codebase run --observe test --fix-inputs   (writes the suggestions into codebase.toml after confirmation)
 ```
 
 Honest limits, printed in `--help`: reads through io_uring, mmap of already-open files, and child processes that escape ptrace (setuid) are missed; reads outside the repo are reported only in aggregate; results depend on the test data exercised.
@@ -96,7 +96,7 @@ Principle: **a cache entry is a claim by its writer that "running this key produ
 | PR author races to populate a key (CREEP) [N8] | PRs cannot write trusted namespaces; server-enforced |
 | Compromised developer laptop uploads bad entries | laptops do not write remote |
 | Malicious or compromised cache server returns wrong blobs | client verifies every blob digest on read; AC records signed (tier 6); release builds bypass cache |
-| Server returns an archive escaping the extraction dir (CVE-2026-71476 class, secondary [research §3]) | Hallmark does not use archives for cache entries (REAPI trees of individual blobs); materialisation validates every path (§6) |
+| Server returns an archive escaping the extraction dir (CVE-2026-71476 class, secondary [research §3]) | Codebase does not use archives for cache entries (REAPI trees of individual blobs); materialisation validates every path (§6) |
 | Hash collision | SHA-256; not a practical concern |
 | Key confusion across platforms | platform in key (06 §4) |
 | Stale but valid entry from an older toolchain | toolchain identity in key |
@@ -119,7 +119,7 @@ Applies to toolchain archives (05), layer fetches (04) and cache restores:
 - Secret env vars are `pass` (not hashed), and the log sink masks their values (exact-match masking, like GitHub Actions' masking; a masked value shorter than 6 characters is not masked to avoid destroying logs, with a warning).
 - **Cached logs** are scanned for registered secret values before upload to the remote cache; a hit drops the upload.
 - **Secret scanning of the repository** is delegated to gitleaks (MIT, active [X69]) as a pinned tool and a locked `no-secrets` rule. Not trufflehog in the default layer: it is AGPL-3.0 [X69], incompatible with the group's "no AGPL dependency" stance for tools that bundle it (running it as an external process is fine legally, but the default layer should be permissive). Building a scanner: no.
-- Tokens Hallmark itself uses (GitHub, cache) come from the environment, OIDC, or the OS keychain (`keyring` crate; Bench need BN-12), never from `hallmark.toml`.
+- Tokens Codebase itself uses (GitHub, cache) come from the environment, OIDC, or the OS keychain (`keyring` crate; Bench need BN-12), never from `codebase.toml`.
 
 ## 8. Threat model table
 
@@ -132,7 +132,7 @@ Applies to toolchain archives (05), layer fetches (04) and cache restores:
 | T5 | secrets | leak through cached logs or outputs | medium | high | masking, upload scan, secret-like names refused in keys | secrets printed in transformed form |
 | T6 | repo integrity | archive escape on restore/extract | low | high | §6 | parser bugs (fuzzed) |
 | T7 | fleet service | GitHub App token abuse | low | high | least-privilege permissions, short-lived installation tokens (09 §6) | GitHub compromise |
-| T8 | users | Hallmark binary itself compromised | low | critical | signed releases, attestations, reproducible builds (11 §9) | compromised release pipeline |
+| T8 | users | Codebase binary itself compromised | low | critical | signed releases, attestations, reproducible builds (11 §9) | compromised release pipeline |
 | T9 | privacy | telemetry leaks paths/names | low | medium | opt-in, documented payload, debug dump (08 §9) | |
 | T10 | correctness | undeclared inputs → false hits | high | medium | no-input-no-cache, observe mode, verify, gate | user ignores observe reports |
 

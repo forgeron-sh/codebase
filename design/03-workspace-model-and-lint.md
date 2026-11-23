@@ -1,10 +1,10 @@
 # 03. The workspace model and the workspace lint
 
-`hallmark check` is a lint over a model of the repository, not over code. This file defines the model, how it is built per ecosystem, the rule engine and its three levels, the language choices, and where Hallmark stops and other tools start.
+`codebase check` is a lint over a model of the repository, not over code. This file defines the model, how it is built per ecosystem, the rule engine and its three levels, the language choices, and where Codebase stops and other tools start.
 
 ## 1. The model
 
-The model is an immutable value built once per run, then queried by every rule. It is also the public data product (`hallmark workspace --json`), which Jig and Bench can read ([16](16-jig-bench-integration.md)).
+The model is an immutable value built once per run, then queried by every rule. It is also the public data product (`codebase workspace --json`), which Jig and Bench can read ([16](16-jig-bench-integration.md)).
 
 ```text
 Workspace
@@ -41,7 +41,7 @@ Choices in that shape:
 | Go | `go.work` `use` directives; otherwise each `go.mod` | `require` lines whose module path is a workspace module; `replace => ./path` | semver | module path ≠ directory; `replace` to local paths is the real edge; minimal version selection |
 | Others (Java/Gradle, .NET, Swift) | plugin (WASM, tier 4+) | plugin | | not in v1 |
 
-Implementation: one `Ecosystem` trait (two real uses from day one: npm and Cargo, satisfying Fonderie's "no abstraction without two uses" [I2]), each producing `(projects, edges, externals)` from manifests only. **No resolver is run** (no `npm install`, no `cargo metadata`): the model must build on a fresh clone without network or toolchains. `cargo metadata` would be more exact (it resolves `workspace = true`, renames, target tables) but needs cargo installed and may touch the network; it is an optional cross-check (`hallmark doctor --deep`), and the differential test in §9 compares the two.
+Implementation: one `Ecosystem` trait (two real uses from day one: npm and Cargo, satisfying Fonderie's "no abstraction without two uses" [I2]), each producing `(projects, edges, externals)` from manifests only. **No resolver is run** (no `npm install`, no `cargo metadata`): the model must build on a fresh clone without network or toolchains. `cargo metadata` would be more exact (it resolves `workspace = true`, renames, target tables) but needs cargo installed and may touch the network; it is an optional cross-check (`codebase doctor --deep`), and the differential test in §9 compares the two.
 
 ### Cross-language edges
 
@@ -67,7 +67,7 @@ Finding { rule, severity, project?, location?: {path, line, col}, message, fix?:
 
 All rules are **pure functions of the model** (and the contents of files they declare they read). No rule touches the network, the clock (except waiver expiry, computed once per run from a single `now` injected at start) or the environment. This gives: determinism, parallelism (rayon over rules × projects), caching of results by `(rule hash, model slice hash)`, and safety (a rule from an org policy repo cannot exfiltrate).
 
-This mirrors Jig's three levels (content, state, env) [I3]. Hallmark's `check` is entirely at Jig's "content" level, which is why it can run in a pre-commit hook. Rules that need the machine (is gitleaks installed? does the registry have this version?) are `hallmark doctor`, never `check`.
+This mirrors Jig's three levels (content, state, env) [I3]. Codebase's `check` is entirely at Jig's "content" level, which is why it can run in a pre-commit hook. Rules that need the machine (is gitleaks installed? does the registry have this version?) are `codebase doctor`, never `check`.
 
 ### 3.2 Level 1: declarative TOML
 
@@ -132,7 +132,7 @@ id = "import-rules"
 delegate = { task = "deps", selftest = "deps-selftest", parse = "exit-code" }   # or "sarif", "json:eslint"
 ```
 
-A delegate rule passes if the task exits 0 and (when declared) its self-test passes. Findings of tools that emit SARIF are merged into Hallmark's report with their own locations. This is how Hallmark covers dependency-cruiser, cargo-deny, knip and gitleaks without reimplementing them, and how it certifies the owners' existing self-test discipline (Forgeron `deps:selftest`, Fonderie `lint-selftest` [I1][I2]). Delegate rules are the only rules that execute code; they run through the engine (or a plain subprocess before the engine exists) and are cached on their task key.
+A delegate rule passes if the task exits 0 and (when declared) its self-test passes. Findings of tools that emit SARIF are merged into Codebase's report with their own locations. This is how Codebase covers dependency-cruiser, cargo-deny, knip and gitleaks without reimplementing them, and how it certifies the owners' existing self-test discipline (Forgeron `deps:selftest`, Fonderie `lint-selftest` [I1][I2]). Delegate rules are the only rules that execute code; they run through the engine (or a plain subprocess before the engine exists) and are cached on their task key.
 
 ## 4. Language choice for levels 2 and 3
 
@@ -171,7 +171,7 @@ Not available: environment variables, network, process execution, absolute paths
 
 ## 5. Import graphs: not in v1
 
-Should Hallmark parse source code (tree-sitter, MIT, 0.27.2 [X39]) to build import graphs?
+Should Codebase parse source code (tree-sitter, MIT, 0.27.2 [X39]) to build import graphs?
 
 - Forgeron's import rules are dominated by folder-level rules *inside* packages (`blueprint-core-is-framework-free`, `registry-door-is-index`, `gateway-kernel-is-a-leaf`...) that need module resolution with TypeScript path mapping, `exports` conditions and type-only imports [I1]. dependency-cruiser does that; tree-sitter alone does not resolve modules.
 - Fonderie's are enforced by `deny.toml` wrappers and clippy `disallowed-types` [I2], which see things tree-sitter cannot (types, macros).
@@ -205,12 +205,12 @@ ticket = "https://github.com/bloomery-sh/forgeron/issues/312"   # optional
 - No waiver without expiry; the org policy sets `waivers.max_days` (default 90). An expired waiver is an error that names the owner.
 - A waiver that matches nothing is an `info` ("unused waiver, delete it"), so waivers do not rot.
 - Locked rules cannot be waived (02 §6).
-- `hallmark status` counts waivers per repo: a fleet with many waivers on one rule is a signal the rule is wrong ([13](13-forgotten-and-wrong.md) §B4).
+- `codebase status` counts waivers per repo: a fleet with many waivers on one rule is a signal the rule is wrong ([13](13-forgotten-and-wrong.md) §B4).
 
 ## 8. Autofix
 
-- Fixes are data: a list of edits `{create|replace|patch|append, path, content|range}`, computed by the rule, applied by Hallmark. Rules never write files.
-- `hallmark check --fix` applies only fixes marked `safe` (creating a missing file from a layer template, adding a line to a list); `--fix=all` applies the rest after showing a diff and asking (TTY) or refusing (non-TTY without `--yes`).
+- Fixes are data: a list of edits `{create|replace|patch|append, path, content|range}`, computed by the rule, applied by Codebase. Rules never write files.
+- `codebase check --fix` applies only fixes marked `safe` (creating a missing file from a layer template, adding a line to a list); `--fix=all` applies the rest after showing a diff and asking (TTY) or refusing (non-TTY without `--yes`).
 - Every fix is re-checked: after applying, the rule must pass for that finding. A fix that does not fix is a bug in the rule, caught by the self-test (`fail` fixture + fix = `pass` fixture).
 - Manifest edits preserve formatting: `toml_edit` for TOML; for JSON, an edit-in-place that keeps key order and indentation (a format-preserving JSON editor must be written or chosen: Bench need BN-07).
 
@@ -221,12 +221,12 @@ Every rule ships two fixtures, and the official layers' CI fails if any rule lac
 ```text
 rules/documented-in-architecture/
   rule.toml
-  pass/   hallmark.toml  docs/ARCHITECTURE.md  packages/a/package.json
-  fail/   hallmark.toml  docs/ARCHITECTURE.md  packages/a/package.json  packages/b/package.json
+  pass/   codebase.toml  docs/ARCHITECTURE.md  packages/a/package.json
+  fail/   codebase.toml  docs/ARCHITECTURE.md  packages/a/package.json  packages/b/package.json
   expect.toml            # fail → exactly these findings (rule, project, line); fix → equals pass/
 ```
 
-`hallmark rules test [path]` runs them. This generalises what both owners' repos already do by hand (Forgeron's `deps-selftest.ts` writes offending files and expects each rule to fire; Fonderie's `lint-selftest` with "clean twins that must pass") [I1][I2]. Org policy repos get the same command, so a company's custom rule is tested like an official one. A delegate rule's self-test is the delegate tool's own self-test task.
+`codebase rules test [path]` runs them. This generalises what both owners' repos already do by hand (Forgeron's `deps-selftest.ts` writes offending files and expects each rule to fire; Fonderie's `lint-selftest` with "clean twins that must pass") [I1][I2]. Org policy repos get the same command, so a company's custom rule is tested like an official one. A delegate rule's self-test is the delegate tool's own self-test task.
 
 Other test layers: property tests of the model builders (proptest, as in Fonderie [I2]) with generated manifests; golden tests of `--json` and SARIF output (insta); and a differential test of the Cargo builder against `cargo metadata` and of the npm builder against `bun pm ls`/`npm query` on a corpus of public repos (§10).
 
@@ -244,15 +244,15 @@ Targets (estimates for design, to be measured): `check` under 300 ms on Forgeron
 
 | Tool | Relation |
 | --- | --- |
-| dependency-cruiser | delegated; Hallmark certifies its config exists and its self-test passes |
-| cargo-deny | delegated for bans, licences, advisories, sources; Hallmark reads `deny.toml` bans for the fleet view |
+| dependency-cruiser | delegated; Codebase certifies its config exists and its self-test passes |
+| cargo-deny | delegated for bans, licences, advisories, sources; Codebase reads `deny.toml` bans for the fleet view |
 | clippy `disallowed-*` | out of scope (code lint); certified by "workspace lints inherited" rule |
 | ArchUnit (JVM) | same category as dependency-cruiser; delegated if a Java layer exists |
-| Conftest/OPA | different model (policies over config documents); Hallmark can call Conftest as a delegate; not imitated |
+| Conftest/OPA | different model (policies over config documents); Codebase can call Conftest as a delegate; not imitated |
 | knip | delegated (unused files/deps are code-level) |
 | Scorecard | complementary: security posture of GitHub settings; can be a delegate in CI |
 | repolinter | the closest ancestor (archived 2026-02-06 [RL1]); its rule types are a subset of L1; an importer for `repolinter.json` is cheap and gives a migration path |
-| Jig `jig check` | a separate graph of entities; Hallmark knows `.jig/` as a layer and runs `jig check` as a delegate ([16](16-jig-bench-integration.md)) |
+| Jig `jig check` | a separate graph of entities; Codebase knows `.jig/` as a layer and runs `jig check` as a delegate ([16](16-jig-bench-integration.md)) |
 
 ## 12. Decisions of this file
 

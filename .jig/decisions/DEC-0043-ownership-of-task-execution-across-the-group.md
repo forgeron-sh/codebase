@@ -14,15 +14,15 @@ Ownership of task execution across the group
 
 ## Options
 
-Hallmark local, Assay sandboxed, Jig delegates; or one engine
+Codebase local, Assay sandboxed, Jig delegates; or one engine
 
 ## Recommendation
 
-**Hallmark = local runner; Assay = sandboxed evidence; shared format + key spec doc** (owner + Fonderie decision)
+**Codebase = local runner; Assay = sandboxed evidence; shared format + key spec doc** (owner + Fonderie decision)
 
 ## Reversibility and revisit
 
-Reversibility: L. Revisit when: Fonderie prefers to reuse Hallmark's engine.
+Reversibility: L. Revisit when: Fonderie prefers to reuse Codebase's engine.
 
 ## Source
 

@@ -16,7 +16,7 @@ Facts [X45]: latest tagged release v2.12.0 (v2.13 work on `main`, untagged); `Di
 | Service / RPC | Used | Notes |
 | --- | --- | --- |
 | `Capabilities.GetCapabilities` | yes | at session start: digest functions, compressors, batch limits, `low/high_api_version` |
-| `ActionCache.GetActionResult` | yes | lookup by Hallmark's action digest |
+| `ActionCache.GetActionResult` | yes | lookup by Codebase's action digest |
 | `ActionCache.UpdateActionResult` | yes, trusted writers only | after uploading Action, Command, outputs |
 | `ContentAddressableStorage.FindMissingBlobs` | yes | batched, before upload |
 | `CAS.BatchUpdateBlobs` / `BatchReadBlobs` | yes | small blobs, within `max_batch_total_size_bytes` |
@@ -25,7 +25,7 @@ Facts [X45]: latest tagged release v2.12.0 (v2.13 work on `main`, untagged); `Di
 | `Execution.*` | **no** | |
 | Remote Asset API | no (v1) | maybe later for toolchain mirroring |
 
-Mapping Hallmark's key to REAPI: Hallmark constructs a real REAPI `Command` (argv, env of hashed vars, output paths, platform properties `{os, arch, libc, hallmark_key_schema}`) and `Action` (command digest, input root digest = Merkle tree of the declared inputs, plus a synthetic `.hallmark/key-extras` blob carrying toolchain identity, lockfile slices and dependency keys). The REAPI action digest is then what servers index. This costs building an input Merkle tree, which REAPI needs anyway, and makes Hallmark entries inspectable by standard tools (bb-browser, BuildBuddy UI; **unverified** that they render non-Bazel actions well).
+Mapping Codebase's key to REAPI: Codebase constructs a real REAPI `Command` (argv, env of hashed vars, output paths, platform properties `{os, arch, libc, codebase_key_schema}`) and `Action` (command digest, input root digest = Merkle tree of the declared inputs, plus a synthetic `.codebase/key-extras` blob carrying toolchain identity, lockfile slices and dependency keys). The REAPI action digest is then what servers index. This costs building an input Merkle tree, which REAPI needs anyway, and makes Codebase entries inspectable by standard tools (bb-browser, BuildBuddy UI; **unverified** that they render non-Bazel actions well).
 
 Digest function: SHA-256 (06 §4). Interop target: bazel-remote, which keys by SHA-256 [X46].
 
@@ -33,7 +33,7 @@ Client stack: tonic 0.14.9 [X70] + prost, generated from the pinned REAPI protos
 
 Effort (estimate): 3–5 weeks for the client including Merkle trees, compression, batching, and tests against bazel-remote in CI.
 
-## 3. Should Hallmark ship its own cache server?
+## 3. Should Codebase ship its own cache server?
 
 | Option | Verdict |
 | --- | --- |
@@ -41,12 +41,12 @@ Effort (estimate): 3–5 weeks for the client including Merkle trees, compressio
 | BuildBuddy (MIT core) / Buildbarn / NativeLink | documented as compatible once tested |
 | Own server | **later, and only for what bazel-remote cannot do**: trusted-ref auth from OIDC, per-repo namespaces, quotas, multi-tenancy for the hosted offer |
 
-bazel-remote's auth (htpasswd / mTLS / LDAP) cannot express "writes only from `main` of repo X" [X46]. That is the gap. The own server (`hallmark cache serve`) is therefore designed first as an **auth-and-policy front** that can sit before bazel-remote or speak to object storage directly.
+bazel-remote's auth (htpasswd / mTLS / LDAP) cannot express "writes only from `main` of repo X" [X46]. That is the gap. The own server (`codebase cache serve`) is therefore designed first as an **auth-and-policy front** that can sit before bazel-remote or speak to object storage directly.
 
-### 3.1 `hallmark cache serve` design (tier 6)
+### 3.1 `codebase cache serve` design (tier 6)
 
 ```text
-client ──gRPC/TLS──► hallmark-cache (stateless, N replicas)
+client ──gRPC/TLS──► codebase-cache (stateless, N replicas)
                         ├─ authn: GitHub OIDC JWT (verify against token.actions.githubusercontent.com JWKS),
                         │         or static tokens (per-developer read-only), or mTLS
                         ├─ authz: policy(org, repo_id, ref, job_workflow_ref) → {read: [ns], write: [ns]}
@@ -106,22 +106,22 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: bloomery-sh/hallmark-action@v1      # installs the pinned version, caches $HALLMARK_HOME
+      - uses: bloomery-sh/codebase-action@v1      # installs the pinned version, caches $CODEBASE_HOME
         with: { command: "check", sarif: true, annotations: true, status-artifact: true }
-      - run: hallmark run check --affected --base origin/main
+      - run: codebase run check --affected --base origin/main
 ```
 
 - **Annotations**: the Checks API takes at most 50 annotations per request; more are appended by further updates [X48]. Workflow-command annotations are limited to 10 warnings and 10 errors per step [X48], so the Action uses the Checks API for findings, not `::error::`.
 - **SARIF**: SARIF 2.1.0 only, ≤ 10 MB gzipped, 25,000 results per run (5,000 shown), 20 runs per file [X49]. Code scanning is free on public repositories; private repositories need GitHub Code Security (Team and Enterprise Cloud) [X50]. So SARIF is the right channel for public repos and paid-GitHub orgs; annotations are the universal fallback.
-- **Status artifact**: `hallmark status --json > hallmark-status.json` uploaded as an artifact and, on `main`, published for the fleet view ([09](09-service-and-fleet.md) §4).
-- **Cache**: `actions/cache` keyed by `hallmark.lock` hash for toolchains; the repo cache limit is 10 GB by default, 7-day eviction of unused entries, raisable and billed [X55]. The task cache goes to the REAPI server when configured, not to `actions/cache` (which is per-repo, coarse, and writable by PRs from the same repo).
+- **Status artifact**: `codebase status --json > codebase-status.json` uploaded as an artifact and, on `main`, published for the fleet view ([09](09-service-and-fleet.md) §4).
+- **Cache**: `actions/cache` keyed by `codebase.lock` hash for toolchains; the repo cache limit is 10 GB by default, 7-day eviction of unused entries, raisable and billed [X55]. The task cache goes to the REAPI server when configured, not to `actions/cache` (which is per-repo, coarse, and writable by PRs from the same repo).
 
 ### 5.2 Sharding and distribution
 
 No remote execution, but CI parallelism across jobs:
 
 ```text
-hallmark plan --affected --shards 4 --json → [{shard: 1, tasks: [...]}, ...]
+codebase plan --affected --shards 4 --json → [{shard: 1, tasks: [...]}, ...]
 ```
 
 Algorithm: greedy longest-processing-time-first bin packing on estimated durations (from the remote cache's stored durations, or the local stats, or 1 s default), respecting dependencies by assigning connected components wholly to one shard when the component is small (< 1/4 of total time), otherwise splitting at task boundaries and relying on the remote cache for dependency outputs (a shard that needs a dependency built in another shard waits on the AC entry with a timeout, then builds it itself). Each shard is one matrix job:
@@ -129,7 +129,7 @@ Algorithm: greedy longest-processing-time-first bin packing on estimated duratio
 ```yaml
 strategy: { matrix: { shard: [1, 2, 3, 4] } }
 steps:
-  - run: hallmark run check --affected --shard ${{ matrix.shard }}/4
+  - run: codebase run check --affected --shard ${{ matrix.shard }}/4
 ```
 
 Limits: 256 jobs per matrix [X54]. Test-level splitting inside one task (one test suite across shards) is delegated to the test runner's own sharding (`vitest --shard`, `cargo nextest --partition`), exposed as `{{ shard }}` in the command.
@@ -140,16 +140,16 @@ Dynamic distribution (Nx Cloud's agents [N5]) needs a coordinator service: hoste
 
 - Definition (aligned with Trunk's "fails then passes on the same commit" [X60], and with Assay/Jig's flaky rule [I2][I3]): a task or test that has both a failing and a passing result for the same task key.
 - Task level (built in): `retries = 1` in CI; a pass on retry → status `flaky`, job passes, annotation `flaky: packages/sdk#test passed on attempt 2`, recorded in the status JSON.
-- Test level: Hallmark reads JUnit XML (the format most runners emit; **unverified** as a formal standard) declared as a task output `reports = ["junit:reports/*.xml"]`, and records per-test outcomes. Quarantine (`[tests.quarantine]` list with expiry and owner, like waivers) lets a known-flaky test run without failing CI.
+- Test level: Codebase reads JUnit XML (the format most runners emit; **unverified** as a formal standard) declared as a task output `reports = ["junit:reports/*.xml"]`, and records per-test outcomes. Quarantine (`[tests.quarantine]` list with expiry and owner, like waivers) lets a known-flaky test run without failing CI.
 - History across runs needs storage: in the hosted tier, or in the REAPI server as a small side table. v1 keeps only per-run data.
 
 ### 5.4 Test analytics
 
 Per run, the status JSON includes per-task durations and per-test results. The hosted service aggregates: slowest tests, flakiness rate, failure clusters by error signature. Open-source users can do the same with the JSON artifacts. Not in v1.
 
-## 6. `hallmark setup` in CI
+## 6. `codebase setup` in CI
 
-`hallmark setup` installs exactly what the lock says for the current platform (`--frozen`), prints a one-line summary per tool, and exports PATH for later steps (`$GITHUB_PATH`). This is what removes Forgeron's duplicated pins in `.github/actions/setup/action.yml` (bun 1.4.3, node 24.21.0 written again there [I1]).
+`codebase setup` installs exactly what the lock says for the current platform (`--frozen`), prints a one-line summary per tool, and exports PATH for later steps (`$GITHUB_PATH`). This is what removes Forgeron's duplicated pins in `.github/actions/setup/action.yml` (bun 1.4.3, node 24.21.0 written again there [I1]).
 
 ## 7. Other CI providers
 
@@ -162,15 +162,15 @@ Legal basis first. EDPB Guidelines 2/2023 (v2.0, adopted 2024-10-07) say that Ar
 Decision (DEC-0028): **telemetry is opt-in.**
 
 ```text
-$ hallmark telemetry
-Telemetry is OFF. Hallmark sends nothing unless you turn it on.
-If enabled, each command sends: hallmark version, OS, arch, command name, exit code, duration bucket,
+$ codebase telemetry
+Telemetry is OFF. Codebase sends nothing unless you turn it on.
+If enabled, each command sends: codebase version, OS, arch, command name, exit code, duration bucket,
 CI yes/no, number of projects (bucketed). Never: paths, project or task names, env, arguments, IP retained.
-Preview a payload: HALLMARK_TELEMETRY_DEBUG=1 hallmark check
-Enable: hallmark telemetry on   ·   DO_NOT_TRACK=1 always wins
+Preview a payload: CODEBASE_TELEMETRY_DEBUG=1 codebase check
+Enable: codebase telemetry on   ·   DO_NOT_TRACK=1 always wins
 ```
 
-- Asked once, on the first interactive `hallmark new` or `init` (never in CI, never in a non-TTY), default No.
+- Asked once, on the first interactive `codebase new` or `init` (never in CI, never in a non-TTY), default No.
 - Random install id regenerated every 90 days; events batched and sent at most daily; endpoint in the EU; retention 13 months (aligned with CNIL's durations [X59]); the payload schema is published and versioned.
 - Crash reports: opt-in separately, with a preview of the redacted report before sending.
 - Product decisions do not depend on telemetry: usability sessions and the fleet service's own (consented, contractual) data are better signals.

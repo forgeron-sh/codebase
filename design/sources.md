@@ -1,6 +1,6 @@
 # Sources
 
-Accessed 2026-11-22 unless stated. Primary unless marked **(secondary)**. **Unverified** claims are listed at the end. Codes `T*`, `N*`, `M*`, `PR1`, `B*`, `RA1`, `BR1`, `BB1`, `P1`, `R1`, `E1`, `LL1`, `SS1`, `GH1`, `GH2`, `CP1`, `CR1`, `RL1`, `OS1`, `RN1`, `RP1`, `SL1` are inherited from `research/hallmark-landscape.md` §12 with the same URLs and are not repeated here, except where this study corrects them (see "Contradictions").
+Accessed 2026-11-22 unless stated. Primary unless marked **(secondary)**. **Unverified** claims are listed at the end. Codes `T*`, `N*`, `M*`, `PR1`, `B*`, `RA1`, `BR1`, `BB1`, `P1`, `R1`, `E1`, `LL1`, `SS1`, `GH1`, `GH2`, `CP1`, `CR1`, `RL1`, `OS1`, `RN1`, `RP1`, `SL1` are inherited from `research/codebase-landscape.md` §12 with the same URLs and are not repeated here, except where this study corrects them (see "Contradictions").
 
 ## Internal sources (read-only)
 
@@ -8,13 +8,13 @@ Accessed 2026-11-22 unless stated. Primary unless marked **(secondary)**. **Unve
 - [I2] Fonderie repository, `/Users/elydelva/Developer/Profesional/fonderie`: `AGENTS.md`, `Cargo.toml`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `xtask/src/{main,check,selftest}.rs`, `missions/M-0001-workspace/mission.toml`, `docs/rust-stack.md` §3–4, `docs/tool-specs.md` §4 (Assay), `crates/fonderie-assay/{Cargo.toml,src/lib.rs,src/key.rs}`.
 - [I3] Jig repository, `/Users/elydelva/Developer/Profesional/jig`: `README.md`, `AGENTS.md`, `checks.toml`, `docs/model.md`, `docs/lifecycle.md` (Storage, Enforcement), `docs/cli.md`, `.jig/config.toml`, `.jig/decisions/DEC-0015, 0021, 0022, 0023, 0024, 0025`, `.jig/initiatives/INI-0001`.
 - [I4] Bench repository, `/Users/elydelva/Developer/Profesional/bench`: `README.md`, `docs/model.md`, `docs/spike.md`, `docs/stack.md`, `.jig/config.toml`, `.jig/decisions/DEC-0006`, `.jig/missions/MIS-0003/mission.toml`.
-- [I5] Hallmark repository, `/Users/elydelva/Developer/Profesional/hallmark`: `AGENTS.md`, `README.md`, `checks.toml`, `.jig/config.toml`, `.jig/vision.md`, `.jig/decisions/DEC-0001…0004`, `.jig/initiatives/INI-0001`, `research/hallmark-landscape.md`.
+- [I5] Codebase repository, `/Users/elydelva/Developer/Profesional/codebase`: `AGENTS.md`, `README.md`, `checks.toml`, `.jig/config.toml`, `.jig/vision.md`, `.jig/decisions/DEC-0001…0004`, `.jig/initiatives/INI-0001`, `research/codebase-landscape.md`.
 
 ## Naming and registries
 
 - [X1] npm registry, `hallmark`: https://registry.npmjs.org/hallmark ; downloads: https://api.npmjs.org/downloads/point/last-week/hallmark
-- [X2] crates.io API, `hallmark` and `bloomery`: https://crates.io/api/v1/crates/hallmark , https://crates.io/api/v1/crates/bloomery
-- [X3] PyPI, `hallmark`: https://pypi.org/pypi/hallmark/json
+- [X2] crates.io API, `codebase` and `bloomery`: https://crates.io/api/v1/crates/codebase , https://crates.io/api/v1/crates/bloomery
+- [X3] PyPI, `codebase`: https://pypi.org/pypi/codebase/json
 - [X4] GitHub repository search (Nutlope/hallmark and others): https://api.github.com/search/repositories?q=hallmark+in:name ; GitHub user `hallmark`: https://api.github.com/users/hallmark
 - [X5] **(secondary)** HALLMARK+ serial 98691104, via aggregator summaries of https://trademarks.justia.com/986/91/hallmark-98691104.html (page returned 403); HALLMARK CARD STUDIO https://trademark.justia.com/759/38/hallmark-card-75938606.html ; owner listing https://trademarks.justia.com/owners/hallmark-licensing-llc-2333866
 - [X6] GitHub org `bloomery-sh`: https://api.github.com/orgs/bloomery-sh ; npm `bloomery`: https://registry.npmjs.org/bloomery ; name candidates via crates.io API and npm registry (`touchmark`, `swage`, `proofmark`, `assaymark`, `hallmark-cli`); DNS observations with `dig +short` for hallmark.dev, hallmark.sh, hallmark.tools, gethallmark.dev, bloomery.sh
