@@ -2,7 +2,7 @@
 id = "MIS-0000"
 title = "Rust workspace, lints, CI and the xtask"
 initiative = "INI-0001"
-status = "running"
+status = "done"
 depends_on = []
 decided = ["DEC-0001", "DEC-0004", "DEC-0035"]
 touches = ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rustfmt.toml", "clippy.toml", "deny.toml", ".config/", "xtask/", "crates/", ".github/workflows/", ".gitignore"]
@@ -60,3 +60,4 @@ The pinned toolchain cannot be installed. A needed dependency has a GPL, AGPL or
 - The `clippy.toml` `disallowed-types` / `disallowed-methods` of design/11 section 2 are not set: the crates they protect (engine, tools, sandbox) do not exist yet.
 - 2026-11-23, owner instruction: CI runs on Blacksmith. The runner labels were changed (contract and workflow) from `ubuntu-24.04`, `macos-15`, `windows-2025` to the Blacksmith labels above, taken from docs.blacksmith.sh. Windows runners are in public beta there. The Blacksmith GitHub App must be installed on the repository for jobs to start.
 - 2026-11-23: the first CI run failed on all runners: `cargo install cargo-deny --version 0.22.0` needs rustc 1.95 while the workspace is pinned to 1.93.0. CI now installs cargo-deny 0.21.0 (supports rustc 1.89); `cargo deny check` and `cargo xtask lint-selftest` pass locally with it (the tool version recorded above as 0.22.0 is superseded).
+- 2026-11-23: J3 verified. CI run 45158274886 on commit 360b5d8 (Blacksmith runners): `check` succeeded on `blacksmith-4vcpu-ubuntu-2404`, `blacksmith-6vcpu-macos-15` and `blacksmith-4vcpu-windows-2025`. All three milestones pass; the mission is done.
