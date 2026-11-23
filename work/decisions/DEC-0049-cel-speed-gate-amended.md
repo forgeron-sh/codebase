@@ -33,3 +33,11 @@ Option a, chosen by the owner on 2026-11-23 ("Option a go") after the report tha
 ## Consequences
 
 MIS-0005 goes back to `ready` and re-runs from J1 with the amended gate. J1 to J3 are unchanged except that J1 records this decision instead of updating DEC-0010, which stays as it is.
+
+## Measured (MIS-0005)
+
+Recorded by MIS-0005 J1, the decision itself is unchanged. Engine: `cel` 0.16.0, `default-features = false, features = ["regex"]`, pinned `=0.16.0` in the workspace `Cargo.toml`. Release build, Linux x86_64, 4 cores shared, one thread, the whole `evaluate` call over 100 projects, 300 edges and 1,200 files (`crates/codebase-rules/tests/cel_speed.rs`, run with `--ignored`):
+
+- 100,000 trivial evaluations (1,000 rules): 67 to 140 ms, median 89 ms (18 runs). The gate (150 ms) is met.
+- The ten hard rules, each on the projects its selector picks: 113 to 285 ms, median 148 ms (18 runs). The gate (150 ms) is met at the median, not with a margin; rule 10 alone is 85 to 110 ms, at the interpreter's floor of about 1 microsecond per comprehension iteration. Details in the Log of MIS-0005.
+

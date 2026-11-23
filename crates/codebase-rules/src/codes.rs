@@ -8,6 +8,8 @@ pub const SELECTOR: &str = "CBK-0300";
 pub const PATTERN: &str = "CBK-0301";
 /// An argument of a primitive that means nothing (`of = "project.colour"`).
 pub const ARGUMENT: &str = "CBK-0302";
+/// An expression (`expr`) with a syntax error.
+pub const EXPRESSION: &str = "CBK-0303";
 
 /// A file a project must have is missing.
 pub const REQUIRES: &str = "CBK-0310";
@@ -58,3 +60,9 @@ pub const DELEGATE_FAILED: &str = "CBK-0351";
 pub const DELEGATE_SELFTEST: &str = "CBK-0352";
 /// The output of a delegated task is not what `parse` expects.
 pub const DELEGATE_OUTPUT: &str = "CBK-0353";
+
+/// A project for which the expression of a level-2 rule is false.
+pub const EXPR_FALSE: &str = "CBK-0360";
+/// An expression that cannot be evaluated for a project (an error, a budget exceeded, a value
+/// that is not a bool): a failure of the rule, never a pass.
+pub const EXPR_ERROR: &str = "CBK-0361";
