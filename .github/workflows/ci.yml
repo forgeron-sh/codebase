@@ -57,6 +57,40 @@ jobs:
       - name: Install dependency-cruiser
         run: npm install --global dependency-cruiser@18.9.0
 
+      # The secret scanning rule of the layer `base` is a delegate rule on gitleaks (DEC-0033),
+      # MIT licensed. The archive of each system is pinned by its SHA-256, as the project
+      # publishes it in gitleaks_8.30.0_checksums.txt.
+      - name: Install gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=8.30.0
+          case "$RUNNER_OS" in
+            Linux)
+              archive="gitleaks_${version}_linux_x64.tar.gz"
+              sha=79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e ;;
+            macOS)
+              archive="gitleaks_${version}_darwin_arm64.tar.gz"
+              sha=b251ab2bcd4cd8ba9e56ff37698c033ebf38582b477d21ebd86586d927cf87e7 ;;
+            Windows)
+              archive="gitleaks_${version}_windows_x64.zip"
+              sha=54fe94f644b832dd08e8c3a5915efb3bfa862386d59fb27ca0792cb687a83573 ;;
+            *) echo "no gitleaks archive for $RUNNER_OS"; exit 1 ;;
+          esac
+          cd "$RUNNER_TEMP"
+          curl --silent --show-error --fail --location --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          echo "${sha}  ${archive}" > gitleaks.sha256
+          if command -v sha256sum >/dev/null; then sha256sum --check gitleaks.sha256; else shasum -a 256 --check gitleaks.sha256; fi
+          mkdir gitleaks-bin
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            powershell -NoProfile -Command "Expand-Archive -Path '$archive' -DestinationPath gitleaks-bin -Force"
+            cygpath -w "$PWD/gitleaks-bin" >> "$GITHUB_PATH"
+          else
+            tar -xzf "$archive" -C gitleaks-bin
+            echo "$PWD/gitleaks-bin" >> "$GITHUB_PATH"
+          fi
+
       - name: Format
         run: cargo fmt --check
 
@@ -76,3 +110,10 @@ jobs:
 
       - name: Lint self-test
         run: cargo xtask lint-selftest
+
+      # Codebase certifies itself with its own layers (MIS-0007), built from this commit.
+      - name: Codebase checks itself
+        run: cargo run -p codebase --locked -- check
+
+      - name: Codebase checks itself, strictly, with the delegate rules
+        run: cargo run -p codebase --locked -- check --strict --delegates
