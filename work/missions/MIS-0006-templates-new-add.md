@@ -2,7 +2,7 @@
 id = "MIS-0006"
 title = "Layers, templates, composition, `new` and `add`"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0001", "MIS-0002"]
 decided = ["DEC-0013", "DEC-0015", "DEC-0016", "DEC-0031", "DEC-0035"]
 touches = ["crates/codebase-template/", "crates/codebase-vcs/", "crates/codebase/", "tests/fixtures/layers/", "tests/golden/", "Cargo.toml", "Cargo.lock"]
@@ -58,4 +58,5 @@ Rendering cannot be made deterministic with the chosen engine. A composition cas
 
 ## Log
 
-(empty)
+- 2026-11-23: J1, spikes run first (Linux x86_64, rustc 1.93.0; macOS and Windows not run). TC-03: ten public Copier templates (pdm-project/copier-pdm 783a2db0, astrojuanlu/copier-pylib e64ae112, browniebroke/pypackage-template d687ce08, albertomh/pycliche 9fefe1d1, documatt/sphinx-doc-template 4acb1d3a, matagus/django-app-starter db743151, superlinear-ai/substrate ad9b9f61, mjun0812/python-copier-template afe34092, serious-scaffold/ss-python 9222f049, OCA/oca-addons-repo-template 447ed6ae) cloned with `git clone --depth 1`, rendered by Copier 9.19.1 and by MiniJinja 3.1.0. **6 of 10 identical (7 with `minijinja-contrib` pycompat): the Copier compatibility gate (8 of 10) is NOT met.** The four differences are Copier's Python environment (`str.rstrip`, the Ansible `strftime` and `pathjoin`, `dict.update`), not Jinja. The other gates pass (strict undefined, deterministic, no I/O, 0.7 to 6 ms per template against 50 ms). Tera 2.4.0 renders 4 of 10, handlebars cannot express the templates, so no candidate passes and MiniJinja stays, as the rule of the mission says; DEC-0013 is untouched, the outcome is DEC-0047. The owner should know that Copier templates do not mostly render unchanged (see DEC-0047). Four more templates need `_jinja_extensions` (Python), which Copier itself refuses without `--trust`; they were not run with `--trust` on purpose (it executes the template's code).
+- TC-07: 504 real TOML manifests and 480 `package.json`: `toml_edit` 0.25.20 and `jsonc-parser` 0.34.0 (cst) pass (round-trip, comments and order kept), so `patch` covers TOML and JSON in v0. Outcome: DEC-0048. `design/14-decisions-log.md` has the two rows.
