@@ -2,7 +2,7 @@
 id = "MIS-0001"
 title = "The contract: schema, parsing, errors, JSON Schema"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0000"]
 decided = ["DEC-0002", "DEC-0007", "DEC-0008", "DEC-0016", "DEC-0017", "DEC-0039"]
 touches = ["crates/codebase-contract/", "crates/codebase/", "schema/", "tests/fixtures/contract/", "Cargo.toml", "Cargo.lock"]
