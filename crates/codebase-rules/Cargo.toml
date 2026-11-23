@@ -10,6 +10,12 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[[bin]]
+# A fake delegate tool, for the tests of delegate rules only (tests/support/fake_delegate.rs).
+name = "fake-delegate"
+path = "tests/support/fake_delegate.rs"
+test = false
+
 [dependencies]
 codebase-model.workspace = true
 regex.workspace = true
