@@ -6,7 +6,7 @@ The fleet view is the second half of the market gap: "how far is each repository
 
 | Fleet | Size | Owner of the standard | Notes |
 | --- | --- | --- | --- |
-| The owners' repos (Forgeron, Fonderie, Jig, Bench, Codebase) | 5 | the group | too small to justify a service; a CI-published JSON and `status --org` are enough |
+| The owners' repos (Forgeron, Fonderie, Codebase, and later their other tools) | 3 or more | the group | too small to justify a service; a CI-published JSON and `status --org` are enough |
 | **Forgeron customers' tool repositories** | one per customer, growing | Forgeron (the platform layer) | each repo extends a `forgeron-tools` layer; every platform release is a layer update; the platform already opens PRs into customer repos (reframing D7 [I1]) |
 | A platform team's org | 20–500 | the platform team | the generic product market |
 | Open-source orgs | 10–200 | maintainers | free tier; Scorecard users |
@@ -48,12 +48,11 @@ $ codebase status --org bloomery-sh
 repo        layer base     check      waivers  toolchain   last report
 forgeron    3.2.0 (→3.3)   ✗ 3 err    4 (1 ≤7d) tofu: 0   2h ago  main@2ae12fa
 fonderie    3.3.0          ✓           0         tofu: 0   1d ago  main@91c0e1d
-jig         3.1.0 (→3.3)   ✓           0         tofu: 0   3d ago
-bench       —              not enrolled
 codebase    3.3.0          ✓           0         tofu: 0   5h ago
+newtool     —              not enrolled
 
-2 behind the latest base, 1 non-conformant, 1 not enrolled.
-Open update PRs: codebase fleet update --to base@3.3.0 --repos forgeron,jig --dry-run
+1 behind the latest base, 1 non-conformant, 1 not enrolled.
+Open update PRs: codebase fleet update --to base@3.3.0 --repos forgeron,fonderie --dry-run
 ```
 
 `--json` for scripts; `--rule <id>` to see one rule across the fleet (rule adoption view); `--stale 7d` for repos without a recent report.
@@ -79,6 +78,26 @@ for repo in fleet (filtered):
 - **Renovate coexistence**: the bot's PRs touch managed files only; Renovate touches versions. A Renovate custom manager for `codebase.toml`'s `[codebase] version` and `[toolchain]` pins is a doc recipe.
 
 Mode 2 (hosted): the same logic as a service triggered by policy repo releases, with a dashboard of PR states.
+
+### 5.1 Which repositories the bot updates
+
+Membership of the fleet is a GitHub **custom property** `codebase` on the repository, set by an organisation admin (or by Forgeron when the platform creates a customer repository). It is the single source of truth, shared with the gates (§7).
+
+| Property value | In `status` | Bot |
+| --- | --- | --- |
+| `enrolled` | listed with its report | updated |
+| `paused` | listed, marked paused | skipped (an incident, a freeze, a customer who asked to wait) |
+| absent | listed as "not enrolled" | never touched |
+
+The bot then selects, among the enrolled repositories, the ones that need work:
+
+1. The default branch has a `codebase.lock`. Without it the repo is reported as "enrolled, not initialised: run `codebase init`" and skipped.
+2. The lock is behind the target for at least one layer (the same test as `check-update`, exit 10 or 11). Up-to-date repos are skipped silently.
+3. Archived repositories and forks are skipped.
+
+The operator narrows a run, never widens it: `--repos a,b`, `--exclude c`, `--layer base`, `--to base@3.3.0`, `--dry-run`. A run lists its selection first and, in `--dry-run`, stops there.
+
+No list of repositories is kept in the policy repo. A second list would drift from the property and from the GitHub App's installation scope. Counter: a list in git is reviewable and versioned. Answer: property changes are in the organisation's audit log, and the dry-run output is the reviewable plan of each run. Without GitHub custom properties (a personal account, another forge) there is no fleet in v1 (DEC-0036); whether the property is available on every plan is to verify.
 
 ## 6. GitHub App: permissions and tokens
 
@@ -137,3 +156,4 @@ GitHub only in v1 (DEC-0036). GitLab has merge request APIs and a CI artifact mo
 4. **Gates = ruleset sync targeting a custom property; GitHub enforces.**
 5. **Price per active repository (hypothesis); test against per-seat.**
 6. **Forgeron customer repositories are the first external fleet.**
+7. **Fleet membership is the `codebase` custom property (`enrolled`, `paused`); the bot updates enrolled repos whose lock is behind the target, and the operator can only narrow a run** (DEC-0045). Counter: a list in the policy repo is versioned in git. Answer: it would drift from the property and the App scope; the audit log and `--dry-run` give the review.

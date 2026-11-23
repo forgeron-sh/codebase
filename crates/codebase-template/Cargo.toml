@@ -1,0 +1,14 @@
+[package]
+name = "codebase-template"
+description = "Template rendering, layer resolution and composition."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codebase-model.workspace = true

@@ -71,7 +71,7 @@ Reasoning:
 
 Detailed in [13](13-forgotten-and-wrong.md) §N. In short, verified on 2026-11-22: `hallmark` is taken on npm (a Markdown style linter and fixer, GPL-3.0, by vweevers, last change 2025-10-17 [X1][X71]), on crates.io (Nix binary-cache primitives [X2]), on PyPI [X3]; a 59k-star GitHub repo `Nutlope/hallmark` is an AI coding-agent skill [X4], i.e. squarely in the agent-tooling space; and Hallmark Licensing's HALLMARK+ registration appears to cover Nice classes 9 and 42 (software, SaaS) (secondary [X5]). The existing DEC-0001 already notes the registry collisions and plans a `bloomery` scope, but crates.io `bloomery` is also taken (a Java build system [X2]).
 
-Consequence: **keep "Codebase" as a codename and choose the public name before the first public release** (DEC-0005). Candidates and checks in [13](13-forgotten-and-wrong.md) §N. Every user-visible string (binary, file names `codebase.toml`, env vars `CODEBASE_*`, error codes `HMK-`) is produced from one constant so the rename is mechanical; the design uses `codebase` throughout for readability.
+Consequence: **keep "Codebase" as a codename and choose the public name before the first public release** (DEC-0005). Candidates and checks in [13](13-forgotten-and-wrong.md) §N. Every user-visible string (binary, file names `codebase.toml`, env vars `CODEBASE_*`, error codes `CBK-`) is produced from one constant so the rename is mechanical; the design uses `codebase` throughout for readability.
 
 ## 7. Success criteria
 
@@ -79,7 +79,7 @@ Measurable, with dates relative to the start of implementation (estimates):
 
 | When | Criterion |
 | --- | --- |
-| Tier 1 exit (~3 months) | `codebase check` on Forgeron reproduces the findings of `templates:check`, the toolchain pins and the project-level import rules, and certifies dependency-cruiser and its self-test; Fonderie passes with the Rust layer; ≥ 45 config files removed from Forgeron (02 §4) |
+| Tier 1 exit (~3 months) | `codebase new` and `add` build an online-shop example that passes `codebase check`; twelve injected violations (dependency rules, licences, pinning, documentation, waivers) are each reported exactly with a working fix; dependency-cruiser is certified through its self-test; a Rust-only variant passes with the Rust layer (MIS-0008) |
 | Tier 1 exit | `codebase new` → `codebase check` passes on macOS, Linux, Windows in CI |
 | Tier 2 exit (~5 months) | a base-layer change reaches all owners' repos as `update` PRs; ≥ 80 % merge without manual conflict resolution |
 | Public beta | 10 external repos outside the group run `check` in CI for 4 weeks; median time-to-first-green under 15 minutes (measured by a usability session, not telemetry) |

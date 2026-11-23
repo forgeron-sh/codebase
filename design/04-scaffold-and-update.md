@@ -6,7 +6,7 @@
 
 | Term | Meaning |
 | --- | --- |
-| **layer** | a directory with `layer.toml`, questions, templates, rules, migrations; e.g. `base`, `ts`, `rust`, `jig`, `forgeron-tools` |
+| **layer** | a directory with `layer.toml`, questions, templates, rules, migrations; e.g. `base`, `ts`, `rust`, `forgeron-tools` |
 | **shape** | a named composition of layers plus a directory skeleton (`simple`, `polyglot-monorepo`, `agent-skill`, `cli-tool`, `rust-workspace`) |
 | **kind template** | what `codebase add <kind> <name>` renders inside a repo (`add package ui-kit --lang ts`) |
 | **policy repo** | a git repository that publishes layers and rules for an org (`bloomery-sh/policy`) |
@@ -25,7 +25,7 @@ Facts [X38]: MiniJinja 3.1.0 (2026-11-07), Apache-2.0, by Armin Ronacher (Jinja2
 | Sandboxing | no I/O by default; filters are host-defined | similar | similar | |
 | Risk | single maintainer (bus factor) | single-maintainer project too | | maintenance |
 
-Decision (DEC-0013): **MiniJinja, strict undefined, no `include` outside the layer, a small set of host filters** (`kebab`, `snake`, `pascal`, `spdx_header`, `toml_quote`, `json_quote`, `semver_major`). Jinja2 familiarity gives Copier users a migration path where their templates mostly render unchanged (Copier uses Jinja2 [CP1]; **unverified** how many Copier-specific extensions templates commonly use). Counter: Tera 2 is equally capable and MIT; the deciding factor is Jinja2 compatibility. Bench need BN-03 with preliminary ring `trial` for MiniJinja.
+Decision (DEC-0013): **MiniJinja, strict undefined, no `include` outside the layer, a small set of host filters** (`kebab`, `snake`, `pascal`, `spdx_header`, `toml_quote`, `json_quote`, `semver_major`). Jinja2 familiarity gives Copier users a migration path where their templates mostly render unchanged (Copier uses Jinja2 [CP1]; **unverified** how many Copier-specific extensions templates commonly use). Counter: Tera 2 is equally capable and MIT; the deciding factor is Jinja2 compatibility. technology check TC-03 with preliminary ring `trial` for MiniJinja.
 
 **Determinism is a requirement, not a nicety**: the update algorithm re-renders old versions (§5), so rendering the same layer version with the same answers must produce byte-identical output across Codebase versions. Consequences: no `now()` in templates (the date is an answer captured once: `created = 2026-11-22`), no environment access, sorted map iteration, a pinned MiniJinja minor per Codebase minor with a golden corpus of rendered layers checked in CI. A MiniJinja upgrade that changes output is a breaking change for update, handled by the fallback in §5.4.
 
@@ -47,7 +47,6 @@ bloomery-sh/policy/
         v2.0.0/rename-support.toml
     ts/      layer.toml  files/  kinds/package/  kinds/app/  rules/
     rust/    layer.toml  files/  kinds/crate/    rules/
-    jig/     layer.toml  files/.jig/...  files/checks.toml   (16)
   shapes/
     polyglot-monorepo.toml           layers + skeleton: apps/ packages/ tools/ docs/
 ```
@@ -95,11 +94,11 @@ Layers apply in shape order (`base` → language layers → org layers → produ
 | path produced by one layer | rendered |
 | path produced by two layers, both `managed` | error at layer resolution, unless the later declares `override = true` (then later wins entirely) |
 | `.gitignore`, `.gitattributes`, `.editorconfig`, `CODEOWNERS` | **line-set merge**: each layer contributes a block between `# >>> codebase:<layer>` / `# <<< codebase:<layer>` markers; blocks are concatenated in layer order |
-| `AGENTS.md` | **section merge**: each layer contributes a marked region; regions from other tools (Jig's `jig brief` region [I3]) are foreign and never touched |
+| `AGENTS.md` | **section merge**: each layer contributes a marked region; regions written by other tools are foreign and never touched |
 | JSON/TOML config co-owned (`package.json` scripts, `Cargo.toml` lints) | **structured patch**: a layer declares `patch = { toml_path = "workspace.lints.clippy", merge = "deep" }`; never a text template of a native manifest |
 | directories | union |
 
-The marked-region technique is what lets Codebase and Jig share `AGENTS.md` (DEC-0037): Jig's `jig brief` "writes the agent digest into `AGENTS.md` between markers" [I3]; Codebase owns the file skeleton and its own regions, and treats Jig's as opaque.
+The marked-region technique is what lets Codebase and any other tool that writes into `AGENTS.md` share it: Codebase owns the file skeleton and its own regions, and treats the other tool's region as opaque (DEC-0037, withdrawn: no such tool is a dependency today, the rule stays).
 
 ## 5. The update algorithm
 
@@ -141,13 +140,13 @@ three_way(o, w, n):
 
 This is Copier's flow (regenerate old, diff, apply new, migrations before and after [X57]), with two differences: per-file ownership decides *whether* to merge, and the old render is verified against recorded hashes so a silently changed renderer cannot produce a wrong base.
 
-Merge engine: a line-based diff3 with histogram diff. Fonderie's stack names `imara-diff` / `similar` and gix-merge as a reference [I2]; gix's merge (Apache-2.0, part of gitoxide [X69]) gives git-compatible conflict markers. Bench need BN-04, preliminary `trial` for gix-merge (consistency with git's markers is what users' editors understand).
+Merge engine: a line-based diff3 with histogram diff. Fonderie's stack names `imara-diff` / `similar` and gix-merge as a reference [I2]; gix's merge (Apache-2.0, part of gitoxide [X69]) gives git-compatible conflict markers. technology check TC-04, preliminary `trial` for gix-merge (consistency with git's markers is what users' editors understand).
 
 ### 5.3 Conflict UX
 
 ```text
 $ codebase update --to base@v3.3.0
-Updating 3 layers: base 3.2.0 → 3.3.0, ts 2.1.0 (unchanged), jig 1.0.0 → 1.1.0
+Updating 3 layers: base 3.2.0 → 3.3.0, ts 2.1.0 (unchanged), rust 1.3.0 → 1.4.0
 
   created   SUPPORT.md                         (new in base 3.3.0)
   updated   .github/workflows/check.yml        (no local changes)
@@ -168,7 +167,7 @@ If `render(L_old, A_old)` does not match the hashes recorded at the last apply (
 
 1. Try the recorded Codebase version's renderer if cached (not in v1).
 2. Fall back to **two-way for managed files**: if `w` equals the recorded hash, take `n`; otherwise conflict with both versions shown. Never guess a base.
-3. Print why (`HMK-0412: the base of CONTRIBUTING.md could not be reproduced; recorded 9c1e…, rendered 41ab…`).
+3. Print why (`CBK-0412: the base of CONTRIBUTING.md could not be reproduced; recorded 9c1e…, rendered 41ab…`).
 
 Recording the hash of every generated file (not the content) costs a few hundred bytes and is what makes this failure detectable.
 
@@ -181,6 +180,34 @@ exit 0: up to date · 10: minor/patch available · 11: breaking available · 2: 
 ```
 
 Distinct exit codes allow CI policies ("fail when a breaking update is older than 30 days"), the way `cruft check` and `copier check-update` are used in CI [CR1][X57].
+
+### 5.6 Handing a conflict to an agent
+
+The goal: simple by default, able to do complex things. A human resolves a conflict with markers and `--continue`. An agent gets the same job through a **handoff**, so a hard update can be finished by an AI agent without the user explaining anything.
+
+When `update` stops on conflicts it writes `.codebase/update/` (git-ignored) and prints one line: `Hand off to an agent: codebase update --handoff`.
+
+```text
+.codebase/update/
+  state.json     machine-readable: from/to versions, per-path status, what remains
+  GUIDE.md       the brief an agent reads first
+  conflicts/     per conflicted file: base (o), yours (w), upstream (n), with the markers in the tree
+```
+
+`GUIDE.md` is generated from the same metadata as the plan and contains, in this order:
+
+1. **The goal**: update `base 3.2.0 → 3.3.0`, keep the local intent, end with `codebase check` green.
+2. **Per conflicted file**: the path, its ownership, why upstream changed (the layer's changelog entry), what the local side changed (a diff of `o` to `w`), and the exact line ranges in conflict.
+3. **Rules of resolution**: never touch `seeded` files; keep local customisations unless upstream's change is a required fix; do not edit `codebase.lock` or `.codebase/answers.toml` by hand.
+4. **How to finish**: remove every marker, then run `codebase update --continue`. If it fails, the findings are printed with `fix` text; `codebase update --abort` undoes everything.
+
+Rules of the handoff:
+
+- **Codebase never calls a model itself.** It prepares the brief and verifies the result. The agent is the user's (Claude Code, Codex or another), launched by the user or by the bot, with its own permissions.
+- **The agent edits files with its normal tools.** Over MCP, `update_status` (state and remaining conflicts) and `update_conflict <path>` (the three versions) are read-only; there is no write tool (10 §8).
+- **The verifier is Codebase, not the agent.** `--continue` refuses while markers remain, re-runs `check` and rejects edits outside the conflicted files unless the guide allowed them. An agent cannot declare itself done.
+- **In bot mode** the PR is a draft with the guide attached as a comment; an agent can be asked to resolve it, and the human reviews the diff of `w` against the resolution (the same diff as any PR).
+- **Everything stays deterministic around the agent**: the guide is a pure function of `state.json`, so it can be golden-tested.
 
 ## 6. Distribution and versioning of layers
 
@@ -268,9 +295,10 @@ Most users will not start from `new`. `codebase init` on an existing repo:
 
 ## 11. Decisions of this file
 
-1. **MiniJinja with deterministic rendering and a golden corpus** (DEC-0013, Bench BN-03). Counter: a single-maintainer crate. Mitigation: the template surface used is small enough to vendor or replace.
+1. **MiniJinja with deterministic rendering and a golden corpus** (DEC-0013, spike TC-03). Counter: a single-maintainer crate. Mitigation: the template surface used is small enough to vendor or replace.
 2. **Copier's regenerate-and-merge algorithm, plus per-file ownership and recorded hashes** (DEC-0014). Counter: storing full old renders would avoid re-rendering. Rejected: it bloats repos and the hash is enough to detect the problem.
 3. **Layers are git repositories pinned by commit and tree hash; OCI later** (DEC-0015).
 4. **Migrations are data; shell steps need explicit trust.** Counter: Copier users rely on command migrations. Answer: they get them behind `trust = "exec"`.
 5. **Adoption writes current findings as expiring waivers.** Counter: it can hide problems. Answer: the waiver list is visible in `status` and expires.
-6. **Shared files use marked regions so Codebase and Jig never fight over `AGENTS.md`** (DEC-0037).
+6. **Shared files use marked regions so Codebase and any other tool never fight over `AGENTS.md`.**
+7. **A conflicted update can be handed to an AI agent through a generated guide; Codebase verifies the result and never calls a model** (DEC-0044). Counter: an agent may resolve conflicts wrongly. Answer: `--continue` re-runs `check`, refuses leftover markers and out-of-scope edits, and the PR diff stays human-reviewed.

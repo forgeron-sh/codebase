@@ -6,9 +6,9 @@ Accessed 2026-11-22 unless stated. Primary unless marked **(secondary)**. **Unve
 
 - [I1] Forgeron repository, `/Users/elydelva/Developer/Profesional/Forgeron`: `AGENTS.md`, `.prototools`, `package.json`, `.moon/workspace.yml`, `.moon/toolchains.yml`, `.moon/tasks/all.yml`, `crates/moon.yml`, `templates/crm/moon.yml`, `.dependency-cruiser.cjs`, `scripts/{licenses,check-neutral,deps-selftest,check-templates}.ts`, `scripts/{pre-push,with-check-lock}.sh`, `lefthook.yml`, `commitlint.config.js`, `release-please-config.json`, `rust-toolchain.toml`, `Cargo.toml`, `.github/workflows/ci.yml`, `.github/actions/setup/action.yml`, `.gitignore`, `docs/ARCHITECTURE.md` (Dependency rules, Tooling, Open decisions), `docs/DECISIONS.md` (format, D-085), `docs/reframing.md` §0.
 - [I2] Fonderie repository, `/Users/elydelva/Developer/Profesional/fonderie`: `AGENTS.md`, `Cargo.toml`, `clippy.toml`, `deny.toml`, `rust-toolchain.toml`, `xtask/src/{main,check,selftest}.rs`, `missions/M-0001-workspace/mission.toml`, `docs/rust-stack.md` §3–4, `docs/tool-specs.md` §4 (Assay), `crates/fonderie-assay/{Cargo.toml,src/lib.rs,src/key.rs}`.
-- [I3] Jig repository, `/Users/elydelva/Developer/Profesional/jig`: `README.md`, `AGENTS.md`, `checks.toml`, `docs/model.md`, `docs/lifecycle.md` (Storage, Enforcement), `docs/cli.md`, `.jig/config.toml`, `.jig/decisions/DEC-0015, 0021, 0022, 0023, 0024, 0025`, `.jig/initiatives/INI-0001`.
-- [I4] Bench repository, `/Users/elydelva/Developer/Profesional/bench`: `README.md`, `docs/model.md`, `docs/spike.md`, `docs/stack.md`, `.jig/config.toml`, `.jig/decisions/DEC-0006`, `.jig/missions/MIS-0003/mission.toml`.
-- [I5] Codebase repository, `/Users/elydelva/Developer/Profesional/codebase`: `AGENTS.md`, `README.md`, `checks.toml`, `.jig/config.toml`, `.jig/vision.md`, `.jig/decisions/DEC-0001…0004`, `.jig/initiatives/INI-0001`, `research/codebase-landscape.md`.
+- [I3] Jig repository (read during the study; Jig, to be renamed "mini factory", is **not a dependency** of Codebase since 2026-11-23): `README.md`, `AGENTS.md`, `docs/model.md`, `docs/lifecycle.md`, `docs/cli.md`.
+- [I4] Bench repository (read during the study; **not a dependency** since 2026-11-23): `README.md`, `docs/model.md`, `docs/spike.md`, `docs/stack.md`.
+- [I5] Codebase repository (then named Hallmark): `AGENTS.md`, `README.md`, the first decisions DEC-0001 to DEC-0004, INI-0001, `research/codebase-landscape.md`. Its decisions now live in `work/`.
 
 ## Naming and registries
 

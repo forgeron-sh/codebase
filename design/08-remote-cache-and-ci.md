@@ -138,7 +138,7 @@ Dynamic distribution (Nx Cloud's agents [N5]) needs a coordinator service: hoste
 
 ### 5.3 Flaky tests
 
-- Definition (aligned with Trunk's "fails then passes on the same commit" [X60], and with Assay/Jig's flaky rule [I2][I3]): a task or test that has both a failing and a passing result for the same task key.
+- Definition (aligned with Trunk's "fails then passes on the same commit" [X60], and with Assay's flaky rule [I2]): a task or test that has both a failing and a passing result for the same task key.
 - Task level (built in): `retries = 1` in CI; a pass on retry → status `flaky`, job passes, annotation `flaky: packages/sdk#test passed on attempt 2`, recorded in the status JSON.
 - Test level: Codebase reads JUnit XML (the format most runners emit; **unverified** as a formal standard) declared as a task output `reports = ["junit:reports/*.xml"]`, and records per-test outcomes. Quarantine (`[tests.quarantine]` list with expiry and owner, like waivers) lets a known-flaky test run without failing CI.
 - History across runs needs storage: in the hosted tier, or in the REAPI server as a small side table. v1 keeps only per-run data.

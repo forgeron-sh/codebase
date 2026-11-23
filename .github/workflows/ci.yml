@@ -1,0 +1,63 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - blacksmith-4vcpu-ubuntu-2404
+          - blacksmith-6vcpu-macos-15
+          - blacksmith-4vcpu-windows-2025
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      # The toolchain (1.93.0, with rustfmt and clippy) comes from rust-toolchain.toml.
+      - name: Show the toolchain
+        run: |
+          rustup show
+          cargo --version
+
+      - name: Cache the installed tools
+        id: tools
+        uses: actions/cache@v4.2.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest*
+            ~/.cargo/bin/cargo-deny*
+          key: tools-${{ runner.os }}-nextest-0.9.152-deny-0.21.0
+
+      - name: Install cargo-nextest and cargo-deny
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install cargo-nextest --version 0.9.152 --locked
+          cargo install cargo-deny --version 0.21.0 --locked
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Tests
+        run: cargo nextest run --workspace --locked
+
+      - name: Licences and bans
+        run: cargo deny check
+
+      - name: Lint self-test
+        run: cargo xtask lint-selftest

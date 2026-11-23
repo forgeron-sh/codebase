@@ -1,6 +1,6 @@
 # Codebase: design study (index)
 
-Written 2026-11-22. The body of every file is in English; only this summary is in French. Decisions are proposed in Jig's format and ids ([14](14-decisions-log.md)); technology choices are Bench needs with hypothesis rings, not verdicts ([11](11-architecture-and-codebase.md) §12).
+Written 2026-11-22. The body of every file is in English; only this summary is in French. Decisions are files in `work/decisions/` ([14](14-decisions-log.md) is the table; the v0 ones were accepted on 2026-11-23); technology choices are spikes run by the missions that need them ([11](11-architecture-and-codebase.md) §12). The process is in `work/README.md`.
 
 ## Résumé (français)
 
@@ -8,13 +8,13 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 - **Ordre recommandé** : `check` + `new`/`add` (INI-0001), puis `update` + `status` de flotte, puis toolchains + runner sans cache, puis cache local derrière une barrière de correction, puis cache distant REAPI et CI, enfin le service.
 - **Pas d'interface d'adaptateur moon** : un seul moteur, avec `import moon` pour migrer. Forgeron n'utilise moon que pour `typecheck`. Le besoin réel des propriétaires est la mémoire et le partage entre worktrees d'agents, pas un cache façon Turborepo.
 - **Lire les manifestes natifs** (Cargo.toml, package.json, pyproject, go.mod), ne déclarer que ce qu'ils ne disent pas : kinds, règles, licences par dossier, arêtes entre écosystèmes.
-- **Un seul format de tâches dans le groupe** : le vocabulaire de `checks.toml` (Assay), déjà utilisé par Fonderie, Jig et Bench. Trois moteurs de tâches dans le portefeuille seraient une erreur : il faut un format et une spécification de clé communs.
+- **Un seul format de tâches dans le groupe** : le vocabulaire de `checks.toml` (Assay), déjà utilisé par Fonderie. Deux moteurs de tâches dans le portefeuille sans format commun seraient une erreur : il faut un format et une spécification de clé communs.
 - **Règles** : déclaratif TOML, puis expressions CEL, Starlark seulement sur preuve du besoin. Les règles d'import fines (dependency-cruiser, cargo-deny) sont déléguées et certifiées par leurs auto-tests, pas réécrites.
 - **Toolchains** : posséder Node, Bun et les binaires simples ; déléguer Rust à rustup, Go à `GOTOOLCHAIN`, Python à uv. Lockfile par plateforme avec sha256 et provenance.
 - **Cache** : SHA-256 (compatibilité bazel-remote), écritures distantes réservées aux refs de confiance vérifiées par le serveur via OIDC, aucun cache pour les builds de release. Cache désactivé par défaut tant que le corpus différentiel n'est pas propre 8 semaines.
 - **Télémétrie en opt-in** : les lignes directrices 2/2023 de l'EDPB couvrent un logiciel qui « appelle la maison », même sans donnée personnelle.
-- **Le nom est à changer avant toute sortie publique** : `hallmark` est pris sur npm (un linter Markdown), crates.io et PyPI, un skill d'agent de 59k étoiles porte ce nom, et HALLMARK+ semble couvrir les classes 9 et 42.
-- **Risque principal** : un développeur, cinq produits, dont deux (Jig, Bench) prérequis de la méthode et pas encore écrits. Il faut séquencer le portefeuille avant d'engager le moteur.
+- **Le nom est décidé : Codebase** (DEC-0001, 2026-11-23). C'est un mot générique : disponibilité (npm, crates.io, PyPI), domaine, marque et visibilité de recherche sont à vérifier avant la première sortie publique. L'analyse faite pour l'ancien nom Hallmark est conservée dans `13` §N comme méthode.
+- **Risque principal** : un développeur pour plusieurs produits. Jig (bientôt renommé « mini factory ») et Bench ne sont plus des dépendances : le processus est interne (`work/README.md`). Il faut séquencer le portefeuille avant d'engager le moteur.
 - **Premier vrai client de flotte** : les dépôts clients de Forgeron (un dépôt par client), où la plateforme ouvre déjà des PR.
 
 ## Map of the files
@@ -31,12 +31,11 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | [08-remote-cache-and-ci.md](08-remote-cache-and-ci.md) | REAPI subset, cache server, R2 cost, GitHub Actions, sharding, flaky tests, telemetry and GDPR |
 | [09-service-and-fleet.md](09-service-and-fleet.md) | fleet data model and location, status, update bot, GitHub Apps, gates, pricing hypotheses, multi-tenancy |
 | [10-developer-experience.md](10-developer-experience.md) | first ten minutes, command surface, errors, explain, MCP, migrations, docs, accessibility, doctor, transcripts |
-| [11-architecture-and-codebase.md](11-architecture-and-codebase.md) | crates and boundaries, plugin ABI, runtime, lints, tests, release, compatibility, dogfooding, Bench needs, `checks.toml` |
+| [11-architecture-and-codebase.md](11-architecture-and-codebase.md) | crates and boundaries, plugin ABI, runtime, lints, tests, release, compatibility, dogfooding, technology checks, acceptance checks |
 | [12-roadmap.md](12-roadmap.md) | initiatives and missions, entry/exit criteria, estimates, OSS timeline, dogfooding, kill criteria, staffing |
 | [13-forgotten-and-wrong.md](13-forgotten-and-wrong.md) | what the plan forgets or gets wrong, corrections to the research |
-| [14-decisions-log.md](14-decisions-log.md) | DEC-0005 to DEC-0043 in Jig format, positions on DEC-0001 to DEC-0004 |
+| [14-decisions-log.md](14-decisions-log.md) | DEC-0005 to DEC-0045 as a table, positions on DEC-0001 to DEC-0004 |
 | [15-open-questions.md](15-open-questions.md) | 20 questions for the owners, ordered by how much they block, with defaults |
-| [16-jig-bench-integration.md](16-jig-bench-integration.md) | overlaps with Jig and Bench, what Codebase must not duplicate, the `jig` and `bench` layers |
 | [sources.md](sources.md) | numbered sources, contradictions with the research, unverified claims |
 
 ## The ten decisions that matter most
@@ -46,17 +45,17 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | 1 | What the product is, and the order of tiers | contract + check + scaffold first; update and fleet second; execution later and gated | 01, 12; DEC-0002 |
 | 2 | Engine architecture | one engine, no adapter trait; `import moon` / optional `export moon` | 06 §1; DEC-0006 |
 | 3 | Contract vs native files | read manifests, declare only kinds, rules, licences, cross-ecosystem edges, tasks, toolchains | 02 §1; DEC-0007 |
-| 4 | Task format across the group | Assay's `checks.toml` vocabulary; one shared key spec with Fonderie and Jig | 02 §3.8, 16; DEC-0008, DEC-0043 |
+| 4 | Task format across the group | Assay's `checks.toml` vocabulary; one shared key spec with Fonderie | 02 §3.8; DEC-0008, DEC-0043 |
 | 5 | Rule languages | L1 TOML + CEL now; Starlark on evidence; WASM only for ecosystem plugins | 03 §4; DEC-0009–0011 |
 | 6 | Code-level import rules | delegate to dependency-cruiser/cargo-deny and certify their self-tests; no tree-sitter in v1 | 03 §5; DEC-0012 |
 | 7 | Update | Copier-style regenerate + three-way merge with per-file ownership and recorded hashes; data-only migrations | 04 §5; DEC-0014 |
 | 8 | Toolchains | own Node/Bun/binaries, delegate Rust/Go/Python to their managers; per-platform lock with provenance | 05; DEC-0018, DEC-0019 |
 | 9 | Cache correctness and trust | SHA-256 keys, machine-wide store shared by worktrees, cache default-off until 8 clean weeks, trusted-ref writes enforced by the server | 06, 07, 08; DEC-0022–0027 |
-| 10 | Name, licence, telemetry | rename before public release; Apache-2.0 core, AGPL or closed service; telemetry opt-in | 01, 13 §N; DEC-0005, DEC-0028, DEC-0030 |
+| 10 | Name, licence, telemetry | name decided (Codebase); clearance checks before public release; Apache-2.0 core, AGPL or closed service; telemetry opt-in | 01, 13 §N; DEC-0005, DEC-0028, DEC-0030 |
 
 ## Top risks
 
-1. **Portfolio overload**: one developer, five products; Jig and Bench (the method Codebase is built with) do not exist yet (13 B1, 15 Q1).
+1. **Portfolio overload**: one developer, several products (13 B1, 15 Q1). Jig and Bench are no longer prerequisites.
 2. **Cache correctness** as a permanent cost: budget a third of engine time for the corpus; gate the cache (06 §15).
 3. **Three task engines** in the group without a shared format and key spec (13 I1).
 4. **Name and trademark** collision in the same audience (13 §N).

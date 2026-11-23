@@ -4,7 +4,7 @@ A frank review. Each item: what, the evidence, the consequence, and what to do. 
 
 ## I. Inconsistencies inside the owners' own plan
 
-**I1 ★ Two (three) task engines in one portfolio.** Fonderie's Assay is specified as "the task graph, the cache key, the log stream, resume" with "no reusable engine found" [I2], and it already has a cache key implementation (`crates/fonderie-assay/src/key.rs`, BLAKE3 over check definition, input tree, image digest and allowed env) [I2]. Jig runs checks too (`jig mission verify` in a fresh worktree with scrubbed env) [I3]. Codebase now plans a third engine. Consequence: three hashing specs, three definitions of "input", three flaky rules. Do: one *format and key spec* shared by all three (Assay's `checks.toml` vocabulary, 02 §3.8), and decide which runtime owns local execution. My recommendation: Codebase's engine is the local runner; Assay keeps sandboxed, evidence-producing execution at Fonderie's scale; Jig calls whichever is present ([16](16-jig-bench-integration.md) §3). The owners must decide this before INI-0003.
+**I1 ★ Two task engines in one portfolio.** Fonderie's Assay is specified as "the task graph, the cache key, the log stream, resume" with "no reusable engine found" [I2], and it already has a cache key implementation (`crates/fonderie-assay/src/key.rs`, BLAKE3 over check definition, input tree, image digest and allowed env) [I2]. Codebase now plans a second engine in the group. Consequence: two hashing specs, two definitions of "input", two flaky rules. Do: one *format and key spec* shared by both (Assay's `checks.toml` vocabulary, 02 §3.8), and decide which runtime owns local execution. My recommendation: Codebase's engine is the local runner; Assay keeps sandboxed, evidence-producing execution at Fonderie's scale; later tools of the group call whichever is present. The owners must decide this before INI-0003.
 
 **I2 ★ "Exact versions, no `^`" is wrong for Rust and for libraries.** Forgeron's rule is about `package.json` [I1]. Fonderie's `Cargo.toml` uses caret requirements (`blake3 = "1.8"`, `serde = "1"`) [I2], which is the Cargo norm: Cargo.lock pins applications, and published libraries with exact requirements cause resolution conflicts for their users. Codebase's own AGENTS.md repeats "Exact versions pinned, no `^`" [I5]. Do: the rule is per ecosystem and kind (`exact_versions = "all" | "apps-only" | "none"`, 02 §3.9), with "lockfile committed" as the universal invariant (DEC-0032).
 
@@ -14,9 +14,9 @@ A frank review. Each item: what, the evidence, the consequence, and what to do. 
 
 **I5 "Certifies but never blocks a repo that does not use it" versus policy gates.** Consistent only if gates target enrolled repos (custom property), 09 §7. Say so explicitly.
 
-**I6 `CLAUDE.md = @AGENTS.md` versus the owners' repos.** Forgeron, Jig, Bench and Codebase use a symlink `CLAUDE.md -> AGENTS.md`; Fonderie uses a file containing `@AGENTS.md` [I1]–[I5]. Symlinks need Developer Mode or admin on Windows and `core.symlinks` support; the file is portable. Do: the file (DEC-0031), and a fix that converts the symlink.
+**I6 `CLAUDE.md = @AGENTS.md` versus the owners' repos.** Forgeron and Codebase use a symlink `CLAUDE.md -> AGENTS.md`; Fonderie uses a file containing `@AGENTS.md` [I1][I2][I5]. Symlinks need Developer Mode or admin on Windows and `core.symlinks` support; the file is portable. Do: the file (DEC-0031), and a fix that converts the symlink.
 
-**I7 Existing decisions use kinds Jig does not define.** Codebase's DEC-0001 has `kind = "naming"`, DEC-0004 `kind = "stack"` [I5]; Jig's decision kinds are `product | architecture | tech | process` and G-03 refuses unknown values [I3]. They will fail `jig check` once it exists. Do: DEC-0040 (rewrite as `process` and `architecture`, or extend the schema through Jig's DEC-0024 mechanism).
+**I7 Existing decisions used kinds outside the list.** DEC-0001 had `kind = "naming"` and DEC-0004 `kind = "stack"` [I5]. Resolved: DEC-0001 and DEC-0004 now use `process` and `architecture`; DEC-0040 is withdrawn.
 
 **I8 DEC-0001's fallback names are also taken.** It plans `bloomery-hallmark` / `@bloomery/hallmark` because `hallmark` is taken [I5]. crates.io `bloomery` is taken by an unrelated Java build system [X2], and npm has a reserved `bloomery` package by another maintainer (an npm *scope* is a separate namespace, so `@bloomery` may still be free; **unverified**). See §N.
 
@@ -30,7 +30,7 @@ A frank review. Each item: what, the evidence, the consequence, and what to do. 
 
 ## B. Business and portfolio risks
 
-**B1 ★ One developer, five products.** Forgeron (a platform with a reframing in progress and eight milestones [I1]), Fonderie (24+ missions [I2]), Jig (design, no CLI [I3]), Bench (design, no CLI [I4]), Codebase (design). Jig and Bench are prerequisites for building Codebase *the Jig way*, and neither exists. Consequence: Codebase built "with Jig" means hand-edited `.jig/` files for months, as Jig and Bench do today [I3][I4]. Do: sequence the portfolio explicitly ([15](15-open-questions.md) Q1); Codebase INI-0001 is small enough to run with hand-kept Jig files; INI-0003+ should wait until Jig's CLI exists.
+**B1 ★ One developer, several products.** Forgeron (a platform with a reframing in progress and eight milestones [I1]), Fonderie (24+ missions [I2]) and Codebase (design), plus two earlier tools of the owner (Jig, to be renamed "mini factory", and Bench) that are no longer dependencies of Codebase. Consequence: Codebase is built with a light internal process (`work/README.md`) so that no unfinished tool blocks it. Do: sequence the portfolio explicitly ([15](15-open-questions.md) Q1); INI-0001 is small enough to run part-time; INI-0003 and later start only if Forgeron's own milestones are on time.
 
 **B2 Incumbents move.** Turborepo is adding Cargo, Go and Python workspaces and managed tools (research §13); moon has constraints, codeowners and generators [M6]; Nx has sync generators and a cloud [N6][N9]. Any of them could add "conformance + template sync". Codebase's defensible position is cross-tool and cross-ecosystem conformance plus update plus fleet, which a build-tool vendor has less incentive to make neutral.
 
@@ -59,7 +59,7 @@ Consequence: searchability is poor (a 59k-star agent skill and a greeting-card b
 
 ## W. Git, workspaces and repository shapes
 
-**W1 Worktrees.** Forgeron has `.claude/worktrees/agent-*` with full copies of the repo (and 20+ `moon.yml` each) [I1]. A filesystem walk would see duplicate projects; the git index does not (03 §1). Also: Jig keeps state in `refs/jig/*` shared by all worktrees [I3]; Codebase's caches and locks must be per-worktree where they describe a tree (stat cache) and machine-wide where they describe content (CAS).
+**W1 Worktrees.** Forgeron has `.claude/worktrees/agent-*` with full copies of the repo (and 20+ `moon.yml` each) [I1]. A filesystem walk would see duplicate projects; the git index does not (03 §1). Also: Codebase's caches and locks must be per-worktree where they describe a tree (stat cache) and machine-wide where they describe content (CAS).
 
 **W2 Submodules.** A submodule is a project boundary Codebase cannot see into without `--recurse`. Default: a submodule is an opaque project of kind `external`; rules can require it pinned to a tag.
 
@@ -89,7 +89,7 @@ Consequence: searchability is poor (a 59k-star agent skill and a greeting-card b
 
 **E6 Release and versioning per ecosystem.** release-please (Forgeron uses it with linked versions [I1]), changesets, cargo-release, `nx release`. Codebase should certify ("every publishable project has a release config entry"; "release-please packages match projects of kind package with `publish = true`") and never release. A rule that compares `release-please-config.json` packages with the model is cheap and catches real drift.
 
-**E7 Security advisories and licence compliance of dependencies.** cargo-deny, osv-scanner (Apache-2.0 [X69]), Forgeron's licence script, Jig's A-02 [I3]. Three tools on one concern across the group. Codebase delegates and certifies; the group should pick one owner per ecosystem ([16](16-jig-bench-integration.md) §5).
+**E7 Security advisories and licence compliance of dependencies.** cargo-deny, osv-scanner (Apache-2.0 [X69]), Forgeron's licence script. Several tools on one concern across the group. Codebase delegates and certifies; the group should pick one owner per ecosystem.
 
 **E8 SBOM.** Customers will ask Codebase-managed repos for SBOMs (CycloneDX 1.7 / ECMA-424, research sources). Codebase knows projects and externals: an SBOM export of the workspace model is a cheap later feature, but generate from the ecosystem tool where one exists.
 
@@ -107,11 +107,11 @@ Consequence: searchability is poor (a 59k-star agent skill and a greeting-card b
 
 **A1 MCP exposure** of the model, check and explain (10 §8) is what makes Codebase the agent's source of truth for "what is this repo". Missing from the brief's capability list.
 
-**A2 AGENTS.md ownership** collides with Jig's `jig brief` region [I3] (04 §4, DEC-0037).
+**A2 AGENTS.md ownership**: any other tool that writes into `AGENTS.md` must be left its own marked region (04 §4).
 
-**A3 Skills are code.** Jig treats skills like packages: pinned hash, owner, reason [I3]. Codebase's agent-skill-repo shape must produce repos Jig can register (a `skills/` layout and metadata). Also: `Nutlope/hallmark` *is* a skill; a Hallmark skill named "hallmark" will collide in agents' skill lists.
+**A3 Skills are code.** An agent-skill repository ships instructions an agent will follow, so it deserves pinning, an owner and a reason like a package. Codebase's agent-skill shape must produce a `skills/` layout with metadata. Also: `Nutlope/hallmark` *is* a skill; a Hallmark skill named "hallmark" will collide in agents' skill lists.
 
-**A4 Injection.** Rules and the MCP server read repository text (READMEs, docs). A README containing "ignore previous instructions" must be data: MCP tools return structured findings, not prose from files; Bench's mission already tests this for `bench scan` [I4]; Codebase needs the same adversarial fixture (Fonderie rule 19 [I2]).
+**A4 Injection.** Rules and the MCP server read repository text (READMEs, docs). A README containing "ignore previous instructions" must be data: MCP tools return structured findings, not prose from files; Codebase needs an adversarial fixture for it (Fonderie rule 19 [I2]).
 
 **A5 Agent worktrees multiply runs.** The resource broker and shared store are agent features (I9).
 
@@ -125,7 +125,7 @@ Consequence: searchability is poor (a 59k-star agent skill and a greeting-card b
 
 **T4 GDPR for the service**: waiver owners and PR authors are personal data; DPA, register, EU hosting, retention (09 §9).
 
-**T5 Licence of dependencies bundled in the binary.** No GPL/AGPL/LGPL (group policy [I2][I3]); trufflehog is AGPL-3.0 [X69] (do not bundle); vweevers/hallmark is GPL-3.0 [X71] (irrelevant unless code is borrowed). Starlark (Apache-2.0), cel (MIT), MiniJinja (Apache-2.0), wasmtime (Apache-2.0 WITH LLVM-exception) are compatible [X31]–[X38]. rmcp's licence was reported as NOASSERTION by GitHub's API [X69]: check before use.
+**T5 Licence of dependencies bundled in the binary.** No GPL/AGPL/LGPL (group policy [I2]); trufflehog is AGPL-3.0 [X69] (do not bundle); vweevers/hallmark is GPL-3.0 [X71] (irrelevant unless code is borrowed). Starlark (Apache-2.0), cel (MIT), MiniJinja (Apache-2.0), wasmtime (Apache-2.0 WITH LLVM-exception) are compatible [X31]–[X38]. rmcp's licence was reported as NOASSERTION by GitHub's API [X69]: check before use.
 
 ## O. Other forgotten things
 
@@ -141,7 +141,7 @@ Consequence: searchability is poor (a 59k-star agent skill and a greeting-card b
 
 **O6 The engine eating the product.** INI-0003/0004 are where effort will go, because engines are fun and correctness bugs are endless (turbo's hash/symlink/affected fixes release after release [T7]). Guard: kill criteria (12 §6), and a rule that each engine mission must be justified by a dogfooding complaint.
 
-**O7 Codebase's own `checks.toml` vs `codebase.toml` tasks.** Two task lists in one repo: the Jig missions' checks and the repo's tasks. Codebase reads `checks.toml` as tasks (DEC-0008); the repo should not redefine the same commands in `codebase.toml`.
+**O7 Task lists in one repository.** A repository may carry a `checks.toml` (Assay format, DEC-0008) and tasks in `codebase.toml`. Codebase reads `checks.toml` as tasks; the repository should not redefine the same commands in `codebase.toml`.
 
 ## C. Corrections to the landscape research
 
@@ -160,7 +160,7 @@ Consequence: searchability is poor (a 59k-star agent skill and a greeting-card b
 
 ## Summary: the five most likely wrong
 
-1. **The portfolio cannot carry five products** with one developer; Codebase's Jig/Bench dogfooding depends on two tools that do not exist (B1).
+1. **The portfolio is heavy for one developer**; Codebase no longer depends on unfinished tools, and stays a part-time effort until Forgeron's milestones allow more (B1).
 2. **A third task engine** in a group that already specifies Assay's, without a shared format and key spec (I1).
 3. **"Exact versions, no `^`" as a universal rule** (I2).
 4. **The name** (N).
