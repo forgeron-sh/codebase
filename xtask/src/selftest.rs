@@ -140,6 +140,18 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "imara-diff-outside-update",
+        root: k("codebase-rules", &["imara-diff"], "MIT"),
+        others: &[k("imara-diff", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "imara-diff-in-update",
+        root: k("codebase-update", &["imara-diff"], "MIT"),
+        others: &[k("imara-diff", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "contract-depends-on-model",
         root: k("codebase-contract", &["codebase-model"], "MIT"),
         others: &[k("codebase-model", &[], "MIT")],

@@ -50,6 +50,11 @@ wrappers = ["codebase-template"]
 crate = "jsonc-parser"
 wrappers = ["codebase-template"]
 
+# The text merge and the unified diff (DEC-0051) are written in the update crate only.
+[[bans.deny]]
+crate = "imara-diff"
+wrappers = ["codebase-update"]
+
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
 # and template <- update <- codebase.
 [[bans.deny]]
