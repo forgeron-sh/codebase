@@ -56,9 +56,19 @@ fn gitleaks_on_path() -> bool {
         .is_ok_and(|output| output.status.success())
 }
 
+/// `rules test layers/`, skipping the rules whose tool is missing unless CI requires the tools.
+fn rules_test_args() -> Vec<&'static str> {
+    let required = std::env::var_os("CODEBASE_REQUIRE_DELEGATE_TOOLS").is_some();
+    if required {
+        vec!["rules", "test", "layers/"]
+    } else {
+        vec!["rules", "test", "layers/", "--skip-missing-tools"]
+    }
+}
+
 #[test]
 fn rules_test_of_the_layers_exits_zero() -> Test {
-    let output = codebase(&repo_root(), &["rules", "test", "layers/"])?;
+    let output = codebase(&repo_root(), &rules_test_args())?;
     let stdout = out(&output);
     assert_eq!(
         code(&output),
@@ -146,7 +156,7 @@ fn a_layer_rule_without_a_fail_fixture_fails_the_self_test() -> Test {
     let scratch = Scratch::new("layers-nofail")?;
     copy_tree(&repo_root().join("layers"), &scratch.0.join("layers"))?;
     fs::remove_dir_all(scratch.0.join("layers/rust/rules/deny-toml-present/fail"))?;
-    let output = codebase(&scratch.0, &["rules", "test", "layers/"])?;
+    let output = codebase(&scratch.0, &rules_test_args())?;
     let stdout = out(&output);
     assert_eq!(code(&output), 1, "stdout: {stdout}");
     assert!(stdout.contains("FAIL rust/deny-toml-present"), "{stdout}");
@@ -164,7 +174,7 @@ fn a_layer_rule_that_stops_firing_fails_the_self_test() -> Test {
         .0
         .join("layers/base/rules/claude-md-is-alias/fail/CLAUDE.md");
     fs::write(fail, "@AGENTS.md\n")?;
-    let output = codebase(&scratch.0, &["rules", "test", "layers/"])?;
+    let output = codebase(&scratch.0, &rules_test_args())?;
     let stdout = out(&output);
     assert_eq!(code(&output), 1, "stdout: {stdout}");
     assert!(stdout.contains("FAIL base/claude-md-is-alias"), "{stdout}");

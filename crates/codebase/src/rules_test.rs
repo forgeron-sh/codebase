@@ -302,7 +302,7 @@ fn collect(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
 }
 
 /// `codebase rules test [DIR]`.
-pub(crate) fn run(dir: &str) -> ExitCode {
+pub(crate) fn run(dir: &str, skip_missing_tools: bool) -> ExitCode {
     let Some(today) = fixed_today() else {
         eprintln!("internal error: the date of the self-test is invalid");
         return ExitCode::from(3);
@@ -320,8 +320,7 @@ pub(crate) fn run(dir: &str) -> ExitCode {
         );
         return ExitCode::from(1);
     }
-    // A tool that is not installed is a notice, unless CI says it must be there.
-    let tools_required = std::env::var_os("CODEBASE_REQUIRE_DELEGATE_TOOLS").is_some();
+    // A tool that is not installed is exit code 4, unless the caller asks to skip such rules.
     let mut failed = 0;
     for (name, rule) in &dirs {
         let problems = match test_rule(rule, today) {
@@ -331,7 +330,7 @@ pub(crate) fn run(dir: &str) -> ExitCode {
                 program,
                 install,
             }) => {
-                if tools_required {
+                if !skip_missing_tools {
                     eprintln!("error: rule `{id}` needs `{program}`, which is not on the PATH");
                     eprintln!("   = fix: {install}");
                     return ExitCode::from(4);

@@ -78,6 +78,14 @@ fn command() -> Command {
                                 .value_name("DIR")
                                 .default_value(".")
                                 .help("A directory of rule directories, or one rule directory"),
+                        )
+                        .arg(
+                            Arg::new("skip-missing-tools")
+                                .long("skip-missing-tools")
+                                .action(ArgAction::SetTrue)
+                                .help(
+                                    "Skip, with a notice, the delegate rules whose tool is not on the PATH (exit 4 otherwise)",
+                                ),
                         ),
                 ),
         )
@@ -267,6 +275,7 @@ fn main() -> ExitCode {
                 test_matches
                     .get_one::<String>("dir")
                     .map_or(".", String::as_str),
+                test_matches.get_flag("skip-missing-tools"),
             ),
             Some(_) | None => ExitCode::from(2),
         },
