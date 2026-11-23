@@ -14,17 +14,22 @@
 mod answers;
 mod diff;
 mod merge;
+mod outcome;
+mod ownership;
 mod plan;
+mod regions;
 mod render;
 mod target;
 mod version;
 
 pub use answers::{NewAnswers, new_answers};
-pub use codebase_template::{Result, TemplateError};
+pub use codebase_template::{KeyConflict, Result, TemplateError};
 pub use diff::unified_diff;
 pub use merge::{
     ConflictStyle, FileMerge, LineRange, MergeOptions, Merged, diff3_merge, three_way,
 };
+pub use outcome::{Conflict, ConflictKind, Content, Outcome, OutcomeKind, Reason, Side, Sides};
+pub use ownership::{FileInputs, MergeInputs, TwoWay, UpdateOptions, merge_file, merge_update};
 pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan};
 pub use render::{Base, Entry, Rendering, render_new, render_old};
 pub use target::{Request, check_target, parse_request, target_reference};

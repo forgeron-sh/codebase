@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use codebase_model::contract::Diagnostic;
 use codebase_template::{
-    Answers, AnswersFile, Layer, Lock, Ownership, ProjectRecord, TemplateError, codes, render_kind,
-    render_with, sha256_hex,
+    Answers, AnswersFile, Layer, Lock, Ownership, PatchRecord, ProjectRecord, TemplateError, codes,
+    render_kind, render_with, sha256_hex,
 };
 
 use crate::Result;
@@ -18,6 +18,8 @@ pub struct Entry {
     pub ownership: Ownership,
     /// The layers that produced the file, the ones that patched it included.
     pub layers: Vec<String>,
+    /// The keys that layers patched into the file.
+    pub patches: Vec<PatchRecord>,
 }
 
 /// The files of a render, by path.
@@ -79,6 +81,7 @@ pub fn render_new(
                 content: file.content,
                 ownership: file.ownership,
                 layers: contributors,
+                patches: file.patches,
             },
         );
     }
@@ -118,6 +121,7 @@ pub fn render_new(
                     content: file.content,
                     ownership: file.ownership,
                     layers: file.layers,
+                    patches: file.patches,
                 },
             );
         }

@@ -10,7 +10,7 @@ use regex::Regex;
 use crate::answers::{Answer, Answers, resolve_questions};
 use crate::engine::Engine;
 use crate::error::{Result, TemplateError, codes};
-use crate::layer::{Layer, Ownership, PatchSpec};
+use crate::layer::{Layer, Ownership, PatchFormat, PatchSpec};
 use crate::patch;
 use crate::regions::{Region, merge_regions};
 
@@ -20,6 +20,8 @@ pub struct PatchRecord {
     pub layer: String,
     /// The dotted key path.
     pub key: String,
+    /// The format of the patched file.
+    pub format: PatchFormat,
 }
 
 /// A file of the new repository.
@@ -230,6 +232,7 @@ fn compose(path: &str, producers: Vec<Producer>) -> Result<GeneratedFile> {
         file.patches.push(PatchRecord {
             layer: patcher.layer.clone(),
             key: spec.key().to_owned(),
+            format: spec.format(),
         });
         if !produced_by_a_base && !file.layers.contains(&patcher.layer) {
             file.layers.push(patcher.layer);
