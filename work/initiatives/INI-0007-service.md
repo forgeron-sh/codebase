@@ -11,7 +11,7 @@ GitHub Apps, a hosted fleet view with history, a hosted bot and a hosted cache f
 
 ## Entry criteria
 
-At least one committed fleet customer.
+INI-0009 (the fleet in the CLI) done, and at least one committed fleet customer.
 
 ## Effort
 
