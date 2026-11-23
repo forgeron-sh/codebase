@@ -125,6 +125,8 @@ dependencies = [
  "codebase-rules",
  "codebase-template",
  "codebase-vcs",
+ "jsonschema",
+ "serde_json",
 ]
 
 [[package]]
