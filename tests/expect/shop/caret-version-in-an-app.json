@@ -1,0 +1,44 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 0,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "versions-exact",
+      "code": "CBK-0319",
+      "severity": "error",
+      "project": "apps/admin",
+      "path": "apps/admin/package.json",
+      "line": 11,
+      "message": "`react` is `^19.1.0` in `apps/admin/package.json`, not an exact version",
+      "why": "requirements are pinned to one version; the lockfile alone is not enough",
+      "fix": "write the exact version of `react` in `apps/admin/package.json`, for example \"19.1.0\", then refresh the lockfile",
+      "docs": "https://docs.codebase.invalid/r/versions-exact"
+    }
+  ]
+}

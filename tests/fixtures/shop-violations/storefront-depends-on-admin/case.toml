@@ -1,0 +1,19 @@
+description = "The storefront depends on the back office: an app is imported, and it is not the catalog or the UI."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "apps/storefront/package.json"
+from = '''    "@shop/catalog": "workspace:*",
+'''
+to = '''    "@shop/admin": "workspace:*",
+    "@shop/catalog": "workspace:*",
+'''
+
+# The printed fix: remove the dependency on `apps/admin` from `apps/storefront/package.json`.
+[[fix]]
+op = "replace"
+path = "apps/storefront/package.json"
+from = '''    "@shop/admin": "workspace:*",
+'''
+to = ""

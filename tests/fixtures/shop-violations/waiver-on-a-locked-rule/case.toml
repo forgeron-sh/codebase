@@ -1,0 +1,31 @@
+description = "A waiver of the rule that keeps the pricing crate behind the API, which is locked: the contract is refused (exit 2) before any rule runs."
+exit = 2
+expect = "stderr"
+
+[[break]]
+op = "append"
+path = "codebase.toml"
+text = '''
+
+[[waiver]]
+rule = "pricing-only-through-api"
+reason = "The storefront wants a price preview before the API is ready."
+created = "2026-11-20"
+expires = "2026-12-20"
+owner = "@shop/maintainers"
+'''
+
+# The printed fix: delete the waiver.
+[[fix]]
+op = "replace"
+path = "codebase.toml"
+from = '''
+
+[[waiver]]
+rule = "pricing-only-through-api"
+reason = "The storefront wants a price preview before the API is ready."
+created = "2026-11-20"
+expires = "2026-12-20"
+owner = "@shop/maintainers"
+'''
+to = ""

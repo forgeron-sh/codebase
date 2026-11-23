@@ -1,0 +1,27 @@
+description = "The catalog, the bottom of the graph, depends on the pricing crate."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "crates/catalog/Cargo.toml"
+from = '''
+[lints]
+'''
+to = '''
+[dependencies]
+pricing = { path = "../pricing" }
+
+[lints]
+'''
+
+# The printed fix: remove the dependency on `crates/pricing` from `crates/catalog/Cargo.toml`.
+[[fix]]
+op = "replace"
+path = "crates/catalog/Cargo.toml"
+from = '''
+[dependencies]
+pricing = { path = "../pricing" }
+
+'''
+to = '''
+'''

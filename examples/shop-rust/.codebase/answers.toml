@@ -1,0 +1,59 @@
+version = 1
+
+[answers]
+ci_provider = "github"
+created = "2026-11-23"
+licence = "Apache-2.0"
+owner = "@shop/maintainers"
+project_name = "shop-rust"
+security_contact = "https://shop.example.org/security"
+
+[files]
+".editorconfig" = "sha256:2bf755995d34c68535e3d55971cd54861db342597f75350920f534f1fad9d196"
+".gitattributes" = "sha256:15dcd90ef7a10320e28e4108b67c842e96926ee2dbeaee5940a7baae0fae7224"
+".github/CODEOWNERS" = "sha256:547962078224bc994774bb962cb302640f44c4e683470ba9d362779a93563939"
+".github/ISSUE_TEMPLATE/bug.yml" = "sha256:b26d6061a0964c3814b75be63703d0d5f31a4e3ab625576f946f26a83fa12f9c"
+".github/ISSUE_TEMPLATE/feature.yml" = "sha256:f305b9c54091edc6930ad0a8737427f0d106d522ecaca792962877526f55a544"
+".github/PULL_REQUEST_TEMPLATE.md" = "sha256:17768603d3f691df04499ba227ff0edb909048c29235299c86dbfe5dfe5e0404"
+".github/workflows/check.yml" = "sha256:b3a31006e64a7194d9416235906473f2e448b7b32599cee24037eff9791cb2fd"
+".gitignore" = "sha256:b02658c5d649d997a153e7898accfea550a4243d4d7cd871e9712f5dfe137248"
+"AGENTS.md" = "sha256:802e6d7a9287edc49f0a7ebff24c6a92de51265b0a38f93f946b38e0968a5fa4"
+"CLAUDE.md" = "sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
+"CODE_OF_CONDUCT.md" = "sha256:16af13877a4e44fdb969a0de922384af9506b909d45d840cc348745c6ea8424e"
+"CONTRIBUTING.md" = "sha256:768ee2645be72c5cd125c7a5528aac0588909bba70bd027d33eb420afd498685"
+"Cargo.toml" = "sha256:abf7d1bff03e67530f703963f07bc48b0fa6cc0723b344db679e64e82e174d0e"
+"LICENSE" = "sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+"README.md" = "sha256:5356606517d4c11028b48c9b583042d6dd00d9f85203ac64b157dcdd20fcc66f"
+"SECURITY.md" = "sha256:3299133611b4abcaea33e6db829ce122d9dbdf59bed54cf39aef35e548f67a52"
+"SUPPORT.md" = "sha256:bd9cf95772480cfd2af11acf0f1395e74072440ee0552fdfafcaa30358f2e85d"
+"codebase.toml" = "sha256:cc6c42d79e1dcc9609acea12a8a977bbecff756e8ec9e2efcd1f051264d90cc9"
+"crates/.gitkeep" = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+"deny.toml" = "sha256:88e22e641468b3af67e8d5e92eca00ab6491120191b6716d0eec908d874d143e"
+"rust-toolchain.toml" = "sha256:258b3f8bf8b12925c1f6be8569bc7b9557ce9fa356474e433ca8e4526be2ab24"
+
+[project."crates/catalog"]
+kind = "crate"
+layer = "rust"
+
+[project."crates/catalog".files]
+"crates/catalog/Cargo.toml" = "sha256:f6a464bea229a3ddb10938da0c0918e7abe0a3cb9a4dabcb2e51513a5785d7d3"
+"crates/catalog/README.md" = "sha256:7560e1be7667f683e94d13712be09f78bd65a22e27f9b4e3ed3c4ea4bcbb847d"
+"crates/catalog/src/lib.rs" = "sha256:3f7fff54eb744bc50441f2080b9527b022e13d9288c843e34de087c3f59992c4"
+
+[project."crates/checkout"]
+kind = "crate"
+layer = "rust"
+
+[project."crates/checkout".files]
+"crates/checkout/Cargo.toml" = "sha256:fd4086bee36805907bdd688425d1d93e8693ab69f66eb79d4841393207158191"
+"crates/checkout/README.md" = "sha256:246322692610f88dcd27e8d4ce202802709d1b799ba7e760aa4292ca92fad35a"
+"crates/checkout/src/lib.rs" = "sha256:3c9ef6582cb6b930b3044ad52d6c832d6d5683ebb93ec9f6b712ff1c5a7a450e"
+
+[project."crates/pricing"]
+kind = "crate"
+layer = "rust"
+
+[project."crates/pricing".files]
+"crates/pricing/Cargo.toml" = "sha256:d33ef9d3dd208451a61971dd17a5e94901a5566341c9867c04a8e91d2a001c25"
+"crates/pricing/README.md" = "sha256:7ac1c3e50b56ae5db539480275b5c3ac5a474a6bb7a1bbd40e3d8577179944d2"
+"crates/pricing/src/lib.rs" = "sha256:0304971ece2179132edd972178377cf63e1ef1c6c633045eef55e38ae59df367"

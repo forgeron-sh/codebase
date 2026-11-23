@@ -1,0 +1,11 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 0,
+    "warnings": 0,
+    "infos": 0,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": []
+}

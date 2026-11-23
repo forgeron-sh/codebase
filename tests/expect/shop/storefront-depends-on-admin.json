@@ -1,0 +1,56 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 1,
+    "warnings": 1,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "apps-are-leaves",
+      "code": "CBK-0317",
+      "severity": "warning",
+      "project": "apps/storefront",
+      "path": "apps/storefront/package.json",
+      "line": 9,
+      "message": "`apps/storefront` depends on `apps/admin`",
+      "why": "An app is deployed, never imported. Move shared code to packages/. This becomes an error on 2027-03-01.",
+      "fix": "remove the dependency on `apps/admin` from `apps/storefront/package.json`, or add an `allow` for it to rule `apps-are-leaves`",
+      "docs": "https://docs.codebase.invalid/r/apps-are-leaves"
+    },
+    {
+      "rule": "storefront-sees-catalog-and-ui",
+      "code": "CBK-0318",
+      "severity": "error",
+      "project": "apps/storefront",
+      "path": "apps/storefront/package.json",
+      "line": 9,
+      "message": "`apps/storefront` depends on `apps/admin`, which is not one of path:packages/catalog, path:packages/ui",
+      "why": "The storefront is what customers see: it depends on the catalog and the shared UI, nothing else.",
+      "fix": "remove the dependency on `apps/admin` from `apps/storefront/package.json`, or add it to `allow_only.to` of rule `storefront-sees-catalog-and-ui`",
+      "docs": "https://docs.codebase.invalid/r/storefront-sees-catalog-and-ui"
+    }
+  ]
+}

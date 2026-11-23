@@ -1,0 +1,12 @@
+description = "A package lost its README.md."
+exit = 1
+
+[[break]]
+op = "delete"
+path = "packages/catalog/README.md"
+
+# The printed fix: add the file, which `codebase add package` renders. The shop's own file is
+# what the layer rendered.
+[[fix]]
+op = "restore"
+path = "packages/catalog/README.md"

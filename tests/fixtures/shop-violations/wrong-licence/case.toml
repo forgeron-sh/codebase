@@ -1,0 +1,15 @@
+description = "A folder with its own licence declares another one."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "packages/ui/package.json"
+from = '''"license": "MIT"'''
+to = '''"license": "Apache-2.0"'''
+
+# The printed fix: set "license": "MIT" in packages/ui/package.json.
+[[fix]]
+op = "replace"
+path = "packages/ui/package.json"
+from = '''"license": "Apache-2.0"'''
+to = '''"license": "MIT"'''

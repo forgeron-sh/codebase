@@ -135,6 +135,7 @@ dependencies = [
  "codebase-template",
  "codebase-vcs",
  "jsonschema",
+ "regex",
  "serde_json",
  "sha2",
  "toml",
@@ -1091,6 +1092,9 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 [[package]]
 name = "xtask"
 version = "0.0.0"
+dependencies = [
+ "sha2",
+]
 
 [[package]]
 name = "zerocopy"

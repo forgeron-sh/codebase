@@ -1,0 +1,24 @@
+description = "A directory with a manifest that no kind claims."
+exit = 1
+
+[[break]]
+op = "write"
+path = "tools/seed/package.json"
+text = '''{
+  "name": "@shop/seed",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true
+}
+'''
+
+# The printed fix: add a kind whose paths match `tools/seed` to codebase.toml.
+[[fix]]
+op = "append"
+path = "codebase.toml"
+text = '''
+
+[kinds.tool]
+description = "Scripts that help to run the shop."
+paths = ["tools/*"]
+'''

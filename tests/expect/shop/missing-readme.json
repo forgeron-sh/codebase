@@ -1,0 +1,43 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 0,
+    "warnings": 1,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "package-requires-files",
+      "code": "CBK-0310",
+      "severity": "warning",
+      "project": "packages/catalog",
+      "path": "packages/catalog/README.md",
+      "message": "`packages/catalog` is missing `README.md`",
+      "why": "A package carries a README.md and a tsconfig.json. This becomes an error on 2027-03-01.",
+      "fix": "Add the file to the package; `codebase add package` renders both.",
+      "docs": "https://docs.codebase.invalid/r/package-requires-files"
+    }
+  ]
+}

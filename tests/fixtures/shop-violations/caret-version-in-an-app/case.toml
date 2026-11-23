@@ -1,0 +1,15 @@
+description = "An app asks for a range of a dependency instead of one version."
+exit = 1
+
+[[break]]
+op = "replace"
+path = "apps/admin/package.json"
+from = '''"react": "19.1.0"'''
+to = '''"react": "^19.1.0"'''
+
+# The printed fix: write the exact version, "19.1.0".
+[[fix]]
+op = "replace"
+path = "apps/admin/package.json"
+from = '''"react": "^19.1.0"'''
+to = '''"react": "19.1.0"'''

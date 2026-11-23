@@ -197,7 +197,7 @@ fn the_committed_schema_is_the_generated_one() -> Test {
         committed,
         codebase_model::json_schema(),
         "schema/codebase-workspace-1.json is out of date: regenerate it with \
-         `cargo run -p codebase-model --example generate-schema > schema/codebase-workspace-1.json`"
+         `cargo run -p codebase-model --example generate-workspace-schema > schema/codebase-workspace-1.json`"
     );
     Ok(())
 }

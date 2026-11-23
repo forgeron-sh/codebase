@@ -1,0 +1,26 @@
+<!-- codebase:begin agents/base -->
+# shop: instructions for agents
+
+Run `codebase check` before every commit: it certifies that the repository follows
+`codebase.toml`.
+
+- Commit messages are Conventional Commits.
+- Never commit a secret. Pin versions as `codebase.toml` says, and commit the lockfile.
+- `CLAUDE.md` is one line, `@AGENTS.md`: edit this file, not that one.
+<!-- codebase:end -->
+
+<!-- codebase:begin agents/ts -->
+## TypeScript
+
+- Pin exact versions in every `package.json` (DEC-0032) and commit `package-lock.json`.
+- An app is never imported: shared code goes to `packages/`.
+- Add a project with `codebase add package <name> --lang ts` or `codebase add app <name> --lang ts`.
+<!-- codebase:end -->
+
+<!-- codebase:begin agents/rust -->
+## Rust
+
+- No `unsafe`, `unwrap`, `expect`, `panic` or indexing in library code: the workspace lints say so.
+- Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo deny check`.
+- Add a crate with `codebase add crate <name> --lang rust`.
+<!-- codebase:end -->

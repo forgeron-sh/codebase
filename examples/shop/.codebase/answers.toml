@@ -1,0 +1,96 @@
+version = 1
+
+[answers]
+ci_provider = "github"
+created = "2026-11-23"
+licence = "Apache-2.0"
+owner = "@shop/maintainers"
+project_name = "shop"
+security_contact = "https://shop.example.org/security"
+
+[files]
+".editorconfig" = "sha256:2bf755995d34c68535e3d55971cd54861db342597f75350920f534f1fad9d196"
+".gitattributes" = "sha256:15dcd90ef7a10320e28e4108b67c842e96926ee2dbeaee5940a7baae0fae7224"
+".github/CODEOWNERS" = "sha256:547962078224bc994774bb962cb302640f44c4e683470ba9d362779a93563939"
+".github/ISSUE_TEMPLATE/bug.yml" = "sha256:b26d6061a0964c3814b75be63703d0d5f31a4e3ab625576f946f26a83fa12f9c"
+".github/ISSUE_TEMPLATE/feature.yml" = "sha256:f305b9c54091edc6930ad0a8737427f0d106d522ecaca792962877526f55a544"
+".github/PULL_REQUEST_TEMPLATE.md" = "sha256:17768603d3f691df04499ba227ff0edb909048c29235299c86dbfe5dfe5e0404"
+".github/workflows/check.yml" = "sha256:d9fc9129ec3421c7cf79d22949d6686cd9c6ef25810431e1d8c59c5ea4dd09e0"
+".gitignore" = "sha256:b7dd300dd9774009d773f70d0d40d6c42ee2ef2effe310be8a184e3c03521ac3"
+"AGENTS.md" = "sha256:f74e16a21593268c94a2903d53db23fd6262c786aed2b84a869f3625dcf260cf"
+"CLAUDE.md" = "sha256:336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49"
+"CODE_OF_CONDUCT.md" = "sha256:16af13877a4e44fdb969a0de922384af9506b909d45d840cc348745c6ea8424e"
+"CONTRIBUTING.md" = "sha256:ead2f8931fb9f9e88af299057a08c3c5128747439df25d6c6817e9f19495b60d"
+"Cargo.toml" = "sha256:abf7d1bff03e67530f703963f07bc48b0fa6cc0723b344db679e64e82e174d0e"
+"LICENSE" = "sha256:a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+"README.md" = "sha256:1a07d3f04d587518f53af6bec30ad13f4bafbeef69a222c5081106ac4caf66a3"
+"SECURITY.md" = "sha256:3299133611b4abcaea33e6db829ce122d9dbdf59bed54cf39aef35e548f67a52"
+"SUPPORT.md" = "sha256:659d5157707f16c73a61abfce0e16f230938f1e2f44103acbd97de611b7565b3"
+"apps/.gitkeep" = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+"codebase.toml" = "sha256:42da399fdb50534d96543372835b76862440cc380d10714fe2eb43c21e1a1b62"
+"crates/.gitkeep" = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+"deny.toml" = "sha256:88e22e641468b3af67e8d5e92eca00ab6491120191b6716d0eec908d874d143e"
+"package-lock.json" = "sha256:ac67b2f9a16466a5d513ac8ecf0ae404b38675eebb2177fe996802d25ce78c9f"
+"package.json" = "sha256:bd56f22e9ad149ebe088f7ace8762c7db588311654f83578cc56e2bdf7f7cbf8"
+"packages/.gitkeep" = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+"rust-toolchain.toml" = "sha256:258b3f8bf8b12925c1f6be8569bc7b9557ce9fa356474e433ca8e4526be2ab24"
+"tsconfig.base.json" = "sha256:994acd12469cfd3b0fa21a5f6fd41e0435a37c900622a9015e6ec86d4d46eb7f"
+
+[project."apps/admin"]
+kind = "app"
+layer = "ts"
+
+[project."apps/admin".files]
+"apps/admin/README.md" = "sha256:5dfd9d7396fc7ee7981024f351f56f4a9f21a08773e76dcc520465883664004c"
+"apps/admin/package.json" = "sha256:09579c62d8149b74cc5855026ba74b7eacfae7c7630f624800fae979a2c23a51"
+"apps/admin/src/index.ts" = "sha256:b41aa794e3f6abab5f8339d17cda01fe5f10a0041b95845ed1dd2a315808b0d8"
+"apps/admin/tsconfig.json" = "sha256:8f6e85eeaa8025fe7b2f01763e03f32540d3e2869ae857490d685098460f4e3a"
+
+[project."apps/api"]
+kind = "app"
+layer = "ts"
+
+[project."apps/api".files]
+"apps/api/README.md" = "sha256:3b1f82ccc60df2cd982e4fee4382563d24c4d7e3c3e40b0021991d44f738a754"
+"apps/api/package.json" = "sha256:8f3c6ce152e2e47aff13d1bc0a050595cff59a876d9880835cd9884e95121c7f"
+"apps/api/src/index.ts" = "sha256:5e3e1f663682a5525fb99034a773d76bcee439497360d0d147f7333c2aabfe42"
+"apps/api/tsconfig.json" = "sha256:8f6e85eeaa8025fe7b2f01763e03f32540d3e2869ae857490d685098460f4e3a"
+
+[project."apps/storefront"]
+kind = "app"
+layer = "ts"
+
+[project."apps/storefront".files]
+"apps/storefront/README.md" = "sha256:d2641be975bbb8c00dcf13782ae98d0db12bee320e23e8082389a32b250e17e9"
+"apps/storefront/package.json" = "sha256:6538839ce640aefb9c46525ea3818b6bb7571926b6b5d141271adae1ce3a6ec4"
+"apps/storefront/src/index.ts" = "sha256:7365584f792bad1a4a586279fd796d8c01751460c6ecab9b2250f85f46d65335"
+"apps/storefront/tsconfig.json" = "sha256:8f6e85eeaa8025fe7b2f01763e03f32540d3e2869ae857490d685098460f4e3a"
+
+[project."crates/pricing"]
+kind = "crate"
+layer = "rust"
+
+[project."crates/pricing".files]
+"crates/pricing/Cargo.toml" = "sha256:d33ef9d3dd208451a61971dd17a5e94901a5566341c9867c04a8e91d2a001c25"
+"crates/pricing/README.md" = "sha256:a95481393a192dc5d3a6ed0f959081ae2b051f983c88fdcc6b2823865c499495"
+"crates/pricing/src/lib.rs" = "sha256:0304971ece2179132edd972178377cf63e1ef1c6c633045eef55e38ae59df367"
+
+[project."packages/catalog"]
+kind = "package"
+layer = "ts"
+
+[project."packages/catalog".files]
+"packages/catalog/README.md" = "sha256:cd5f7729a4a37d8c4ea11d73ff284ad268ef068e52482d3c8507878ccf843bad"
+"packages/catalog/package.json" = "sha256:e8ddedc302b60b6c2d3cafe5e406c2d48f8f21b0f0123b98dfeebddd31d6c6d5"
+"packages/catalog/src/index.ts" = "sha256:ea4dd281be3b7a64f52cee8b432a497a928071d191b13d6f9094b079b69d68e4"
+"packages/catalog/tsconfig.json" = "sha256:8f6e85eeaa8025fe7b2f01763e03f32540d3e2869ae857490d685098460f4e3a"
+
+[project."packages/ui"]
+kind = "package"
+layer = "ts"
+
+[project."packages/ui".files]
+"packages/ui/README.md" = "sha256:45f5f6a68a2797855f0f0df419ba1236acc2fa2f4f9461471dfcc48d21df78ab"
+"packages/ui/package.json" = "sha256:06784d052879d1d7cea2406036a6ed376e88ee0c742c76b5d913ade23fb01c69"
+"packages/ui/src/index.ts" = "sha256:0e731636b1d93cf1cf98338907105e59e37de02fed76d334ace2aa587e0dfaf1"
+"packages/ui/tsconfig.json" = "sha256:8f6e85eeaa8025fe7b2f01763e03f32540d3e2869ae857490d685098460f4e3a"

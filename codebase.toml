@@ -34,7 +34,7 @@ licence = "Apache-2.0"
 # Manifests inside fixtures and layers are test data: they break the rules on purpose.
 [kinds.fixture]
 description = "Test data that holds manifests. Not part of the product."
-paths = ["tests/**", "layers/**", "xtask/tests/**", "crates/*/tests/**", "crates/*/examples/**"]
+paths = ["tests/**", "layers/**", "examples/**", "xtask/tests/**", "xtask/shop/**", "crates/*/tests/**", "crates/*/examples/**"]
 
 # The rules of the layers are scoped to the product: a fixture is made to fail them.
 [[rule]]

@@ -1,0 +1,42 @@
+{
+  "schema": "codebase-findings/1",
+  "summary": {
+    "errors": 0,
+    "warnings": 1,
+    "infos": 2,
+    "waived": 0,
+    "rules": 22
+  },
+  "findings": [
+    {
+      "rule": "import-rules",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `import-rules` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/import-rules"
+    },
+    {
+      "rule": "no-secrets",
+      "code": "CBK-0340",
+      "severity": "info",
+      "path": "codebase.toml",
+      "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+      "why": "only level-1 rules are evaluated here; this one is not part of the result",
+      "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+      "docs": "https://docs.codebase.invalid/r/no-secrets"
+    },
+    {
+      "rule": "unclassified",
+      "code": "CBK-0202",
+      "severity": "warning",
+      "project": "tools/seed",
+      "message": "`tools/seed` has a recognised manifest but matches no kind",
+      "why": "a project matches a kind, so that the rules of that kind apply to it",
+      "fix": "add a kind whose `paths` match `tools/seed` to codebase.toml, for example `[kinds.<name>] paths = [\"tools/seed\"]`",
+      "docs": "https://docs.codebase.invalid/r/unclassified"
+    }
+  ]
+}

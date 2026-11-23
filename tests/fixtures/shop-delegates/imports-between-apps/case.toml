@@ -1,0 +1,21 @@
+description = "The storefront imports the code of the back office. No manifest says so: only dependency-cruiser reads the imports."
+exit = 1
+
+[[break]]
+op = "write"
+path = "apps/admin/src/title.js"
+text = '''export const title = "Back office";
+'''
+
+[[break]]
+op = "write"
+path = "apps/storefront/src/leak.js"
+text = '''import { title } from "../../admin/src/title.js";
+
+export const heading = title;
+'''
+
+# The printed fix: remove the import.
+[[fix]]
+op = "delete"
+path = "apps/storefront/src/leak.js"

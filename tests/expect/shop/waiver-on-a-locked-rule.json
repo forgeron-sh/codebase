@@ -1,0 +1,4 @@
+{
+  "exit": 2,
+  "stderr": "error[CBK-0121]: rule `pricing-only-through-api` is locked and cannot be waived\n = why: a locked rule cannot be removed, waived or downgraded by a repository (DEC-0016, DEC-0017)\n = fix: remove the waiver, or ask the owner of the layer that locks the rule\n = docs: https://docs.codebase.invalid/e/CBK-0121\n\n"
+}
