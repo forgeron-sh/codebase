@@ -2,7 +2,7 @@
 id = "MIS-0008"
 title = "Proof on a built example: an online shop"
 initiative = "INI-0001"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0004", "MIS-0007"]
 decided = ["DEC-0002", "DEC-0007", "DEC-0012"]
 touches = ["examples/shop/", "tests/expect/shop/", "tests/fixtures/shop-violations/", "docs/"]
