@@ -109,7 +109,7 @@ Copied from Fonderie's workspace (`unsafe_code = "forbid"`, deny `unwrap_used`, 
 | adversarial | fixtures | malicious archives, escaping symlinks, hostile cache server, injection text in READMEs read by rules (Fonderie rule 19 [I2]) |
 | e2e CLI | `assert_cmd` + temp repos | transcripts in 10 are e2e tests |
 
-CI matrix (GitHub Actions): `ubuntu-24.04` (x64), `ubuntu-24.04-arm`, `macos-15` (arm64), `macos-13` (x64, while available; **unverified** runner availability end of 2026), `windows-2025` (x64); musl build check on Alpine container. `check`/`new`/`update` tests run on all; engine and tools tests on all; sandbox tests on Linux only.
+CI matrix (GitHub Actions on Blacksmith runners, `blacksmith-4vcpu-ubuntu-2404`, `blacksmith-6vcpu-macos-15`, `blacksmith-4vcpu-windows-2025`; the older list follows as the target coverage): `ubuntu-24.04` (x64), `ubuntu-24.04-arm`, `macos-15` (arm64), `macos-13` (x64, while available; **unverified** runner availability end of 2026), `windows-2025` (x64); musl build check on Alpine container. `check`/`new`/`update` tests run on all; engine and tools tests on all; sandbox tests on Linux only.
 
 ## 8. Benchmarks
 

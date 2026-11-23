@@ -27,7 +27,7 @@ The lints and the crate boundaries are cheap on day one and expensive to retrofi
 - `deny.toml`: licences allow-list (no GPL, AGPL, LGPL), `[[bans.deny]]` with `wrappers` encoding the rules of `design/11` §2 for the crates that exist so far (for example `gix` only wrapped by `codebase-vcs`).
 - `xtask` is a binary crate with `cargo xtask check` (fmt, clippy, tests, deny) and `cargo xtask lint-selftest`, which proves each ban fires on a failing fixture crate (as Fonderie does).
 - The binary prints its version and exits; real commands come with the missions that need them.
-- CI: GitHub Actions on `ubuntu-24.04`, `macos-15`, `windows-2025`; steps `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo nextest run --workspace --locked`, `cargo deny check`, `cargo xtask lint-selftest`.
+- CI: GitHub Actions on Blacksmith runners `blacksmith-4vcpu-ubuntu-2404`, `blacksmith-6vcpu-macos-15`, `blacksmith-4vcpu-windows-2025` (owner's instruction, 2026-11-23, replacing the GitHub-hosted labels); steps `cargo fmt --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo nextest run --workspace --locked`, `cargo deny check`, `cargo xtask lint-selftest`.
 
 ## Out of scope
 
@@ -58,3 +58,4 @@ The pinned toolchain cannot be installed. A needed dependency has a GPL, AGPL or
 - Deviations from `touches`: `.cargo/config.toml` (the `cargo xtask` alias) and the checks `crates/codebase/tests/version.rs`, `xtask/tests/j2.rs` are the only additions outside the list. The J2 test runs the two J2 commands from nextest.
 - No ban can forbid a dependency on the binary `codebase` (a ban also matches the workspace root); the wrapper lists of the other crates never name a user of `codebase`. Banning `codebase-vcs` and the like beyond `codebase` is enforced; `codebase-starlark` and the other crates of design/11 get their bans with their own missions.
 - The `clippy.toml` `disallowed-types` / `disallowed-methods` of design/11 section 2 are not set: the crates they protect (engine, tools, sandbox) do not exist yet.
+- 2026-11-23, owner instruction: CI runs on Blacksmith. The runner labels were changed (contract and workflow) from `ubuntu-24.04`, `macos-15`, `windows-2025` to the Blacksmith labels above, taken from docs.blacksmith.sh. Windows runners are in public beta there. The Blacksmith GitHub App must be installed on the repository for jobs to start.
