@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "workspace-lints-defined"
+for = "path:."
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "The workspace must forbid unsafe code in `[workspace.lints.rust]`."
+fix = "Add `unsafe_code = \"forbid\"` under `[workspace.lints.rust]` in the root Cargo.toml."
+toml_path = { file = "Cargo.toml", path = "workspace.lints.rust.unsafe_code", equals = "forbid" }

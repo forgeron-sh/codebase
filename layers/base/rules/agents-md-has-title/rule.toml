@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "agents-md-has-title"
+for = "path:."
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "AGENTS.md must start with a first-level Markdown heading."
+fix = "Start AGENTS.md with a line `# <title>`; the rest of the file is yours."
+file_matches = { file = "AGENTS.md", pattern = '(?s)(?:<!--[^\n]*-->\n)?# [^\n]+\n.*' }

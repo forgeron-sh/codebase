@@ -1,0 +1,16 @@
+schema = 1
+
+# Secret scanning is delegated to gitleaks (DEC-0033). The task reads the repository, so the
+# rule runs with `codebase check --delegates`, and it is certified by `codebase rules test`
+# where gitleaks is installed.
+[tasks.secrets]
+run = "gitleaks dir . --no-banner --no-color --redact --exit-code 1"
+inputs = ["**"]
+
+[[rule]]
+id = "no-secrets"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "gitleaks found something that looks like a secret."
+fix = "Remove the secret, rotate it, and read it from the environment instead."
+delegate = { task = "secrets" }

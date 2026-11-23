@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "app-requires-readme"
+for = "kind:app"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "An app carries a README.md."
+fix = "Add a README.md to the app."
+requires = ["README.md"]

@@ -256,44 +256,74 @@ fn test_rule(dir: &Path, today: Date) -> Result<Vec<String>, Failure> {
     Ok(problems)
 }
 
+/// The rule directories to test: `(label, directory)`, sorted by label.
+///
+/// `DIR` is a rule directory, a directory of rule directories, a layer (`layer.toml`, its rules
+/// are in `rules/`) or a directory of layers (`layers/`): the rules of a layer are labelled
+/// `<layer>/<rule>`.
+fn collect(root: &Path) -> std::io::Result<Vec<(String, PathBuf)>> {
+    let name_of = |path: &Path| {
+        path.file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    };
+    let layer_rules = |layer: &Path, out: &mut Vec<(String, PathBuf)>| -> std::io::Result<()> {
+        let rules = layer.join("rules");
+        if !rules.is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(&rules)?.flatten() {
+            let path = entry.path();
+            if path.is_dir() && is_rule_dir(&path) {
+                out.push((format!("{}/{}", name_of(layer), name_of(&path)), path));
+            }
+        }
+        Ok(())
+    };
+    let mut dirs = Vec::new();
+    if root.join("rule.toml").is_file() {
+        dirs.push((name_of(root), root.to_path_buf()));
+    } else if root.join("layer.toml").is_file() {
+        layer_rules(root, &mut dirs)?;
+    } else {
+        for entry in fs::read_dir(root)?.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            if path.join("layer.toml").is_file() {
+                layer_rules(&path, &mut dirs)?;
+            } else if is_rule_dir(&path) {
+                dirs.push((name_of(&path), path));
+            }
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
 /// `codebase rules test [DIR]`.
 pub(crate) fn run(dir: &str) -> ExitCode {
     let Some(today) = fixed_today() else {
         eprintln!("internal error: the date of the self-test is invalid");
         return ExitCode::from(3);
     };
-    let root = PathBuf::from(dir);
-    let mut dirs: Vec<PathBuf> = Vec::new();
-    if root.join("rule.toml").is_file() {
-        dirs.push(root.clone());
-    } else {
-        match fs::read_dir(&root) {
-            Ok(entries) => {
-                for entry in entries.flatten() {
-                    let path = entry.path();
-                    if path.is_dir() && is_rule_dir(&path) {
-                        dirs.push(path);
-                    }
-                }
-            }
-            Err(error) => {
-                eprintln!("error: cannot read `{dir}`: {error}");
-                return ExitCode::from(4);
-            }
+    let dirs = match collect(&PathBuf::from(dir)) {
+        Ok(dirs) => dirs,
+        Err(error) => {
+            eprintln!("error: cannot read `{dir}`: {error}");
+            return ExitCode::from(4);
         }
-    }
-    dirs.sort();
+    };
     if dirs.is_empty() {
         println!(
             "FAIL no rule directory in `{dir}`: a rule directory holds rule.toml, pass/, fail/ and expect.toml"
         );
         return ExitCode::from(1);
     }
+    // A tool that is not installed is a notice, unless CI says it must be there.
+    let tools_required = std::env::var_os("CODEBASE_REQUIRE_DELEGATE_TOOLS").is_some();
     let mut failed = 0;
-    for rule in &dirs {
-        let name = rule
-            .file_name()
-            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    for (name, rule) in &dirs {
         let problems = match test_rule(rule, today) {
             Ok(problems) => problems,
             Err(Failure::Environment {
@@ -301,9 +331,13 @@ pub(crate) fn run(dir: &str) -> ExitCode {
                 program,
                 install,
             }) => {
-                eprintln!("error: rule `{id}` needs `{program}`, which is not on the PATH");
-                eprintln!("   = fix: {install}");
-                return ExitCode::from(4);
+                if tools_required {
+                    eprintln!("error: rule `{id}` needs `{program}`, which is not on the PATH");
+                    eprintln!("   = fix: {install}");
+                    return ExitCode::from(4);
+                }
+                println!("SKIP {name} (needs `{program}`, which is not on the PATH: {install})");
+                continue;
             }
             Err(failure) => {
                 eprintln!("error: {failure}");

@@ -1,0 +1,10 @@
+schema = 1
+
+[[rule]]
+id = "package-requires-files"
+for = "kind:package"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A package carries a README.md and a tsconfig.json."
+fix = "Add the file to the package; `codebase add package` renders both."
+requires = ["README.md", "package.json", "tsconfig.json"]
