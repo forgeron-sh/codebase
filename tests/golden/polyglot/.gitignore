@@ -1,0 +1,12 @@
+# >>> codebase:base
+.env
+*.log
+# <<< codebase:base
+
+# >>> codebase:ts
+node_modules/
+# <<< codebase:ts
+
+# >>> codebase:rust
+target/
+# <<< codebase:rust

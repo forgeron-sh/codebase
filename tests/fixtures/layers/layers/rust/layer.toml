@@ -1,0 +1,19 @@
+name = "rust"
+version = "1.0.0"
+schema = 1
+language = "rust"
+
+[files."codebase.toml"]
+ownership = "patch"
+patch = { toml_path = "kinds.crate", merge = "deep" }
+
+[files."rust-toolchain.toml"]
+ownership = "managed"
+
+[kind.crate]
+dir = "crates/{{ name }}"
+
+[[kind.crate.insert]]
+file = "docs/ARCHITECTURE.md"
+before = "<!-- codebase:projects -->"
+line = "- `{{ dir }}`: crate ({{ language }})"

@@ -1,0 +1,18 @@
+schema = 1
+name = "demo"
+
+[licences]
+default = "Apache-2.0"
+file = "LICENSE"
+
+[[rule]]
+id = "documented-in-architecture"
+for = "kind:*"
+require_mention = { file = "docs/ARCHITECTURE.md", of = "project.path" }
+severity = "error"
+
+[kinds.package]
+description = "A TypeScript library."
+paths = ["packages/*"]
+requires = ["README.md", "package.json"]
+licence = "Apache-2.0"

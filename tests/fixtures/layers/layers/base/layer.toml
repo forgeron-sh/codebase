@@ -1,0 +1,56 @@
+name = "base"
+version = "1.0.0"
+schema = 1
+
+[[question]]
+id = "project_name"
+type = "str"
+default = "{{ dir_name }}"
+validate = "^[a-z][a-z0-9-]{1,40}$"
+help = "The name of the repository."
+
+[[question]]
+id = "licence"
+type = "choice"
+choices = ["Apache-2.0", "MIT"]
+default = "Apache-2.0"
+
+[[question]]
+id = "security_contact"
+type = "str"
+default = "https://example.invalid/security"
+help = "Where vulnerabilities are reported."
+
+[[question]]
+id = "owner"
+type = "str"
+default = "@acme/maintainers"
+help = "The default code owner."
+
+[[question]]
+id = "ci_provider"
+type = "choice"
+choices = ["github", "none"]
+default = "github"
+
+[[question]]
+id = "created"
+type = "str"
+default = "{{ today }}"
+ask = false
+
+[files."README.md"]
+ownership = "seeded"
+
+[files."codebase.toml"]
+ownership = "seeded"
+
+[files."docs/ARCHITECTURE.md"]
+ownership = "seeded"
+
+[files."CLAUDE.md"]
+ownership = "managed"
+
+[files.".github/workflows/check.yml"]
+ownership = "managed"
+when = "ci_provider == 'github'"

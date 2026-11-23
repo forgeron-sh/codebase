@@ -1,0 +1,18 @@
+---
+source: crates/codebase-template/tests/golden.rs
+expression: listing(&rendered)
+---
+.editorconfig  regions  base,ts
+.gitattributes  regions  base
+.github/CODEOWNERS  regions  base
+.github/workflows/check.yml  managed  base
+.gitignore  regions  base,ts
+AGENTS.md  regions  base,ts
+CLAUDE.md  managed  base
+LICENSE  managed  base
+README.md  seeded  base
+SECURITY.md  managed  base
+codebase.toml  seeded  base  patch:ts:kinds.package
+docs/ARCHITECTURE.md  seeded  base
+package.json  managed  ts
+packages/.gitkeep  seeded  shape
