@@ -64,7 +64,7 @@ No candidate, the baseline included, passes gates 1 to 5: record the measures an
 | 2 rustc 1.93.0, exact pin | n/a | builds, `=0.5.2` | builds, `=0.2.0` |
 | 3 git's marker format | 1,000 of 1,000 | yes, labels fixed to `ours` and `theirs` (rewritten after the merge) | 1,000 of 1,000 |
 | 4 conflict or not like git, 100 % | reference | NO, 4 differ (cases 73, 99, 427, 712) | yes, 1,000 of 1,000 |
-| 4 bytes identical, at least 95 % | reference | 984 of 1,000; the 12 others are cases 35, 66, 147, 236, 269, 270, 303, 412, 456, 467, 477 and one more of the list of the harness | 1,000 of 1,000, no difference to list |
+| 4 bytes identical, at least 95 % | reference | 984 of 1,000; the 12 others are cases 35, 66, 147, 236, 269, 270, 303, 412, 456, 467, 477, 726 | 1,000 of 1,000, no difference to list |
 | 5 identical on three systems | not known (installed git) | pure Rust, CI decides | pure Rust, CI decides |
 | 6 1,000 merges of 200 lines, one thread, release | 2.36 to 2.39 s (3 runs) | 24 to 35 ms (3 runs) | 24 to 35 ms (3 runs) |
 
