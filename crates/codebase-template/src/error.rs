@@ -38,6 +38,17 @@ pub mod codes {
     pub const BASE_NOT_REPRODUCED: &str = "CBK-0412";
     /// A structured patch that cannot be applied.
     pub const PATCH: &str = "CBK-0413";
+    /// The working tree has changes: an update would mix them with the layers' (design/04
+    /// section 5.1).
+    pub const DIRTY_TREE: &str = "CBK-0414";
+    /// The directory is not a git work tree, so an update could not be undone.
+    pub const NOT_A_WORK_TREE: &str = "CBK-0415";
+    /// An update names a layer that `codebase.lock` does not have.
+    pub const UNKNOWN_LAYER: &str = "CBK-0416";
+    /// A new question has no answer and no default, and nothing can ask it.
+    pub const NEEDS_ANSWER: &str = "CBK-0417";
+    /// `extends` of `codebase.toml` cannot be read or rewritten.
+    pub const EXTENDS: &str = "CBK-0418";
 }
 
 /// An error with everything DEC-0039 asks for, and the text its location is in.

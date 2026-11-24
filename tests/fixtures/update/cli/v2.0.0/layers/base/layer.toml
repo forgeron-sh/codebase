@@ -1,0 +1,23 @@
+name = "base"
+version = "2.0.0"
+schema = 1
+
+[[question]]
+id = "project_name"
+type = "str"
+default = "demo"
+
+[[question]]
+id = "team"
+type = "str"
+default = "platform"
+
+[files."codebase.toml"]
+ownership = "seeded"
+
+[files."NOTES.md"]
+ownership = "seeded"
+
+[[question]]
+id = "reviewer"
+type = "path?"

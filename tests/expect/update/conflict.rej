@@ -1,0 +1,10 @@
+--- a/POLICY.md
++++ b/POLICY.md
+@@ -2,4 +2,6 @@
+ 
+ Strict mode: True
+ 
+-Review every change.
++Team: platform
++
++Review every change twice.

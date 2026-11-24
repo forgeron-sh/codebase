@@ -225,6 +225,7 @@ dependencies = [
  "codebase-report",
  "codebase-rules",
  "codebase-template",
+ "codebase-update",
  "codebase-vcs",
  "jsonschema",
  "regex",

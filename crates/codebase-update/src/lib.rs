@@ -17,6 +17,7 @@ mod merge;
 mod outcome;
 mod ownership;
 mod plan;
+mod record;
 mod regions;
 mod render;
 mod target;
@@ -29,8 +30,11 @@ pub use merge::{
     ConflictStyle, FileMerge, LineRange, MergeOptions, Merged, diff3_merge, three_way,
 };
 pub use outcome::{Conflict, ConflictKind, Content, Outcome, OutcomeKind, Reason, Side, Sides};
-pub use ownership::{FileInputs, MergeInputs, TwoWay, UpdateOptions, merge_file, merge_update};
+pub use ownership::{
+    FileInputs, MergeInputs, TwoWay, UpdateOptions, merge_file, merge_update, merge_update_labelled,
+};
 pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan};
-pub use render::{Base, Entry, Rendering, render_new, render_old};
+pub use record::{Bookkeeping, bookkeeping};
+pub use render::{Base, Entry, Rendering, render_new, render_old, render_old_moved};
 pub use target::{Request, check_target, parse_request, target_reference};
 pub use version::latest_tag;

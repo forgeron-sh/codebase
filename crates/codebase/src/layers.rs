@@ -12,6 +12,8 @@ use codebase_vcs::{Fetcher, GitError};
 pub(crate) enum Failure {
     /// A mistake in the layers, the answers or the repository: exit 1.
     Template(Box<TemplateError>),
+    /// The lock or the answers file is missing or invalid: exit 2.
+    Invalid(Box<TemplateError>),
     /// `git` is missing or a fetch failed: exit 4.
     Git(GitError),
     /// Anything else the user can fix: exit 1.
@@ -35,12 +37,25 @@ impl Failure {
         Self::Message(text.into())
     }
 
+    /// The failure of a lock or an answers file that cannot be used: exit 2 instead of 1.
+    pub(crate) fn invalid(self) -> Self {
+        match self {
+            Self::Template(error) | Self::Invalid(error) => Self::Invalid(error),
+            Self::Git(error) => Self::Git(error),
+            Self::Message(text) => Self::Message(text),
+        }
+    }
+
     /// Prints the failure and gives the exit status.
     pub(crate) fn report(&self) -> ExitCode {
         match self {
             Self::Template(error) => {
                 eprintln!("{error}");
                 ExitCode::from(1)
+            }
+            Self::Invalid(error) => {
+                eprintln!("{error}");
+                ExitCode::from(2)
             }
             Self::Git(error) => {
                 eprintln!("error: {}", error.message);

@@ -1,0 +1,38 @@
+Updating 2 layers: base 1.0.0 → 1.1.0, kit 1.0.0 → 1.1.0
+updated   AGENTS.md (no local changes)
+kept      NOTES.md (seeded: yours since creation)
+merged    POLICY.md (local + upstream, no conflict)
+created   SUPPORT.md (new in base 1.1.0)
+kept      codebase.toml (seeded: yours since creation)
+updated   tools.toml (no local changes)
+Dry run: no conflict, nothing written.
+
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -3,5 +3,5 @@ Run the checks.
+ <!-- codebase:end -->
+ 
+ <!-- codebase:begin agents/kit -->
+-Use the kit.
++Use the kit carefully.
+ <!-- codebase:end -->
+--- a/POLICY.md
++++ b/POLICY.md
+@@ -2,4 +2,6 @@
+ 
+ Strict mode: True
+ 
+-Review every change.
++Team: platform
++
++Review every change twice.
+--- /dev/null
++++ b/SUPPORT.md
+@@ -0,0 +1 @@
++Ask platform.
+--- a/tools.toml
++++ b/tools.toml
+@@ -1,2 +1,2 @@
+ [tools.fmt]
+-indent = 2
++indent = 4

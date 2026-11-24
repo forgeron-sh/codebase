@@ -5,6 +5,7 @@ mod extends;
 mod layers;
 mod rules_test;
 mod scaffold;
+mod update;
 mod workspace;
 
 use std::fs;
@@ -12,6 +13,7 @@ use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
 use codebase_contract::{Date, Diagnostic, check, codes, parse};
+use codebase_update::ConflictStyle;
 
 /// The exit status of a contract that is invalid or cannot be read.
 const EXIT_INVALID: u8 = 2;
@@ -171,6 +173,50 @@ fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("update")
+                .about("Update the repository to newer versions of its layers")
+                .arg(
+                    Arg::new("to")
+                        .long("to")
+                        .value_name("LAYER@REF")
+                        .action(ArgAction::Append)
+                        .help("Move a layer to a tag (default: the latest release of every layer)"),
+                )
+                .arg(
+                    Arg::new("defaults")
+                        .long("defaults")
+                        .action(ArgAction::SetTrue)
+                        .help("Take the default of every new question, ask nothing"),
+                )
+                .arg(
+                    Arg::new("answers")
+                        .long("answers")
+                        .value_name("FILE")
+                        .help("A TOML file with the answers to the new questions (`id = value`)"),
+                )
+                .arg(
+                    Arg::new("dry-run")
+                        .long("dry-run")
+                        .action(ArgAction::SetTrue)
+                        .help("Print what would change, with a diff of each file; write nothing"),
+                )
+                .arg(
+                    Arg::new("conflict")
+                        .long("conflict")
+                        .value_name("STYLE")
+                        .value_parser(["markers", "rej", "ours", "theirs"])
+                        .default_value("markers")
+                        .help("What to do where both sides changed the same lines"),
+                )
+                .arg(
+                    Arg::new("accept-moved-tag")
+                        .long("accept-moved-tag")
+                        .action(ArgAction::SetTrue)
+                        .help("Accept a layer whose tag now points at other content (its base becomes two-way)"),
+                )
+                .arg(today_arg()),
+        )
+        .subcommand(
             Command::new("lock")
                 .about("Pin the layers that `extends` names in codebase.lock"),
         )
@@ -317,6 +363,26 @@ fn main() -> ExitCode {
                 .map(|values| values.cloned().collect())
                 .unwrap_or_default(),
             accept_moved_tag: add_matches.get_flag("accept-moved-tag"),
+        }),
+        Some(("update", update_matches)) => update::run(&update::Options {
+            to: update_matches
+                .get_many::<String>("to")
+                .map(|values| values.cloned().collect())
+                .unwrap_or_default(),
+            defaults: update_matches.get_flag("defaults"),
+            answers: update_matches.get_one::<String>("answers").cloned(),
+            dry_run: update_matches.get_flag("dry-run"),
+            conflict: match update_matches
+                .get_one::<String>("conflict")
+                .map(String::as_str)
+            {
+                Some("rej") => ConflictStyle::Rej,
+                Some("ours") => ConflictStyle::Ours,
+                Some("theirs") => ConflictStyle::Theirs,
+                Some(_) | None => ConflictStyle::Markers,
+            },
+            accept_moved_tag: update_matches.get_flag("accept-moved-tag"),
+            today: update_matches.get_one::<Date>("today").copied(),
         }),
         Some(("lock", _)) => extends::lock(),
         Some(("workspace", workspace_matches)) => {

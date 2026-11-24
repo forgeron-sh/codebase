@@ -1,0 +1,9 @@
+Updating 2 layers: base 1.0.0 → 1.1.0, kit 1.0.0 → 1.1.0
+updated   AGENTS.md (no local changes)
+kept      NOTES.md (seeded: yours since creation)
+updated   POLICY.md (no local changes)
+created   SUPPORT.md (new in base 1.1.0)
+kept      codebase.toml (seeded: yours since creation)
+updated   tools.toml (no local changes)
+Updated, no conflict.
+conform: 0 errors, 0 warnings, 0 infos · 0 rules

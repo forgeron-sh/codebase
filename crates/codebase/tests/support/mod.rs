@@ -4,6 +4,7 @@
 #![allow(dead_code)]
 
 pub mod shop;
+pub mod update;
 
 use std::collections::BTreeMap;
 use std::error::Error;
