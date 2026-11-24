@@ -1,0 +1,7 @@
+id = "same-content"
+phase = "before"
+
+[[step]]
+op = "move"
+from = "old.txt"
+to = "new.txt"

@@ -1,0 +1,8 @@
+id = "new-key"
+phase = "after"
+
+[[step]]
+op = "toml_set"
+file = "Cargo.toml"
+path = "package.publish"
+value = false

@@ -1,0 +1,8 @@
+id = "new-table"
+phase = "after"
+
+[[step]]
+op = "toml_set"
+file = "codebase.toml"
+path = "trust.exec"
+value = []

@@ -1,0 +1,8 @@
+id = "move-tools"
+from = "<2.0.0"
+phase = "before"
+
+[[step]]
+op = "move"
+from = "tools.toml"
+to = "config/tools.toml"

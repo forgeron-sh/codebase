@@ -1,0 +1,8 @@
+id = "set-instructions"
+phase = "after"
+
+[[step]]
+op = "toml_set"
+file = "codebase.toml"
+path = "agents.instructions"
+value = "AGENTS.md"

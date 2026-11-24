@@ -1,0 +1,14 @@
+id = "scalars"
+phase = "after"
+
+[[step]]
+op = "json_set"
+file = "package.json"
+path = "private"
+value = true
+
+[[step]]
+op = "json_set"
+file = "package.json"
+path = "version"
+value = "2.0.0"

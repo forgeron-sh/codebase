@@ -1,0 +1,8 @@
+{
+  "name": "demo",
+  "scripts": {
+    "test": "vitest run",
+    "lint": "eslint ."
+  },
+  "version": "1.0.0"
+}

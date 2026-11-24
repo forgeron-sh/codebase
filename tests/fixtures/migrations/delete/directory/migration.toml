@@ -1,0 +1,6 @@
+id = "directory"
+phase = "after"
+
+[[step]]
+op = "delete"
+path = "legacy"

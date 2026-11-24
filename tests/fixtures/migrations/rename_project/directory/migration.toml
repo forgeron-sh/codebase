@@ -1,0 +1,7 @@
+id = "directory"
+phase = "before"
+
+[[step]]
+op = "rename_project"
+from = "apps/web"
+to = "apps/site"

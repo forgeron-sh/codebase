@@ -1,0 +1,19 @@
+version = 1
+
+[answers]
+project_name = "demo"
+
+[project."apps/web"]
+kind = "app"
+layer = "ts"
+
+[project."apps/web".files]
+"apps/web/README.md" = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+"apps/web/package.json" = "sha256:2222222222222222222222222222222222222222222222222222222222222222"
+
+[project."tools/lint"]
+kind = "tool"
+layer = "kit"
+
+[project."tools/lint".files]
+"tools/lint/README.md" = "sha256:3333333333333333333333333333333333333333333333333333333333333333"

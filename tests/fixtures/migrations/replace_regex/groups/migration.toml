@@ -1,0 +1,8 @@
+id = "groups"
+phase = "after"
+
+[[step]]
+op = "replace_regex"
+file = "Cargo.toml"
+pattern = 'github\.com/old-org/(?P<name>[a-z-]+)'
+replacement = 'github.com/new-org/${name}'

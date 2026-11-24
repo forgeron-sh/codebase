@@ -1,0 +1,4 @@
+[package]
+name = "demo"
+repository = "https://github.com/old-org/demo"
+homepage = "https://github.com/old-org/demo-site"

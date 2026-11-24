@@ -1,0 +1,14 @@
+id = "scalar"
+phase = "after"
+
+[[step]]
+op = "toml_set"
+file = "Cargo.toml"
+path = "package.edition"
+value = "2024"
+
+[[step]]
+op = "toml_set"
+file = "Cargo.toml"
+path = "package.rust-version"
+value = "1.93.0"

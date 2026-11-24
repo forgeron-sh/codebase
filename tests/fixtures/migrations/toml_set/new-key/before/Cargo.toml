@@ -1,0 +1,7 @@
+# Demo crate.
+[package]
+name = "demo" # the crate
+edition = "2021"
+
+[dependencies]
+serde = "1.0.0"

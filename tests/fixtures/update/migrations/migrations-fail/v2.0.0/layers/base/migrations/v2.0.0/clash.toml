@@ -1,0 +1,7 @@
+id = "clash"
+phase = "before"
+
+[[step]]
+op = "move"
+from = "kit.txt"
+to = "AGENTS.md"

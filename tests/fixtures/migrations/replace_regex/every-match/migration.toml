@@ -1,0 +1,8 @@
+id = "every-match"
+phase = "before"
+
+[[step]]
+op = "replace_regex"
+file = "src/main.rs"
+pattern = 'old_crate::'
+replacement = 'new_crate::'

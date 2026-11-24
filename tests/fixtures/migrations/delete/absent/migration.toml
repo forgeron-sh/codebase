@@ -1,0 +1,6 @@
+id = "absent"
+phase = "before"
+
+[[step]]
+op = "delete"
+path = "OLD.md"

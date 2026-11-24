@@ -2,7 +2,7 @@
 id = "MIS-0013"
 title = "Migrations as data and their runner"
 initiative = "INI-0002"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0048"]
 touches = ["crates/codebase-update/", "crates/codebase-template/", "crates/codebase/", "tests/fixtures/migrations/", "tests/fixtures/update/", "tests/expect/update/", "layers/base/migrations/README.md", "layers/ts/migrations/README.md", "layers/rust/migrations/README.md", "docs/migrations.md"]

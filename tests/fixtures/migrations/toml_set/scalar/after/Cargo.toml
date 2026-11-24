@@ -1,0 +1,4 @@
+[package]
+name = "demo"
+edition = "2024" # to move
+rust-version = "1.93.0"
