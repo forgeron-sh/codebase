@@ -106,6 +106,10 @@ fn working_tree(root: &Path) -> impl Fn(&str) -> Tree + '_ {
 /// migration that move or delete a directory. A file or a missing directory has none.
 fn list_files(root: &Path, dir: &str) -> Result<Vec<String>, String> {
     fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
+        // A file, or nothing: the error kind of reading one as a directory differs by system.
+        if !dir.is_dir() {
+            return Ok(());
+        }
         let entries = match fs::read_dir(dir) {
             Ok(entries) => entries,
             Err(error)
