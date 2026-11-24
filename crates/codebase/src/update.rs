@@ -17,13 +17,14 @@ use std::process::ExitCode;
 use codebase_contract::{Date, parse};
 use codebase_model::CONTRACT_FILE;
 use codebase_template::{
-    Answer, AnswersFile, Layer, LayerSource, Lock, LockedLayer, Ownership, ReferenceChange,
+    Answer, AnswersFile, Layer, LayerSource, Lock, LockedLayer, Ownership, Phase, ReferenceChange,
     TemplateError, codes, questions, rewrite_extends, verify_pin,
 };
 use codebase_update::{
     ConflictKind, ConflictStyle, Content, LineRange, MergeInputs, Outcome, OutcomeKind, PlanInputs,
-    Reason, Side, UpdateOptions as MergeStyle, bookkeeping, merge_update_labelled, new_answers,
-    parse_request, plan, render_new, render_old_moved, target_reference, unified_diff,
+    Reason, Side, UpdateOptions as MergeStyle, Workspace, bookkeeping, merge_update_labelled,
+    new_answers, parse_request, plan, render_new, render_old_moved, run_migrations, select,
+    target_reference, unified_diff,
 };
 use codebase_vcs::{GitErrorKind, dirty_paths, list_tags};
 
@@ -99,6 +100,41 @@ fn working_tree(root: &Path) -> impl Fn(&str) -> Tree + '_ {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// The files at or below `dir` (`/` paths from the root, without `.git`), for the steps of a
+/// migration that move or delete a directory. A file or a missing directory has none.
+fn list_files(root: &Path, dir: &str) -> Result<Vec<String>, String> {
+    fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), String> {
+        let entries = match fs::read_dir(dir) {
+            Ok(entries) => entries,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                return Ok(());
+            }
+            Err(error) => return Err(error.to_string()),
+        };
+        for entry in entries {
+            let path = entry.map_err(|error| error.to_string())?.path();
+            if path.file_name().is_some_and(|name| name == ".git") {
+                continue;
+            }
+            if path.is_dir() {
+                walk(root, &path, out)?;
+            } else if let Ok(relative) = path.strip_prefix(root) {
+                out.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(root, &root.join(dir), &mut out)?;
+    out.sort();
+    Ok(out)
 }
 
 /// The source with another reference.
@@ -299,15 +335,24 @@ fn remove_file(root: &Path, path: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Writes what the outcomes say: the files, and next to a conflict its `.rej` or `.upstream`.
-fn apply(root: &Path, outcomes: &[Outcome], style: ConflictStyle) -> Result<(), Failure> {
-    for outcome in outcomes {
-        let full = root.join(&outcome.path);
-        match &outcome.content {
-            Content::Write(bytes) => write_file(&full, bytes)?,
-            Content::Remove => remove_file(root, &full)?,
-            Content::Leave => {}
+/// What the update changes in the files: the merge and the migrations together, by path.
+type Changes = BTreeMap<String, Option<Vec<u8>>>;
+
+/// Writes the changes, and next to a conflict its `.rej` or `.upstream`.
+fn apply(
+    root: &Path,
+    changes: &Changes,
+    outcomes: &[Outcome],
+    style: ConflictStyle,
+) -> Result<(), Failure> {
+    for (path, change) in changes {
+        let full = root.join(path);
+        match change {
+            Some(bytes) => write_file(&full, bytes)?,
+            None => remove_file(root, &full)?,
         }
+    }
+    for outcome in outcomes {
         let Some(conflict) = &outcome.conflict else {
             continue;
         };
@@ -341,22 +386,18 @@ fn text_of(bytes: &[u8]) -> Option<&str> {
 }
 
 /// The unified diff of every file the update would write, for `--dry-run`.
-fn diffs(outcomes: &[Outcome], read: &dyn Fn(&str) -> Tree) -> String {
+fn diffs(changes: &Changes, read: &dyn Fn(&str) -> Tree) -> String {
     let mut out = String::new();
-    for outcome in outcomes {
-        let new: Option<&[u8]> = match &outcome.content {
-            Content::Write(bytes) => Some(bytes),
-            Content::Remove => None,
-            Content::Leave => continue,
-        };
-        let old = read(&outcome.path).ok().flatten();
+    for (path, change) in changes {
+        let new: Option<&[u8]> = change.as_deref();
+        let old = read(path).ok().flatten();
         let old_name = if old.is_some() {
-            format!("a/{}", outcome.path)
+            format!("a/{path}")
         } else {
             "/dev/null".to_owned()
         };
         let new_name = if new.is_some() {
-            format!("b/{}", outcome.path)
+            format!("b/{path}")
         } else {
             "/dev/null".to_owned()
         };
@@ -364,7 +405,7 @@ fn diffs(outcomes: &[Outcome], read: &dyn Fn(&str) -> Tree) -> String {
         let new_text = new.map(text_of);
         match (old_text, new_text) {
             (Some(None), _) | (_, Some(None)) => {
-                out.push_str(&format!("Binary file {} differs\n", outcome.path));
+                out.push_str(&format!("Binary file {path} differs\n"));
             }
             (old_text, new_text) => out.push_str(&unified_diff(
                 &old_name,
@@ -536,13 +577,25 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
     let answers = new_answers(&record.answers, &new_layers, &given, &builtins)?;
 
     let sources: Vec<String> = layers.new.iter().map(|r| r.source.to_string()).collect();
-    let rendering = render_new(&new_layers, &sources, &answers.answers, &record.projects)?;
+    // Migrations (design/04 section 8): everything happens in memory, on a view of the working
+    // tree. The `before` ones run now, so that the merge sees the tree they leave.
     let read = working_tree(&root);
+    let list = |dir: &str| list_files(&root, dir);
+    let mut workspace = Workspace::new(&read, &list);
+    let old_versions: Vec<(&str, &str)> = lock
+        .layers
+        .iter()
+        .map(|entry| (entry.name.as_str(), entry.version.as_str()))
+        .collect();
+    let mut projects = record.projects.clone();
+    let before_steps = select(&old_versions, &new_layers, Phase::Before)?;
+    let mut executed = run_migrations(&mut workspace, &before_steps, &mut projects)?;
+    let rendering = render_new(&new_layers, &sources, &answers.answers, &projects)?;
     let plan = plan(&PlanInputs {
         old: &base,
         new: &rendering,
         lock: &lock,
-        tree: &read,
+        tree: &workspace,
         dropped_answers: answers.dropped.clone(),
     })?;
     // `base 1.1.0`: the first layer that makes a file, at the version it goes to.
@@ -567,7 +620,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             old: &base,
             new: &rendering,
             record: &record,
-            tree: &read,
+            tree: &workspace,
             options: MergeStyle {
                 style: options.conflict,
                 yours_label: "yours",
@@ -576,6 +629,22 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         },
         &label,
     )?;
+
+    // The merged result, then the `after` migrations on it.
+    for outcome in &outcomes {
+        let content = match &outcome.content {
+            Content::Write(bytes) => Some(Some(bytes.clone())),
+            Content::Remove => Some(None),
+            Content::Leave => None,
+        };
+        if let Some(content) = content {
+            workspace.put(&outcome.path, content).map_err(|message| {
+                Failure::message(format!("cannot read `{}`: {message}", outcome.path))
+            })?;
+        }
+    }
+    let after_steps = select(&old_versions, &new_layers, Phase::After)?;
+    executed.extend(run_migrations(&mut workspace, &after_steps, &mut projects)?);
 
     let versions: Vec<String> = lock
         .layers
@@ -595,6 +664,9 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         plural(lock.layers.len(), "layer"),
         versions.join(", ")
     );
+    // One line per path and per executed step, sorted by path; for a path, the outcome of the
+    // merge first, then the steps in the order they ran.
+    let mut lines: Vec<(String, u8, String)> = Vec::new();
     for outcome in &outcomes {
         // A seeded file the layers did not change has nothing to report.
         let untouched = outcome.kind == OutcomeKind::Kept
@@ -611,8 +683,26 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         }
         let owner = owner_of(&outcome.path).unwrap_or_default();
         if let Some((word, reason)) = describe(outcome, &owner) {
-            println!("{word:<10}{} ({reason})", outcome.path);
+            lines.push((
+                outcome.path.clone(),
+                0,
+                format!("{word:<10}{} ({reason})", outcome.path),
+            ));
         }
+    }
+    for step in &executed {
+        lines.push((
+            step.path.clone(),
+            1,
+            format!(
+                "{:<10}{} (migration {})",
+                "migrated", step.what, step.migration
+            ),
+        ));
+    }
+    lines.sort_by(|a, b| (&a.0, a.1).cmp(&(&b.0, b.1)));
+    for (_, _, line) in &lines {
+        println!("{line}");
     }
     let conflicts = outcomes
         .iter()
@@ -634,7 +724,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                 plural(conflicts, "conflict")
             );
         }
-        let text = diffs(&outcomes, &read);
+        let text = diffs(workspace.changes(), &read);
         if !text.is_empty() {
             println!();
             print!("{text}");
@@ -642,7 +732,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         return Ok(ExitCode::from(u8::from(conflicts > 0)));
     }
 
-    apply(&root, &outcomes, options.conflict)?;
+    apply(&root, workspace.changes(), &outcomes, options.conflict)?;
     if conflicts > 0 {
         println!("{}.", plural(conflicts, "conflict"));
         return Ok(ExitCode::from(1));
@@ -677,12 +767,16 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             write_file(&root.join(CONTRACT_FILE), rewritten.text.as_bytes())?;
         }
     }
+    let migrated_record = AnswersFile {
+        projects,
+        ..record.clone()
+    };
     let kept = bookkeeping(
         &new_layers,
         locked_layers,
         &answers.answers,
         &lock,
-        &record,
+        &migrated_record,
         &|path| root.join(path).exists(),
     )?;
     write_file(&root.join(LOCK_FILE), kept.lock.to_toml().as_bytes())?;

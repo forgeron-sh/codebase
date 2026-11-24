@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::digest::sha256_hex;
 use crate::error::{Result, TemplateError, codes};
+use crate::migration::{Migration, parse_migration};
 
 /// How a generated file is owned (design/04 section 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -235,6 +236,26 @@ struct RenderDef {
     lstrip_blocks: bool,
 }
 
+/// The migrations of a layer: every `.toml` file under `migrations/`, checked when the layer is
+/// read. Other files there (the README of the directory) are not migrations.
+fn read_migrations(tree: &BTreeMap<String, Vec<u8>>) -> Result<Vec<Migration>> {
+    let mut migrations = Vec::new();
+    for (path, bytes) in tree {
+        if !path.starts_with("migrations/") || !path.ends_with(".toml") {
+            continue;
+        }
+        let text = std::str::from_utf8(bytes).map_err(|_| {
+            layer_error(
+                format!("migration `{path}` is not UTF-8"),
+                "save it as UTF-8",
+            )
+        })?;
+        migrations.push(parse_migration(path, text)?);
+    }
+    migrations.sort_by(|a, b| (a.version, &a.id).cmp(&(b.version, &b.id)));
+    Ok(migrations)
+}
+
 /// A layer, read into memory.
 #[derive(Clone, Debug)]
 pub struct Layer {
@@ -244,6 +265,7 @@ pub struct Layer {
     questions: Vec<Question>,
     declarations: BTreeMap<String, FileDecl>,
     kinds: BTreeMap<String, KindSpec>,
+    migrations: Vec<Migration>,
     trim_blocks: bool,
     lstrip_blocks: bool,
     tree: Arc<BTreeMap<String, Vec<u8>>>,
@@ -502,6 +524,7 @@ impl Layer {
                 },
             );
         }
+        let migrations = read_migrations(&tree)?;
         let layer = Self {
             name: manifest.name,
             version: manifest.version,
@@ -509,6 +532,7 @@ impl Layer {
             questions,
             declarations,
             kinds,
+            migrations,
             trim_blocks: manifest.render.trim_blocks,
             lstrip_blocks: manifest.render.lstrip_blocks,
             tree: Arc::new(tree),
@@ -535,6 +559,12 @@ impl Layer {
     #[must_use]
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The migrations of the layer (`migrations/v<X.Y.Z>/<id>.toml`), by version then id.
+    #[must_use]
+    pub fn migrations(&self) -> &[Migration] {
+        &self.migrations
     }
 
     /// The language of the layer, for `add --lang`.

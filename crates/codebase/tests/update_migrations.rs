@@ -50,7 +50,10 @@ fn policy(scratch: &Scratch, overlay: Option<&str>) -> Result<PathBuf, Box<dyn s
             copy_dir(&fixtures.join("cli").join(version), &repo)?;
         }
         stage_all(&repo)?;
-        git(&repo, &["commit", "-q", "-m", &format!("release {version}")])?;
+        git(
+            &repo,
+            &["commit", "-q", "-m", &format!("release {version}")],
+        )?;
         git(&repo, &["tag", version])?;
     }
     Ok(repo)
@@ -101,7 +104,9 @@ fn an_update_runs_the_before_and_the_after_migrations() -> Test {
     // keys the user's file had and the key the new version adds.
     assert!(!after.contains_key("tools.toml"), "the file moved");
     assert_eq!(
-        after.get("config/tools.toml").map(|b| String::from_utf8_lossy(b).into_owned()),
+        after
+            .get("config/tools.toml")
+            .map(|b| String::from_utf8_lossy(b).into_owned()),
         Some("[tools.fmt]\nindent = 2\nwidth = 80\n".to_owned()),
     );
     // The `after` migration set the key, and `extends` names v2.0.0 as the update wrote it.
@@ -151,7 +156,11 @@ fn the_dry_run_prints_the_migrated_lines_and_writes_nothing() -> Test {
     // hidden: `codebase.toml` is not diffed by the dry run (design of MIS-0012), the file the
     // migration moved is.
     assert!(text.contains("config/tools.toml"), "{text}");
-    assert_eq!(snapshot(&dir)?, before, "nothing written, nothing left behind");
+    assert_eq!(
+        snapshot(&dir)?,
+        before,
+        "nothing written, nothing left behind"
+    );
     Ok(())
 }
 
@@ -169,7 +178,10 @@ fn a_migration_that_cannot_apply_stops_the_update_and_changes_nothing() -> Test 
         let text = err(&output);
         assert!(text.contains("migrations/v2.0.0/clash.toml"), "{text}");
         assert!(text.contains("CBK-0420"), "{text}");
-        assert!(text.contains("kit.txt") && text.contains("AGENTS.md"), "{text}");
+        assert!(
+            text.contains("kit.txt") && text.contains("AGENTS.md"),
+            "{text}"
+        );
         assert_eq!(
             snapshot(&dir)?,
             before,

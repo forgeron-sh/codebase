@@ -33,7 +33,10 @@ fn read_tree(dir: &Path) -> Result<Files, Box<dyn Error>> {
             if path.is_dir() {
                 walk(root, &path, out)?;
             } else {
-                let relative = path.strip_prefix(root)?.to_string_lossy().replace('\\', "/");
+                let relative = path
+                    .strip_prefix(root)?
+                    .to_string_lossy()
+                    .replace('\\', "/");
                 out.insert(relative, fs::read(&path)?);
             }
         }
@@ -103,7 +106,10 @@ fn every_fixture_gives_its_after_tree_and_is_idempotent() -> Test {
                 .and_then(|name| name.to_str())
                 .ok_or("case name")?
                 .to_owned();
-            let label = format!("{}/{name}", op.file_name().and_then(|n| n.to_str()).unwrap_or(""));
+            let label = format!(
+                "{}/{name}",
+                op.file_name().and_then(|n| n.to_str()).unwrap_or("")
+            );
             let migration = fs::read_to_string(case.join("migration.toml"))?;
             let before = read_tree(&case.join("before"))?;
             let after = read_tree(&case.join("after"))?;
@@ -139,7 +145,10 @@ fn every_fixture_gives_its_after_tree_and_is_idempotent() -> Test {
             let (twice, executed) = apply(&after, &mut again, &name, &migration)?;
             assert_eq!(executed, 0, "{label}: the second run executed a step");
             assert_eq!(twice, after, "{label}: the second run changed a file");
-            assert_eq!(again, expected_record, "{label}: the second run changed the record");
+            assert_eq!(
+                again, expected_record,
+                "{label}: the second run changed the record"
+            );
             cases += 1;
         }
     }
@@ -210,9 +219,7 @@ fn a_path_under_git_or_the_update_state_is_refused() -> Test {
 
 #[test]
 fn a_command_step_has_its_own_code() -> Test {
-    let (code, _, text) = refusal(&migration_with(
-        "op = \"command\"\nrun = \"echo hello\"",
-    ))?;
+    let (code, _, text) = refusal(&migration_with("op = \"command\"\nrun = \"echo hello\""))?;
     assert_eq!(code, "CBK-0419");
     assert!(text.contains("migrations/v1.0.0/m.toml"), "{text}");
     // Whatever the step also says.
@@ -225,13 +232,15 @@ fn a_command_step_has_its_own_code() -> Test {
 
 #[test]
 fn an_unknown_key_is_refused_with_its_line() -> Test {
-    let top = "id = \"m\"\nphase = \"before\"\nnote = \"x\"\n\n[[step]]\nop = \"delete\"\npath = \"a\"\n";
+    let top =
+        "id = \"m\"\nphase = \"before\"\nnote = \"x\"\n\n[[step]]\nop = \"delete\"\npath = \"a\"\n";
     let (code, line, text) = refusal(top)?;
     assert_eq!(code, "CBK-0400");
     assert_eq!(line, Some(3), "{text}");
     assert!(text.contains("migrations/v1.0.0/m.toml"), "{text}");
 
-    let step = "id = \"m\"\nphase = \"before\"\n\n[[step]]\nop = \"delete\"\npath = \"a\"\nforce = true\n";
+    let step =
+        "id = \"m\"\nphase = \"before\"\n\n[[step]]\nop = \"delete\"\npath = \"a\"\nforce = true\n";
     let (code, line, text) = refusal(step)?;
     assert_eq!(code, "CBK-0400");
     assert_eq!(line, Some(7), "{text}");
@@ -276,12 +285,23 @@ fn a_malformed_migration_is_refused() -> Test {
         assert_eq!(code, "CBK-0400", "{text}");
     }
     // A directory that is not a version.
-    for file in ["migrations/v1.1/m.toml", "migrations/latest/m.toml", "migrations/m.toml"] {
+    for file in [
+        "migrations/v1.1/m.toml",
+        "migrations/latest/m.toml",
+        "migrations/m.toml",
+    ] {
         let text = migration_with("op = \"delete\"\npath = \"a\"");
         assert!(parse_migration(file, &text).is_err(), "{file}");
     }
     // The requirement forms of the contract.
-    for from in ["<3.3.0", "<=1.0.0", ">1.0.0", ">=1.0.0", "=1.0.0", ">=1.0.0, <2.0.0"] {
+    for from in [
+        "<3.3.0",
+        "<=1.0.0",
+        ">1.0.0",
+        ">=1.0.0",
+        "=1.0.0",
+        ">=1.0.0, <2.0.0",
+    ] {
         let text = format!(
             "id = \"m\"\nfrom = \"{from}\"\nphase = \"after\"\n\n[[step]]\nop = \"delete\"\npath = \"a\"\n"
         );
@@ -308,7 +328,10 @@ fn a_layer_refuses_a_bad_migration_when_it_is_read() -> Test {
         return Err("the layer was accepted".into());
     };
     assert!(error.to_string().contains("CBK-0400"), "{error}");
-    assert!(error.to_string().contains("migrations/v1.1.0/m.toml"), "{error}");
+    assert!(
+        error.to_string().contains("migrations/v1.1.0/m.toml"),
+        "{error}"
+    );
 
     let command = migration_with("op = \"command\"\nrun = \"echo\"");
     let Err(error) = layer_with("1.1.0", &[("migrations/v1.1.0/m.toml", &command)]) else {
@@ -352,11 +375,18 @@ fn a_step_that_cannot_apply_is_an_error_naming_the_migration() -> Test {
             "op = \"rename_project\"\nfrom = \"apps/web\"\nto = \"apps/site\"",
         ),
     ] {
-        let migration = parse_migration("migrations/v1.0.0/clash.toml", &migration_with(step).replace("\"m\"", "\"clash\""))?;
+        let migration = parse_migration(
+            "migrations/v1.0.0/clash.toml",
+            &migration_with(step).replace("\"m\"", "\"clash\""),
+        )?;
         let read = |path: &str| -> Result<Option<Vec<u8>>, String> { Ok(files.get(path).cloned()) };
         let list = |dir: &str| -> Result<Vec<String>, String> {
             let prefix = format!("{dir}/");
-            Ok(files.keys().filter(|p| p.starts_with(&prefix)).cloned().collect())
+            Ok(files
+                .keys()
+                .filter(|p| p.starts_with(&prefix))
+                .cloned()
+                .collect())
         };
         let mut workspace = Workspace::new(&read, &list);
         let mut projects = record.projects.clone();
@@ -369,7 +399,10 @@ fn a_step_that_cannot_apply_is_an_error_naming_the_migration() -> Test {
         };
         let text = error.to_string();
         assert_eq!(error.diagnostic.code, "CBK-0420", "{name}: {text}");
-        assert!(text.contains("migrations/v1.0.0/clash.toml"), "{name}: {text}");
+        assert!(
+            text.contains("migrations/v1.0.0/clash.toml"),
+            "{name}: {text}"
+        );
         assert!(text.contains("base"), "{name}: {text}");
     }
     Ok(())
@@ -387,7 +420,9 @@ fn step() -> &'static str {
 }
 
 fn file(id: &str, from: Option<&str>, phase: &str) -> String {
-    let from = from.map(|f| format!("from = \"{f}\"\n")).unwrap_or_default();
+    let from = from
+        .map(|f| format!("from = \"{f}\"\n"))
+        .unwrap_or_default();
     format!("id = \"{id}\"\n{from}phase = \"{phase}\"\n\n{}", step())
 }
 
@@ -396,7 +431,10 @@ fn the_migrations_between_two_versions_run_in_order() -> Test {
     let base = layer_with(
         "2.0.0",
         &[
-            ("migrations/v1.0.0/too-old.toml", &file("too-old", None, "before")),
+            (
+                "migrations/v1.0.0/too-old.toml",
+                &file("too-old", None, "before"),
+            ),
             ("migrations/v1.1.0/b.toml", &file("b", None, "before")),
             ("migrations/v1.1.0/a.toml", &file("a", None, "before")),
             (
@@ -412,19 +450,31 @@ fn the_migrations_between_two_versions_run_in_order() -> Test {
                 "migrations/v2.0.0/after-one.toml",
                 &file("after-one", Some(">=1.0.0,<2.0.0"), "after"),
             ),
-            ("migrations/v2.1.0/future.toml", &file("future", None, "before")),
+            (
+                "migrations/v2.1.0/future.toml",
+                &file("future", None, "before"),
+            ),
         ],
     )?;
     let kit = {
         let source = MemorySource::new()
-            .with("layer.toml", "name = \"kit\"\nversion = \"2.0.0\"\nschema = 1\n")
+            .with(
+                "layer.toml",
+                "name = \"kit\"\nversion = \"2.0.0\"\nschema = 1\n",
+            )
             .with("migrations/v2.0.0/k.toml", file("k", None, "before"))
-            .with("migrations/v1.5.0/early.toml", file("early", None, "before"));
+            .with(
+                "migrations/v1.5.0/early.toml",
+                file("early", None, "before"),
+            );
         Layer::load(&source)?
     };
     let same = {
         let source = MemorySource::new()
-            .with("layer.toml", "name = \"same\"\nversion = \"1.0.0\"\nschema = 1\n")
+            .with(
+                "layer.toml",
+                "name = \"same\"\nversion = \"1.0.0\"\nschema = 1\n",
+            )
             .with("migrations/v1.0.0/s.toml", file("s", None, "before"));
         Layer::load(&source)?
     };

@@ -184,7 +184,7 @@ fn toml(file: &str, path: &str, merge: Merge, base: Option<&str>, patch: &str) -
 // ----- JSON -----
 
 #[derive(Clone, Debug, PartialEq)]
-enum Json {
+pub(crate) enum Json {
     Null,
     Bool(bool),
     Number(String),
@@ -193,7 +193,7 @@ enum Json {
     Object(Vec<(String, Json)>),
 }
 
-fn from_node(node: &CstNode) -> Option<Json> {
+pub(crate) fn from_node(node: &CstNode) -> Option<Json> {
     if let Some(object) = node.as_object() {
         let mut entries = Vec::new();
         for property in object.properties() {
@@ -219,7 +219,7 @@ fn from_node(node: &CstNode) -> Option<Json> {
     }
 }
 
-fn to_input(json: &Json) -> CstInputValue {
+pub(crate) fn to_input(json: &Json) -> CstInputValue {
     match json {
         Json::Null => CstInputValue::Null,
         Json::Bool(value) => CstInputValue::Bool(*value),

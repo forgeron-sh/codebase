@@ -13,12 +13,14 @@
 
 mod answers;
 mod digest;
+mod edit;
 mod engine;
 mod error;
 mod extends;
 mod fsdir;
 mod layer;
 mod lock;
+mod migration;
 mod patch;
 mod regions;
 mod render;
@@ -27,6 +29,7 @@ mod source;
 
 pub use answers::{Answer, Answers, MAX_ASKED, check_answer, default_text, questions};
 pub use digest::sha256_hex;
+pub use edit::{json_set, replace_regex, toml_set};
 pub use error::{Result, TemplateError, codes};
 pub use extends::{ReferenceChange, Rewritten, rewrite_extends};
 pub use fsdir::read_directory;
@@ -35,6 +38,7 @@ pub use layer::{
     Question, QuestionKind,
 };
 pub use lock::{AnswersFile, Lock, LockedFile, LockedLayer, ProjectRecord};
+pub use migration::{Migration, Phase, Requirement, Step, Version, parse_migration};
 pub use patch::{KeyConflict, KeyMerge, merge_keys};
 pub use regions::{Region, merge_regions};
 pub use render::{

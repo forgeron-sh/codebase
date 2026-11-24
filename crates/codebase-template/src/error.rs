@@ -49,6 +49,11 @@ pub mod codes {
     pub const NEEDS_ANSWER: &str = "CBK-0417";
     /// `extends` of `codebase.toml` cannot be read or rewritten.
     pub const EXTENDS: &str = "CBK-0418";
+    /// A migration with a `command` step: refused, whatever `codebase.toml` says (design/04
+    /// section 8).
+    pub const COMMAND_STEP: &str = "CBK-0419";
+    /// A migration step that cannot apply to the working tree.
+    pub const STEP_FAILED: &str = "CBK-0420";
 }
 
 /// An error with everything DEC-0039 asks for, and the text its location is in.

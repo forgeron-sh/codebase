@@ -1,0 +1,8 @@
+id = "no-match"
+phase = "after"
+
+[[step]]
+op = "replace_regex"
+file = "README.md"
+pattern = 'does-not-occur-(?P<n>[0-9]+)'
+replacement = 'renamed-${n}'
