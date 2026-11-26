@@ -4,11 +4,21 @@
 mod artifact;
 mod diagnostic;
 mod licence;
+mod lock;
+mod lock_check;
 mod model;
 mod parse;
 mod template;
 
 pub use diagnostic::{Diagnostic, codes};
+pub use lock::{
+    LOCK_FILE, Line, LockedPlatform, LockedTool, PLATFORM_KEYS, PlatformLines, TOOL_KEYS,
+    ToolLines, VERIFIED_KINDS, manifest_digest, parse_lock, write_lock,
+};
+pub use lock_check::{
+    DEFAULT_PLATFORMS, ManifestRef, check_contract, check_lock, check_manifests, frozen,
+    tofu_entries,
+};
 pub use model::{
     Archive, Artifact, ChecksumFormat, Checksums, Manifest, Platform, Provenance, ResolvedArtifact,
     Verify, Versions,

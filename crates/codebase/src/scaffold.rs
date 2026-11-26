@@ -552,6 +552,7 @@ fn run_add(options: &AddOptions) -> Result<(), Failure> {
     if moved {
         let new_lock = Lock {
             layers: updated,
+            tools: lock.tools,
             files: lock.files,
         };
         write_file(&root.join(LOCK_FILE), new_lock.to_toml().as_bytes())?;

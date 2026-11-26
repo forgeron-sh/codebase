@@ -1,6 +1,6 @@
 # Tool manifests
 
-A tool manifest describes a tool as data: where its versions are listed, which file each platform downloads, where the binary is inside it, and how the download is checked. The format is `design/05` section 3 (DEC-0019); `crates/codebase-tools` reads it, checks it and says which artifact a platform downloads. It reads no network and writes no file. The lock (MIS-0019), the fetch (MIS-0020) and the commands (MIS-0022) are built on it.
+A tool manifest describes a tool as data: where its versions are listed, which file each platform downloads, where the binary is inside it, and how the download is checked. The format is `design/05` section 3 (DEC-0019); `crates/codebase-tools` reads it, checks it and says which artifact a platform downloads. It reads no network and writes no file. The lock (below), the fetch (MIS-0020) and the commands (MIS-0022) are built on it.
 
 The JSON Schema is `schema/codebase-tool-manifest-1.json`, generated from the Rust types and kept in step by a test. The schema checks the shape; the rules below (licence, URLs, paths, placeholders, duplicate platforms) are checked by `codebase_tools::parse`, which reports every problem of a manifest in one run.
 
@@ -61,6 +61,41 @@ A version is exact. `tag` is a template of `{version}`; a range in it (`v^{versi
 
 `licence` is an SPDX expression and is required. A GPL, AGPL or LGPL identifier (any version, with or without `+`) is refused, as no such dependency is accepted in this repository. In `A OR B` one acceptable side is enough (`Apache-2.0 OR GPL-3.0-only` is accepted); in `A AND B` every side must be acceptable.
 
+## The lock
+
+`codebase.lock` holds the tools of a repository after its `[[layer]]` entries and before its `[files.*]` tables, as `design/05` section 5 says. It is the trust anchor: an install verifies the download against it, always, and `codebase check` says what is wrong with it. This crate reads and writes the entries and checks them; it downloads nothing (MIS-0020) and produces no entry (MIS-0022). The JSON Schema of the whole lock is `schema/codebase-lock-1.json`, kept in step with the reader by tests. The version of the lock stays `version = 1`: a lock without tools is read and written byte for byte as before.
+
+```toml
+[[tool]]
+name = "acme-scan"
+version = "1.4.2"                # exact, never a range or an alias
+manifest = "sha256:<64 hex>"     # the SHA-256 of the bytes of the manifest as read
+
+[tool.platform.darwin-arm64]
+url = "https://downloads.acme.example/scan/v1.4.2/acme-scan_1.4.2_macos_aarch64.tar.gz"
+sha256 = "<64 lowercase hex digits, no prefix>"
+verified = ["attestation:github:acme/acme-scan", "checksums:sha256sum"]
+```
+
+Tools are written in the order of their names, the platforms of a tool in the order of the platform list above, every block separated by one empty line, with LF line ends, no timestamp and no absolute path. Reading a valid lock and writing it again gives the same bytes. An unknown key under `[[tool]]` or `[tool.platform.<id>]` is an error, and so is a missing key or a value of the wrong type.
+
+A `verified` value is `tofu` (trust on first use: nothing signed the release, so the first download was trusted), or `<kind>:<detail>` where `kind` is `checksums`, `attestation`, `sigstore`, `minisign` or `pgp`. The detail is free text without spaces and may hold `:` (`checksums:pgp:acme-release-keys`). An empty `verified` is an error. Nothing here verifies a method: the value says how the entry was verified when it was made.
+
+### What `codebase check` says about the tools
+
+Only a repository with a `[toolchain.tools]` table or a `[[tool]]` entry is looked at. A tool entry is only compared with a manifest when the repository holds it as `tools/<name>.toml`; without the file, the checks that need a manifest are not run for that tool.
+
+- The entries themselves: a platform id this list does not know, a `sha256` or `manifest` that is not a hash, a URL that is not `https://`, a tool listed twice, a version that is not exact, an empty or ill-formed `verified`.
+- With the manifest: the `manifest` hash differs from the hash of the manifest (it changed since the entry was made), a platform that the manifest lists and the lock lacks while `[toolchain] platforms` names it (default: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu`, `windows-x64`), and a locked URL that is not the one `Manifest::artifact` gives for the platform and version.
+- With the contract: a tool of `[toolchain.tools]` that has no entry at its version, and an entry of a tool the contract no longer lists. A tool that the contract installs from another `source`, or reads `from` a native file, has no entry in the lock.
+- Every entry that is `verified = ["tofu"]` is an `info` finding, and an `error` when `[policy.tools] allow_tofu = false` is set by a layer or by the repository.
+
+The two keys of the contract behind this: `[toolchain] platforms`, a list of platform ids (an unknown id, a repeated id and an empty list are contract errors; the lists of two layers are joined without repeats), and `[policy.tools] allow_tofu`, a boolean that is `true` unless set. The strictest value wins across layers and the repository: once a layer says `false`, nothing below it can say `true`. The findings are those of one rule, `tool-lock`; a waiver does not apply to them.
+
+`codebase update` moves the layers and leaves the `[[tool]]` entries as they were: the lock it writes, at the end of an update or at `--continue`, holds the same entries byte for byte, and `--abort` puts the lock back as it was. `codebase lock` keeps the entries of the lock it rewrites too.
+
+`codebase_tools::frozen` is the check behind `codebase install --frozen`: every tool of the contract has an entry for the platform at the contract's version, and what is missing is listed, tool and platform by name. A lock made on macOS passes for `linux-x64-gnu` when that platform is in it.
+
 ## Error codes
 
 Each error has a code, what, why, fix, a docs link and a location: the manifest, the key path and, when the problem has a place in the text, the line.
@@ -79,3 +114,18 @@ Each error has a code, what, why, fix, a docs link and a location: the manifest,
 - CBK-0438: a path that is empty, absolute, has a drive letter, a backslash, `..` or an empty part.
 - CBK-0439: a Windows `bin_path` without an extension. Write the `.exe`.
 - CBK-0440: a tag that reads as a range of versions. Name the tag of one version, with `{version}`.
+- CBK-0441: the `[[tool]]` entries of `codebase.lock` cannot be read: invalid TOML, an unknown or missing key, a value of the wrong type. Restore the lock from git, or write the entry again.
+- CBK-0442: a platform id of the lock that does not exist. Use one of the ten listed above.
+- CBK-0443: a `sha256` that is not 64 lowercase hex digits, or a `manifest` that is not `sha256:` and 64 lowercase hex digits.
+- CBK-0444: a URL of the lock that is not `https://`.
+- CBK-0445: a tool listed twice in the lock. Keep one entry.
+- CBK-0446: a locked version that is not exact: a range, a wildcard or an alias such as `latest` or `lts`. Aliases are resolved when the entry is made, never stored.
+- CBK-0447: a `verified` that is empty. Write `["tofu"]` for trust on first use.
+- CBK-0448: a `verified` value that is not `tofu` or `<kind>:<detail>` with a known kind.
+- CBK-0449: the manifest changed since the entry was made: its hash is not the one the lock recorded. Review the manifest, then lock the tool again.
+- CBK-0450: a platform that the manifest lists and the lock lacks, while the contract names it. Lock the tool again on that platform.
+- CBK-0451: a locked URL that is not the one the manifest gives for the version and the platform, or a platform the manifest has no artifact for.
+- CBK-0452: an entry verified by trust on first use only. An `info`, and an `error` when `allow_tofu = false`.
+- CBK-0453: a tool of `[toolchain.tools]` that the lock has no entry for at the contract's version. Run `codebase tool add`.
+- CBK-0454: an entry of a tool that `[toolchain.tools]` no longer lists. Run `codebase tool add` to lock the tools of the contract, or remove the entry.
+- CBK-0455: `--frozen` found the lock without a tool or a platform that the contract needs.

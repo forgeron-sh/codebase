@@ -225,6 +225,7 @@ dependencies = [
  "codebase-report",
  "codebase-rules",
  "codebase-template",
+ "codebase-tools",
  "codebase-update",
  "codebase-vcs",
  "jsonschema",
@@ -238,6 +239,7 @@ dependencies = [
 name = "codebase-contract"
 version = "0.0.0"
 dependencies = [
+ "codebase-tools",
  "jsonschema",
  "schemars",
  "serde",
@@ -294,6 +296,7 @@ name = "codebase-template"
 version = "0.0.0"
 dependencies = [
  "codebase-model",
+ "codebase-tools",
  "insta",
  "jsonc-parser",
  "minijinja",
@@ -312,6 +315,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
  "toml",
 ]
 

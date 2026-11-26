@@ -31,9 +31,41 @@ pub mod codes {
     pub const EXE_MISSING: &str = "CBK-0439";
     /// A range where an exact version is needed.
     pub const RANGED_VERSION: &str = "CBK-0440";
+    /// The `[[tool]]` entries of the lock cannot be read: syntax, unknown or missing key,
+    /// wrong type.
+    pub const LOCK_UNREADABLE: &str = "CBK-0441";
+    /// A lock platform id that does not exist.
+    pub const LOCK_UNKNOWN_PLATFORM: &str = "CBK-0442";
+    /// A `sha256` that is not 64 lowercase hex digits, or a `manifest` that is not
+    /// `sha256:<hex>`.
+    pub const LOCK_BAD_HASH: &str = "CBK-0443";
+    /// A lock URL that is not `https://`.
+    pub const LOCK_INSECURE_URL: &str = "CBK-0444";
+    /// A tool listed twice in the lock.
+    pub const LOCK_DUPLICATE_TOOL: &str = "CBK-0445";
+    /// A locked version that is not exact.
+    pub const LOCK_VERSION: &str = "CBK-0446";
+    /// An empty `verified`.
+    pub const LOCK_VERIFIED_EMPTY: &str = "CBK-0447";
+    /// A `verified` value of the wrong shape.
+    pub const LOCK_VERIFIED_SHAPE: &str = "CBK-0448";
+    /// The manifest changed since the lock entry was made.
+    pub const LOCK_MANIFEST_CHANGED: &str = "CBK-0449";
+    /// A platform the manifest lists and the lock lacks.
+    pub const LOCK_PLATFORM_MISSING: &str = "CBK-0450";
+    /// A locked URL that is not the one the manifest gives.
+    pub const LOCK_URL_MISMATCH: &str = "CBK-0451";
+    /// An entry verified by trust on first use only.
+    pub const LOCK_TOFU: &str = "CBK-0452";
+    /// A tool of the contract the lock has no entry for.
+    pub const LOCK_TOOL_MISSING: &str = "CBK-0453";
+    /// An entry of a tool the contract no longer lists.
+    pub const LOCK_TOOL_UNLISTED: &str = "CBK-0454";
+    /// `--frozen`: the lock lacks a tool or a platform.
+    pub const FROZEN: &str = "CBK-0455";
 
     /// Every code of this crate, in order.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 29] = [
         LICENCE_REFUSED,
         INSECURE_URL,
         SYNTAX,
@@ -48,6 +80,21 @@ pub mod codes {
         UNSAFE_PATH,
         EXE_MISSING,
         RANGED_VERSION,
+        LOCK_UNREADABLE,
+        LOCK_UNKNOWN_PLATFORM,
+        LOCK_BAD_HASH,
+        LOCK_INSECURE_URL,
+        LOCK_DUPLICATE_TOOL,
+        LOCK_VERSION,
+        LOCK_VERIFIED_EMPTY,
+        LOCK_VERIFIED_SHAPE,
+        LOCK_MANIFEST_CHANGED,
+        LOCK_PLATFORM_MISSING,
+        LOCK_URL_MISMATCH,
+        LOCK_TOFU,
+        LOCK_TOOL_MISSING,
+        LOCK_TOOL_UNLISTED,
+        FROZEN,
     ];
 }
 
@@ -68,7 +115,8 @@ pub struct Diagnostic {
     pub fix: String,
     /// The stable documentation link of the code.
     pub docs: String,
-    /// The manifest, as the caller names it.
+    /// The file, as the caller names it: a manifest, or `codebase.lock` for the tool entries
+    /// of the lock.
     pub manifest: String,
     /// The TOML key path: `artifact[1].url`. Empty for the whole file.
     pub key: String,

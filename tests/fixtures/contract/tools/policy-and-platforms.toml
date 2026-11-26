@@ -1,0 +1,10 @@
+schema = 1
+
+[toolchain]
+platforms = ["darwin-arm64", "linux-x64-gnu", "windows-x64"]
+
+[toolchain.tools]
+acme-scan = "1.4.2"
+
+[policy.tools]
+allow_tofu = false

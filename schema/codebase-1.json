@@ -815,6 +815,17 @@
             }
           ]
         },
+        "tools": {
+          "description": "Defaults of the policy on tools.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PolicyTools"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "waiver_max_days": {
           "description": "The longest a waiver may last, in days. Defaults to 90 (DEC-0017).",
           "type": [
@@ -823,6 +834,20 @@
           ],
           "format": "uint32",
           "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "PolicyTools": {
+      "description": "The policy on the tools of `[toolchain.tools]`.",
+      "type": "object",
+      "properties": {
+        "allow_tofu": {
+          "description": "Whether an entry of the lock may rest on trust on first use alone. Defaults to `true`.\nThe strictest value wins across layers: `false` beats `true`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "additionalProperties": false
@@ -1283,6 +1308,13 @@
               "type": "null"
             }
           ]
+        },
+        "platforms": {
+          "description": "The platforms the lock records for `tools`, by platform id (`darwin-arm64`,\n`linux-x64-gnu`, `windows-x64`...). Without it: `darwin-arm64`, `darwin-x64`,\n`linux-x64-gnu`, `linux-arm64-gnu` and `windows-x64`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "python": {
           "anyOf": [

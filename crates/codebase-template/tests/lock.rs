@@ -4,12 +4,15 @@
 
 use std::collections::BTreeMap;
 use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use codebase_model::MemorySource;
 use codebase_template::{
     Answer, AnswersFile, Layer, LayerSource, Lock, LockedFile, LockedLayer, Ownership,
     ProjectRecord, codes, sha256_hex,
 };
+use codebase_tools::{LockedPlatform, LockedTool};
 
 type Test = Result<(), Box<dyn Error>>;
 
@@ -71,6 +74,7 @@ fn lock() -> Lock {
                 tree: "sha256:00ff".to_owned(),
             },
         ],
+        tools: vec![],
         files: BTreeMap::from([
             (
                 "README.md".to_owned(),
@@ -271,5 +275,208 @@ fn a_policy_source_joins_the_path_of_a_layer() -> Test {
             joined
         );
     }
+    Ok(())
+}
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+/// A file of the repository, with LF line ends whatever the checkout did.
+fn repository_file(path: &str) -> Result<String, Box<dyn Error>> {
+    Ok(fs::read_to_string(root().join(path))?.replace("\r\n", "\n"))
+}
+
+fn platform(id: &str, url: &str, digit: char, verified: &[&str]) -> LockedPlatform {
+    LockedPlatform::new(
+        id,
+        url,
+        digit.to_string().repeat(64),
+        verified.iter().map(|v| (*v).to_owned()).collect(),
+    )
+}
+
+fn tools() -> Vec<LockedTool> {
+    let fmt = |id: &str, digit: char| {
+        platform(
+            id,
+            &format!("https://downloads.acme.example/fmt/v2.0.1/acme-fmt-{id}.tar.gz"),
+            digit,
+            &["checksums:pgp:acme-release-keys"],
+        )
+    };
+    let scan = |id: &str, file: &str, digit: char, verified: &[&str]| {
+        platform(
+            id,
+            &format!("https://downloads.acme.example/scan/v1.4.2/{file}"),
+            digit,
+            verified,
+        )
+    };
+    let both = ["attestation:github:acme/acme-scan", "checksums:sha256sum"];
+    vec![
+        LockedTool::new(
+            "acme-fmt",
+            "2.0.1",
+            format!("sha256:{}", "1".repeat(64)),
+            vec![
+                fmt("darwin-arm64", '2'),
+                fmt("darwin-x64", '3'),
+                fmt("linux-x64-gnu", '4'),
+                fmt("linux-arm64-gnu", '5'),
+            ],
+        ),
+        LockedTool::new(
+            "acme-scan",
+            "1.4.2",
+            format!("sha256:{}", "6".repeat(64)),
+            vec![
+                scan(
+                    "darwin-arm64",
+                    "acme-scan_1.4.2_macos_aarch64.tar.gz",
+                    '7',
+                    &both,
+                ),
+                scan(
+                    "darwin-x64",
+                    "acme-scan_1.4.2_macos_x86_64.tar.gz",
+                    '8',
+                    &both,
+                ),
+                scan(
+                    "linux-x64-gnu",
+                    "acme-scan_1.4.2_linux_x86_64.tar.gz",
+                    '9',
+                    &["tofu"],
+                ),
+                scan(
+                    "windows-x64",
+                    "acme-scan_1.4.2_windows_x86_64.zip",
+                    'a',
+                    &["tofu"],
+                ),
+            ],
+        ),
+    ]
+}
+
+#[test]
+fn a_lock_with_two_tools_on_four_platforms_reads_and_writes_back_byte_for_byte() -> Test {
+    let text = repository_file("tests/expect/tools/lock-two-tools.toml")?;
+    let lock = Lock::parse(&text)?;
+    assert_eq!(lock.tools, tools());
+    assert_eq!(lock.layers.len(), 1);
+    assert_eq!(lock.files.len(), 1);
+    assert_eq!(lock.to_toml(), text);
+    // The same data built in code gives the same text.
+    let built = Lock {
+        tools: tools(),
+        ..lock.clone()
+    };
+    assert_eq!(built.to_toml(), text);
+    Ok(())
+}
+
+#[test]
+fn the_tools_are_written_in_the_order_of_the_names_and_of_the_platform_list() -> Test {
+    let text = repository_file("tests/expect/tools/lock-two-tools.toml")?;
+    let mut lock = Lock::parse(&text)?;
+    lock.tools.reverse();
+    for tool in &mut lock.tools {
+        tool.platforms.reverse();
+    }
+    assert_eq!(lock.to_toml(), text);
+    Ok(())
+}
+
+#[test]
+fn a_lock_with_no_tool_is_unchanged_byte_for_byte() -> Test {
+    for path in [
+        "codebase.lock",
+        "examples/shop/codebase.lock",
+        "examples/shop-rust/codebase.lock",
+    ] {
+        let text = repository_file(path)?;
+        let lock = Lock::parse(&text)?;
+        assert!(lock.tools.is_empty(), "{path}");
+        assert_eq!(lock.to_toml(), text, "{path}");
+    }
+    assert_eq!(Lock::parse(LOCK)?.to_toml(), LOCK);
+    Ok(())
+}
+
+/// The lines of the lock text that `Lock::parse` points at, for an invalid lock.
+fn refused_at(text: &str) -> Result<(String, Option<u32>), Box<dyn Error>> {
+    let error = Lock::parse(text).err().ok_or("the lock was accepted")?;
+    Ok((
+        error.diagnostic.code.to_owned(),
+        error.diagnostic.location.map(|place| place.line),
+    ))
+}
+
+#[test]
+fn an_unknown_key_under_a_tool_or_a_platform_is_refused_at_its_line() -> Test {
+    let text = repository_file("tests/expect/tools/lock-two-tools.toml")?;
+    let line_of = |needle: &str| -> Result<u32, Box<dyn Error>> {
+        let index = text
+            .lines()
+            .position(|line| line == needle)
+            .ok_or("no such line")?;
+        Ok(u32::try_from(index + 1)?)
+    };
+    // After the `version` line of the first tool.
+    let tool_line = line_of("version = \"2.0.1\"")?;
+    let broken = text.replacen(
+        "version = \"2.0.1\"\n",
+        "version = \"2.0.1\"\nchannel = \"stable\"\n",
+        1,
+    );
+    assert_eq!(
+        refused_at(&broken)?,
+        (codes::LOCK.to_owned(), Some(tool_line + 1))
+    );
+
+    let platform_line =
+        line_of("sha256 = \"2222222222222222222222222222222222222222222222222222222222222222\"")?;
+    let broken = text.replacen(
+        "verified = [\"checksums:pgp:acme-release-keys\"]\n",
+        "verified = [\"checksums:pgp:acme-release-keys\"]\nsize = 12\n",
+        1,
+    );
+    assert_eq!(
+        refused_at(&broken)?,
+        (codes::LOCK.to_owned(), Some(platform_line + 2))
+    );
+    Ok(())
+}
+
+#[test]
+fn a_tool_with_a_missing_or_mistyped_key_is_refused() -> Test {
+    let text = repository_file("tests/expect/tools/lock-two-tools.toml")?;
+    let no_version = text.replacen("version = \"2.0.1\"\n", "", 1);
+    assert_eq!(refused_at(&no_version)?.0, codes::LOCK);
+    let wrong_type = text.replacen("version = \"2.0.1\"", "version = 2", 1);
+    assert_eq!(refused_at(&wrong_type)?.0, codes::LOCK);
+    let not_a_list = text.replacen("verified = [\"tofu\"]", "verified = \"tofu\"", 1);
+    assert_eq!(refused_at(&not_a_list)?.0, codes::LOCK);
+    Ok(())
+}
+
+#[test]
+fn a_lock_that_cannot_be_checked_is_still_read() -> Test {
+    // The values are not checked at reading: `codebase check` reports them, and `update`
+    // carries the entries as they are.
+    let text = repository_file("tests/expect/tools/lock-two-tools.toml")?
+        .replacen(
+            "https://downloads.acme.example/fmt",
+            "http://downloads.acme.example/fmt",
+            1,
+        )
+        .replacen("2.0.1\"\nmanifest", "latest\"\nmanifest", 1);
+    let lock = Lock::parse(&text)?;
+    assert_eq!(
+        lock.tools.first().map(|tool| tool.version.as_str()),
+        Some("latest")
+    );
     Ok(())
 }

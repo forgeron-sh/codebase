@@ -20,9 +20,9 @@ pub use merge::merge;
 pub use schema::{
     Agents, Ci, Classify, Codeowners, CommitMsg, Contract, Delegate, Deps, DepsRule, Ecosystem,
     EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches, Hooks, Kind,
-    LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck, Policy, Project,
-    RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity, Task, ToolSpec,
-    Toolchain, ToolchainEntry, Waiver, Workflow,
+    LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck, Policy,
+    PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity,
+    Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
 };
 
 /// Parses and validates a contract. Everything that does not need today's date is checked;

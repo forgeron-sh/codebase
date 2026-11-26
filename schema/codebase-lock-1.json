@@ -1,0 +1,119 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-lock-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase.lock, version 1",
+  "description": "What a repository was made from (the layers, pinned), how each generated file is owned, and the tools it uses (design/04 sections 6 and 9, design/05 section 5). The text is written by codebase in a fixed layout; this schema is the shape the reader accepts.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "description": "Always 1.",
+      "const": 1
+    },
+    "layer": {
+      "description": "The layers, in the order of `extends`.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/layer" }
+    },
+    "tool": {
+      "description": "The tools, in the order of their names.",
+      "type": "array",
+      "items": { "$ref": "#/$defs/tool" }
+    },
+    "files": {
+      "description": "How each generated file is owned, by path from the root.",
+      "type": "object",
+      "additionalProperties": { "$ref": "#/$defs/file" }
+    }
+  },
+  "required": ["version"],
+  "additionalProperties": false,
+  "$defs": {
+    "layer": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "version": { "type": "string" },
+        "source": { "type": "string" },
+        "tag": { "type": "string" },
+        "commit": { "type": "string" },
+        "tree": { "type": "string" }
+      },
+      "required": ["name", "version", "source", "tree"],
+      "additionalProperties": false
+    },
+    "file": {
+      "type": "object",
+      "properties": {
+        "ownership": { "enum": ["managed", "regions", "seeded", "patch"] },
+        "layers": { "type": "array", "items": { "type": "string" } },
+        "patches": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["ownership"],
+      "additionalProperties": false
+    },
+    "tool": {
+      "description": "One tool: the exact version, the hash of the manifest used (so a changed manifest is visible) and, per platform, what an install verifies the download against.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "version": {
+          "description": "An exact version, never a range or an alias.",
+          "type": "string",
+          "pattern": "^[0-9][0-9A-Za-z.+_-]*$"
+        },
+        "manifest": {
+          "description": "`sha256:` and the SHA-256 of the bytes of the manifest as read.",
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$"
+        },
+        "platform": {
+          "description": "One table per platform, by platform id.",
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "darwin-arm64",
+              "darwin-x64",
+              "linux-x64-gnu",
+              "linux-x64-musl",
+              "linux-arm64-gnu",
+              "linux-arm64-musl",
+              "windows-x64",
+              "windows-arm64",
+              "linux-x64",
+              "linux-arm64"
+            ]
+          },
+          "additionalProperties": { "$ref": "#/$defs/platform" }
+        }
+      },
+      "required": ["name", "version", "manifest"],
+      "additionalProperties": false
+    },
+    "platform": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "description": "Where the artifact is, https only.",
+          "type": "string",
+          "pattern": "^https://."
+        },
+        "sha256": {
+          "description": "64 lowercase hex digits, no prefix.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "verified": {
+          "description": "How the entry was verified when it was made: `tofu` for trust on first use, or `<kind>:<detail>`.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "string",
+            "pattern": "^(tofu|(checksums|attestation|sigstore|minisign|pgp):[^\\s]+)$"
+          }
+        }
+      },
+      "required": ["url", "sha256", "verified"],
+      "additionalProperties": false
+    }
+  }
+}

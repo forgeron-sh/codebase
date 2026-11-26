@@ -163,8 +163,15 @@ pub(crate) fn lock() -> ExitCode {
             tree: resolved.pin.tree.clone(),
         })
         .collect();
+    // The tools of a lock that is already there are not the business of `extends`.
+    let tools = fs::read_to_string(LOCK_FILE)
+        .ok()
+        .and_then(|text| Lock::parse(&text).ok())
+        .map(|lock| lock.tools)
+        .unwrap_or_default();
     let lock = Lock {
         layers: locked,
+        tools,
         files: std::collections::BTreeMap::new(),
     };
     if let Err(error) = fs::write(LOCK_FILE, lock.to_toml()) {
