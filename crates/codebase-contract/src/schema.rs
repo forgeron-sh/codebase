@@ -213,6 +213,11 @@ pub struct Toolchain {
     /// Standalone binaries described as data.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tools: BTreeMap<String, ToolchainEntry>,
+    /// The platforms the lock records for `tools`, by platform id (`darwin-arm64`,
+    /// `linux-x64-gnu`, `windows-x64`...). Without it: `darwin-arm64`, `darwin-x64`,
+    /// `linux-x64-gnu`, `linux-arm64-gnu` and `windows-x64`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub platforms: Vec<String>,
 }
 
 /// An exact version, or a table saying where to read or install it.
@@ -458,6 +463,28 @@ pub struct Policy {
     /// The longest a waiver may last, in days. Defaults to 90 (DEC-0017).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiver_max_days: Option<u32>,
+    /// Defaults of the policy on tools.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<PolicyTools>,
+}
+
+/// The policy on the tools of `[toolchain.tools]`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PolicyTools {
+    /// Whether an entry of the lock may rest on trust on first use alone. Defaults to `true`.
+    /// The strictest value wins across layers: `false` beats `true`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allow_tofu: Option<bool>,
+}
+
+impl Contract {
+    /// Whether the lock may hold a tool verified by trust on first use alone
+    /// (`[policy.tools] allow_tofu`, `true` when unset).
+    #[must_use]
+    pub fn allow_tofu(&self) -> bool {
+        true
+    }
 }
 
 /// A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,

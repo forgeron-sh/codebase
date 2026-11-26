@@ -1,0 +1,4 @@
+schema = 1
+
+[toolchain]
+platforms = ["linux-x64-gnu", "darwin-riscv"]

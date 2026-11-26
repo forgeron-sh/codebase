@@ -18,6 +18,7 @@ codebase-ecosystems.workspace = true
 codebase-vcs.workspace = true
 codebase-rules.workspace = true
 codebase-template.workspace = true
+codebase-tools.workspace = true
 codebase-update.workspace = true
 codebase-report.workspace = true
 toml.workspace = true
