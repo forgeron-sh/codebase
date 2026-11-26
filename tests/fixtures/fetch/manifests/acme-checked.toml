@@ -1,0 +1,22 @@
+# A made-up tool with a checksum file and a provenance that nothing checks yet.
+schema = 1
+name = "acme-checked"
+homepage = "https://acme-checked.example/"
+licence = "MIT"
+bins = ["acme-checked"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme-checked"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["linux-x64-gnu", "linux-arm64-gnu"]
+url = "https://downloads.acme.example/checked/v{version}/acme-checked_{version}_linux_{arch}.tar.gz"
+archive = "tar.gz"
+bin_path = "acme-checked"
+arch = { x64 = "x86_64", arm64 = "aarch64" }
+
+[verify]
+checksums = { url = "https://downloads.acme.example/checked/v{version}/acme-checked_{version}_checksums.txt", format = "sha256sum" }
+provenance = { kind = "github-attestation", repo = "acme/acme-checked" }
