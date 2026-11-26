@@ -50,7 +50,7 @@ value = ["CLAUDE.md"]
 | `[[step]]` | the steps, run in order; each has an `op` and the keys of that operation |
 
 An unknown key, in the migration or in a step, is an error (`CBK-0400`) that names the file and the
-line. It is found when the layer is read (`new`, `add`, `update`, `check`), not when the migration
+line. It is found when the layer is read (`new`, `add`, `update`), not when the migration
 runs.
 
 ## The operations
