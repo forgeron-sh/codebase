@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 codebase-model.workspace = true
+codebase-tools.workspace = true
 jsonc-parser.workspace = true
 minijinja.workspace = true
 regex.workspace = true

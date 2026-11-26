@@ -294,6 +294,7 @@ name = "codebase-template"
 version = "0.0.0"
 dependencies = [
  "codebase-model",
+ "codebase-tools",
  "insta",
  "jsonc-parser",
  "minijinja",

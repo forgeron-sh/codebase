@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 
+use codebase_tools::LockedTool;
 use serde::Deserialize;
 
 use crate::answers::Answer;
@@ -48,6 +49,8 @@ pub struct LockedFile {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lock {
     pub layers: Vec<LockedLayer>,
+    /// The tools (design/05 section 5), in the order of their names.
+    pub tools: Vec<LockedTool>,
     pub files: BTreeMap<String, LockedFile>,
 }
 
@@ -57,6 +60,9 @@ struct RawLock {
     version: i64,
     #[serde(default)]
     layer: Vec<RawLayer>,
+    /// Only whether there are entries: they are read by `codebase_tools::parse_lock`.
+    #[serde(default)]
+    tool: Vec<toml::Value>,
     #[serde(default)]
     files: BTreeMap<String, RawFile>,
 }
@@ -122,7 +128,11 @@ impl Lock {
                 )
             })
             .collect();
-        Self { layers, files }
+        Self {
+            layers,
+            tools: Vec::new(),
+            files,
+        }
     }
 
     /// The text of the file.
@@ -174,6 +184,7 @@ impl Lock {
             )
             .at("codebase.lock", text, line_of(text, error.span()))
         })?;
+        let _has_tools = !raw.tool.is_empty();
         if raw.version != 1 {
             return Err(lock_error(
                 "codebase.lock",
@@ -215,6 +226,7 @@ impl Lock {
                     tree: layer.tree,
                 })
                 .collect(),
+            tools: Vec::new(),
             files,
         })
     }
