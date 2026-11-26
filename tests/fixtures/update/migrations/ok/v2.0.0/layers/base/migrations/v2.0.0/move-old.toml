@@ -1,0 +1,8 @@
+id = "move-old"
+from = "<2.0.0"
+phase = "before"
+
+[[step]]
+op = "move"
+from = "OLD.md"
+to = "docs/OLD.md"

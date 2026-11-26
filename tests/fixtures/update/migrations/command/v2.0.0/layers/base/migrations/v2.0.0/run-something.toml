@@ -1,0 +1,6 @@
+id = "run-something"
+phase = "after"
+
+[[step]]
+op = "command"
+run = "echo never"

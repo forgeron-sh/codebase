@@ -42,6 +42,15 @@ fn copy_dir(from: &Path, to: &Path) -> Test {
 
 /// The policy repository, tagged `v1.0.0`, `v1.1.0` and `v2.0.0`.
 pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    policy_repository_with(scratch, None)
+}
+
+/// The policy repository, with the files of `tests/fixtures/update/migrations/<overlay>/v2.0.0/`
+/// added to its `v2.0.0` (MIS-0013): migrations, and what they need to move.
+pub fn policy_repository_with(
+    scratch: &Scratch,
+    overlay: Option<&str>,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let repo = scratch.0.join("policy");
     fs::create_dir_all(&repo)?;
     git(&repo, &["init", "-q"])?;
@@ -54,6 +63,15 @@ pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::erro
             &repo_root().join("tests/fixtures/update/cli").join(version),
             &repo,
         )?;
+        if let (Some(overlay), "v2.0.0") = (overlay, version) {
+            copy_dir(
+                &repo_root()
+                    .join("tests/fixtures/update/migrations")
+                    .join(overlay)
+                    .join(version),
+                &repo,
+            )?;
+        }
         stage_all(&repo)?;
         git(
             &repo,
@@ -104,7 +122,15 @@ pub fn new_at(
 pub fn repository_at_v1(
     scratch: &Scratch,
 ) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
-    let repo = policy_repository(scratch)?;
+    repository_at_v1_with(scratch, None)
+}
+
+/// [`repository_at_v1`] for a policy whose v2.0.0 has the files of an overlay.
+pub fn repository_at_v1_with(
+    scratch: &Scratch,
+    overlay: Option<&str>,
+) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+    let repo = policy_repository_with(scratch, overlay)?;
     let work = scratch.0.join("work");
     fs::create_dir_all(&work)?;
     let dir = new_at(&work, "demo", &repo, "v1.0.0")?;

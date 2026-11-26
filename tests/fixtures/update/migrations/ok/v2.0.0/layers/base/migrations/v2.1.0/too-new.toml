@@ -1,0 +1,6 @@
+id = "too-new"
+phase = "before"
+
+[[step]]
+op = "delete"
+path = "AGENTS.md"
