@@ -1,0 +1,9 @@
+id = "strict-overrides"
+from = ">=1.0.0, <2.0.0"
+phase = "after"
+
+[[step]]
+op = "json_set"
+file = "tsconfig.base.json"
+path = "compilerOptions.noImplicitOverride"
+value = true

@@ -1,0 +1,135 @@
+# Updating a repository
+
+A repository made by `codebase new` and `codebase add` records the version of each layer it came from in `codebase.lock`, and what each generated file looked like in `.codebase/answers.toml`. `codebase update` brings it to a newer version of its layers: it renders the old version and the new one, then merges them into your working tree file by file, according to the ownership of each file (`managed`, `regions`, `seeded`, `patch`), runs the migrations of the layers, and ends with `codebase check`.
+
+The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.1.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
+
+## Is there an update? `check-update`
+
+```text
+$ codebase check-update
+base 1.0.0 → 1.1.0 available (minor).
+ts 1.0.0 → 2.0.0 available (breaking).
+```
+
+The exit code says it without parsing: `0` up to date, `10` a minor or patch update is available, `11` a breaking one, `2` the lock is invalid. It changes no file (`--json` gives the same answer as a versioned JSON).
+
+## Update
+
+Commit your work first: `codebase update` refuses a tree with uncommitted changes (`CBK-0414`). Then:
+
+```text
+codebase update --to base@v2.0.0 --to ts@v2.0.0 --to rust@v2.0.0
+```
+
+`--to <layer>@<tag>` names the version of each layer. Without it the latest tag is used. A new question of a layer is asked; `--defaults` takes its default. `--dry-run` prints the listing and the diffs and writes nothing.
+
+### Scenario 1: you changed nothing the layers changed
+
+```text
+Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
+created   .github/dependabot.yml (new in base 1.1.0)
+updated   .github/workflows/check.yml (no local changes)
+updated   .gitignore (no local changes)
+kept      apps/.gitkeep (seeded: yours since creation)
+created   apps/admin/CHANGELOG.md (new in ts 2.0.0)
+created   apps/api/CHANGELOG.md (new in ts 2.0.0)
+created   apps/storefront/CHANGELOG.md (new in ts 2.0.0)
+kept      codebase.toml (yours, unchanged upstream)
+kept      crates/.gitkeep (seeded: yours since creation)
+merged    package.json (local + upstream, no conflict)
+kept      packages/.gitkeep (seeded: yours since creation)
+created   packages/catalog/CHANGELOG.md (new in ts 2.0.0)
+created   packages/ui/CHANGELOG.md (new in ts 2.0.0)
+kept      tsconfig.base.json (seeded: yours since creation)
+migrated  tsconfig.base.json set compilerOptions.verbatimModuleSyntax (migration ts/2.0.0/strict-imports)
+migrated  tsconfig.base.json set compilerOptions.noImplicitOverride (migration ts/2.0.0/strict-overrides)
+Updated, no conflict.
+```
+
+One line per path, sorted. What the words mean:
+
+| Word | What happened |
+| --- | --- |
+| `created` | a file that is new in the layer (or in a kind template, for each existing project) |
+| `updated` | a `managed` file or a `regions` block that you had not changed: it is the new render |
+| `merged` | your file and the layer both changed it, in different places or keys |
+| `kept` | a `seeded` file is yours since creation and is never rewritten |
+| `migrated` | a step of a migration changed the file (see [migrations](migrations.md)) |
+| `conflict` | both sides changed the same lines or the same key: see below |
+
+The update ends with `codebase check`, whose findings follow the listing. `codebase.lock` and `.codebase/answers.toml` now describe v2.0.0, `extends` in `codebase.toml` names the new tags, and `codebase check-update` says `Up to date.`
+
+### Scenario 2: you changed what the layers changed
+
+The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.1.0 of `base` changes the same line of the workflow and the same key:
+
+```text
+Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
+created   .github/dependabot.yml (new in base 1.1.0)
+conflict  .github/workflows/check.yml (both changed lines 10-15)
+updated   .gitignore (no local changes)
+kept      apps/.gitkeep (seeded: yours since creation)
+created   apps/admin/CHANGELOG.md (new in ts 2.0.0)
+created   apps/api/CHANGELOG.md (new in ts 2.0.0)
+created   apps/storefront/CHANGELOG.md (new in ts 2.0.0)
+kept      codebase.toml (yours, unchanged upstream)
+kept      crates/.gitkeep (seeded: yours since creation)
+conflict  package.json (key scripts.check changed on both sides)
+kept      packages/.gitkeep (seeded: yours since creation)
+created   packages/catalog/CHANGELOG.md (new in ts 2.0.0)
+created   packages/ui/CHANGELOG.md (new in ts 2.0.0)
+kept      tsconfig.base.json (seeded: yours since creation)
+migrated  tsconfig.base.json set compilerOptions.verbatimModuleSyntax (migration ts/2.0.0/strict-imports)
+migrated  tsconfig.base.json set compilerOptions.noImplicitOverride (migration ts/2.0.0/strict-overrides)
+2 conflicts.
+Resolve the conflicts, then run `codebase update --continue`. Undo everything: `codebase update --abort`.
+Hand off to an agent: `codebase update --handoff`.
+```
+
+The exit code is `1`. The update wrote everything that does not conflict and left `codebase.lock`, `.codebase/answers.toml` and the `extends` of `codebase.toml` as they were: the repository still describes v1.0.0 until the update is finished. The state is in `.codebase/update/state.json` (git ignores `.codebase/update/`).
+
+- A text file (`.github/workflows/check.yml`) holds git-style markers: `<<<<<<< yours`, `=======`, `>>>>>>> upstream <layer>@<version>`.
+- A file patched by key (`package.json`) holds no marker: it keeps your value for the key, and `codebase update --status` lists the key until you decide.
+
+### Resolve by hand, or undo
+
+Edit the files, remove every marker, then:
+
+```text
+codebase update --continue
+```
+
+It refuses while a marker or a `.rej` or `.upstream` file is left, and while a file changed that the update does not allow. It then moves the repository to the new versions and runs `codebase check`; only a green check finishes the update. `codebase update --status [--json]` says what is left.
+
+```text
+codebase update --abort
+```
+
+puts back every path the update wrote, as it was at the commit the update started from, and removes `.codebase/update/`: the tree is byte-identical to what you committed. A file the update never touched is not restored: if you edited one since, `--abort` says `Not part of the update, left as they are` and lists it.
+
+### Scenario 3: hand the conflicts to an agent
+
+```text
+codebase update --handoff
+```
+
+writes `.codebase/update/GUIDE.md` and, for each conflict, the three versions under `.codebase/update/conflicts/<path>/` (`base`, `yours`, `upstream`). Codebase never calls a model: give the guide to the agent you use. The guide lists the files the agent may edit, why upstream changed (the `CHANGELOG.md` of the layer), what your side changed, and how to finish. [`docs/handoff.md`](handoff.md) describes it. For the shop, the "Files to edit" block is:
+
+```text
+.github/workflows/check.yml
+package.json
+tsconfig.base.json
+```
+
+(`tsconfig.base.json` is listed because a migration wrote it: the agent may leave it as it is.) The agent resolves the two conflicts, keeping the local runner and the local script next to what upstream added, and runs `codebase update --continue`:
+
+```text
+✓ updated to base 1.1.0, ts 2.0.0, rust 1.0.0 · codebase check: conform
+```
+
+`.codebase/update/` is gone, the lock pins v2.0.0, and `codebase check-update` says `Up to date.` An agent that also edits a file the guide does not list (`README.md`), or that leaves a marker (`.github/workflows/check.yml:10`), is refused with exit `1` and the update stays pending: fix it, or `--abort`.
+
+## Writing a new version of a layer
+
+A layer is updated by the files it declares: `CHANGELOG.md` at its root (what the guide quotes), `migrations/v<X.Y.Z>/` for what rendering again cannot do, `[files."<path>"]` in `layer.toml` for ownership and patches. The change set of the shop (`tests/fixtures/update/shop-v2/`) is a worked example: a new question with a default, a new file, a changed `managed` file, a changed `regions` block, a `patch` of `package.json`, a `before` and an `after` migration, a new file in a kind template, and a `CHANGELOG.md` for each changed layer.

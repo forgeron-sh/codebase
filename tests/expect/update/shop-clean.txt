@@ -1,0 +1,33 @@
+Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
+created   .github/dependabot.yml (new in base 1.1.0)
+updated   .github/workflows/check.yml (no local changes)
+updated   .gitignore (no local changes)
+kept      apps/.gitkeep (seeded: yours since creation)
+created   apps/admin/CHANGELOG.md (new in ts 2.0.0)
+created   apps/api/CHANGELOG.md (new in ts 2.0.0)
+created   apps/storefront/CHANGELOG.md (new in ts 2.0.0)
+kept      codebase.toml (yours, unchanged upstream)
+kept      crates/.gitkeep (seeded: yours since creation)
+merged    package.json (local + upstream, no conflict)
+kept      packages/.gitkeep (seeded: yours since creation)
+created   packages/catalog/CHANGELOG.md (new in ts 2.0.0)
+created   packages/ui/CHANGELOG.md (new in ts 2.0.0)
+kept      tsconfig.base.json (seeded: yours since creation)
+migrated  tsconfig.base.json set compilerOptions.verbatimModuleSyntax (migration ts/2.0.0/strict-imports)
+migrated  tsconfig.base.json set compilerOptions.noImplicitOverride (migration ts/2.0.0/strict-overrides)
+Updated, no conflict.
+info[CBK-0340]: rule `import-rules` is a delegate rule, which this version does not evaluate
+  --> codebase.toml
+   = rule: import-rules
+   = why: only level-1 rules are evaluated here; this one is not part of the result
+   = fix: none yet: level 2 and delegate rules come with a later version of codebase
+   = docs: https://docs.codebase.invalid/r/import-rules
+
+info[CBK-0340]: rule `no-secrets` is a delegate rule, which this version does not evaluate
+  --> codebase.toml
+   = rule: no-secrets
+   = why: only level-1 rules are evaluated here; this one is not part of the result
+   = fix: none yet: level 2 and delegate rules come with a later version of codebase
+   = docs: https://docs.codebase.invalid/r/no-secrets
+
+conform: 0 errors, 0 warnings, 2 infos · 22 rules
