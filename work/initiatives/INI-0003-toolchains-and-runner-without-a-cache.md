@@ -2,7 +2,7 @@
 id = "INI-0003"
 title = "Toolchains and runner, without a cache"
 justified_by = ["DEC-0006", "DEC-0018", "DEC-0019", "DEC-0021"]
-status = "planned"
+status = "running"
 +++
 
 ## Outcome
@@ -19,4 +19,4 @@ INI-0001 done.
 
 ## Missions
 
-None yet.
+The toolchain half is cut in `design/12` §3.3: MIS-0018 (tool manifest), MIS-0019 to MIS-0023 as the table says. Only MIS-0018 has a contract; the next ones are written when the one before is done, so that they follow what was built. The engine half (task graph, strict environment, resource broker, workflows, `codebase run`) is cut after MIS-0023.
