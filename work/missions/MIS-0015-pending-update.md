@@ -2,7 +2,7 @@
 id = "MIS-0015"
 title = "A pending update: the state file, `--continue`, `--abort` and `--status`"
 initiative = "INI-0002"
-status = "running"
+status = "review"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0044", "DEC-0046"]
 touches = ["crates/codebase/", "crates/codebase-update/", "crates/codebase-vcs/", "schema/", "tests/fixtures/update/", "tests/expect/update/"]
@@ -55,3 +55,4 @@ The tests reuse the setup of MIS-0012: a repository made at v1.0.0 from the fixt
 The start commit cannot restore a file the update touched (for example because `git` reads it with other line endings on Windows): record it and stop. A resolution rule needed by the tests is not in `design/04` §5.6 or this contract.
 
 ## Log
+- 2026-11-26, coder. Tests first (27ebeeb J1, 6abc11f J2), then the code (af64851). New codes: `CBK-0419` an update is already in progress (`update` refused), `CBK-0420` no update in progress, `CBK-0421` the resolution is not finished (marker or sidecar left), `CBK-0422` files outside what the update allows have changed, `CBK-0423` `state.json` unreadable or not a state, `CBK-0424` `--abort` cannot read a file at the start commit. They are defined in `codebase-update` (`state.rs`), not in `codebase-template`, which is outside `touches`. Interpretations and deviations are in `work/runs/MIS-0015/report.md`. Local run: `cargo fmt --all` no change, clippy clean, nextest 538 passed, 2 failed (`xtask::j2`: `cargo deny` is not installed here), 7 skipped.
