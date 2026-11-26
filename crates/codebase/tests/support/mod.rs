@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod pending;
 pub mod shop;
 pub mod update;
 
@@ -71,6 +72,9 @@ pub fn git(dir: &Path, args: &[&str]) -> Result<String, Box<dyn Error>> {
         .args(args)
         .current_dir(dir)
         .env("GIT_CONFIG_NOSYSTEM", "1")
+        // The same commit ids on every system, for the same content (MIS-0015).
+        .env("GIT_AUTHOR_DATE", "2026-01-01T00:00:00+00:00")
+        .env("GIT_COMMITTER_DATE", "2026-01-01T00:00:00+00:00")
         .output()?;
     if output.status.success() {
         Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())

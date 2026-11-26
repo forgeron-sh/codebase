@@ -1,8 +1,10 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
 mod check;
+mod check_update;
 mod extends;
 mod layers;
+mod pending;
 mod rules_test;
 mod scaffold;
 mod update;
@@ -214,7 +216,46 @@ fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Accept a layer whose tag now points at other content (its base becomes two-way)"),
                 )
+                .arg(
+                    Arg::new("continue")
+                        .long("continue")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["abort", "status", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .help("Finish an update that stopped on conflicts, once they are resolved"),
+                )
+                .arg(
+                    Arg::new("abort")
+                        .long("abort")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["continue", "status", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .help("Undo an update that stopped on conflicts: put back the tree it started from"),
+                )
+                .arg(
+                    Arg::new("status")
+                        .long("status")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["continue", "abort", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .help("Say what is left of an update that stopped on conflicts"),
+                )
+                .arg(
+                    Arg::new("json")
+                        .long("json")
+                        .action(ArgAction::SetTrue)
+                        .requires("status")
+                        .help("With --status: print JSON (codebase-update-status/1)"),
+                )
                 .arg(today_arg()),
+        )
+        .subcommand(
+            Command::new("check-update")
+                .about("Say whether newer versions of the layers are available; change nothing")
+                .after_help("Exit codes: 0 up to date, 10 a minor or patch update is available, 11 a breaking update is available, 2 the lock is missing or invalid, 4 git is missing or a source cannot be reached.")
+                .arg(
+                    Arg::new("json")
+                        .long("json")
+                        .action(ArgAction::SetTrue)
+                        .help("Print the answer as JSON (schema codebase-check-update/1)"),
+                ),
         )
         .subcommand(
             Command::new("lock")
@@ -364,6 +405,13 @@ fn main() -> ExitCode {
                 .unwrap_or_default(),
             accept_moved_tag: add_matches.get_flag("accept-moved-tag"),
         }),
+        Some(("update", update_matches)) if update_matches.get_flag("continue") => {
+            pending::finish(update_matches.get_one::<Date>("today").copied())
+        }
+        Some(("update", update_matches)) if update_matches.get_flag("abort") => pending::abort(),
+        Some(("update", update_matches)) if update_matches.get_flag("status") => {
+            pending::status(update_matches.get_flag("json"))
+        }
         Some(("update", update_matches)) => update::run(&update::Options {
             to: update_matches
                 .get_many::<String>("to")
@@ -384,6 +432,7 @@ fn main() -> ExitCode {
             accept_moved_tag: update_matches.get_flag("accept-moved-tag"),
             today: update_matches.get_one::<Date>("today").copied(),
         }),
+        Some(("check-update", check_matches)) => check_update::run(check_matches.get_flag("json")),
         Some(("lock", _)) => extends::lock(),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

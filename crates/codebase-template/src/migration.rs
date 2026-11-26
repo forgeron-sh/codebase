@@ -343,7 +343,7 @@ impl Migration {
     /// # Errors
     ///
     /// The text is not a migration: an unknown key (with its line), a missing key, an unknown
-    /// operation, a path that is refused (`CBK-0400`), or a `command` step (`CBK-0419`).
+    /// operation, a path that is refused (`CBK-0400`), or a `command` step (`CBK-0425`).
     pub fn parse(file: &str, text: &str, version: Version) -> Result<Self> {
         if let Ok(table) = text.parse::<toml::Table>()
             && let Some(toml::Value::Array(steps)) = table.get("step")

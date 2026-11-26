@@ -51,9 +51,9 @@ pub mod codes {
     pub const EXTENDS: &str = "CBK-0418";
     /// A migration with a `command` step: refused, whatever the contract says (design/04
     /// section 8).
-    pub const MIGRATION_COMMAND: &str = "CBK-0419";
+    pub const MIGRATION_COMMAND: &str = "CBK-0425";
     /// A migration step that cannot apply to the repository.
-    pub const MIGRATION_STEP: &str = "CBK-0420";
+    pub const MIGRATION_STEP: &str = "CBK-0426";
 }
 
 /// An error with everything DEC-0039 asks for, and the text its location is in.

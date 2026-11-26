@@ -41,7 +41,7 @@ fn update(
 #[test]
 fn migrations_run_in_their_phases_and_the_update_checks_out() -> Test {
     let scratch = Scratch::new("update-migrations")?;
-    let (dir, repo) = repository_at_v1_with(&scratch, Some("ok"))?;
+    let (dir, repo) = repository_at_v1_with(&scratch, Some("migrations/ok"))?;
     let before = snapshot(&dir)?;
     assert!(before.0.contains_key("OLD.md"));
     let fresh = fresh_at(&scratch, &repo, "v2.0.0")?;
@@ -107,11 +107,11 @@ fn migrations_run_in_their_phases_and_the_update_checks_out() -> Test {
 #[test]
 fn the_dry_run_prints_the_migrated_lines_and_writes_nothing() -> Test {
     let scratch = Scratch::new("update-migrations-dry")?;
-    let (dir, _repo) = repository_at_v1_with(&scratch, Some("ok"))?;
+    let (dir, _repo) = repository_at_v1_with(&scratch, Some("migrations/ok"))?;
     let before = snapshot(&dir)?;
 
     let scratch_real = Scratch::new("update-migrations-dry-real")?;
-    let (other, _) = repository_at_v1_with(&scratch_real, Some("ok"))?;
+    let (other, _) = repository_at_v1_with(&scratch_real, Some("migrations/ok"))?;
     let real = update(&other, &[])?;
     let output = update(&dir, &["--dry-run"])?;
     assert_eq!(code(&output), 0, "stderr: {}", err(&output));
@@ -142,13 +142,13 @@ fn the_dry_run_prints_the_migrated_lines_and_writes_nothing() -> Test {
 #[test]
 fn a_migration_that_cannot_apply_stops_the_update_before_anything_is_written() -> Test {
     let scratch = Scratch::new("update-migrations-broken")?;
-    let (dir, _repo) = repository_at_v1_with(&scratch, Some("broken"))?;
+    let (dir, _repo) = repository_at_v1_with(&scratch, Some("migrations/broken"))?;
     let before = snapshot(&dir)?;
     for extra in [&[][..], &["--dry-run"][..]] {
         let output = update(&dir, extra)?;
         assert_eq!(code(&output), 1, "stdout: {}", out(&output));
         let message = err(&output);
-        assert!(message.contains("CBK-0420"), "{message}");
+        assert!(message.contains("CBK-0426"), "{message}");
         assert!(
             message.contains("migrations/v2.0.0/broken.toml"),
             "{message}"
@@ -163,14 +163,14 @@ fn a_migration_that_cannot_apply_stops_the_update_before_anything_is_written() -
 #[test]
 fn a_command_step_is_refused_whatever_the_contract_says() -> Test {
     let scratch = Scratch::new("update-migrations-command")?;
-    let (dir, _repo) = repository_at_v1_with(&scratch, Some("command"))?;
+    let (dir, _repo) = repository_at_v1_with(&scratch, Some("migrations/command"))?;
     let contract = fs::read_to_string(dir.join("codebase.toml"))?;
     assert!(!contract.contains("[trust]"));
     let before = snapshot(&dir)?;
     let output = update(&dir, &[])?;
     assert_eq!(code(&output), 1, "stdout: {}", out(&output));
     let message = err(&output);
-    assert!(message.contains("CBK-0419"), "{message}");
+    assert!(message.contains("CBK-0425"), "{message}");
     assert!(
         message.contains("migrations/v2.0.0/run-something.toml"),
         "{message}"
@@ -185,7 +185,7 @@ fn a_moved_managed_file_edited_locally_is_a_conflict_at_its_new_path() -> Test {
     // base: a local edit meets the layer's text as an addition on both sides. A migration step
     // is applied as written, without a special case (MIS-0013).
     let scratch = Scratch::new("update-migrations-edited")?;
-    let (dir, _repo) = repository_at_v1_with(&scratch, Some("ok"))?;
+    let (dir, _repo) = repository_at_v1_with(&scratch, Some("migrations/ok"))?;
     edit_and_commit(&dir, "OLD.md", "Old file.", "Old file, edited.")?;
     let before = snapshot(&dir)?;
     let output = update(&dir, &[])?;
@@ -221,7 +221,7 @@ fn a_migration_does_not_follow_a_symbolic_link_out_of_the_repository() -> Test {
     // `docs` is a link to a directory outside the repository; the migration moves a file to
     // `docs/OLD.md`. It must not write there.
     let scratch = Scratch::new("update-migrations-link")?;
-    let (dir, _repo) = repository_at_v1_with(&scratch, Some("ok"))?;
+    let (dir, _repo) = repository_at_v1_with(&scratch, Some("migrations/ok"))?;
     let outside = scratch.0.join("outside");
     fs::create_dir_all(&outside)?;
     std::os::unix::fs::symlink(&outside, dir.join("docs"))?;
@@ -232,7 +232,7 @@ fn a_migration_does_not_follow_a_symbolic_link_out_of_the_repository() -> Test {
     let output = update(&dir, &[])?;
     assert_eq!(code(&output), 1, "stdout: {}", out(&output));
     let message = err(&output);
-    assert!(message.contains("CBK-0420"), "{message}");
+    assert!(message.contains("CBK-0426"), "{message}");
     assert!(message.contains("symbolic link"), "{message}");
     assert_eq!(
         fs::read_dir(&outside)?.count(),

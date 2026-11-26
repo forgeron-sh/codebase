@@ -45,8 +45,10 @@ pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::erro
     policy_repository_with(scratch, None)
 }
 
-/// The policy repository, with the files of `tests/fixtures/update/migrations/<overlay>/v2.0.0/`
-/// added to its `v2.0.0` (MIS-0013): migrations, and what they need to move.
+/// The policy repository, with the files of `tests/fixtures/update/<overlay>/<version>/` copied
+/// over each version that has such a directory: MIS-0013 adds migrations and what they need to
+/// move (`migrations/<name>`, which has a `v2.0.0` only), MIS-0015 adds a rule of the layer
+/// `base` (`pending`).
 pub fn policy_repository_with(
     scratch: &Scratch,
     overlay: Option<&str>,
@@ -63,14 +65,14 @@ pub fn policy_repository_with(
             &repo_root().join("tests/fixtures/update/cli").join(version),
             &repo,
         )?;
-        if let (Some(overlay), "v2.0.0") = (overlay, version) {
-            copy_dir(
-                &repo_root()
-                    .join("tests/fixtures/update/migrations")
-                    .join(overlay)
-                    .join(version),
-                &repo,
-            )?;
+        if let Some(overlay) = overlay {
+            let extra = repo_root()
+                .join("tests/fixtures/update")
+                .join(overlay)
+                .join(version);
+            if extra.exists() {
+                copy_dir(&extra, &repo)?;
+            }
         }
         stage_all(&repo)?;
         git(

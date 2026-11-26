@@ -235,7 +235,7 @@ fn a_command_step_is_refused_with_its_own_code_whatever_it_says() {
         "op = \"command\"\n",
     ] {
         let error = refused(&one_step(step));
-        assert_eq!(error.diagnostic.code, "CBK-0419", "{step}: {error}");
+        assert_eq!(error.diagnostic.code, "CBK-0425", "{step}: {error}");
         assert!(
             error.to_string().contains("migrations/v2.0.0/m.toml"),
             "{error}"
@@ -383,7 +383,7 @@ fn cannot_apply(step: &str, files: &[(&str, &str)]) -> Test {
     let error = run_migrations(&mut tree, &selected, Phase::Before)
         .err()
         .ok_or_else(|| format!("`{step}` applied"))?;
-    assert_eq!(error.diagnostic.code, "CBK-0420", "{error}");
+    assert_eq!(error.diagnostic.code, "CBK-0426", "{error}");
     let shown = error.to_string();
     assert!(shown.contains("migrations/v2.0.0/m.toml"), "{shown}");
     assert!(shown.contains("base"), "{shown}");
@@ -638,7 +638,7 @@ fn a_layer_with_migrations_needs_versions_it_can_compare() -> Test {
     }])
     .err()
     .ok_or("selected")?;
-    assert_eq!(error.diagnostic.code, "CBK-0420", "{error}");
+    assert_eq!(error.diagnostic.code, "CBK-0426", "{error}");
     // A layer without migrations may carry any version.
     let plain = layer_at("kit", "next", &[])?;
     assert!(

@@ -205,7 +205,7 @@ fn step_error(selected: &Selected<'_>, index: usize, step: &Step, why: &str) -> 
 ///
 /// # Errors
 ///
-/// A layer with migrations has a version that is not `X.Y.Z` (`CBK-0420`).
+/// A layer with migrations has a version that is not `X.Y.Z` (`CBK-0426`).
 pub fn select<'a>(changes: &[LayerChange<'a>]) -> Result<Vec<Selected<'a>>> {
     let mut selected = Vec::new();
     for change in changes {
@@ -253,7 +253,7 @@ pub fn select<'a>(changes: &[LayerChange<'a>]) -> Result<Vec<Selected<'a>>> {
 /// # Errors
 ///
 /// A step cannot apply: the message names the layer, the file of the migration and the step
-/// (`CBK-0420`). The tree is then half edited and must be dropped.
+/// (`CBK-0426`). The tree is then half edited and must be dropped.
 pub fn run(tree: &mut Tree<'_>, selected: &[Selected<'_>], phase: Phase) -> Result<Vec<Executed>> {
     let mut done = Vec::new();
     for one in selected.iter().filter(|s| s.migration.phase == phase) {

@@ -6,7 +6,7 @@ not code. `codebase update` runs the ones that apply between the old and the new
 layer it moves (design/04 section 8).
 
 A migration never runs a command. A layer that contains a `command` step is refused as soon as it
-is read, with the error `CBK-0419`, whatever `codebase.toml` says.
+is read, with the error `CBK-0425`, whatever `codebase.toml` says.
 
 ## Where they live
 
@@ -92,7 +92,7 @@ too and requires the same tree.
 
 A step that cannot apply is an error that stops the update before anything is written: a `move`
 onto a different file, a `toml_set` into a file that is not TOML, a file that is missing, a
-`rename_project` onto an existing directory. The error (`CBK-0420`) names the layer, the file of
+`rename_project` onto an existing directory. The error (`CBK-0426`) names the layer, the file of
 the migration and the step.
 
 ## Which migrations run
