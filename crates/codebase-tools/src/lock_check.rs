@@ -215,11 +215,82 @@ fn kinds() -> String {
 /// A tool with no manifest in `manifests` is not looked at.
 #[must_use]
 pub fn check_manifests(
-    _tools: &[LockedTool],
-    _manifests: &BTreeMap<String, ManifestRef<'_>>,
-    _platforms: &[Platform],
+    tools: &[LockedTool],
+    manifests: &BTreeMap<String, ManifestRef<'_>>,
+    platforms: &[Platform],
 ) -> Vec<Diagnostic> {
-    Vec::new()
+    let mut out = Vec::new();
+    for tool in tools {
+        let Some(known) = manifests.get(&tool.name) else {
+            continue;
+        };
+        let name = tool.name.as_str();
+        let at = format!("tool[{name}]");
+        if known.digest != tool.manifest {
+            out.push(diagnostic(
+                codes::LOCK_MANIFEST_CHANGED,
+                &format!("{at}.manifest"),
+                tool.at.manifest,
+                format!("the manifest of `{name}` is not the one its lock entry was made from"),
+                "the lock records the hash of the manifest it was made from, so that a changed manifest is visible (design/05 section 5)",
+                format!("review the change of the manifest, then run `codebase tool add {name}` to lock it again"),
+            ));
+        }
+        for platform in platforms {
+            let id = platform.id();
+            let listed = matches!(
+                known.manifest.artifact(*platform, &tool.version),
+                Ok(Some(_))
+            );
+            if listed && tool.platform(id).is_none() {
+                out.push(diagnostic(
+                    codes::LOCK_PLATFORM_MISSING,
+                    &format!("{at}.platform.{id}"),
+                    tool.at.table,
+                    format!(
+                        "the lock has no entry of `{name}` for `{id}`, which the manifest lists and the contract names"
+                    ),
+                    "the lock records every platform the repository declares, so that CI on another system verifies what a developer locked (design/05 section 5, rule 1)",
+                    format!("run `codebase tool add {name}` to lock the platform, or leave `{id}` out of `[toolchain] platforms`"),
+                ));
+            }
+        }
+        for locked in &tool.platforms {
+            let Some(platform) = Platform::from_id(&locked.id) else {
+                continue;
+            };
+            let key = format!("{at}.platform.{}.url", locked.id);
+            match known.manifest.artifact(platform, &tool.version) {
+                Ok(Some(resolved)) if resolved.url != locked.url => {
+                    out.push(diagnostic(
+                        codes::LOCK_URL_MISMATCH,
+                        &key,
+                        locked.at.url,
+                        format!(
+                            "the locked URL of `{name}` on `{}` is `{}`, the manifest gives `{}`",
+                            locked.id, locked.url, resolved.url
+                        ),
+                        "an entry is made from the manifest: a URL the manifest does not give is a hand edit or a stale entry",
+                        format!("run `codebase tool add {name}` to lock the tool again"),
+                    ));
+                }
+                Ok(None) => out.push(diagnostic(
+                    codes::LOCK_URL_MISMATCH,
+                    &key,
+                    locked.at.url,
+                    format!(
+                        "the lock has `{}` for `{name}`, and the manifest has no artifact for it",
+                        locked.id
+                    ),
+                    "an entry is made from the manifest: it has none for a platform the manifest does not list",
+                    format!("remove the platform from the entry, or run `codebase tool add {name}` to lock the tool again"),
+                )),
+                Ok(Some(_)) | Err(_) => {}
+            }
+        }
+    }
+    out.sort_by_key(|d| d.line);
+    out
 }
 
 /// The problems between the lock and the contract. `contract` is name to exact version
@@ -227,16 +298,79 @@ pub fn check_manifests(
 /// a tool the contract no longer lists.
 #[must_use]
 pub fn check_contract(
-    _tools: &[LockedTool],
-    _contract: &BTreeMap<String, String>,
+    tools: &[LockedTool],
+    contract: &BTreeMap<String, String>,
 ) -> Vec<Diagnostic> {
-    Vec::new()
+    let mut out = Vec::new();
+    for (name, version) in contract {
+        let entries: Vec<&LockedTool> = tools.iter().filter(|tool| &tool.name == name).collect();
+        if entries.iter().any(|tool| &tool.version == version) {
+            continue;
+        }
+        let at = format!("tool[{name}]");
+        let fix = format!("run `codebase tool add {name}` to lock `{version}`");
+        let why = "every tool of `[toolchain.tools]` is locked at its exact version, so that an install verifies what it downloads (design/05 section 5)";
+        match entries.first() {
+            None => out.push(diagnostic(
+                codes::LOCK_TOOL_MISSING,
+                &at,
+                Line::default(),
+                format!(
+                    "the contract lists `{name}` at `{version}` and the lock has no entry for it"
+                ),
+                why,
+                fix,
+            )),
+            Some(entry) => out.push(diagnostic(
+                codes::LOCK_TOOL_MISSING,
+                &at,
+                entry.at.table,
+                format!(
+                    "the contract lists `{name}` at `{version}` and the lock has it at `{}`",
+                    entry.version
+                ),
+                why,
+                fix,
+            )),
+        }
+    }
+    for tool in tools {
+        if !contract.contains_key(&tool.name) {
+            let name = tool.name.as_str();
+            out.push(diagnostic(
+                codes::LOCK_TOOL_UNLISTED,
+                &format!("tool[{name}]"),
+                tool.at.table,
+                format!("the lock has an entry for `{name}`, which the contract no longer lists"),
+                "the lock holds the tools of the contract and no other",
+                "run `codebase tool add` to lock the tools of the contract, or remove the entry",
+            ));
+        }
+    }
+    out.sort_by_key(|d| d.line);
+    out
 }
 
 /// One diagnostic for every entry that is `verified = ["tofu"]`.
 #[must_use]
-pub fn tofu_entries(_tools: &[LockedTool]) -> Vec<Diagnostic> {
-    Vec::new()
+pub fn tofu_entries(tools: &[LockedTool]) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    for tool in tools {
+        for platform in &tool.platforms {
+            if platform.verified == ["tofu"] {
+                let (name, id) = (tool.name.as_str(), platform.id.as_str());
+                out.push(diagnostic(
+                    codes::LOCK_TOFU,
+                    &format!("tool[{name}].platform.{id}.verified"),
+                    platform.at.verified,
+                    format!("`{name}` on `{id}` is verified by trust on first use only"),
+                    "nothing signed this release, so the first download was trusted: the lock is what later installs are checked against (design/05 section 5, rule 3)",
+                    "check the hash against the vendor's page and review the entry, or lock a release that has a signature or an attestation",
+                ));
+            }
+        }
+    }
+    out
 }
 
 /// The check of `codebase install --frozen` (design/05 section 5, rule 5): every tool of
@@ -246,9 +380,51 @@ pub fn tofu_entries(_tools: &[LockedTool]) -> Vec<Diagnostic> {
 ///
 /// What is missing, one diagnostic per tool, each naming the tool and the platform.
 pub fn frozen(
-    _tools: &[LockedTool],
-    _contract: &BTreeMap<String, String>,
-    _platform: Platform,
+    tools: &[LockedTool],
+    contract: &BTreeMap<String, String>,
+    platform: Platform,
 ) -> Result<(), Vec<Diagnostic>> {
-    Ok(())
+    let id = platform.id();
+    let why = "`--frozen` installs from the lock and changes nothing: what the lock lacks is an error, not something to resolve (design/05 section 5, rule 5)";
+    let fix = "run `codebase tool add` on a machine that may change the lock, and commit it";
+    let mut out = Vec::new();
+    for (name, version) in contract {
+        let entries: Vec<&LockedTool> = tools.iter().filter(|tool| &tool.name == name).collect();
+        let at = format!("tool[{name}]");
+        let Some(entry) = entries.iter().find(|tool| &tool.version == version) else {
+            match entries.first() {
+                None => out.push(diagnostic(
+                    codes::FROZEN,
+                    &at,
+                    Line::default(),
+                    format!("the lock has no entry of `{name}` at `{version}`"),
+                    why,
+                    fix,
+                )),
+                Some(other) => out.push(diagnostic(
+                    codes::FROZEN,
+                    &at,
+                    other.at.table,
+                    format!(
+                        "the lock has `{name}` at `{}`, the contract wants `{version}`",
+                        other.version
+                    ),
+                    why,
+                    fix,
+                )),
+            }
+            continue;
+        };
+        if entry.platform(id).is_none() {
+            out.push(diagnostic(
+                codes::FROZEN,
+                &format!("{at}.platform.{id}"),
+                entry.at.table,
+                format!("the lock has no entry of `{name}` for `{id}`"),
+                why,
+                fix,
+            ));
+        }
+    }
+    if out.is_empty() { Ok(()) } else { Err(out) }
 }
