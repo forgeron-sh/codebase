@@ -2,7 +2,7 @@
 id = "MIS-0013"
 title = "Migrations as data and their runner"
 initiative = "INI-0002"
-status = "running"
+status = "review"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0048"]
 touches = ["crates/codebase-update/", "crates/codebase-template/", "crates/codebase/", "tests/fixtures/migrations/", "tests/fixtures/update/", "tests/expect/update/", "layers/base/migrations/README.md", "layers/ts/migrations/README.md", "layers/rust/migrations/README.md", "docs/migrations.md"]
@@ -55,3 +55,5 @@ None (the `regex` crate and the format-preserving editors are already settled).
 A migration of the fixtures cannot be made idempotent with the six operations: record it and ask the owner (it would be a missing operation of `design/04` §8). A design question about the interaction of a migration with the three-way merge comes up that this contract does not settle.
 
 ## Log
+
+- 2026-11-26 coder: J1 and J2 done on `claude/affectionate-mendel-fmwko1`, status `review`. Report in `work/runs/MIS-0013/report.md`. New codes: `CBK-0419` (a `command` step, refused), `CBK-0420` (a step that cannot apply, or a layer with migrations whose versions are not `X.Y.Z`); format errors are `CBK-0400`. Open question for the owner: a managed file moved by a `before` migration has no base at its new path (finding 1 of the report).
