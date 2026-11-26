@@ -141,11 +141,17 @@ fn every_guide_is_well_formed() -> Test {
         ] {
             assert!(position(needed).is_some(), "{case}: {needed}");
         }
-        // One section per conflicted file, and the three versions of each.
+        // One section per conflicted file, and the three versions of each (a state written
+        // before the handoff has none to point to).
         for path in &state.conflicts {
             assert!(text.contains(&format!("### `{path}`")), "{case}: {path}");
-            assert!(
+            let recorded = state
+                .path(path)
+                .and_then(|entry| entry.conflict.as_ref())
+                .is_some_and(|conflict| conflict.versions.is_some());
+            assert_eq!(
                 text.contains(&format!(".codebase/update/conflicts/{path}/")),
+                recorded,
                 "{case}: the versions of {path}"
             );
         }

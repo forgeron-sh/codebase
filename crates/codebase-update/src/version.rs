@@ -7,7 +7,7 @@ use codebase_template::{LayerSource, TemplateError, codes};
 use crate::Result;
 
 /// The numbers of a release tag.
-fn release(tag: &str) -> Option<(u64, u64, u64)> {
+pub(crate) fn release(tag: &str) -> Option<(u64, u64, u64)> {
     let text = tag.strip_prefix('v').unwrap_or(tag);
     let mut parts = text.split('.');
     let mut number = || -> Option<u64> {

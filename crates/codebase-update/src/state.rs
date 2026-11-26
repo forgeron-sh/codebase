@@ -218,7 +218,7 @@ impl Blob {
             "utf8" => Some(self.content.clone().into_bytes()),
             "hex" => {
                 let digits = self.content.as_bytes();
-                if digits.len() % 2 != 0 {
+                if !digits.len().is_multiple_of(2) {
                     return None;
                 }
                 digits
