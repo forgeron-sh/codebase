@@ -301,36 +301,6 @@ impl Platform {
             | Self::LinuxArm64 => None,
         }
     }
-
-    /// The "either libc" id of a Linux platform with a libc, and of nothing else.
-    pub(crate) fn either_libc(self) -> Option<Self> {
-        match self {
-            Self::LinuxX64Gnu | Self::LinuxX64Musl => Some(Self::LinuxX64),
-            Self::LinuxArm64Gnu | Self::LinuxArm64Musl => Some(Self::LinuxArm64),
-            Self::DarwinArm64
-            | Self::DarwinX64
-            | Self::WindowsX64
-            | Self::WindowsArm64
-            | Self::LinuxX64
-            | Self::LinuxArm64 => None,
-        }
-    }
-
-    /// The platforms an "either libc" id stands for, `gnu` first.
-    pub(crate) fn libc_variants(self) -> &'static [Self] {
-        match self {
-            Self::LinuxX64 => &[Self::LinuxX64Gnu, Self::LinuxX64Musl],
-            Self::LinuxArm64 => &[Self::LinuxArm64Gnu, Self::LinuxArm64Musl],
-            Self::DarwinArm64
-            | Self::DarwinX64
-            | Self::LinuxX64Gnu
-            | Self::LinuxX64Musl
-            | Self::LinuxArm64Gnu
-            | Self::LinuxArm64Musl
-            | Self::WindowsX64
-            | Self::WindowsArm64 => &[],
-        }
-    }
 }
 
 /// The artifact a platform downloads for one version, every placeholder filled in.

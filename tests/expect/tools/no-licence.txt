@@ -1,0 +1,6 @@
+error[CBK-0431]: `licence` is missing
+  --> invalid/no-licence.toml
+   = key: licence
+   = why: it is a required key of a tool manifest of schema 1
+   = fix: add `licence`
+   = docs: https://docs.codebase.invalid/e/CBK-0431

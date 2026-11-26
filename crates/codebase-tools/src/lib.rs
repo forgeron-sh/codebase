@@ -2,7 +2,10 @@
 //! each platform downloads (design/05 section 3, DEC-0019). No network, no file, no process.
 
 mod diagnostic;
+mod licence;
 mod model;
+mod parse;
+mod template;
 
 pub use diagnostic::{Diagnostic, codes};
 pub use model::{
@@ -18,8 +21,7 @@ pub use model::{
 /// Every problem found, in source order, each with a code, what, why, fix, the manifest,
 /// the key path and, when it has a place in the text, the line.
 pub fn parse(path: &str, source: &str) -> Result<Manifest, Vec<Diagnostic>> {
-    let _ = (path, source);
-    Err(Vec::new())
+    parse::analyse(path, source)
 }
 
 impl Manifest {
@@ -34,7 +36,7 @@ impl Manifest {
         &self,
         platform: Platform,
         version: &str,
-    ) -> Result<Option<ResolvedArtifact>, Diagnostic> {
+    ) -> Result<Option<ResolvedArtifact>, Box<Diagnostic>> {
         let _ = (platform, version);
         Ok(None)
     }

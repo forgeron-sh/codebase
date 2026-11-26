@@ -1,0 +1,18 @@
+error[CBK-0431]: `licence` is missing
+  --> invalid/three-problems.toml
+   = key: licence
+   = why: it is a required key of a tool manifest of schema 1
+   = fix: add `licence`
+   = docs: https://docs.codebase.invalid/e/CBK-0431
+error[CBK-0428]: `artifact[0].url` is `http://downloads.acme.example/bad/v{version}/acme-bad-{os}-{arch}.tar.gz`, not an `https://` URL
+  --> invalid/three-problems.toml:13
+   = key: artifact[0].url
+   = why: what a tool downloads or reads travels over https, never http or a local file
+   = fix: use an `https://` URL
+   = docs: https://docs.codebase.invalid/e/CBK-0428
+error[CBK-0438]: `artifact[0].bin_path` is `../acme-bad`, which contains `..`
+  --> invalid/three-problems.toml:15
+   = key: artifact[0].bin_path
+   = why: a path in a manifest is relative, `/`-separated and stays inside the download
+   = fix: write it like `bin/acme-scan`
+   = docs: https://docs.codebase.invalid/e/CBK-0438

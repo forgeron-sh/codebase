@@ -18,10 +18,10 @@ fn names(dir: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let mut names = Vec::new();
     for entry in fs::read_dir(root().join("tests/fixtures/tools").join(dir))? {
         let path = entry?.path();
-        if path.extension().is_some_and(|e| e == "toml") {
-            if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-                names.push(stem.to_owned());
-            }
+        if path.extension().is_some_and(|e| e == "toml")
+            && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+        {
+            names.push(stem.to_owned());
         }
     }
     names.sort();
@@ -79,7 +79,7 @@ const INVALID: &[(&str, &[Problem])] = &[
         "schema-2",
         &[(codes::UNSUPPORTED_SCHEMA, "schema", Some(1))],
     ),
-    ("syntax-error", &[(codes::SYNTAX, "", None)]),
+    ("syntax-error", &[(codes::SYNTAX, "", Some(7))]),
     (
         "three-problems",
         &[

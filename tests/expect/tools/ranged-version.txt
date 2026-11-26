@@ -1,0 +1,6 @@
+error[CBK-0440]: `versions.tag` is `v^{version}`, which reads as a range of versions
+  --> invalid/ranged-version.toml:10
+   = key: versions.tag
+   = why: a manifest names the tag of one exact version, `{version}` is replaced by it; ranges are never resolved
+   = fix: write the tag as a template such as `v{version}`
+   = docs: https://docs.codebase.invalid/e/CBK-0440

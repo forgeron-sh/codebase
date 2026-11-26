@@ -1,0 +1,6 @@
+error[CBK-0428]: `versions.url` is `file:///srv/git/acme-bad.git`, not an `https://` URL
+  --> invalid/file-url.toml:9
+   = key: versions.url
+   = why: what a tool downloads or reads travels over https, never http or a local file
+   = fix: use an `https://` URL
+   = docs: https://docs.codebase.invalid/e/CBK-0428

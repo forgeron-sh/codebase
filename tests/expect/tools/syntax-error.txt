@@ -1,0 +1,5 @@
+error[CBK-0429]: invalid TOML: missing comma between array elements, expected `,`
+  --> invalid/syntax-error.toml:7
+   = why: a tool manifest is a TOML file
+   = fix: fix the syntax at the line shown (https://toml.io)
+   = docs: https://docs.codebase.invalid/e/CBK-0429

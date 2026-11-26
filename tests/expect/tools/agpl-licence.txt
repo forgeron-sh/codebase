@@ -1,0 +1,6 @@
+error[CBK-0427]: licence `AGPL-3.0-only` is refused: `AGPL-3.0-only` is GPL, AGPL or LGPL
+  --> invalid/agpl-licence.toml:4
+   = key: licence
+   = why: no GPL, AGPL or LGPL tool is accepted, as no such dependency is in this repository
+   = fix: use a tool under another licence, or an expression with a permissive side (`MIT OR GPL-2.0-only`)
+   = docs: https://docs.codebase.invalid/e/CBK-0427

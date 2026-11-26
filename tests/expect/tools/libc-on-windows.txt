@@ -1,0 +1,6 @@
+error[CBK-0437]: `{libc}` has no value for `windows-x64` in `artifact[0].url`
+  --> invalid/libc-on-windows.toml:14
+   = key: artifact[0].url
+   = why: `{libc}` is `gnu` or `musl`, known on the Linux platforms that name a libc
+   = fix: list the Linux platforms with `-gnu` and `-musl` in their own `[[artifact]]`, or write the word in the URL
+   = docs: https://docs.codebase.invalid/e/CBK-0437
