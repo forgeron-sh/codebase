@@ -2,7 +2,7 @@
 id = "INI-0002"
 title = "Update and agent handoff: three-way update, migrations, check-update, and conflicts an agent can finish"
 justified_by = ["DEC-0014", "DEC-0044"]
-status = "planned"
+status = "done"
 +++
 
 ## Outcome
