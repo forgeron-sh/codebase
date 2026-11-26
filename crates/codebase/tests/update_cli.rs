@@ -156,11 +156,12 @@ fn a_conflict_leaves_markers_and_the_bookkeeping_untouched() -> Test {
 
     let output = run(&dir, &to_v11(&["--defaults"]))?;
     assert_eq!(code(&output), 1, "stderr: {}", err(&output));
-    // The lines up to the count line are those of MIS-0012; MIS-0015 adds how to go on.
+    // The lines up to the count line are those of MIS-0012; MIS-0015 adds how to go on and
+    // MIS-0016 how to hand the update to an agent.
     assert_eq!(
         out(&output),
         format!(
-            "{}Resolve the conflicts, then run `codebase update --continue`. Undo everything: `codebase update --abort`.\n",
+            "{}Resolve the conflicts, then run `codebase update --continue`. Undo everything: `codebase update --abort`.\nHand off to an agent: `codebase update --handoff`.\n",
             expect("conflict.txt")?
         )
     );

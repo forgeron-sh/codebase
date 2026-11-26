@@ -47,7 +47,7 @@ fn the_state_is_written_when_conflicts_remain() -> Test {
     // The summary ends with how to go on and how to undo (design/04 section 5.3).
     assert!(
         out(&output).ends_with(
-            "\n2 conflicts.\nResolve the conflicts, then run `codebase update --continue`. Undo everything: `codebase update --abort`.\n"
+            "\n2 conflicts.\nResolve the conflicts, then run `codebase update --continue`. Undo everything: `codebase update --abort`.\nHand off to an agent: `codebase update --handoff`.\n"
         ),
         "{}",
         out(&output)
