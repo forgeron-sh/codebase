@@ -220,22 +220,29 @@ fn command() -> Command {
                     Arg::new("continue")
                         .long("continue")
                         .action(ArgAction::SetTrue)
-                        .conflicts_with_all(["abort", "status", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .conflicts_with_all(["abort", "status", "handoff", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
                         .help("Finish an update that stopped on conflicts, once they are resolved"),
                 )
                 .arg(
                     Arg::new("abort")
                         .long("abort")
                         .action(ArgAction::SetTrue)
-                        .conflicts_with_all(["continue", "status", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .conflicts_with_all(["continue", "status", "handoff", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
                         .help("Undo an update that stopped on conflicts: put back the tree it started from"),
                 )
                 .arg(
                     Arg::new("status")
                         .long("status")
                         .action(ArgAction::SetTrue)
-                        .conflicts_with_all(["continue", "abort", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .conflicts_with_all(["continue", "abort", "handoff", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
                         .help("Say what is left of an update that stopped on conflicts"),
+                )
+                .arg(
+                    Arg::new("handoff")
+                        .long("handoff")
+                        .action(ArgAction::SetTrue)
+                        .conflicts_with_all(["continue", "abort", "status", "to", "defaults", "answers", "dry-run", "accept-moved-tag"])
+                        .help("Write the brief of an agent for an update that stopped on conflicts: .codebase/update/GUIDE.md and the three versions of every conflict"),
                 )
                 .arg(
                     Arg::new("json")
@@ -409,6 +416,9 @@ fn main() -> ExitCode {
             pending::finish(update_matches.get_one::<Date>("today").copied())
         }
         Some(("update", update_matches)) if update_matches.get_flag("abort") => pending::abort(),
+        Some(("update", update_matches)) if update_matches.get_flag("handoff") => {
+            pending::handoff()
+        }
         Some(("update", update_matches)) if update_matches.get_flag("status") => {
             pending::status(update_matches.get_flag("json"))
         }

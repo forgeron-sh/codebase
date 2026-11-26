@@ -8,19 +8,20 @@
 //! `codebase check`, and only then removes the state. `--abort` puts back the exact tree the
 //! update started from, reading it from `git` (DEC-0046).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 use std::process::ExitCode;
 
 use codebase_contract::{Date, Severity};
 use codebase_model::CONTRACT_FILE;
-use codebase_rules::exit_code;
+use codebase_rules::{Evaluation, exit_code};
 use codebase_template::{ReferenceChange, TemplateError, rewrite_extends};
 use codebase_update::{
-    ConflictState, LayerState, Markers, Outcome, OutcomeKind, PathState, Pending, ReferenceState,
-    STATE_DIR, STATE_FILE, STATE_SCHEMA, Span, State, Status, StatusConflict, StatusLayer, codes,
-    content_hash, find_markers, marker_blocks,
+    ConflictState, FindingState, KeyValues, LayerState, Markers, MigrationState, Outcome,
+    OutcomeKind, PathState, Pending, ReferenceState, STATE_DIR, STATE_FILE, STATE_SCHEMA, Span,
+    State, Status, StatusConflict, StatusLayer, Versions, codes, content_hash, find_markers, guide,
+    marker_blocks,
 };
 use codebase_vcs::{dirty_paths, file_at, head_commit, stage_all, unstage_all};
 
@@ -31,6 +32,18 @@ use crate::update::remove_file;
 
 /// What `update` prints last when it stops on conflicts.
 pub(crate) const NEXT_STEPS: &str = "Resolve the conflicts, then run `codebase update --continue`. Undo everything: `codebase update --abort`.";
+
+/// What `update` prints after [`NEXT_STEPS`].
+pub(crate) const HANDOFF_HINT: &str = "Hand off to an agent: `codebase update --handoff`.";
+
+/// What `--handoff` prints when it has written the guide.
+const HANDOFF_DONE: &str = "Wrote .codebase/update/GUIDE.md: give it to your agent.";
+
+/// The guide, relative to the root of the repository.
+const GUIDE_FILE: &str = ".codebase/update/GUIDE.md";
+
+/// The three versions of the conflicted files, relative to the root of the repository.
+const CONFLICTS_DIR: &str = ".codebase/update/conflicts";
 
 /// The files `--continue` moves to the new version: they are never part of a resolution.
 const BOOKKEEPING: [&str; 3] = [CONTRACT_FILE, LOCK_FILE, ANSWERS_FILE];
@@ -55,6 +68,14 @@ fn span(range: codebase_update::LineRange) -> Span {
     }
 }
 
+/// What the handoff needs to know of a conflicted file, besides the outcome.
+pub(crate) struct Detail {
+    /// The layers that produce the file.
+    pub(crate) layers: Vec<String>,
+    /// `O`, `W` and `N`; `None` for a version that does not exist or cannot be reproduced.
+    pub(crate) versions: Versions,
+}
+
 /// What `update` knows when it stops on conflicts.
 pub(crate) struct Stop<'a> {
     pub(crate) root: &'a Path,
@@ -67,9 +88,13 @@ pub(crate) struct Stop<'a> {
     pub(crate) lock_text: String,
     pub(crate) answers_text: String,
     pub(crate) extends: Vec<ReferenceState>,
+    /// The steps of the migrations that changed something.
+    pub(crate) migrations: Vec<MigrationState>,
+    /// The details of the conflicted files, by path.
+    pub(crate) details: BTreeMap<String, Detail>,
 }
 
-fn is_open_conflict(outcome: &Outcome) -> bool {
+pub(crate) fn is_open_conflict(outcome: &Outcome) -> bool {
     outcome.kind == OutcomeKind::Conflict
         && outcome
             .conflict
@@ -105,14 +130,25 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
         let conflict = match (&outcome.conflict, open) {
             (Some(conflict), true) => {
                 conflicts.push(outcome.path.clone());
+                let detail = stop.details.get(&outcome.path);
                 Some(ConflictState {
                     kind: conflict.kind.as_str().to_owned(),
                     lines: conflict.lines.iter().copied().map(span).collect(),
                     keys: conflict.keys.iter().map(|key| key.key.clone()).collect(),
-                    layers: Vec::new(),
-                    regions: Vec::new(),
-                    values: Vec::new(),
-                    versions: None,
+                    layers: detail
+                        .map(|detail| detail.layers.clone())
+                        .unwrap_or_default(),
+                    regions: conflict.regions.clone(),
+                    values: conflict
+                        .keys
+                        .iter()
+                        .map(|key| KeyValues {
+                            key: key.key.clone(),
+                            yours: key.yours.clone(),
+                            upstream: key.theirs.clone(),
+                        })
+                        .collect(),
+                    versions: detail.map(|detail| detail.versions.clone()),
                 })
             }
             (Some(_) | None, _) => None,
@@ -153,7 +189,7 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
             yours: "yours".to_owned(),
             upstream: "upstream".to_owned(),
         },
-        migrations: Vec::new(),
+        migrations: stop.migrations.clone(),
         findings: Vec::new(),
     };
     save(stop.root, &state)?;
@@ -593,11 +629,111 @@ fn try_finish(today: Option<Date>) -> Result<ExitCode, Failure> {
         .filter_map(|finding| finding.path.clone())
         .collect();
     state.allow(named);
+    state.findings = error_findings(&evaluation);
     save(&root, &state)?;
     println!(
         "The update is not finished: fix the findings above in the files `codebase update --status` allows, then run `codebase update --continue`. Undo everything: `codebase update --abort`."
     );
     Ok(ExitCode::from(1))
+}
+
+/// The errors of a run of `codebase check`, as the state keeps them for the guide.
+fn error_findings(evaluation: &Evaluation) -> Vec<FindingState> {
+    let mut errors: Vec<&codebase_model::Finding> = evaluation
+        .findings
+        .iter()
+        .filter(|finding| finding.severity == Severity::Error)
+        .collect();
+    errors.sort_by(|a, b| a.order().cmp(&b.order()));
+    errors
+        .into_iter()
+        .map(|finding| FindingState {
+            rule: finding.rule.clone(),
+            code: finding.code.clone(),
+            path: finding.path.clone(),
+            line: finding.line,
+            message: finding.message.clone(),
+            fix: finding.fix.clone(),
+        })
+        .collect()
+}
+
+// ----- --handoff -----
+
+/// A path of the state that is safe to put under `conflicts/`: relative, no `..`.
+fn is_plain_path(path: &str) -> bool {
+    !path.starts_with('/')
+        && !path.contains('\\')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+}
+
+fn bad_state(why: String) -> Failure {
+    refuse(
+        codes::STATE,
+        format!("`{STATE_FILE}` is not a state of an update: {why}"),
+        "the state of the update is what `--continue`, `--abort`, `--status` and `--handoff` work from",
+        "restore the repository with `git restore .`, remove the files `git status` lists as untracked, then delete `.codebase/update/`",
+    )
+    .invalid()
+}
+
+/// `codebase update --handoff`: writes `.codebase/update/GUIDE.md` and the three versions of
+/// every conflicted file under `.codebase/update/conflicts/`, all from the state.
+pub(crate) fn handoff() -> ExitCode {
+    match try_handoff() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(failure) => failure.report(),
+    }
+}
+
+fn try_handoff() -> Result<(), Failure> {
+    let root = current_dir()?;
+    let Some(state) = load(&root)? else {
+        return Err(no_update());
+    };
+    // Everything is checked before anything is written.
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for path in &state.conflicts {
+        if !is_plain_path(path) {
+            return Err(bad_state(format!(
+                "the conflicted path `{path}` is not a path inside the repository"
+            )));
+        }
+        let Some(versions) = state
+            .path(path)
+            .and_then(|entry| entry.conflict.as_ref())
+            .and_then(|conflict| conflict.versions.as_ref())
+        else {
+            continue;
+        };
+        for (side, blob) in [
+            ("base", &versions.base),
+            ("yours", &versions.yours),
+            ("upstream", &versions.upstream),
+        ] {
+            let Some(blob) = blob else {
+                continue;
+            };
+            let bytes = blob.bytes().ok_or_else(|| {
+                bad_state(format!("the {side} of `{path}` is not a well formed blob"))
+            })?;
+            files.push((format!("{CONFLICTS_DIR}/{path}/{side}"), bytes));
+        }
+    }
+    let dir = root.join(CONFLICTS_DIR);
+    match fs::remove_dir_all(&dir) {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(io_error("remove", &dir, &error)),
+    }
+    for (path, bytes) in &files {
+        write_file(&root.join(path), bytes)?;
+    }
+    write_file(&root.join(GUIDE_FILE), guide(&state).as_bytes())?;
+    println!("{HANDOFF_DONE}");
+    Ok(())
 }
 
 // ----- --abort -----
