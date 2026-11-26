@@ -2,7 +2,7 @@
 id = "MIS-0014"
 title = "`codebase check-update`: is an update available, without changing anything"
 initiative = "INI-0002"
-status = "running"
+status = "review"
 depends_on = ["MIS-0009"]
 decided = ["DEC-0014", "DEC-0015", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase/", "crates/codebase-update/", "schema/", "tests/expect/check-update/"]
@@ -51,3 +51,4 @@ The "older than 30 days" policy itself (it needs dates of tags; a later addition
 The latest version cannot be told from tags for a source form the lock allows (for example a `gh:` reference to a commit): record it and ask.
 
 ## Log
+- 2026-11-26: built by the coder session on `claude/mis-0014-check-update` (b0a6e80 running, d07e9dc tests, cd9e545 code). J1 passes on Linux: `cargo fmt --all`, `cargo clippy --workspace --all-targets --locked -- -D warnings` and `cargo nextest run --workspace --locked` (535 passed, 7 skipped), `cargo deny check bans` ok. Not run: macOS and Windows. The Stop-when case of a layer locked at a commit (40 or 64 hex digits, not a tag) is refused with CBK-0407 and exit 1, not guessed: please confirm that, or say what the latest version of such a layer is. `work/runs/MIS-0014/report.md` could not be written by the coder session (the tool refused file reports); its content is in the coder's final message.
