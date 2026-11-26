@@ -2,7 +2,7 @@
 id = "MIS-0015"
 title = "A pending update: the state file, `--continue`, `--abort` and `--status`"
 initiative = "INI-0002"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0044", "DEC-0046"]
 touches = ["crates/codebase/", "crates/codebase-update/", "crates/codebase-vcs/", "schema/", "tests/fixtures/update/", "tests/expect/update/"]
