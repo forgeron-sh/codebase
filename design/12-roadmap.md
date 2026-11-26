@@ -63,6 +63,19 @@ Each row is a mission file in `work/missions/`. MIS-0010 and MIS-0014 can run in
 | MIS-0016 agent handoff | `GUIDE.md` as a pure function of the state, `conflicts/`, `--handoff` | J1 `guide` golden (3 OSes), J2 `update_handoff`, J3 base layer points agents to the guide | MIS-0015 | T1 |
 | MIS-0017 shop update | the shop from v1.0.0 to v2.0.0: clean, conflicting, agent-resolved | J1 clean, J2 conflicting, J3 scripted agent, J4 exit criteria | MIS-0013, MIS-0014, MIS-0016 | T1 |
 
+### 3.3 INI-0003, first part: own tools
+
+Only the toolchain half of the initiative is cut into missions for now (`design/05`). The engine half (task graph, strict environment, resource broker, workflows, `codebase run`; `design/06` §2, §3, §10, §14) is cut when MIS-0023 is done, because its shape depends on how `exec` builds the environment. Each row is a mission file in `work/missions/`. Real manifests of Node, Bun and the other tools are not in this part: their asset names and checksum files are checked against primary sources in a later mission (`design/05` §3 says they are unverified), the missions below use fixture tools served by a local test server.
+
+| Mission | Objective | Milestones → checks | Depends on | Risk tier |
+| --- | --- | --- | --- | --- |
+| MIS-0018 tool manifest | the manifest of `design/05` §3 as a typed, validated model, the tiny templating, the eight platform ids, the artifact chosen for a platform | J1 `manifest` (valid and invalid, goldens), J2 `artifact` (all platforms), J3 schema committed and in step | MIS-0014 | T1 |
+| MIS-0019 tool lock | `[[tool]]` entries of `codebase.lock` with one sha256 per platform, `verified` methods, TOFU visible, `--frozen` | J1 `tool_lock` (round trip, byte-identical), J2 `frozen`, J3 the lock of a repository without tools does not change | MIS-0018 | T1 |
+| MIS-0020 fetch and verify | download over HTTPS, sha256 against the lock, `sha256sum` checksum files, safe extraction (`design/07` §6) | J1 `fetch` (local server), J2 `extract` (hostile archives), J3 a changed byte stream fails | MIS-0019 | T2 |
+| MIS-0021 store and install | `$CODEBASE_HOME/tools`, atomic install, per-tool file lock, `.downloads`, `--offline` | J1 `install`, J2 `concurrent` (two processes), J3 `offline`, J4 crash leaves only temporary directories | MIS-0020 | T2 |
+| MIS-0022 tool and setup commands | `codebase tool add`, `tool outdated`, `setup`, `install --frozen`, the `[toolchain.tools]` of the contract wired to the lock | J1 `tool_cli`, J2 `setup`, J3 exit codes in CI mode | MIS-0021 | T1 |
+| MIS-0023 exec and doctor | `codebase exec -- cmd` with a PATH built by Codebase, rustup, uv and `GOTOOLCHAIN` identity, `doctor` | J1 `exec`, J2 `identity`, J3 `doctor` | MIS-0022 | T1 |
+
 ## 4. What ships open source when
 
 | Milestone | Public artefact |
