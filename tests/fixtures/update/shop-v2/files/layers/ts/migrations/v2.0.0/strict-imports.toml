@@ -1,0 +1,9 @@
+id = "strict-imports"
+from = ">=1.0.0, <2.0.0"
+phase = "before"
+
+[[step]]
+op = "json_set"
+file = "tsconfig.base.json"
+path = "compilerOptions.verbatimModuleSyntax"
+value = true

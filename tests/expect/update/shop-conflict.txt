@@ -1,0 +1,18 @@
+Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
+created   .github/dependabot.yml (new in base 1.1.0)
+conflict  .github/workflows/check.yml (both changed lines 10-15)
+updated   .gitignore (no local changes)
+kept      apps/.gitkeep (seeded: yours since creation)
+created   apps/admin/CHANGELOG.md (new in ts 2.0.0)
+created   apps/api/CHANGELOG.md (new in ts 2.0.0)
+created   apps/storefront/CHANGELOG.md (new in ts 2.0.0)
+kept      codebase.toml (yours, unchanged upstream)
+kept      crates/.gitkeep (seeded: yours since creation)
+conflict  package.json (key scripts.check changed on both sides)
+kept      packages/.gitkeep (seeded: yours since creation)
+created   packages/catalog/CHANGELOG.md (new in ts 2.0.0)
+created   packages/ui/CHANGELOG.md (new in ts 2.0.0)
+kept      tsconfig.base.json (seeded: yours since creation)
+migrated  tsconfig.base.json set compilerOptions.verbatimModuleSyntax (migration ts/2.0.0/strict-imports)
+migrated  tsconfig.base.json set compilerOptions.noImplicitOverride (migration ts/2.0.0/strict-overrides)
+2 conflicts.

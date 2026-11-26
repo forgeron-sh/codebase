@@ -1,0 +1,25 @@
+name = "ts"
+version = "2.0.0"
+schema = 1
+language = "ts"
+
+# The kinds of the layer, written into the contract of the repository. The rules are not here:
+# they are in rules/ and reach the repository through `extends`.
+[files."codebase.toml"]
+ownership = "patch"
+patch = { toml_path = "kinds", merge = "deep" }
+
+[files."package.json"]
+ownership = "seeded"
+
+[files."package-lock.json"]
+ownership = "seeded"
+
+[files."tsconfig.base.json"]
+ownership = "seeded"
+
+[kind.package]
+dir = "packages/{{ name }}"
+
+[kind.app]
+dir = "apps/{{ name }}"
