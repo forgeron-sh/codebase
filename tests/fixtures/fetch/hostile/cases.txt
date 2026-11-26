@@ -24,6 +24,7 @@ symlink-outside | tar zip | `evil -> ../../etc`
 symlink-absolute | tar zip | `evil -> /etc/passwd`
 symlink-backslash | tar zip | `evil -> ..\..\etc`
 symlink-chain-escape | tar zip | `p/q -> ..` is inside, `r -> p/q/..` is not once `q` is followed
+symlink-outside-before-bomb | tar zip | `evil -> ../../etc` and then 5 MB over a 1 MiB limit: the link is refused first
 symlink-then-file | tar zip | `link -> sub`, then a file `link/payload`: the classic two-step escape
 symlink-to-dot-then-file | tar zip | `a -> .`, then `a/b`
 hard-link | tar | a hard link to a file of the archive
@@ -44,3 +45,4 @@ depth-65 | tar zip | a path of 65 components
 duplicate-other-content | tar zip | `f` twice, with different content
 file-then-directory | tar zip | a file `x`, then `x/y`
 truncated | tar zip | a good archive cut at 60 %
+cut-tar-whole-gzip | tar | a good tar cut at 60 % and then compressed whole: the compression is intact, the tar is not

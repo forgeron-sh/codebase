@@ -135,8 +135,11 @@ fn good_zip(links: bool) -> Result<Vec<Z>, Box<dyn Error>> {
     Ok(out)
 }
 
-fn pack_tar(format: Format, entries: &[T]) -> Vec<u8> {
-    let raw = tar(entries);
+fn pack_tar(format: Format, entries: &[T], cut_tar: bool) -> Vec<u8> {
+    let mut raw = tar(entries);
+    if cut_tar {
+        raw.truncate(raw.len() * 6 / 10);
+    }
     match format {
         Format::TarGz => gzip(&raw),
         Format::TarXz => xz(&raw),
@@ -148,7 +151,7 @@ fn good_bytes(format: Format) -> Result<Vec<u8>, Box<dyn Error>> {
     let links = cfg!(unix);
     Ok(match format {
         Format::Zip => zip(&good_zip(links)?),
-        Format::TarGz | Format::TarXz => pack_tar(format, &good_tar(links)?),
+        Format::TarGz | Format::TarXz => pack_tar(format, &good_tar(links)?, false),
     })
 }
 
@@ -375,6 +378,8 @@ struct Case {
     gz_claim: Option<u32>,
     /// Cut the finished archive at 60 %.
     cut: bool,
+    /// Cut the tar at 60 % before it is compressed: the compression is whole, the tar is not.
+    cut_tar: bool,
 }
 
 fn case(name: &'static str, tar: Option<Vec<T>>, zip: Option<Vec<Z>>) -> Case {
@@ -385,6 +390,7 @@ fn case(name: &'static str, tar: Option<Vec<T>>, zip: Option<Vec<Z>>) -> Case {
         limits: Limits::default(),
         gz_claim: None,
         cut: false,
+        cut_tar: false,
     }
 }
 
@@ -594,6 +600,25 @@ fn cases() -> Result<Vec<Case>, Box<dyn Error>> {
         Some(vec![T::file("x", b"1"), T::file("x/y", b"2")]),
         Some(vec![Z::file("x", b"1"), Z::file("x/y", b"2")]),
     ));
+    let mut early = case(
+        "symlink-outside-before-bomb",
+        Some(vec![
+            T::symlink("evil", "../../etc"),
+            T::file("big.bin", &zeros),
+        ]),
+        Some(vec![
+            Z::symlink("evil", "../../etc"),
+            Z::file("big.bin", &zeros).deflated(),
+        ]),
+    );
+    early.limits = Limits {
+        max_extracted_bytes: u64::try_from(MIB)?,
+        ..Limits::default()
+    };
+    out.push(early);
+    let mut cut_tar = case("cut-tar-whole-gzip", Some(good_tar(cfg!(unix))?), None);
+    cut_tar.cut_tar = true;
+    out.push(cut_tar);
     let mut truncated = case(
         "truncated",
         Some(good_tar(cfg!(unix))?),
@@ -608,7 +633,7 @@ fn cases() -> Result<Vec<Case>, Box<dyn Error>> {
 fn case_bytes(case: &Case, format: Format) -> Option<Vec<u8>> {
     let mut bytes = match format {
         Format::Zip => zip(case.zip.as_deref()?),
-        Format::TarGz | Format::TarXz => pack_tar(format, case.tar.as_deref()?),
+        Format::TarGz | Format::TarXz => pack_tar(format, case.tar.as_deref()?, case.cut_tar),
     };
     if format == Format::TarGz
         && let Some(claim) = case.gz_claim

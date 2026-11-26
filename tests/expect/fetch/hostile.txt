@@ -21,6 +21,7 @@ symlink-outside CBK-0481 evil
 symlink-absolute CBK-0481 evil
 symlink-backslash CBK-0481 evil
 symlink-chain-escape CBK-0481 r
+symlink-outside-before-bomb CBK-0481 evil
 symlink-then-file CBK-0485 link/payload
 symlink-to-dot-then-file CBK-0485 a/b
 hard-link CBK-0482 hard
@@ -42,3 +43,4 @@ duplicate-other-content CBK-0486 f
 duplicate-other-content@zip CBK-0486 *
 file-then-directory CBK-0486 x/y
 truncated CBK-0487 *
+cut-tar-whole-gzip CBK-0487 *
