@@ -90,6 +90,10 @@ Only a repository with a `[toolchain.tools]` table or a `[[tool]]` entry is look
 - With the contract: a tool of `[toolchain.tools]` that has no entry at its version, and an entry of a tool the contract no longer lists. A tool that the contract installs from another `source`, or reads `from` a native file, has no entry in the lock.
 - Every entry that is `verified = ["tofu"]` is an `info` finding, and an `error` when `[policy.tools] allow_tofu = false` is set by a layer or by the repository.
 
+The two keys of the contract behind this: `[toolchain] platforms`, a list of platform ids (an unknown id, a repeated id and an empty list are contract errors; the lists of two layers are joined without repeats), and `[policy.tools] allow_tofu`, a boolean that is `true` unless set. The strictest value wins across layers and the repository: once a layer says `false`, nothing below it can say `true`. The findings are those of one rule, `tool-lock`; a waiver does not apply to them.
+
+`codebase update` moves the layers and leaves the `[[tool]]` entries as they were: the lock it writes, at the end of an update or at `--continue`, holds the same entries byte for byte, and `--abort` puts the lock back as it was. `codebase lock` keeps the entries of the lock it rewrites too.
+
 `codebase_tools::frozen` is the check behind `codebase install --frozen`: every tool of the contract has an entry for the platform at the contract's version, and what is missing is listed, tool and platform by name. A lock made on macOS passes for `linux-x64-gnu` when that platform is in it.
 
 ## Error codes

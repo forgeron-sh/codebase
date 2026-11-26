@@ -178,7 +178,13 @@ fn every_invalid_fixture_has_an_expectation_and_a_table_row() -> Test {
     }
     let mut expected = 0;
     for entry in fs::read_dir(root().join("tests/expect/tools"))? {
-        if entry?.path().extension().is_some_and(|e| e == "txt") {
+        let path = entry?.path();
+        // `check-*.txt` is what `codebase check` says about the tool lock (MIS-0019).
+        let of_the_lock = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("check-"));
+        if path.extension().is_some_and(|e| e == "txt") && !of_the_lock {
             expected += 1;
         }
     }

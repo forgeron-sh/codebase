@@ -11,7 +11,7 @@
 use toml::{Table, Value};
 
 use crate::diagnostic::{Diagnostic, codes};
-use crate::schema::Contract;
+use crate::schema::{Contract, Policy, PolicyTools};
 
 /// The tables whose entries are merged by `id`.
 const BY_ID: &[&[&str]] = &[&["rule"], &["deps", "rule"]];
@@ -47,9 +47,19 @@ pub fn merge(base: &Contract, overlay: &Contract) -> Result<Contract, Vec<Diagno
     let mut errors = locked_keys(base, &base_table, &overlay_table);
     errors.extend(locked_rules(base, overlay));
     let merged = merge_tables(&base_table, &overlay_table, &mut Vec::new());
-    let result: Contract = Value::Table(merged)
+    let mut result: Contract = Value::Table(merged)
         .try_into()
         .map_err(|_| vec![internal("the merged contract is not a contract")])?;
+    // `allow_tofu` is a policy that only gets stricter: a later layer, or the repository,
+    // cannot allow what an earlier one forbids, whether or not the key was locked.
+    if base.explicit_allow_tofu() == Some(false) || overlay.explicit_allow_tofu() == Some(false) {
+        result
+            .policy
+            .get_or_insert_with(Policy::default)
+            .tools
+            .get_or_insert_with(PolicyTools::default)
+            .allow_tofu = Some(false);
+    }
     errors.extend(locked_waivers(&result));
     if errors.is_empty() {
         Ok(result)

@@ -7,6 +7,7 @@ mod layers;
 mod pending;
 mod rules_test;
 mod scaffold;
+mod tool_check;
 mod update;
 mod workspace;
 

@@ -239,6 +239,7 @@ dependencies = [
 name = "codebase-contract"
 version = "0.0.0"
 dependencies = [
+ "codebase-tools",
  "jsonschema",
  "schemars",
  "serde",

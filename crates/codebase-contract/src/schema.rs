@@ -483,7 +483,15 @@ impl Contract {
     /// (`[policy.tools] allow_tofu`, `true` when unset).
     #[must_use]
     pub fn allow_tofu(&self) -> bool {
-        true
+        self.explicit_allow_tofu().unwrap_or(true)
+    }
+
+    /// `[policy.tools] allow_tofu` as written, when it is.
+    pub(crate) fn explicit_allow_tofu(&self) -> Option<bool> {
+        self.policy
+            .as_ref()
+            .and_then(|policy| policy.tools.as_ref())
+            .and_then(|tools| tools.allow_tofu)
     }
 }
 

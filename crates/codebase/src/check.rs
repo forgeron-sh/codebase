@@ -163,14 +163,23 @@ fn run_rules(
 pub(crate) fn evaluate(options: &Options) -> Result<Evaluation, ExitCode> {
     let now = clock(options.today)?;
     let (contract, text) = load_contract(now)?;
-    run_rules(
+    let mut evaluation = run_rules(
         &contract,
         &text,
         now,
         options.staged,
         None,
         options.delegates,
-    )
+    )?;
+    // The tool entries of the lock are checked by `codebase-tools`; a waiver does not apply.
+    if let Some(found) = crate::tool_check::findings(Path::new("."), &contract) {
+        evaluation.rules += 1;
+        evaluation.findings.extend(found);
+        evaluation
+            .findings
+            .sort_by(|a, b| a.order().cmp(&b.order()));
+    }
+    Ok(evaluation)
 }
 
 /// `codebase check [--staged] [--strict] [--format text|json]`.

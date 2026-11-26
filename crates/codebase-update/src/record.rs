@@ -47,6 +47,9 @@ pub fn bookkeeping(
     let lists = BTreeMap::from([("extends".to_owned(), sources)]);
     let rendered = render_with(layers, answers, &lists)?;
     let mut lock = Lock::from_render(locked, &rendered);
+    // The tools are not the layers': an update moves the layers and leaves the tools as they
+    // were, byte for byte once written back.
+    lock.tools.clone_from(&old_lock.tools);
     let mut files: BTreeMap<String, String> = rendered
         .files
         .iter()

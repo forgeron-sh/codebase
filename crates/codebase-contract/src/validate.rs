@@ -454,6 +454,53 @@ impl Checker<'_, '_, '_> {
                 ToolchainEntry::Spec(spec) => self.spec(spec, &path),
             }
         }
+        self.platforms(&toolchain.platforms);
+    }
+
+    /// `[toolchain] platforms`: ids of `codebase-tools`, at least one, none twice.
+    fn platforms(&mut self, platforms: &[String]) {
+        let base = [key("toolchain"), key("platforms")];
+        if platforms.is_empty() {
+            // The key is a list that defaults to empty: it is only wrong when it was written.
+            if self.locator.span(&base).is_some() {
+                let at = self.at_value(&base);
+                self.push(
+                    codes::INVALID_VALUE,
+                    "`toolchain.platforms` is empty".to_owned(),
+                    "the lock records the platforms listed here: an empty list would record none",
+                    "list the platforms, or remove the key for the default five".to_owned(),
+                    at,
+                );
+            }
+            return;
+        }
+        for (index, id) in platforms.iter().enumerate() {
+            let mut path = base.to_vec();
+            path.push(Seg::Index(index));
+            if codebase_tools::Platform::from_id(id).is_none() {
+                let at = self.at_value(&path);
+                let known: Vec<String> = codebase_tools::Platform::ALL
+                    .iter()
+                    .map(|platform| format!("`{}`", platform.id()))
+                    .collect();
+                self.push(
+                    codes::INVALID_VALUE,
+                    format!("`{id}` is not a platform id (`toolchain.platforms`)"),
+                    "tools are locked for the platforms of the platform list, nothing else",
+                    format!("use one of {}", known.join(", ")),
+                    at,
+                );
+            } else if platforms.iter().take(index).any(|earlier| earlier == id) {
+                let at = self.at_value(&path);
+                self.push(
+                    codes::DUPLICATE_ID,
+                    format!("`{id}` is listed twice in `toolchain.platforms`"),
+                    "a platform has one entry in the lock",
+                    format!("remove one of the two `{id}`"),
+                    at,
+                );
+            }
+        }
     }
 
     fn spec(&mut self, spec: &ToolSpec, path: &[Seg]) {

@@ -1,0 +1,15 @@
+error[CBK-0452]: `acme-scan` on `linux-x64-gnu` is verified by trust on first use only
+  --> codebase.lock:54
+   = rule: tool-lock
+   = why: nothing signed this release, so the first download was trusted: the lock is what later installs are checked against (design/05 section 5, rule 3)
+   = fix: check the hash against the vendor's page and review the entry, or lock a release that has a signature or an attestation
+   = docs: https://docs.codebase.invalid/r/tool-lock
+
+error[CBK-0452]: `acme-scan` on `windows-x64` is verified by trust on first use only
+  --> codebase.lock:59
+   = rule: tool-lock
+   = why: nothing signed this release, so the first download was trusted: the lock is what later installs are checked against (design/05 section 5, rule 3)
+   = fix: check the hash against the vendor's page and review the entry, or lock a release that has a signature or an attestation
+   = docs: https://docs.codebase.invalid/r/tool-lock
+
+not conform: 2 errors, 0 warnings, 0 infos · 2 rules
