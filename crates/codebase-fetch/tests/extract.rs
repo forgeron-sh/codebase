@@ -1082,6 +1082,7 @@ fn the_xz_decoder_reads_twenty_megabytes_made_by_the_system_xz_within_thirty_sec
     let started = std::time::Instant::now();
     extract(&archive, Archive::TarXz, BIN, &dest, &Limits::default()).map_err(|e| e.render())?;
     let took = started.elapsed();
+    eprintln!("tar.xz of {} bytes read in {took:?}", raw.len());
     assert!(took.as_secs() < 30, "took {took:?}");
     assert_eq!(fs::read(dest.join("acme-1.0/text.txt"))?, text);
     assert_eq!(
