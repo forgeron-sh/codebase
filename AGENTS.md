@@ -4,6 +4,8 @@ Codebase is the contract of a repository: it forms, certifies, updates and, late
 
 The way work is organised (decisions, initiatives, missions, spikes) is in `work/README.md`. Read it before starting a mission.
 
+A mission is run as `work/FLOW.md` says: you are either the `coder` or the `reviewer`, and your launch names the prompt in `work/prompts/` to follow. The reviewer never edits code or tests. Reports and reviews go to `work/runs/MIS-nnnn/`, non-blocking findings to `work/notebook/`.
+
 The accepted decisions in `work/decisions/` are the authority; a decision's `status` is in its front matter. When another document disagrees with an accepted decision, the decision wins. A `proposed` decision is a choice not yet settled: do not build on it as if it were.
 
 ## Where things are
@@ -16,7 +18,7 @@ The accepted decisions in `work/decisions/` are the authority; a decision's `sta
 
 ## Rules
 
-- Never edit a decision, a mission contract or a frozen acceptance check during a mission. If one is wrong, set the mission `blocked` and ask the owner.
+- Never edit a decision or a mission contract during a mission. If one is wrong, set the mission `blocked` and ask the owner. Tests are the coder's own: written first, but not frozen; a test fixed after its commit is named in the report.
 - Do not add attribution lines to commit messages. Conventional Commits.
 - No real secret in the repository, fixtures or logs. Exact versions pinned, no `^`.
 - No GPL, AGPL or LGPL dependency.

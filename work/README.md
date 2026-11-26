@@ -1,6 +1,6 @@
 # How work is done in this repository
 
-This is the internal process of the agent that builds Codebase. It replaces the Jig and Bench tooling the first design relied on: there is no CLI, no `refs/jig/`, no external service. Everything is Markdown with TOML front matter, versioned with the code, edited by hand. The ideas are kept (decision, initiative, mission, frozen acceptance checks), the machinery is not.
+This is the internal process of the agent that builds Codebase. It replaces the Jig and Bench tooling the first design relied on: there is no CLI, no `refs/jig/`, no external service. Everything is Markdown with TOML front matter, versioned with the code, edited by hand. The ideas are kept (decision, initiative, mission, acceptance checks), the machinery is not.
 
 ```text
 work/
@@ -51,10 +51,14 @@ How a mission runs:
 
 1. Read the mission, the decisions it cites and the design files in Context. Nothing else is needed.
 2. Run the spikes first. A spike is a small, timeboxed experiment with a pass/fail criterion written in the mission. Record the result in the Log and settle the decision it concerns. A failed spike stops the mission (`blocked`), it is not worked around.
-3. Write each milestone's acceptance checks **first**, as failing tests or commands under the paths the mission lists, and commit them on their own. From then on they are frozen: do not weaken, delete or skip them to get green. If a check is wrong, stop and tell the owner.
+3. Write each milestone's acceptance checks **first**, as failing tests or commands under the paths the mission lists, and commit them on their own. They are not frozen: a test that is wrong may be fixed, and the report says which and why. Never weaken, delete or skip one only to get green.
 4. Implement until the checks pass. One commit per milestone, Conventional Commits.
 5. Never edit a decision, a check or the mission contract while the mission runs. If something is missing, set `status = "blocked"`, write what is needed in the Log, and ask.
 6. When all milestones pass, set `status = "done"`, add the Log entry, open or update the pull request.
+
+## Who runs a mission
+
+A mission is carried out by a coder session and checked by a fresh reviewer session, in a `light` or a `full` lane chosen from its `risk` (DEC-0052, `proposed`). The flow is in `FLOW.md`, the role prompts in `prompts/`, the coder's and reviewer's files of a mission in `runs/MIS-nnnn/`, the traps reviews found in `notebook/`, and the cost of each mission in `flow-log.md`. Steps 1 to 6 above are the coder's; the reviewer never edits code or tests.
 
 ## Technology checks (TC-nn)
 
