@@ -37,6 +37,27 @@ pub fn fetch(
     options: &Options,
     transport: &dyn Transport,
 ) -> Result<Downloaded, FetchError> {
+    let cap = Cap {
+        bytes: options.limits.max_download_bytes,
+        name: "max_download_bytes",
+    };
+    fetch_capped(url, dir, options, transport, cap)
+}
+
+/// The size a download may have, and the name of the limit it comes from.
+#[derive(Clone, Copy)]
+pub(crate) struct Cap {
+    pub bytes: u64,
+    pub name: &'static str,
+}
+
+pub(crate) fn fetch_capped(
+    url: &str,
+    dir: &Path,
+    options: &Options,
+    transport: &dyn Transport,
+    cap: Cap,
+) -> Result<Downloaded, FetchError> {
     let policy = transport.policy();
     url::check(url, policy)?;
     if options.offline || offline_in_env() {
@@ -68,25 +89,26 @@ pub fn fetch(
             status => return Err(http_status(&current, status)),
         }
     };
-    write_body(url, dir, limits, response)
+    write_body(url, dir, limits, cap, response)
 }
 
 fn write_body(
     url: &str,
     dir: &Path,
     limits: &Limits,
+    cap: Cap,
     response: Response,
 ) -> Result<Downloaded, FetchError> {
     if let Some(length) = response.content_length
-        && length > limits.max_download_bytes
+        && length > cap.bytes
     {
-        return Err(too_big(url, limits));
+        return Err(too_big(url, cap));
     }
     fs::create_dir_all(dir).map_err(|e| io_error("create", &dir.display().to_string(), &e))?;
     let name = url::file_name(url);
     let part = dir.join(format!("{name}.part"));
     let path = dir.join(&name);
-    let outcome = stream(url, &part, limits, response);
+    let outcome = stream(url, &part, limits, cap, response);
     match outcome {
         Ok((sha256, size)) => match fs::rename(&part, &path) {
             Ok(()) => Ok(Downloaded { path, sha256, size }),
@@ -108,6 +130,7 @@ fn stream(
     url: &str,
     part: &Path,
     limits: &Limits,
+    cap: Cap,
     response: Response,
 ) -> Result<(String, u64), FetchError> {
     let shown = part.display().to_string();
@@ -128,8 +151,8 @@ fn stream(
         };
         let chunk = buffer.get(..read).unwrap_or_default();
         total += u64::try_from(read).unwrap_or(u64::MAX);
-        if total > limits.max_download_bytes {
-            return Err(too_big(url, limits));
+        if total > cap.bytes {
+            return Err(too_big(url, cap));
         }
         hasher.update(chunk);
         file.write_all(chunk)
@@ -217,17 +240,20 @@ fn http_status(url: &str, status: u16) -> FetchError {
     )
 }
 
-fn too_big(url: &str, limits: &Limits) -> FetchError {
+fn too_big(url: &str, cap: Cap) -> FetchError {
     FetchError::new(
         codes::LIMIT_DOWNLOAD,
         format!(
-            "{url} is over the download limit of {} bytes (limit `max_download_bytes`)",
-            limits.max_download_bytes
+            "{url} is over the download limit of {} bytes (limit `{}`)",
+            cap.bytes, cap.name
         ),
         "a download has a size limit so that a hostile or broken server cannot fill the disk",
-        "raise `Limits::max_download_bytes` if the tool really is that large",
+        format!(
+            "raise `Limits::{}` if the file really is that large",
+            cap.name
+        ),
         url,
-        "max_download_bytes",
+        cap.name,
     )
 }
 
