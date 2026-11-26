@@ -18,7 +18,7 @@ The accepted decisions in `work/decisions/` are the authority; a decision's `sta
 
 ## Rules
 
-- Never edit a decision, a mission contract or a frozen acceptance check during a mission. If one is wrong, set the mission `blocked` and ask the owner.
+- Never edit a decision or a mission contract during a mission. If one is wrong, set the mission `blocked` and ask the owner. Tests are the coder's own: written first, but not frozen; a test fixed after its commit is named in the report.
 - Do not add attribution lines to commit messages. Conventional Commits.
 - No real secret in the repository, fixtures or logs. Exact versions pinned, no `^`.
 - No GPL, AGPL or LGPL dependency.

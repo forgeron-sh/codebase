@@ -15,13 +15,13 @@ The `forgeron-sh/minifactory` repository ran the same kind of work with a lighte
 
 ## Choice
 
-1. Two roles: the `coder` carries out the mission (frozen checks first, then code, then a report); the `reviewer` is a fresh session that checks the result and never edits code or tests. The reviewer is never the coder.
+1. Two roles: the `coder` carries out the mission (tests first, then code, then a report; tests are not frozen); the `reviewer` is a fresh session that checks the result and never edits code or tests. The reviewer is never the coder.
 2. Two lanes, from the mission's `risk`: `T0` and `T1` run `light` (one reviewer pass; the coder is resumed once with the blocking findings), `T2` runs `full` (a fresh reviewer per round, up to 3 rounds, with attacks from outside the repository and the new checks replayed on the old code). A mission may set `lane` in its front matter to override this.
 3. A blocking finding is only one that makes a line of the mission's checks false or breaks a rule of `AGENTS.md`. Everything else goes to the notebook, `work/notebook/`.
 4. After 3 rounds a mission the reviewer still refuses is set `blocked`, and the owner decides.
 5. The prompts are `work/prompts/`, the flow is `work/FLOW.md`, the measure is `work/flow-log.md`. A launch names a prompt, a mission and a commit.
 
-Everything else of `work/README.md` stands: decisions are the authority, checks are frozen, a mission contract and a decision are never edited during a mission.
+Everything else of `work/README.md` stands: decisions are the authority, and a mission contract and a decision are never edited during a mission. What changes: acceptance checks are no longer frozen (they were in MIS-0000 to MIS-0012); a coder may fix a wrong test and says so in the report, and the reviewer judges whether an assertion was weakened.
 
 ## Consequences
 

@@ -7,7 +7,7 @@ The lane comes from the mission's `risk`, unless its front matter sets `lane`.
 | | `light` (`T0`, `T1`) | `full` (`T2`) |
 | --- | --- | --- |
 | For | docs, ordinary code, nothing that writes into users' repositories, no security rule | security, release, schema-breaking, anything that writes into a repository from a remote source |
-| Coder | one session, frozen checks first | one session, frozen checks first |
+| Coder | one session, tests first | one session, tests first |
 | Reviewer | one fresh session, one pass | a fresh session per round, up to 3 rounds |
 | Reviewer's own work | fmt, clippy, tests, reads the check behind every milestone line, one targeted attempt to break the riskiest invariant | all of that, plus attacks from a scratch crate outside the repository, new checks replayed on the old code |
 | Blocking findings | the coder session is resumed with them, once; a new review only if the fix goes beyond the findings | a fix round by the same coder, then a fresh reviewer |
