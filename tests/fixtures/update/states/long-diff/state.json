@@ -1,0 +1,75 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "0123456789abcdef0123456789abcdef01234567",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:gh:acme/policy//layers/base@v1.1.0",
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "tag": "v1.1.0",
+      "commit": "0000000000000000000000000000000000007bbc",
+      "tree": "0000000000000000000000000000000000066464",
+      "changelog": "## 1.1.0\n\n- The last line of `LIST.md` changes.\n"
+    }
+  ],
+  "paths": [
+    {
+      "path": "LIST.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "lines",
+        "lines": [
+          {
+            "start": 1,
+            "end": 3
+          },
+          {
+            "start": 148,
+            "end": 152
+          }
+        ],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": {
+            "encoding": "utf8",
+            "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60\nline 61\nline 62\nline 63\nline 64\nline 65\nline 66\nline 67\nline 68\nline 69\nline 70\nline 71\nline 72\nline 73\nline 74\nline 75\nline 76\nline 77\nline 78\nline 79\nline 80\nline 81\nline 82\nline 83\nline 84\nline 85\nline 86\nline 87\nline 88\nline 89\nline 90\nline 91\nline 92\nline 93\nline 94\nline 95\nline 96\nline 97\nline 98\nline 99\nline 100\nline 101\nline 102\nline 103\nline 104\nline 105\nline 106\nline 107\nline 108\nline 109\nline 110\nline 111\nline 112\nline 113\nline 114\nline 115\nline 116\nline 117\nline 118\nline 119\nline 120\nline 121\nline 122\nline 123\nline 124\nline 125\nline 126\nline 127\nline 128\nline 129\nline 130\nline 131\nline 132\nline 133\nline 134\nline 135\nline 136\nline 137\nline 138\nline 139\nline 140\nline 141\nline 142\nline 143\nline 144\nline 145\nline 146\nline 147\nline 148\nline 149\nline 150\n"
+          },
+          "yours": {
+            "encoding": "utf8",
+            "content": "mine 1\nmine 2\nmine 3\nmine 4\nmine 5\nmine 6\nmine 7\nmine 8\nmine 9\nmine 10\nmine 11\nmine 12\nmine 13\nmine 14\nmine 15\nmine 16\nmine 17\nmine 18\nmine 19\nmine 20\nmine 21\nmine 22\nmine 23\nmine 24\nmine 25\nmine 26\nmine 27\nmine 28\nmine 29\nmine 30\nmine 31\nmine 32\nmine 33\nmine 34\nmine 35\nmine 36\nmine 37\nmine 38\nmine 39\nmine 40\nmine 41\nmine 42\nmine 43\nmine 44\nmine 45\nmine 46\nmine 47\nmine 48\nmine 49\nmine 50\nmine 51\nmine 52\nmine 53\nmine 54\nmine 55\nmine 56\nmine 57\nmine 58\nmine 59\nmine 60\nmine 61\nmine 62\nmine 63\nmine 64\nmine 65\nmine 66\nmine 67\nmine 68\nmine 69\nmine 70\nmine 71\nmine 72\nmine 73\nmine 74\nmine 75\nmine 76\nmine 77\nmine 78\nmine 79\nmine 80\nmine 81\nmine 82\nmine 83\nmine 84\nmine 85\nmine 86\nmine 87\nmine 88\nmine 89\nmine 90\nmine 91\nmine 92\nmine 93\nmine 94\nmine 95\nmine 96\nmine 97\nmine 98\nmine 99\nmine 100\nmine 101\nmine 102\nmine 103\nmine 104\nmine 105\nmine 106\nmine 107\nmine 108\nmine 109\nmine 110\nmine 111\nmine 112\nmine 113\nmine 114\nmine 115\nmine 116\nmine 117\nmine 118\nmine 119\nmine 120\nmine 121\nmine 122\nmine 123\nmine 124\nmine 125\nmine 126\nmine 127\nmine 128\nmine 129\nmine 130\nmine 131\nmine 132\nmine 133\nmine 134\nmine 135\nmine 136\nmine 137\nmine 138\nmine 139\nmine 140\nmine 141\nmine 142\nmine 143\nmine 144\nmine 145\nmine 146\nmine 147\nmine 148\nmine 149\nmine 150\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "line 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29\nline 30\nline 31\nline 32\nline 33\nline 34\nline 35\nline 36\nline 37\nline 38\nline 39\nline 40\nline 41\nline 42\nline 43\nline 44\nline 45\nline 46\nline 47\nline 48\nline 49\nline 50\nline 51\nline 52\nline 53\nline 54\nline 55\nline 56\nline 57\nline 58\nline 59\nline 60\nline 61\nline 62\nline 63\nline 64\nline 65\nline 66\nline 67\nline 68\nline 69\nline 70\nline 71\nline 72\nline 73\nline 74\nline 75\nline 76\nline 77\nline 78\nline 79\nline 80\nline 81\nline 82\nline 83\nline 84\nline 85\nline 86\nline 87\nline 88\nline 89\nline 90\nline 91\nline 92\nline 93\nline 94\nline 95\nline 96\nline 97\nline 98\nline 99\nline 100\nline 101\nline 102\nline 103\nline 104\nline 105\nline 106\nline 107\nline 108\nline 109\nline 110\nline 111\nline 112\nline 113\nline 114\nline 115\nline 116\nline 117\nline 118\nline 119\nline 120\nline 121\nline 122\nline 123\nline 124\nline 125\nline 126\nline 127\nline 128\nline 129\nline 130\nline 131\nline 132\nline 133\nline 134\nline 135\nline 136\nline 137\nline 138\nline 139\nline 140\nline 141\nline 142\nline 143\nline 144\nline 145\nline 146\nline 147\nline 148\nline 149\nlast line, new\n"
+          }
+        }
+      },
+      "sha256": "sha256:00000000000000000000000000000000000000000000000000000000000000d9"
+    }
+  ],
+  "conflicts": [
+    "LIST.md"
+  ],
+  "sidecars": [],
+  "allowed": [
+    "LIST.md"
+  ],
+  "pending": {
+    "lock": "",
+    "answers": "",
+    "extends": []
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  },
+  "migrations": [],
+  "findings": []
+}

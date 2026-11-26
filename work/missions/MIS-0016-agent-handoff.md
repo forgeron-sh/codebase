@@ -2,7 +2,7 @@
 id = "MIS-0016"
 title = "The agent handoff: `GUIDE.md`, the three versions of each conflict, `--handoff`"
 initiative = "INI-0002"
-status = "ready"
+status = "done"
 depends_on = ["MIS-0015"]
 decided = ["DEC-0031", "DEC-0039", "DEC-0044"]
 touches = ["crates/codebase/", "crates/codebase-update/", "tests/fixtures/update/", "tests/golden/update/", "tests/expect/update/", "layers/base/files/AGENTS.md.j2", "layers/base/", "examples/", "codebase.lock", "docs/"]
@@ -54,3 +54,7 @@ Calling or choosing an agent. MCP tools (DEC-0034 `proposed`). Attaching the gui
 A conflict case of the fixtures cannot be described in the guide from the state alone (the guide would need to read the tree): record which field is missing and whether adding it to the state is enough; if not, stop and ask.
 
 ## Log
+- 2026-11-26, coder. Tests first (J1 `ccafafa`, J2 `5b9465f`, J3 `4c959e3`), code after each (`e3cfd4e`, `565f8fb`, J3 code commit), plus `e6e48fd` for the regenerated state schema. State additions are optional fields, so the schema stays `codebase-update-state/1`: per layer `changelog`; per conflict `layers`, `regions`, `values` (both key values) and `versions` (base, yours, upstream as `{encoding: utf8|hex, content}`); top level `migrations` and `findings` (errors of the last failed `--continue`). The unified diff o to w is not stored: the guide computes it from the stored versions (same information). The three versions are stored in the state because `--handoff` runs after the agent started editing and the layers are not fetched again. No new error code (CBK-0420 is used for "No update in progress."). The `base` layer text changed (one line in `AGENTS.md.j2`): patch-level change, version stays 1.0.0; `codebase lock` refreshed the tree hash of `base` in this repository's `codebase.lock`. Deviations: `schema/codebase-update-state-1.json` and `tests/expect/update/state.json` were regenerated (outside `touches`, needed by the state additions); the pending fixture got a `CHANGELOG.md` (so tree and commit hashes in the expected state changed); two MIS-0012/15 assertions now expect the extra hint line.
+- 2026-11-26, reviewer (`work/runs/MIS-0016/review.md`, light lane): valid, no blocking finding; 603 passed, 7 skipped; `cargo deny check`, `xtask shop --check` and `check --strict` ok; the attacks on the built binary held.
+- 2026-11-26, owner, by the orchestrator, taking the most conservative option, as for the same point in MIS-0015: the J2 clause "no file under `.codebase/update/` contains the temporary directory" is read as "except `state.json`", which holds the layer sources as written; `state.json` is not changed. The size of the state for a very large conflicted file, the secrets that a changed line can carry into the guide, and the wording points of the review are notebook items, not part of this mission.
+- 2026-11-26, merged into `main`; `main` had not moved since this branch was cut (`874980a`).

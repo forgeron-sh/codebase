@@ -66,6 +66,40 @@ pub struct State {
     pub pending: Pending,
     /// The labels of the conflict markers.
     pub markers: Markers,
+    /// The steps of the migrations that changed something, for the guide of the handoff
+    /// (MIS-0016); absent in a state written before it.
+    #[serde(default)]
+    pub migrations: Vec<MigrationState>,
+    /// What `codebase check` found the last time `--continue` ran and failed; empty before.
+    #[serde(default)]
+    pub findings: Vec<FindingState>,
+}
+
+/// A step of a migration that changed something.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MigrationState {
+    /// The path the step starts from.
+    pub path: String,
+    /// What the step did: `a.md moved to b.md`.
+    pub what: String,
+    /// `base/2.0.0/rename-support`.
+    pub origin: String,
+}
+
+/// An error that `codebase check` found when `--continue` ran and failed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct FindingState {
+    pub rule: String,
+    pub code: String,
+    /// The file, with `/`; `null` for a finding about no file.
+    pub path: Option<String>,
+    /// The 1-based line in `path`.
+    pub line: Option<u32>,
+    pub message: String,
+    /// What to do about it.
+    pub fix: String,
 }
 
 /// A layer of the update, at the version it goes to.
@@ -85,6 +119,10 @@ pub struct LayerState {
     pub commit: Option<String>,
     /// The hash of the layer's tree, as the lock records it.
     pub tree: String,
+    /// The sections of the layer's `CHANGELOG.md` for the versions after `from` up to `to`;
+    /// `null` when the layer has no changelog, empty when it has no such section.
+    #[serde(default)]
+    pub changelog: Option<String>,
 }
 
 /// A path the update wrote or that holds a conflict.
@@ -113,6 +151,87 @@ pub struct ConflictState {
     pub lines: Vec<Span>,
     /// The keys changed on both sides, for a patched file.
     pub keys: Vec<String>,
+    /// The layers that produce the file, in order.
+    #[serde(default)]
+    pub layers: Vec<String>,
+    /// The regions concerned, for a file of regions.
+    #[serde(default)]
+    pub regions: Vec<String>,
+    /// Both values of every key in `keys`.
+    #[serde(default)]
+    pub values: Vec<KeyValues>,
+    /// The three versions of the file, so that the handoff needs no network.
+    #[serde(default)]
+    pub versions: Option<Versions>,
+}
+
+/// The two values of a key that both sides changed; `null` is a key that is absent.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeyValues {
+    pub key: String,
+    pub yours: Option<String>,
+    pub upstream: Option<String>,
+}
+
+/// The three versions of a conflicted file; `null` is a version that does not exist.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Versions {
+    /// `O`: the old render; `null` when it does not exist or could not be reproduced.
+    pub base: Option<Blob>,
+    /// `W`: the file in the working tree when the update started.
+    pub yours: Option<Blob>,
+    /// `N`: the new render.
+    pub upstream: Option<Blob>,
+}
+
+/// The bytes of a file inside the state: the text when it is UTF-8, else hexadecimal.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Blob {
+    /// `utf8` or `hex`.
+    pub encoding: String,
+    pub content: String,
+}
+
+impl Blob {
+    /// The blob of some bytes.
+    #[must_use]
+    pub fn new(bytes: &[u8]) -> Self {
+        match std::str::from_utf8(bytes) {
+            Ok(text) => Self {
+                encoding: "utf8".to_owned(),
+                content: text.to_owned(),
+            },
+            Err(_) => Self {
+                encoding: "hex".to_owned(),
+                content: bytes.iter().map(|byte| format!("{byte:02x}")).collect(),
+            },
+        }
+    }
+
+    /// The bytes; `None` when the blob is not well formed.
+    #[must_use]
+    pub fn bytes(&self) -> Option<Vec<u8>> {
+        match self.encoding.as_str() {
+            "utf8" => Some(self.content.clone().into_bytes()),
+            "hex" => {
+                let digits = self.content.as_bytes();
+                if !digits.len().is_multiple_of(2) {
+                    return None;
+                }
+                digits
+                    .chunks(2)
+                    .map(|pair| {
+                        let text = std::str::from_utf8(pair).ok()?;
+                        u8::from_str_radix(text, 16).ok()
+                    })
+                    .collect()
+            }
+            _ => None,
+        }
+    }
 }
 
 /// A range of lines, 1-based, both ends included.
@@ -457,12 +576,38 @@ mod tests {
                 extends: Vec::new(),
             },
             markers: markers(),
+            migrations: Vec::new(),
+            findings: Vec::new(),
         };
         assert!(state.allow(["c.md".to_owned(), "a.md".to_owned()]));
         assert_eq!(state.allowed, ["a.md", "b.md", "c.md"]);
         assert!(!state.allow(["a.md".to_owned()]));
         let again = State::parse(&state.to_json());
         assert_eq!(again, Ok(state));
+    }
+
+    #[test]
+    fn a_blob_keeps_text_and_bytes() {
+        let text = Blob::new("a\r\nb é\n".as_bytes());
+        assert_eq!(text.encoding, "utf8");
+        assert_eq!(text.bytes(), Some("a\r\nb é\n".as_bytes().to_vec()));
+        let bytes = [0x00, 0xff, 0x10, 0x80];
+        let binary = Blob::new(&bytes);
+        assert_eq!(binary.encoding, "hex");
+        assert_eq!(binary.content, "00ff1080");
+        assert_eq!(binary.bytes(), Some(bytes.to_vec()));
+        let odd = Blob {
+            encoding: "hex".to_owned(),
+            content: "abc".to_owned(),
+        };
+        assert_eq!(odd.bytes(), None);
+    }
+
+    #[test]
+    fn a_state_of_mis_0015_is_still_read() {
+        let old = r#"{"schema":"codebase-update-state/1","start":"0","layers":[{"name":"base","source":"s","from":"1.0.0","to":"1.1.0","tag":null,"commit":null,"tree":"t"}],"paths":[{"path":"a","outcome":"conflict","ownership":"managed","conflict":{"kind":"lines","lines":[],"keys":[]},"sha256":null}],"conflicts":["a"],"sidecars":[],"allowed":["a"],"pending":{"lock":"","answers":"","extends":[]},"markers":{"yours":"yours","upstream":"upstream"}}"#;
+        let state = State::parse(old);
+        assert!(state.is_ok(), "{state:?}");
     }
 
     #[test]

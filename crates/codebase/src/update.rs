@@ -21,17 +21,17 @@ use codebase_template::{
     TemplateError, codes, questions, rewrite_extends, verify_pin,
 };
 use codebase_update::{
-    ConflictKind, ConflictStyle, Content, Files, LayerChange, LayerState, LineRange, MergeInputs,
-    Outcome, OutcomeKind, PlanInputs, Reason, ReferenceState, Side, Tree,
-    UpdateOptions as MergeStyle, bookkeeping, merge_update_labelled, new_answers, parse_request,
-    plan, render_new, render_old_moved, run_migrations, select_migrations, target_reference,
-    unified_diff,
+    Blob, ConflictKind, ConflictStyle, Content, Files, LayerChange, LayerState, LineRange,
+    MergeInputs, MigrationState, Outcome, OutcomeKind, PlanInputs, Reason, ReferenceState, Side,
+    Tree, UpdateOptions as MergeStyle, Versions, bookkeeping, changelog_excerpt,
+    merge_update_labelled, new_answers, parse_request, plan, render_new, render_old_moved,
+    run_migrations, select_migrations, target_reference, unified_diff,
 };
 use codebase_vcs::{GitErrorKind, dirty_paths, list_tags};
 
 use crate::check::{self, system_today};
 use crate::layers::{Failure, Resolved, Resolver};
-use crate::pending::{self, Stop};
+use crate::pending::{self, Detail, Stop};
 use crate::scaffold::{
     ANSWERS_FILE, LOCK_FILE, ask, dir_name, io_error, locked, read_answers_file, read_text,
     write_file,
@@ -717,6 +717,38 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         &label,
     )?;
 
+    // What the handoff of an agent needs of each conflicted file: the three versions as the
+    // update saw them (`W` is read now, before the merged result goes into the tree), and the
+    // layers that produce it.
+    let mut details: BTreeMap<String, Detail> = BTreeMap::new();
+    for outcome in outcomes
+        .iter()
+        .filter(|outcome| pending::is_open_conflict(outcome))
+    {
+        let old = if base.two_way.contains(&outcome.path) {
+            None
+        } else {
+            base.rendering.files.get(&outcome.path)
+        };
+        let new = rendering.files.get(&outcome.path);
+        let yours = read(&outcome.path).ok().flatten();
+        let layers = new
+            .or_else(|| base.rendering.files.get(&outcome.path))
+            .map(|entry| entry.layers.clone())
+            .unwrap_or_default();
+        details.insert(
+            outcome.path.clone(),
+            Detail {
+                layers,
+                versions: Versions {
+                    base: old.map(|entry| Blob::new(&entry.content)),
+                    yours: yours.as_deref().map(Blob::new),
+                    upstream: new.map(|entry| Blob::new(&entry.content)),
+                },
+            },
+        );
+    }
+
     // The merged result goes into the tree, and the `after` migrations run on it. A migration
     // that cannot apply stops here, with nothing written.
     for outcome in &outcomes {
@@ -850,7 +882,8 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             .layers
             .iter()
             .zip(&locked_layers)
-            .map(|(entry, now)| LayerState {
+            .zip(&new_layers)
+            .map(|((entry, now), layer)| LayerState {
                 name: now.name.clone(),
                 source: now.source.clone(),
                 from: entry.version.clone(),
@@ -858,6 +891,10 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                 tag: now.tag.clone(),
                 commit: now.commit.clone(),
                 tree: now.tree.clone(),
+                changelog: layer
+                    .file("CHANGELOG.md")
+                    .and_then(|bytes| std::str::from_utf8(bytes).ok())
+                    .map(|text| changelog_excerpt(text, &entry.version, &now.version)),
             })
             .collect();
         pending::write_state(&Stop {
@@ -876,8 +913,18 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                     to: change.to.clone(),
                 })
                 .collect(),
+            migrations: migrated
+                .iter()
+                .map(|step| MigrationState {
+                    path: step.path.clone(),
+                    what: step.what.clone(),
+                    origin: step.origin.clone(),
+                })
+                .collect(),
+            details,
         })?;
         println!("{}", pending::NEXT_STEPS);
+        println!("{}", pending::HANDOFF_HINT);
         return Ok(ExitCode::from(1));
     }
     println!("Updated, no conflict.");

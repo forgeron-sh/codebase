@@ -1,0 +1,189 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "0123456789abcdef0123456789abcdef01234567",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:gh:acme/policy//layers/base@v2.1.0",
+      "from": "2.0.0",
+      "to": "2.1.0",
+      "tag": "v2.1.0",
+      "commit": "0000000000000000000000000000000000007bbc",
+      "tree": "0000000000000000000000000000000000066464",
+      "changelog": "## 2.1.0\n\n- The contributing guide is shorter.\n- `OLD.md` is removed.\n"
+    }
+  ],
+  "paths": [
+    {
+      "path": "CONTRIBUTING.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "no-base",
+        "lines": [],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": null,
+          "yours": {
+            "encoding": "utf8",
+            "content": "# Contributing\n\nOpen an issue first.\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "# Contributing\n\nOpen an issue, then a pull request.\n"
+          }
+        }
+      },
+      "sha256": "sha256:00000000000000000000000000000000000000000000000000000000000001d1"
+    },
+    {
+      "path": "NOTES.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "add",
+        "lines": [
+          {
+            "start": 1,
+            "end": 7
+          }
+        ],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": null,
+          "yours": {
+            "encoding": "utf8",
+            "content": "Notes of the team.\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "Notes of the project.\n"
+          }
+        }
+      },
+      "sha256": "sha256:00000000000000000000000000000000000000000000000000000000000000f8"
+    },
+    {
+      "path": "OLD.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "deleted-upstream",
+        "lines": [],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": {
+            "encoding": "utf8",
+            "content": "Old text.\n"
+          },
+          "yours": {
+            "encoding": "utf8",
+            "content": "Old text, with our notes.\n"
+          },
+          "upstream": null
+        }
+      },
+      "sha256": "sha256:00000000000000000000000000000000000000000000000000000000000000ba"
+    },
+    {
+      "path": "SUPPORT.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "deleted-locally",
+        "lines": [],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": {
+            "encoding": "utf8",
+            "content": "Ask on the forum.\n"
+          },
+          "yours": null,
+          "upstream": {
+            "encoding": "utf8",
+            "content": "Ask on the forum or by mail.\n"
+          }
+        }
+      },
+      "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000136"
+    },
+    {
+      "path": "logo.png",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "binary",
+        "lines": [],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": {
+            "encoding": "hex",
+            "content": "89504e470d0a1a0a000101"
+          },
+          "yours": {
+            "encoding": "hex",
+            "content": "89504e470d0a1a0a000102"
+          },
+          "upstream": {
+            "encoding": "hex",
+            "content": "89504e470d0a1a0a000908"
+          }
+        }
+      },
+      "sha256": "sha256:00000000000000000000000000000000000000000000000000000000000000f8"
+    }
+  ],
+  "conflicts": [
+    "CONTRIBUTING.md",
+    "NOTES.md",
+    "OLD.md",
+    "SUPPORT.md",
+    "logo.png"
+  ],
+  "sidecars": [
+    "logo.png.upstream"
+  ],
+  "allowed": [
+    "CONTRIBUTING.md",
+    "NOTES.md",
+    "OLD.md",
+    "SUPPORT.md",
+    "logo.png"
+  ],
+  "pending": {
+    "lock": "",
+    "answers": "",
+    "extends": []
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  },
+  "migrations": [],
+  "findings": []
+}
