@@ -33,7 +33,7 @@ fn read(text: &str) -> Result<Vec<LockedTool>, Box<dyn Error>> {
 fn tool_part(text: &str) -> Result<&str, Box<dyn Error>> {
     let start = text.find("[[tool]]").ok_or("no tool")?;
     let end = text.find("\n[files.").ok_or("no files")?;
-    Ok(text.get(start..=end).ok_or("bad slice")?)
+    Ok(text.get(start..end).ok_or("bad slice")?)
 }
 
 #[test]

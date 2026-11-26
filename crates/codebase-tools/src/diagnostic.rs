@@ -65,7 +65,7 @@ pub mod codes {
     pub const FROZEN: &str = "CBK-0455";
 
     /// Every code of this crate, in order.
-    pub const ALL: [&str; 14] = [
+    pub const ALL: [&str; 29] = [
         LICENCE_REFUSED,
         INSECURE_URL,
         SYNTAX,
@@ -80,6 +80,21 @@ pub mod codes {
         UNSAFE_PATH,
         EXE_MISSING,
         RANGED_VERSION,
+        LOCK_UNREADABLE,
+        LOCK_UNKNOWN_PLATFORM,
+        LOCK_BAD_HASH,
+        LOCK_INSECURE_URL,
+        LOCK_DUPLICATE_TOOL,
+        LOCK_VERSION,
+        LOCK_VERIFIED_EMPTY,
+        LOCK_VERIFIED_SHAPE,
+        LOCK_MANIFEST_CHANGED,
+        LOCK_PLATFORM_MISSING,
+        LOCK_URL_MISMATCH,
+        LOCK_TOFU,
+        LOCK_TOOL_MISSING,
+        LOCK_TOOL_UNLISTED,
+        FROZEN,
     ];
 }
 

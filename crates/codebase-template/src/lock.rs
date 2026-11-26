@@ -10,7 +10,7 @@
 
 use std::collections::BTreeMap;
 
-use codebase_tools::LockedTool;
+use codebase_tools::{LockedTool, parse_lock, write_lock};
 use serde::Deserialize;
 
 use crate::answers::Answer;
@@ -155,6 +155,9 @@ impl Lock {
             block.push_str(&format!("tree = {}\n", toml_quote(&layer.tree)));
             blocks.push(block);
         }
+        if !self.tools.is_empty() {
+            blocks.push(write_lock(&self.tools));
+        }
         for (path, file) in &self.files {
             let mut block = format!(
                 "[files.{}]\nownership = {}\nlayers = {}\n",
@@ -184,7 +187,30 @@ impl Lock {
             )
             .at("codebase.lock", text, line_of(text, error.span()))
         })?;
-        let _has_tools = !raw.tool.is_empty();
+        // The entries are read by the crate that owns their format. A lock with none is not
+        // looked at again.
+        let tools = if raw.tool.is_empty() {
+            Vec::new()
+        } else {
+            parse_lock(text).map_err(|found| {
+                let first = found.first();
+                lock_error(
+                    "codebase.lock",
+                    format!(
+                        "has a `[[tool]]` entry that cannot be read: {}",
+                        first.map_or("unknown problem", |d| d.what.as_str())
+                    ),
+                    "restore the lock from git, or run `codebase tool add` again",
+                )
+                .at(
+                    "codebase.lock",
+                    text,
+                    first
+                        .and_then(|d| d.line)
+                        .and_then(|l| usize::try_from(l).ok()),
+                )
+            })?
+        };
         if raw.version != 1 {
             return Err(lock_error(
                 "codebase.lock",
@@ -226,7 +252,7 @@ impl Lock {
                     tree: layer.tree,
                 })
                 .collect(),
-            tools: Vec::new(),
+            tools,
             files,
         })
     }
