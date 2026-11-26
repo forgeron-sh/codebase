@@ -29,9 +29,20 @@ fn schema() -> Result<Value, Box<dyn std::error::Error>> {
     )?)?)
 }
 
-/// The path of the policy as the lock writes it: `/` separators.
+/// The path of the policy as the command was given it and as the lock keeps it: the separators
+/// of the system, `\` on Windows. The command prints it back as it is.
 fn policy_text(policy: &Path) -> String {
-    policy.to_string_lossy().replace('\\', "/")
+    policy.to_string_lossy().into_owned()
+}
+
+/// The same path inside a JSON string: a `\` is written `\\`.
+fn policy_json(policy: &Path) -> Result<String, Box<dyn std::error::Error>> {
+    let quoted = serde_json::to_string(&policy_text(policy))?;
+    Ok(quoted
+        .strip_prefix('"')
+        .and_then(|inner| inner.strip_suffix('"'))
+        .unwrap_or_default()
+        .to_owned())
 }
 
 /// Runs `check-update` and checks that nothing in the repository changed: every file, and what
@@ -64,7 +75,7 @@ fn text_and_json(
     let text = out(&output);
     assert_eq!(
         text,
-        expect(&format!("{name}.json"))?.replace("<POLICY>", &policy_text(policy))
+        expect(&format!("{name}.json"))?.replace("<POLICY>", &policy_json(policy)?)
     );
     assert!(text.ends_with('\n') && text.matches('\n').count() == 1);
     let validator = jsonschema::validator_for(&schema()?)?;
