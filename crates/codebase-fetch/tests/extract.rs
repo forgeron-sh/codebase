@@ -1790,6 +1790,22 @@ mod memory {
     }
 
     #[test]
+    fn a_block_within_the_limit_is_decoded_within_about_twice_its_size() -> Test {
+        let work = Temp::new("mem-xz-within")?;
+        let single = zeros_tar(work.path(), "within", 96 * MB, &[])?;
+        assert_eq!(blocks_of(&single)?, 1);
+        let (result, hwm) = measured(&single, "xz", BIN, &[])?;
+        assert_eq!(result, format!("OK {}", 96 * MB));
+        // The decoder grows its buffer by doubling: the block, and room for the next doubling.
+        assert!(
+            hwm < 96 * 1024 * 5 / 2,
+            "peak {hwm} kB for a block of {} kB",
+            96 * 1024
+        );
+        Ok(())
+    }
+
+    #[test]
     fn a_stream_of_small_blocks_over_the_stream_cap_is_refused() -> Test {
         let work = Temp::new("mem-xz-total")?;
         let blocks = zeros_tar(work.path(), "total", 64 * MB, &["--block-size=8MiB"])?;
@@ -1871,7 +1887,8 @@ mod memory {
             let mut file = fs::File::create(&plain)?;
             archives::write_big(&mut file, name, flag, 0o644, 160 * MB)?;
             drop(file);
-            let xz = system_xz(&plain, &[])?;
+            // In small blocks: one block of the stream is held whole by the decoder (B1 bounds it).
+            let xz = system_xz(&plain, &["--block-size=4MiB"])?;
             let (result, hwm) = measured(&xz, "xz", "f", &[])?;
             assert!(
                 result.starts_with(codes::LIMIT_RECORD),

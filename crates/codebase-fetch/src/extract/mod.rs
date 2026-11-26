@@ -6,6 +6,7 @@
 
 mod formats;
 mod path;
+mod records;
 mod state;
 mod xzscan;
 

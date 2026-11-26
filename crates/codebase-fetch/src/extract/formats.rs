@@ -9,6 +9,7 @@ use std::thread;
 use flate2::read::GzDecoder;
 
 use super::path::{Parsed, parse};
+use super::records::Records;
 use super::state::{Extractor, Failure};
 use crate::error::{FetchError, codes};
 use crate::limits::Limits;
@@ -70,7 +71,7 @@ pub(super) fn tar_gz(
         failure: failure.clone(),
         archive: archive.to_owned(),
     };
-    tar_entries(reader, limits, archive, extractor)
+    tar_entries(reader, limits, archive, extractor, failure)
 }
 
 pub(super) fn tar_xz(
@@ -105,7 +106,7 @@ pub(super) fn tar_xz(
             failure: failure.clone(),
             archive: archive.to_owned(),
         };
-        tar_entries(reader, limits, archive, extractor)
+        tar_entries(reader, limits, archive, extractor, failure)
     })
 }
 
@@ -221,7 +222,15 @@ fn tar_entries<R: Read>(
     limits: &Limits,
     archive: &str,
     mut extractor: Extractor<'_>,
+    failure: &Failure,
 ) -> Result<(), FetchError> {
+    // The `tar` crate holds a long name, a long link or a pax record whole in memory: they are
+    // measured before it sees them. A legitimate one is a path or a few keys; the limit follows
+    // the path limit, and is never above sixteen times it (64 KiB at least).
+    let ceiling =
+        u64::try_from(limits.max_path_bytes.saturating_mul(16).max(64 * 1024)).unwrap_or(u64::MAX);
+    let record_limit = limits.max_record_bytes.min(ceiling);
+    let reader = Records::new(reader, record_limit, failure.clone(), archive);
     let mut tar = tar::Archive::new(reader);
     let entries = tar.entries().map_err(|e| extractor.read_error(&e))?;
     for entry in entries {
