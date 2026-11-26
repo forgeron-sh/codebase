@@ -2,7 +2,7 @@
 id = "MIS-0018"
 title = "The tool manifest: a typed, validated model and the artifact of a platform"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = ["MIS-0014"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]
 touches = ["crates/codebase-tools/", "Cargo.toml", "Cargo.lock", "deny.toml", "schema/", "tests/fixtures/tools/", "tests/expect/tools/", "docs/tools.md"]
@@ -58,3 +58,5 @@ A check needs a key `design/05` §3 does not give (for example a second archive 
 - 2026-11-26: built by the coder session on `claude/mis-0018-tool-manifest` (J1 8e5f510 tests, cc03abc code; J2 59ef3f7, c2d7ee6; J3 df4062f, 3d0060b). `cargo fmt --all`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo nextest run --workspace --locked` (629 passed, 7 skipped) and `cargo deny check` pass on Linux. Not run: macOS and Windows. No new dependency.
 - Error codes of the crate, all in `crates/codebase-tools/src/diagnostic.rs` and described once each in `docs/tools.md`: CBK-0427 licence refused, CBK-0428 URL not https, CBK-0429 TOML syntax, CBK-0430 unknown key, CBK-0431 missing key, CBK-0432 wrong type, CBK-0433 schema missing or not 1, CBK-0434 value not acceptable, CBK-0435 unknown platform, CBK-0436 duplicate platform, CBK-0437 placeholder (unknown, unclosed, not allowed, no value on the platform), CBK-0438 unsafe path, CBK-0439 Windows `bin_path` without extension, CBK-0440 ranged tag.
 - Where the contract left room, the coder chose (for the owner to confirm): `homepage` is required and only checked non-empty; `[verify]` is optional; only `github-attestation` has keys in `provenance` (`repo`, optional `signer_workflow`, from `design/05` §3), the three other kinds accept `kind` alone until the mission that verifies them; "a ranged version in `[versions]`" is read as a `tag` that has a range character (`^ ~ * < > = | ,` or a space), and a `tag` must contain `{version}`; artifact URLs are `https://` only like `[versions]` and `[verify]` ones; `{ext}` is the archive extension and has no value when `archive = "none"`; `bin_path` takes the same placeholders as `url`; `linux-x64` asked resolves to `linux-x64`, else `-gnu`, else `-musl`, and a libc platform asked falls back to a `linux-x64` listing; in an SPDX `OR` one acceptable side is enough, in `AND` every side must be (`Apache-2.0 OR GPL-3.0-only` is accepted).
+- 2026-11-26, reviewer (`work/runs/MIS-0018/review.md`, light lane): valid, no blocking finding; 629 passed; about 75 hostile inputs in a scratch crate, none got through a rule of the contract; notebook NB-0016 to NB-0018.
+- 2026-11-26, owner, by the orchestrator, taking the most conservative option each time, nothing reopened: the coder's choices above stand (the stricter reading each time: https only, `homepage` required, `tag` with `{version}`); the SPDX `OR` rule stays as built and is NB-0017; the keys of the three other provenance kinds are settled by the mission that verifies them (NB-0018).
