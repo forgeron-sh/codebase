@@ -276,3 +276,35 @@ fn a_repository_made_at_v1_1_0_goes_to_v2() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn the_committed_schema_is_the_generated_one() -> Test {
+    let committed = fs::read_to_string(repo_root().join("schema/codebase-check-update-1.json"))?;
+    // Git may check the file out with CRLF line endings on Windows.
+    let committed = committed.replace("\r\n", "\n");
+    assert_eq!(
+        committed,
+        codebase_update::check_update_schema(),
+        "schema/codebase-check-update-1.json is out of date: regenerate it with \
+         `cargo run -p codebase-update --example generate-check-update-schema > schema/codebase-check-update-1.json`"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_schema_is_not_vacuous() -> Test {
+    let validator = jsonschema::validator_for(&schema()?)?;
+    let good: Value =
+        serde_json::from_str(&expect("minor.json")?.replace("<POLICY>", "/somewhere"))?;
+    assert!(validator.is_valid(&good));
+    let mut extra = good.clone();
+    extra["surprise"] = Value::Bool(true);
+    assert!(!validator.is_valid(&extra), "unknown keys are refused");
+    let mut wrong = good.clone();
+    wrong["schema"] = Value::String("codebase-check-update/2".to_owned());
+    assert!(!validator.is_valid(&wrong), "the schema name is checked");
+    let mut not_bool = good;
+    not_bool["layers"][0]["breaking"] = Value::String("yes".to_owned());
+    assert!(!validator.is_valid(&not_bool), "flags are booleans");
+    Ok(())
+}

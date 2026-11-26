@@ -312,6 +312,9 @@ dependencies = [
  "codebase-template",
  "imara-diff",
  "insta",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

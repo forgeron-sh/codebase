@@ -12,6 +12,7 @@
 //! every system.
 
 mod answers;
+mod check;
 mod diff;
 mod merge;
 mod outcome;
@@ -24,6 +25,10 @@ mod target;
 mod version;
 
 pub use answers::{NewAnswers, new_answers};
+pub use check::{
+    CHECK_SCHEMA, CheckReport, EXIT_BEHIND, EXIT_BREAKING, EXIT_CURRENT, LayerStatus, UpdateKind,
+    json_schema as check_update_schema, update_kind,
+};
 pub use codebase_template::{KeyConflict, Result, TemplateError};
 pub use diff::unified_diff;
 pub use merge::{
@@ -37,4 +42,4 @@ pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan}
 pub use record::{Bookkeeping, bookkeeping};
 pub use render::{Base, Entry, Rendering, render_new, render_old, render_old_moved};
 pub use target::{Request, check_target, parse_request, target_reference};
-pub use version::latest_tag;
+pub use version::{is_release_tag, latest_tag};
