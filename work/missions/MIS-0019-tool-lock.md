@@ -1,0 +1,57 @@
++++
+id = "MIS-0019"
+title = "The tool lock: `[[tool]]` entries of `codebase.lock`, one sha256 per platform"
+initiative = "INI-0003"
+status = "ready"
+depends_on = ["MIS-0018"]
+decided = ["DEC-0018", "DEC-0019", "DEC-0039"]
+touches = ["crates/codebase-tools/", "crates/codebase-template/", "crates/codebase-update/", "crates/codebase/", "schema/", "tests/fixtures/tools/", "tests/expect/tools/", "docs/tools.md"]
+risk = "T1"
+needs_owner = []
++++
+
+## Objective
+
+`codebase.lock` can hold the tools of a repository, as `design/05` §5 says: per tool, the exact version, the hash of the manifest used, and per platform the URL, the sha256 and how the entry was verified. The lock is read and written without losing anything it already holds, and `codebase check` can say what is wrong with its tool entries. Pure data: no download (MIS-0020).
+
+## Why
+
+The lock is the trust anchor (`design/05` §5, rule 2): an install verifies against it, always. It has to exist, be stable byte for byte and be checked before anything fetches.
+
+## Constraints
+
+- Format, in `codebase.lock` after the `[[layer]]` entries, in the order of the names: `[[tool]]` with `name`, `version`, `manifest = "sha256:<hex>"` (the SHA-256 of the manifest's bytes as read), and one table `[tool.platform.<id>]` per platform with `url`, `sha256` (64 lowercase hex digits, no prefix) and `verified`, an array of strings. A `verified` value is `tofu` or `<kind>:<detail>` where `kind` is one of `checksums`, `attestation`, `sigstore`, `minisign`, `pgp` (`design/05` §5 gives `checksums:pgp:nodejs-release-keys` as an example, so the detail may hold `:`). An empty `verified` is an error. Platforms in the order of the platform list of MIS-0018.
+- `codebase-template`'s lock model (`RawLock` has `deny_unknown_fields`) gains the tools; the schema string stays `version = 1`. A lock without tools is read and written byte for byte as before: the lock of this repository and of `examples/` does not change. A lock written by this version and read by `update` (MIS-0012 to MIS-0016) keeps its tools untouched, including when the update stops on conflicts and `--continue` or `--abort` restores the lock.
+- Writing is deterministic: fixed key order, LF, no timestamp, no absolute path, the same text on the three systems for the same data. Reading then writing a valid lock gives the same bytes.
+- Checks, as functions over the lock and the manifests (no I/O), with codes from `CBK-0441`: a platform id that MIS-0018 does not know; a `sha256` that is not 64 lowercase hex digits; a `url` that is not `https://`; a duplicated tool name; a version that is not exact (a range, an alias such as `latest`, `lts`); an empty `verified`; a `verified` of the wrong shape. With the manifest at hand: the `manifest` hash differs from the manifest's (the manifest changed since the lock was made, `design/05` §5), a platform the manifest lists but the lock lacks when the contract's `[toolchain] platforms` names it (default: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu`, `windows-x64`), and a locked URL that is not the one `artifact(platform, version)` gives.
+- `frozen(lock, tools, platform)`: the check of `codebase install --frozen` (`design/05` §5, rule 5), a pure function: ok when every tool of the contract has an entry for `platform` with the contract's exact version; otherwise a list of what is missing, each naming the tool and the platform.
+- `info` finding `CBK-04xx` from `codebase check` for every `verified = ["tofu"]` entry, and an `error` when `[policy.tools] allow_tofu = false` is set by a layer (`design/05` §5, rule 3). If the contract schema has no such key yet, the mission adds it to `[policy.tools]` and its schema; if that cannot be done inside `touches`, stop.
+- The contract's `[toolchain.tools]` entries are exact versions (`design/02` §3.6): a tool of the contract with no lock entry is a `codebase check` error `CBK-04xx` saying to run `codebase tool add` (MIS-0022), and a lock entry of a tool the contract no longer lists is an error saying the same in reverse. Both only when the repository has a `[toolchain.tools]` table or a `[[tool]]` entry; a repository with neither is not checked.
+- The JSON Schema `schema/codebase-lock-1.json` is created if the lock has none, and kept in step by a test. If the lock already has a schema, it is extended.
+- Rust rules of `AGENTS.md`. No new dependency.
+
+## Spikes
+
+None.
+
+## Out of scope
+
+Producing entries (resolving a version, downloading, hashing real artifacts: MIS-0020 and MIS-0022). Verifying `verified` methods. Checksum files. The store. `NB-0016` (URL hygiene) belongs to MIS-0020; a lock `url` is only checked for `https://` here.
+
+## Context
+
+`design/05` §4, §5; `design/04` §6, §9 (the lock and its other contents); `design/02` §3.6; MIS-0018 and `docs/tools.md`; `crates/codebase-template/src/lock.rs`; notebook NB-0006, NB-0016, NB-0018; DEC-0018, DEC-0019, DEC-0039.
+
+## Milestones and acceptance checks
+
+| Id | Result | Check |
+| --- | --- | --- |
+| J1 | tool entries are read and written exactly | `cargo nextest run -p codebase-template --test lock` and `-p codebase-tools --test tool_lock`: a lock with two tools on four platforms reads and writes back byte for byte (`tests/expect/tools/lock-two-tools.toml`); a lock with no tool is unchanged byte for byte (the lock of the repository root and of `examples/shop` are read and written back identical); an unknown key under `[[tool]]` or `[tool.platform.*]` is refused; every invalid shape listed under Constraints is refused with its code and the line |
+| J2 | the checks and `frozen` say what is wrong | `cargo nextest run -p codebase-tools --test lock_checks`: one test per check of the Constraints, each with the exact diagnostics (code, tool, platform, line); `frozen` ok for a complete lock, and for a lock missing one platform and one tool it lists both, naming them; a lock made on macOS verifies for `linux-x64-gnu` when the platform is listed |
+| J3 | `check` and `update` carry the tools | `cargo nextest run -p codebase --test check_tools --test update_tools`: `codebase check` on a fixture repository with a missing tool entry, a stale manifest hash and a TOFU entry gives the expected findings (`tests/expect/tools/check-*.txt`), `allow_tofu = false` turns the TOFU info into an error; a conflicting `update` and then `--continue`, and then `--abort`, in a repository whose lock holds tools, leaves the `[[tool]]` entries byte for byte as they were; `cargo xtask shop --check` exit 0; the full `cargo nextest run --workspace --locked`, clippy and `cargo deny check` are clean |
+
+## Stop when
+
+Keeping the tools through an update needs a change of the update's state schema (`codebase-update-state/1`) that breaks an existing state file: record it and ask. The lock model cannot hold the tools without a `version = 2`: record it and ask.
+
+## Log
