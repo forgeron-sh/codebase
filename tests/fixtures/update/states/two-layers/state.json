@@ -1,0 +1,141 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "0123456789abcdef0123456789abcdef01234567",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:gh:acme/policy//layers/base@v1.2.0",
+      "from": "1.0.0",
+      "to": "1.2.0",
+      "tag": "v1.2.0",
+      "commit": "0000000000000000000000000000000000007bbc",
+      "tree": "0000000000000000000000000000000000066464",
+      "changelog": "## [1.2.0] - 2026-03-01\n\n- The licence file is generated again.\n\n## [1.1.0]\n\n- `POLICY.md` asks for a second review.\n"
+    },
+    {
+      "name": "kit",
+      "source": "git:gh:acme/policy//layers/kit@v1.1.0",
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "tag": "v1.1.0",
+      "commit": "0000000000000000000000000000000000005ccd",
+      "tree": "000000000000000000000000000000000004cb4b",
+      "changelog": null
+    },
+    {
+      "name": "ts",
+      "source": "git:gh:acme/policy//layers/ts@v1.0.0",
+      "from": "1.0.0",
+      "to": "1.0.0",
+      "tag": "v1.0.0",
+      "commit": "0000000000000000000000000000000000003dde",
+      "tree": "0000000000000000000000000000000000033232",
+      "changelog": ""
+    }
+  ],
+  "paths": [
+    {
+      "path": "AGENTS.md",
+      "outcome": "conflict",
+      "ownership": "regions",
+      "conflict": {
+        "kind": "lines",
+        "lines": [
+          {
+            "start": 6,
+            "end": 10
+          }
+        ],
+        "keys": [],
+        "layers": [
+          "base",
+          "kit"
+        ],
+        "regions": [
+          "agents/kit"
+        ],
+        "values": [],
+        "versions": {
+          "base": {
+            "encoding": "utf8",
+            "content": "# demo: instructions for agents\n\n<!-- codebase:begin agents/kit -->\n## Kit\n\n- Run `kit fmt` before every commit.\n<!-- codebase:end -->\n"
+          },
+          "yours": {
+            "encoding": "utf8",
+            "content": "# demo: instructions for agents\n\n<!-- codebase:begin agents/kit -->\n## Kit\n\n- Run `kit fmt --check` before every commit.\n<!-- codebase:end -->\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "# demo: instructions for agents\n\n<!-- codebase:begin agents/kit -->\n## Kit\n\n- Run `kit format` before every commit.\n<!-- codebase:end -->\n"
+          }
+        }
+      },
+      "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000117"
+    },
+    {
+      "path": "LICENSE",
+      "outcome": "updated",
+      "ownership": "managed",
+      "conflict": null,
+      "sha256": "sha256:00000000000000000000000000000000000000000000000000000000000000d9"
+    },
+    {
+      "path": "tools.toml",
+      "outcome": "conflict",
+      "ownership": "patch",
+      "conflict": {
+        "kind": "keys",
+        "lines": [],
+        "keys": [
+          "tools.fmt.indent"
+        ],
+        "layers": [
+          "kit"
+        ],
+        "regions": [],
+        "values": [
+          {
+            "key": "tools.fmt.indent",
+            "yours": "3",
+            "upstream": "4"
+          }
+        ],
+        "versions": {
+          "base": {
+            "encoding": "utf8",
+            "content": "[tools.fmt]\nindent = 2\n\n[tools.lint]\nlevel = \"warn\"\n"
+          },
+          "yours": {
+            "encoding": "utf8",
+            "content": "[tools.fmt]\nindent = 3\n\n[tools.lint]\nlevel = \"warn\"\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "[tools.fmt]\nindent = 4\n\n[tools.lint]\nlevel = \"warn\"\n"
+          }
+        }
+      },
+      "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000136"
+    }
+  ],
+  "conflicts": [
+    "AGENTS.md",
+    "tools.toml"
+  ],
+  "sidecars": [],
+  "allowed": [
+    "AGENTS.md",
+    "tools.toml"
+  ],
+  "pending": {
+    "lock": "",
+    "answers": "",
+    "extends": []
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  },
+  "migrations": [],
+  "findings": []
+}

@@ -858,6 +858,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                 tag: now.tag.clone(),
                 commit: now.commit.clone(),
                 tree: now.tree.clone(),
+                changelog: None,
             })
             .collect();
         pending::write_state(&Stop {

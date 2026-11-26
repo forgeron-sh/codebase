@@ -2,7 +2,7 @@
 id = "MIS-0016"
 title = "The agent handoff: `GUIDE.md`, the three versions of each conflict, `--handoff`"
 initiative = "INI-0002"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0015"]
 decided = ["DEC-0031", "DEC-0039", "DEC-0044"]
 touches = ["crates/codebase/", "crates/codebase-update/", "tests/fixtures/update/", "tests/golden/update/", "tests/expect/update/", "layers/base/files/AGENTS.md.j2", "layers/base/", "examples/", "codebase.lock", "docs/"]

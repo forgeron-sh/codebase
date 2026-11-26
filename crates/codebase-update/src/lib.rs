@@ -12,8 +12,10 @@
 //! every system.
 
 mod answers;
+mod changelog;
 mod check;
 mod diff;
+mod guide;
 mod merge;
 mod migrate;
 mod outcome;
@@ -27,12 +29,14 @@ mod target;
 mod version;
 
 pub use answers::{NewAnswers, new_answers};
+pub use changelog::changelog_excerpt;
 pub use check::{
     CHECK_SCHEMA, CheckReport, EXIT_BEHIND, EXIT_BREAKING, EXIT_CURRENT, LayerStatus, UpdateKind,
     json_schema as check_update_schema, update_kind,
 };
 pub use codebase_template::{KeyConflict, Result, TemplateError};
 pub use diff::unified_diff;
+pub use guide::{GUIDE_HEADER, guide};
 pub use merge::{
     ConflictStyle, FileMerge, LineRange, MergeOptions, Merged, diff3_merge, three_way,
 };
@@ -48,9 +52,10 @@ pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan}
 pub use record::{Bookkeeping, bookkeeping};
 pub use render::{Base, Entry, Rendering, render_new, render_old, render_old_moved};
 pub use state::{
-    ConflictState, LayerState, Marker, MarkerKind, Markers, PathState, Pending, ReferenceState,
-    STATE_DIR, STATE_FILE, STATE_SCHEMA, STATUS_SCHEMA, Span, State, Status, StatusConflict,
-    StatusLayer, codes, content_hash, find_markers, marker_blocks, state_schema, status_schema,
+    Blob, ConflictState, FindingState, KeyValues, LayerState, Marker, MarkerKind, Markers,
+    MigrationState, PathState, Pending, ReferenceState, STATE_DIR, STATE_FILE, STATE_SCHEMA,
+    STATUS_SCHEMA, Span, State, Status, StatusConflict, StatusLayer, Versions, codes, content_hash,
+    find_markers, marker_blocks, state_schema, status_schema,
 };
 pub use target::{Request, check_target, parse_request, target_reference};
 pub use version::{is_release_tag, latest_tag};

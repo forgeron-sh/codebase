@@ -1,0 +1,90 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "0123456789abcdef0123456789abcdef01234567",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:gh:acme/policy//layers/base@v1.1.0",
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "tag": "v1.1.0",
+      "commit": "0000000000000000000000000000000000007bbc",
+      "tree": "0000000000000000000000000000000000066464",
+      "changelog": "## 1.1.0\n\n- `POLICY.md` asks for a second review.\n"
+    }
+  ],
+  "paths": [
+    {
+      "path": "POLICY.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "lines",
+        "lines": [
+          {
+            "start": 5,
+            "end": 9
+          }
+        ],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": {
+            "encoding": "utf8",
+            "content": "# Policy of demo\n\nStrict mode: True\n\nTeam: platform\n\nReview every change.\n"
+          },
+          "yours": {
+            "encoding": "utf8",
+            "content": "# Policy of demo\n\nStrict mode: True\n\nTeam: platform\n\nReview all changes.\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "# Policy of demo\n\nStrict mode: True\n\nTeam: platform\n\nReview every change, twice.\n"
+          }
+        }
+      },
+      "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000117"
+    }
+  ],
+  "conflicts": [
+    "POLICY.md"
+  ],
+  "sidecars": [],
+  "allowed": [
+    "POLICY.md",
+    "README.md",
+    "docs/ARCHITECTURE.md"
+  ],
+  "pending": {
+    "lock": "",
+    "answers": "",
+    "extends": []
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  },
+  "migrations": [],
+  "findings": [
+    {
+      "rule": "policy-title",
+      "code": "CBK-0301",
+      "path": "POLICY.md",
+      "line": 1,
+      "message": "POLICY.md has no title that names the project",
+      "fix": "start POLICY.md with `# Policy of <project>`"
+    },
+    {
+      "rule": "architecture-lists-projects",
+      "code": "CBK-0302",
+      "path": "docs/ARCHITECTURE.md",
+      "line": null,
+      "message": "docs/ARCHITECTURE.md does not mention the project `tools/lint`",
+      "fix": "add a line about `tools/lint` to docs/ARCHITECTURE.md"
+    }
+  ]
+}

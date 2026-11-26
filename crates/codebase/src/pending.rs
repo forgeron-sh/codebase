@@ -109,6 +109,10 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
                     kind: conflict.kind.as_str().to_owned(),
                     lines: conflict.lines.iter().copied().map(span).collect(),
                     keys: conflict.keys.iter().map(|key| key.key.clone()).collect(),
+                    layers: Vec::new(),
+                    regions: Vec::new(),
+                    values: Vec::new(),
+                    versions: None,
                 })
             }
             (Some(_) | None, _) => None,
@@ -149,6 +153,8 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
             yours: "yours".to_owned(),
             upstream: "upstream".to_owned(),
         },
+        migrations: Vec::new(),
+        findings: Vec::new(),
     };
     save(stop.root, &state)?;
     write_file(&stop.root.join(STATE_DIR).join(".gitignore"), b"*\n")

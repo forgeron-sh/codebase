@@ -1,0 +1,75 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "0123456789abcdef0123456789abcdef01234567",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:gh:acme/policy//layers/base@v2.0.0",
+      "from": "1.4.0",
+      "to": "2.0.0",
+      "tag": "v2.0.0",
+      "commit": "0000000000000000000000000000000000007bbc",
+      "tree": "0000000000000000000000000000000000066464",
+      "changelog": "## 2.0.0\n\n- Breaking: the guide moves from `docs/a.md` to `docs/guide.md`.\n"
+    }
+  ],
+  "paths": [
+    {
+      "path": "docs/guide.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "add",
+        "lines": [
+          {
+            "start": 1,
+            "end": 5
+          }
+        ],
+        "keys": [],
+        "layers": [
+          "base"
+        ],
+        "regions": [],
+        "values": [],
+        "versions": {
+          "base": null,
+          "yours": {
+            "encoding": "utf8",
+            "content": "# Guide\n\nOur words.\n"
+          },
+          "upstream": {
+            "encoding": "utf8",
+            "content": "# Guide\n\nTheir words.\n"
+          }
+        }
+      },
+      "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000193"
+    }
+  ],
+  "conflicts": [
+    "docs/guide.md"
+  ],
+  "sidecars": [],
+  "allowed": [
+    "docs/a.md",
+    "docs/guide.md"
+  ],
+  "pending": {
+    "lock": "",
+    "answers": "",
+    "extends": []
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  },
+  "migrations": [
+    {
+      "path": "docs/a.md",
+      "what": "docs/a.md moved to docs/guide.md",
+      "origin": "base/2.0.0/rename-guide"
+    }
+  ],
+  "findings": []
+}

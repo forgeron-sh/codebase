@@ -1,0 +1,49 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "0123456789abcdef0123456789abcdef01234567",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:gh:acme/policy//layers/base@v1.1.0",
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "tag": "v1.1.0",
+      "commit": "0000000000000000000000000000000000001eef",
+      "tree": "0000000000000000000000000000000000019919"
+    }
+  ],
+  "paths": [
+    {
+      "path": "POLICY.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "lines",
+        "lines": [
+          {
+            "start": 5,
+            "end": 9
+          }
+        ],
+        "keys": []
+      },
+      "sha256": "sha256:000000000000000000000000000000000000000000000000000000000000001f"
+    }
+  ],
+  "conflicts": [
+    "POLICY.md"
+  ],
+  "sidecars": [],
+  "allowed": [
+    "POLICY.md"
+  ],
+  "pending": {
+    "lock": "",
+    "answers": "",
+    "extends": []
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  }
+}
