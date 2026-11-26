@@ -49,7 +49,7 @@ impl<R: Read> Read for Capped<R> {
 
 /// The most a tar stream may unpack to: the bytes of its files, and the headers and padding
 /// that go with them.
-fn stream_cap(limits: &Limits) -> u64 {
+pub(super) fn stream_cap(limits: &Limits) -> u64 {
     limits
         .max_extracted_bytes
         .saturating_add(limits.max_entries.saturating_mul(1536))
@@ -80,9 +80,14 @@ pub(super) fn tar_xz(
     extractor: Extractor<'_>,
     failure: &Failure,
 ) -> Result<(), FetchError> {
+    // The structure of the stream is read first: `lzma-rs` holds a whole block in memory before it
+    // writes a byte, so no block is decoded that the stream does not show to be within the limits
+    // (`max_xz_block_bytes`, and the cap of the decompressed stream).
+    super::xzscan::scan(&file, limits, archive)?;
     // `lzma-rs` decodes into a writer: a thread feeds the reader that `tar` pulls from, through a
-    // channel that holds a few blocks, so nothing is spooled to disk and the decoder never runs
-    // ahead of the entries. When the reader is dropped the thread stops at its next block.
+    // channel that holds a few 64 KiB parts, so nothing is spooled to disk. The decoder runs ahead
+    // of the entries by at most the block it is decoding, which the scan has bounded; when the
+    // reader is dropped the thread stops at its next part.
     thread::scope(|scope| {
         let (sender, receiver) = sync_channel::<Message>(4);
         scope.spawn(move || decode_xz(file, &sender));
@@ -128,9 +133,12 @@ impl ChannelWriter<'_> {
 
 impl io::Write for ChannelWriter<'_> {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
-        self.block.extend_from_slice(buf);
-        if self.block.len() >= 64 * 1024 {
-            self.send_block()?;
+        // A whole block arrives in one call: it goes on in parts, not as one more copy of it.
+        for part in buf.chunks(64 * 1024) {
+            self.block.extend_from_slice(part);
+            if self.block.len() >= 64 * 1024 {
+                self.send_block()?;
+            }
         }
         Ok(buf.len())
     }

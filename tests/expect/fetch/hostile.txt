@@ -1,7 +1,9 @@
 # What each hostile archive of `tests/fixtures/fetch/hostile/cases.txt` must be refused with:
 # the case, the error code and the entry path as the archive spells it. `*` stands for any
 # path; a path that ends in `...` is a prefix. A line `name@zip` replaces the line of `name` for
-# the zip: the zip reader hides a repeated name, so the error cannot name the entry.
+# the zip: the zip reader hides a repeated name, so the error cannot name the entry. A line
+# `name@xz` does the same for tar.xz: the structure of an xz stream is read before any block is
+# decoded, so a bomb is refused with CBK-0490 before its first entry is looked at.
 absolute-path CBK-0474 /etc/cron.d/evil
 dotdot CBK-0475 ../evil
 dotdot-nested CBK-0475 a/../../b
@@ -44,3 +46,7 @@ duplicate-other-content@zip CBK-0486 *
 file-then-directory CBK-0486 x/y
 truncated CBK-0487 *
 cut-tar-whole-gzip CBK-0487 *
+declared-size-bomb@xz CBK-0490 max_xz_block_bytes
+size-bomb@xz CBK-0490 max_xz_block_bytes
+many-files-total@xz CBK-0490 max_xz_block_bytes
+symlink-outside-before-bomb@xz CBK-0490 max_xz_block_bytes

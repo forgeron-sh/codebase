@@ -687,11 +687,16 @@ fn every_hostile_archive_is_refused_with_its_code_and_path_and_leaves_nothing() 
             let Some(bytes) = case_bytes(&case, format) else {
                 continue;
             };
-            // A line `name@zip` overrides the line of `name` for the zip.
-            let specific = format!("{}@zip", case.name);
+            // A line `name@zip` or `name@xz` overrides the line of `name` for that format.
+            let tag = match format {
+                Format::Zip => "zip",
+                Format::TarXz => "xz",
+                Format::TarGz => "gz",
+            };
+            let specific = format!("{}@{tag}", case.name);
             let want = &expected
                 .iter()
-                .find(|(name, _)| format == Format::Zip && *name == specific)
+                .find(|(name, _)| *name == specific)
                 .or_else(|| expected.iter().find(|(name, _)| name == case.name))
                 .ok_or_else(|| format!("no expectation for {}", case.name))?
                 .1;
@@ -1705,11 +1710,13 @@ mod memory {
             .find_map(|l| l.strip_prefix("HWM "))
             .ok_or("no HWM")?
             .parse()?;
+        // Shown when a test fails, so that a bound can be read against the peak.
+        eprintln!("{} ({kind}): {result:.60} peak {hwm} kB", archive.display());
         Ok((result, hwm))
     }
 
     /// The peak a refused archive may reach: the process alone, a few buffers, no block.
-    const SMALL_KB: u64 = 120_000;
+    const SMALL_KB: u64 = 30_000;
 
     fn system_xz(plain: &Path, args: &[&str]) -> Result<PathBuf, Box<dyn Error>> {
         let status = Command::new("xz")
@@ -1778,7 +1785,7 @@ mod memory {
             &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
         )?;
         assert_eq!(result, format!("OK {}", 128 * MB));
-        assert!(hwm < 2 * SMALL_KB, "peak {hwm} kB");
+        assert!(hwm < 3 * SMALL_KB, "peak {hwm} kB");
         Ok(())
     }
 
@@ -1835,7 +1842,7 @@ mod memory {
             &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
         )?;
         assert!(result.starts_with(codes::ARCHIVE_UNREADABLE), "{result}");
-        assert!(hwm < 2 * SMALL_KB, "peak {hwm} kB");
+        assert!(hwm < 3 * SMALL_KB, "peak {hwm} kB");
         Ok(())
     }
 

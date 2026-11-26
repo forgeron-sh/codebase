@@ -7,6 +7,7 @@
 mod formats;
 mod path;
 mod state;
+mod xzscan;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
