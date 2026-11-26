@@ -1,0 +1,98 @@
+{
+  "schema": "codebase-update-state/1",
+  "start": "<start>",
+  "layers": [
+    {
+      "name": "base",
+      "source": "git:<policy>//layers/base@v1.1.0",
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "tag": "v1.1.0",
+      "commit": "b283bf1c35b23e0218acc7c6ac3f1a31825397c3",
+      "tree": "eabd97d174eb4e2ce1f90beef3bfa887f4953bcf"
+    },
+    {
+      "name": "kit",
+      "source": "git:<policy>//layers/kit@v1.1.0",
+      "from": "1.0.0",
+      "to": "1.1.0",
+      "tag": "v1.1.0",
+      "commit": "b283bf1c35b23e0218acc7c6ac3f1a31825397c3",
+      "tree": "47063b1742cfecf3d6e267c7929f02c7fed47c91"
+    }
+  ],
+  "paths": [
+    {
+      "path": "AGENTS.md",
+      "outcome": "updated",
+      "ownership": "regions",
+      "conflict": null,
+      "sha256": "sha256:bbee214e8e2d042e87c3f1b78cb395cace392faaa7d113914da8d1749671cb0c"
+    },
+    {
+      "path": "POLICY.md",
+      "outcome": "conflict",
+      "ownership": "managed",
+      "conflict": {
+        "kind": "lines",
+        "lines": [
+          {
+            "start": 5,
+            "end": 11
+          }
+        ],
+        "keys": []
+      },
+      "sha256": "sha256:046588f31cd6feb85dfa972df30c1324e71625a9720239b23dac6acd0afec038"
+    },
+    {
+      "path": "SUPPORT.md",
+      "outcome": "created",
+      "ownership": "managed",
+      "conflict": null,
+      "sha256": "sha256:8d5a5168a05a848f2c1a188751b2e7af07be455d15a7c59f86ff6511561c792b"
+    },
+    {
+      "path": "tools.toml",
+      "outcome": "conflict",
+      "ownership": "patch",
+      "conflict": {
+        "kind": "keys",
+        "lines": [],
+        "keys": [
+          "tools.fmt.indent"
+        ]
+      },
+      "sha256": "sha256:12864db0ac31c47402ff92c5f7102e259ff4898c0a5e604518842fd7ccd55dd0"
+    }
+  ],
+  "conflicts": [
+    "POLICY.md",
+    "tools.toml"
+  ],
+  "sidecars": [],
+  "allowed": [
+    "POLICY.md",
+    "tools.toml"
+  ],
+  "pending": {
+    "lock": "version = 1\n\n[[layer]]\nname = \"base\"\nversion = \"1.1.0\"\nsource = \"git:<policy>//layers/base@v1.1.0\"\ntag = \"v1.1.0\"\ncommit = \"b283bf1c35b23e0218acc7c6ac3f1a31825397c3\"\ntree = \"eabd97d174eb4e2ce1f90beef3bfa887f4953bcf\"\n\n[[layer]]\nname = \"kit\"\nversion = \"1.1.0\"\nsource = \"git:<policy>//layers/kit@v1.1.0\"\ntag = \"v1.1.0\"\ncommit = \"b283bf1c35b23e0218acc7c6ac3f1a31825397c3\"\ntree = \"47063b1742cfecf3d6e267c7929f02c7fed47c91\"\n\n[files.\"AGENTS.md\"]\nownership = \"regions\"\nlayers = [\"base\", \"kit\"]\n\n[files.\"NOTES.md\"]\nownership = \"seeded\"\nlayers = [\"base\"]\n\n[files.\"OLD.md\"]\nownership = \"managed\"\nlayers = [\"base\"]\n\n[files.\"POLICY.md\"]\nownership = \"managed\"\nlayers = [\"base\"]\n\n[files.\"SUPPORT.md\"]\nownership = \"managed\"\nlayers = [\"base\"]\n\n[files.\"codebase.toml\"]\nownership = \"seeded\"\nlayers = [\"base\"]\n\n[files.\"kit.txt\"]\nownership = \"managed\"\nlayers = [\"kit\"]\n\n[files.\"tools.toml\"]\nownership = \"patch\"\nlayers = [\"kit\"]\npatches = [\"kit:tools.fmt\"]\n",
+    "answers": "version = 1\n\n[answers]\nproject_name = \"demo\"\nstrict = true\nteam = \"platform\"\n\n[files]\n\"AGENTS.md\" = \"sha256:bbee214e8e2d042e87c3f1b78cb395cace392faaa7d113914da8d1749671cb0c\"\n\"NOTES.md\" = \"sha256:4d8d6945aff9ba2e759833a10ab9415c87d505cd2e793049afadc98cec2cd588\"\n\"OLD.md\" = \"sha256:f245c27b1121030fe2034ab17df36343f5958a65dd7692629541f49df1eacfde\"\n\"POLICY.md\" = \"sha256:ed9dc18da634178f64fb8ca0ba956d294eaac9c7256301e4e749468448b44c25\"\n\"SUPPORT.md\" = \"sha256:8d5a5168a05a848f2c1a188751b2e7af07be455d15a7c59f86ff6511561c792b\"\n\"codebase.toml\" = \"sha256:<depends on the policy path>\"\n\"kit.txt\" = \"sha256:5a1f0dc9b09da1daee5b65c990c6a23d1570cda815f4647c92b3d2021f903df8\"\n\"tools.toml\" = \"sha256:c9bfa2b4cd8a9d1fa0214124dcefbd617fc9345e4bac89742415a4bb7917a038\"\n\n[project.\"tools/lint\"]\nkind = \"tool\"\nlayer = \"kit\"\n\n[project.\"tools/lint\".files]\n\"tools/lint/README.md\" = \"sha256:eb863a9f78168e16e8890acca06897f47f3528ea154ba809e1b99ca42d5c21ae\"\n",
+    "extends": [
+      {
+        "source": "git:<policy>//layers/base@v1.0.0",
+        "from": "v1.0.0",
+        "to": "v1.1.0"
+      },
+      {
+        "source": "git:<policy>//layers/kit@v1.0.0",
+        "from": "v1.0.0",
+        "to": "v1.1.0"
+      }
+    ]
+  },
+  "markers": {
+    "yours": "yours",
+    "upstream": "upstream"
+  }
+}

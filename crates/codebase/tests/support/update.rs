@@ -42,6 +42,15 @@ fn copy_dir(from: &Path, to: &Path) -> Test {
 
 /// The policy repository, tagged `v1.0.0`, `v1.1.0` and `v2.0.0`.
 pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::error::Error>> {
+    policy_repository_with(scratch, None)
+}
+
+/// The policy repository, with the files of `tests/fixtures/update/<overlay>/<version>/` copied
+/// over each version that has such a directory (MIS-0015 adds a rule of the layer `base`).
+pub fn policy_repository_with(
+    scratch: &Scratch,
+    overlay: Option<&str>,
+) -> Result<PathBuf, Box<dyn std::error::Error>> {
     let repo = scratch.0.join("policy");
     fs::create_dir_all(&repo)?;
     git(&repo, &["init", "-q"])?;
@@ -54,6 +63,15 @@ pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::erro
             &repo_root().join("tests/fixtures/update/cli").join(version),
             &repo,
         )?;
+        if let Some(overlay) = overlay {
+            let extra = repo_root()
+                .join("tests/fixtures/update")
+                .join(overlay)
+                .join(version);
+            if extra.exists() {
+                copy_dir(&extra, &repo)?;
+            }
+        }
         stage_all(&repo)?;
         git(
             &repo,

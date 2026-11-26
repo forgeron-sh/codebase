@@ -9,8 +9,8 @@ use std::process::Output;
 
 use serde_json::Value;
 
-use super::update::{TODAY, edit_and_commit, repository_at_v1, stage_all};
-use super::{Scratch, Test, code, codebase, err, git, out, repo_root};
+use super::update::{TODAY, edit_and_commit, new_at, policy_repository_with, stage_all};
+use super::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
 
 type Error = Box<dyn std::error::Error>;
 
@@ -45,11 +45,20 @@ pub fn commit_file(dir: &Path, path: &str, text: &str) -> Test {
     Ok(())
 }
 
-/// A repository at v1.0.0 with a `README.md` and two committed local edits that conflict with
-/// v1.1.0: the line of `POLICY.md` that v1.1.0 rewrites (a managed file) and the key
+/// A repository at v1.0.0 with a `README.md`, a `package.json` and two committed local edits that conflict with
+/// v1.1.0 (and a policy whose layer `base` 1.1.0 carries the rule `policy-title`): the line of `POLICY.md` that v1.1.0 rewrites (a managed file) and the key
 /// `tools.fmt.indent` of `tools.toml` (a patch). Returns it and the policy repository.
 pub fn conflicting_repository(scratch: &Scratch) -> Result<(PathBuf, PathBuf), Error> {
-    let (dir, repo) = repository_at_v1(scratch)?;
+    let repo = policy_repository_with(scratch, Some("pending"))?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let dir = new_at(&work, "demo", &repo, "v1.0.0")?;
+    init_repository(&dir)?;
+    // A manifest makes the root a project, which is what the rule of the layer selects.
+    fs::write(
+        dir.join("package.json"),
+        "{\n  \"name\": \"demo\",\n  \"version\": \"1.0.0\",\n  \"private\": true\n}\n",
+    )?;
     commit_file(&dir, "README.md", "# demo\n")?;
     edit_and_commit(
         &dir,
@@ -86,35 +95,39 @@ pub fn state_of(dir: &Path) -> Result<Value, Error> {
     Ok(serde_json::from_str(&text)?)
 }
 
-fn replace_in(value: &mut Value, needles: &[String]) {
-    match value {
-        Value::String(text) => {
-            for needle in needles {
-                *text = text.replace(needle.as_str(), "<policy>");
-            }
-        }
-        Value::Array(items) => items.iter_mut().for_each(|v| replace_in(v, needles)),
-        Value::Object(map) => map.values_mut().for_each(|v| replace_in(v, needles)),
-        Value::Null | Value::Bool(_) | Value::Number(_) => {}
-    }
+/// `text` as JSON writes it inside a string.
+fn json_escaped(text: &str) -> String {
+    text.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
-/// The state with the machine-dependent parts replaced: the policy repository by `<policy>`
-/// (as a path, and as TOML escapes it) and the start commit by `<start>`, after checking that
-/// it is the commit `HEAD` pointed to. The commit depends on the lock, which holds the path.
-pub fn normalised_state(dir: &Path, policy: &Path, value: &Value) -> Result<String, Error> {
-    let mut value = value.clone();
-    assert_eq!(
-        value.get("start").and_then(Value::as_str),
-        Some(git(dir, &["rev-parse", "HEAD"])?.as_str()),
+/// The text of `state.json` with the machine-dependent parts replaced, in the text itself so
+/// that the order of the keys stays the one of the file: the policy repository by `<policy>`
+/// (as a path, and as TOML and JSON escape it), the start commit by `<start>` after checking
+/// that it is the commit `HEAD` pointed to. The commit depends on the lock, which holds the
+/// path. The answers record the hash of the `codebase.toml` the layers render, which names the
+/// policy repository too: that one value is replaced by a word.
+pub fn normalised_state(dir: &Path, policy: &Path) -> Result<String, Error> {
+    let text = fs::read_to_string(dir.join(".codebase/update/state.json"))?;
+    let head = git(dir, &["rev-parse", "HEAD"])?;
+    assert!(
+        text.contains(&format!("\"start\": \"{head}\"")),
         "`start` is the commit HEAD pointed to"
     );
-    if let Some(start) = value.get_mut("start") {
-        *start = Value::String("<start>".to_owned());
-    }
+    let mut text = text.replace(&head, "<start>");
     let path = policy.to_string_lossy().into_owned();
-    replace_in(&mut value, &[path.replace('\\', "\\\\"), path]);
-    Ok(serde_json::to_string_pretty(&value)? + "\n")
+    // A path as TOML writes it (`\` doubled), then as JSON writes that.
+    let forms = [
+        json_escaped(&path.replace('\\', "\\\\")),
+        json_escaped(&path),
+        path,
+    ];
+    for form in forms {
+        text = text.replace(&form, "<policy>");
+    }
+    let hash = regex::Regex::new(r#"(\\"codebase\.toml\\" = \\"sha256:)[0-9a-f]{64}"#)?;
+    Ok(hash
+        .replace_all(&text, "${1}<depends on the policy path>")
+        .into_owned())
 }
 
 /// The committed JSON Schema `schema/<name>`.
