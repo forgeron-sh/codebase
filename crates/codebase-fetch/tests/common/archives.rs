@@ -14,6 +14,8 @@ pub struct T {
     pub mode: u32,
     pub data: Vec<u8>,
     pub link: Vec<u8>,
+    /// Write the size field in the GNU base-256 form instead of octal text.
+    pub binary_size: bool,
 }
 
 impl T {
@@ -24,6 +26,7 @@ impl T {
             mode: 0o644,
             data: data.to_vec(),
             link: Vec::new(),
+            binary_size: false,
         }
     }
 
@@ -34,6 +37,7 @@ impl T {
             mode: 0o755,
             data: Vec::new(),
             link: Vec::new(),
+            binary_size: false,
         }
     }
 
@@ -44,6 +48,7 @@ impl T {
             mode: 0o777,
             data: Vec::new(),
             link: target.as_bytes().to_vec(),
+            binary_size: false,
         }
     }
 
@@ -73,6 +78,11 @@ impl T {
         self.mode = mode;
         self
     }
+
+    pub fn binary(mut self) -> Self {
+        self.binary_size = true;
+        self
+    }
 }
 
 fn octal(value: u64, width: usize) -> Vec<u8> {
@@ -89,7 +99,27 @@ fn put(block: &mut [u8; 512], at: usize, bytes: &[u8]) {
     }
 }
 
+/// The size field of a header in the GNU base-256 form.
+pub fn base256(size: u64) -> Vec<u8> {
+    let mut field = vec![0_u8; 4];
+    field.extend_from_slice(&size.to_be_bytes());
+    if let Some(first) = field.first_mut() {
+        *first = 0x80;
+    }
+    field
+}
+
 fn header(name: &[u8], flag: u8, mode: u32, size: u64, link: &[u8]) -> [u8; 512] {
+    header_with_field(name, flag, mode, &octal(size, 12), link)
+}
+
+fn header_with_field(
+    name: &[u8],
+    flag: u8,
+    mode: u32,
+    size_field: &[u8],
+    link: &[u8],
+) -> [u8; 512] {
     let mut block = [0_u8; 512];
     put(
         &mut block,
@@ -99,7 +129,7 @@ fn header(name: &[u8], flag: u8, mode: u32, size: u64, link: &[u8]) -> [u8; 512]
     put(&mut block, 100, &octal(u64::from(mode), 8));
     put(&mut block, 108, &octal(0, 8));
     put(&mut block, 116, &octal(0, 8));
-    put(&mut block, 124, &octal(size, 12));
+    put(&mut block, 124, size_field);
     put(&mut block, 136, &octal(0, 12));
     put(&mut block, 148, b"        ");
     put(&mut block, 156, &[flag]);
@@ -141,11 +171,16 @@ pub fn tar(entries: &[T]) -> Vec<u8> {
             padded(&mut out, &long);
         }
         let size = u64::try_from(entry.data.len()).unwrap_or(0);
-        out.extend_from_slice(&header(
+        let field = if entry.binary_size {
+            base256(size)
+        } else {
+            octal(size, 12)
+        };
+        out.extend_from_slice(&header_with_field(
             &entry.name,
             entry.flag,
             entry.mode,
-            size,
+            &field,
             &entry.link,
         ));
         padded(&mut out, &entry.data);
@@ -253,7 +288,7 @@ impl Z {
     }
 }
 
-fn crc32(data: &[u8]) -> u32 {
+pub fn crc32(data: &[u8]) -> u32 {
     let mut crc = 0xffff_ffff_u32;
     for byte in data {
         crc ^= u32::from(*byte);
@@ -349,4 +384,45 @@ pub fn zip(entries: &[Z]) -> Vec<u8> {
     le32(&mut out, central_offset);
     le16(&mut out, 0);
     out
+}
+
+/// Writes a tar of one entry of this type, name and mode whose data is `size` bytes of zeros,
+/// a megabyte at a time, so that a test can make an archive of gigabytes without holding it.
+pub fn write_big(
+    out: &mut dyn Write,
+    name: &str,
+    flag: u8,
+    mode: u32,
+    size: u64,
+) -> std::io::Result<()> {
+    out.write_all(&header(name.as_bytes(), flag, mode, size, b""))?;
+    let block = vec![0_u8; 1024 * 1024];
+    let mut left = size;
+    while left > 0 {
+        let step = left.min(1024 * 1024);
+        out.write_all(
+            block
+                .get(..usize::try_from(step).unwrap_or(0))
+                .unwrap_or_default(),
+        )?;
+        left -= step;
+    }
+    let rest = usize::try_from(size % 512).unwrap_or(0);
+    if rest != 0 {
+        out.write_all(&vec![0_u8; 512 - rest])?;
+    }
+    out.write_all(&[0_u8; 1024])
+}
+
+/// A tar whose first entry is a record of `flag` that is `size` bytes long, as a gzip file.
+pub fn write_big_gz(
+    path: &std::path::Path,
+    name: &str,
+    flag: u8,
+    size: u64,
+) -> std::io::Result<()> {
+    let file = std::fs::File::create(path)?;
+    let mut encoder = GzEncoder::new(file, Compression::fast());
+    write_big(&mut encoder, name, flag, 0o644, size)?;
+    encoder.finish().map(drop)
 }

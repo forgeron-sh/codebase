@@ -29,6 +29,13 @@ pub struct Limits {
     pub max_checksums_bytes: u64,
     /// Redirects followed for one download. Default 5.
     pub max_redirects: u32,
+    /// Bytes one xz block may unpack to: the decoder holds a whole block in memory, so the
+    /// blocks of a stream are read from its structure before any is decoded. Default 256 MiB;
+    /// never more than `max_extracted_bytes`.
+    pub max_xz_block_bytes: u64,
+    /// Bytes of one GNU long-name, long-link or pax record of a tar: the `tar` crate holds a
+    /// record whole in memory. Default 64 KiB.
+    pub max_record_bytes: u64,
 }
 
 impl Default for Limits {
@@ -43,6 +50,8 @@ impl Default for Limits {
             max_depth: 64,
             max_checksums_bytes: MIB,
             max_redirects: 5,
+            max_xz_block_bytes: 256 * MIB,
+            max_record_bytes: 64 * KIB,
         }
     }
 }

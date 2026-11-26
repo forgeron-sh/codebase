@@ -77,9 +77,13 @@ pub mod codes {
     pub const BIN_MISSING: &str = "CBK-0488";
     /// The destination of an extraction is not an empty directory or an absent path.
     pub const DESTINATION: &str = "CBK-0489";
+    /// An xz block, or the whole stream, that unpacks to more than the limits allow.
+    pub const LIMIT_XZ: &str = "CBK-0490";
+    /// A tar long-name, long-link or pax record over the record limit.
+    pub const LIMIT_RECORD: &str = "CBK-0491";
 
     /// Every code of this crate, in order.
-    pub const ALL: [&str; 34] = [
+    pub const ALL: [&str; 36] = [
         URL_REFUSED,
         OFFLINE,
         REDIRECT_REFUSED,
@@ -114,6 +118,8 @@ pub mod codes {
         ARCHIVE_UNREADABLE,
         BIN_MISSING,
         DESTINATION,
+        LIMIT_XZ,
+        LIMIT_RECORD,
     ];
 }
 
