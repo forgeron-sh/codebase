@@ -1,0 +1,15 @@
+schema = 1
+name = "acme-bad"
+homepage = "https://acme-bad.example/"
+licence = "MIT"
+bins = ["acme-bad"]
+
+[versions]
+source = "git-tags"
+url = "file:///srv/git/acme-bad.git"
+
+[[artifact]]
+platforms = ["linux-x64"]
+url = "https://downloads.acme.example/bad/v{version}/acme-bad-{os}-{arch}.tar.gz"
+archive = "tar.gz"
+bin_path = "acme-bad"

@@ -1,0 +1,22 @@
+# A made-up single binary: no archive, git tags, a dual licence with one allowed side.
+schema = 1
+name = "acme-single"
+homepage = "https://acme-single.example/"
+licence = "Apache-2.0 OR GPL-3.0-only"
+bins = ["acme-single"]
+
+[versions]
+source = "git-tags"
+url = "https://git.acme.example/acme/acme-single.git"
+
+[[artifact]]
+platforms = ["linux-x64", "darwin-arm64"]
+url = "https://downloads.acme.example/single/v{version}/acme-single-{os}-{arch}"
+archive = "none"
+bin_path = "acme-single"
+
+[[artifact]]
+platforms = ["windows-x64"]
+url = "https://downloads.acme.example/single/v{version}/acme-single-windows-x64.exe"
+archive = "none"
+bin_path = "acme-single.exe"

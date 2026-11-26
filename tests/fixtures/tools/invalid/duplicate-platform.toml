@@ -1,0 +1,22 @@
+schema = 1
+name = "acme-bad"
+homepage = "https://acme-bad.example/"
+licence = "MIT"
+bins = ["acme-bad"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme-bad"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["linux-x64"]
+url = "https://downloads.acme.example/bad/v{version}/acme-bad-{os}-{arch}.tar.gz"
+archive = "tar.gz"
+bin_path = "acme-bad"
+
+[[artifact]]
+platforms = ["linux-x64", "darwin-x64"]
+url = "https://downloads.acme.example/bad/v{version}/acme-bad-{os}-{arch}.tar.gz"
+archive = "tar.gz"
+bin_path = "acme-bad"

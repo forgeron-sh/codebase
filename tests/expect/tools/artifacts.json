@@ -1,0 +1,47 @@
+{
+  "acme-scan": {
+    "version": "8.1.0",
+    "platforms": {
+      "darwin-arm64": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_macos_aarch64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "darwin-x64": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_macos_x86_64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "linux-x64-gnu": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_linux_x86_64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "linux-x64-musl": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_linux_x86_64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "linux-arm64-gnu": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_linux_aarch64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "linux-arm64-musl": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_linux_aarch64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "windows-x64": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_windows_x86_64.zip", "archive": "zip", "bin_path": "acme-scan.exe" },
+      "windows-arm64": null,
+      "linux-x64": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_linux_x86_64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" },
+      "linux-arm64": { "url": "https://downloads.acme.example/scan/v8.1.0/acme-scan_8.1.0_linux_aarch64.tar.gz", "archive": "tar.gz", "bin_path": "acme-scan" }
+    }
+  },
+  "acme-runtime": {
+    "version": "24.1.0",
+    "platforms": {
+      "darwin-arm64": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-darwin-arm64.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-darwin-arm64/bin/acme-runtime" },
+      "darwin-x64": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-darwin-x64.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-darwin-x64/bin/acme-runtime" },
+      "linux-x64-gnu": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-linux-x64-gnu.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-linux-x64-gnu/bin/acme-runtime" },
+      "linux-x64-musl": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-linux-x64-musl.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-linux-x64-musl/bin/acme-runtime" },
+      "linux-arm64-gnu": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-linux-arm64-gnu.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-linux-arm64-gnu/bin/acme-runtime" },
+      "linux-arm64-musl": null,
+      "windows-x64": null,
+      "windows-arm64": null,
+      "linux-x64": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-linux-x64-gnu.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-linux-x64-gnu/bin/acme-runtime" },
+      "linux-arm64": { "url": "https://downloads.acme.example/runtime/v24.1.0/runtime-v24.1.0-linux-arm64-gnu.tar.xz", "archive": "tar.xz", "bin_path": "runtime-v24.1.0-linux-arm64-gnu/bin/acme-runtime" }
+    }
+  },
+  "acme-single": {
+    "version": "0.9.2",
+    "platforms": {
+      "darwin-arm64": { "url": "https://downloads.acme.example/single/v0.9.2/acme-single-darwin-arm64", "archive": "none", "bin_path": "acme-single" },
+      "darwin-x64": null,
+      "linux-x64-gnu": { "url": "https://downloads.acme.example/single/v0.9.2/acme-single-linux-x64", "archive": "none", "bin_path": "acme-single" },
+      "linux-x64-musl": { "url": "https://downloads.acme.example/single/v0.9.2/acme-single-linux-x64", "archive": "none", "bin_path": "acme-single" },
+      "linux-arm64-gnu": null,
+      "linux-arm64-musl": null,
+      "windows-x64": { "url": "https://downloads.acme.example/single/v0.9.2/acme-single-windows-x64.exe", "archive": "none", "bin_path": "acme-single.exe" },
+      "windows-arm64": null,
+      "linux-x64": { "url": "https://downloads.acme.example/single/v0.9.2/acme-single-linux-x64", "archive": "none", "bin_path": "acme-single" },
+      "linux-arm64": null
+    }
+  }
+}
