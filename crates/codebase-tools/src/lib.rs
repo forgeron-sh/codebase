@@ -1,6 +1,7 @@
 //! Tool manifests: a typed, validated model of a tool described as data, and the artifact
 //! each platform downloads (design/05 section 3, DEC-0019). No network, no file, no process.
 
+mod artifact;
 mod diagnostic;
 mod licence;
 mod model;
@@ -22,24 +23,6 @@ pub use model::{
 /// the key path and, when it has a place in the text, the line.
 pub fn parse(path: &str, source: &str) -> Result<Manifest, Vec<Diagnostic>> {
     parse::analyse(path, source)
-}
-
-impl Manifest {
-    /// The artifact `platform` downloads for `version`, or none when the manifest lists
-    /// none for it.
-    ///
-    /// # Errors
-    ///
-    /// The version is not a plain version, or a placeholder has no value on the platform
-    /// (a manifest built in code and not checked).
-    pub fn artifact(
-        &self,
-        platform: Platform,
-        version: &str,
-    ) -> Result<Option<ResolvedArtifact>, Box<Diagnostic>> {
-        let _ = (platform, version);
-        Ok(None)
-    }
 }
 
 /// The JSON Schema (2020-12) of the manifest, generated from the Rust types, with a final
