@@ -56,6 +56,29 @@ wrappers = ["codebase-template"]
 crate = "imara-diff"
 wrappers = ["codebase-update"]
 
+# HTTP, TLS and archive libraries (MIS-0020) stay out of the crates that only read manifests and
+# locks: they are reached from the fetch crate only. `zip` is the one other crate that may
+# depend on `flate2` (its deflate reader).
+[[bans.deny]]
+crate = "ureq"
+wrappers = ["codebase-fetch"]
+
+[[bans.deny]]
+crate = "flate2"
+wrappers = ["codebase-fetch", "zip"]
+
+[[bans.deny]]
+crate = "tar"
+wrappers = ["codebase-fetch"]
+
+[[bans.deny]]
+crate = "zip"
+wrappers = ["codebase-fetch"]
+
+[[bans.deny]]
+crate = "lzma-rs"
+wrappers = ["codebase-fetch"]
+
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
 # and template <- update <- codebase.
 [[bans.deny]]
@@ -97,6 +120,11 @@ wrappers = ["codebase"]
 
 [[bans.deny]]
 crate = "codebase-report"
+wrappers = ["codebase"]
+
+# The fetch crate (design/11 section 2) is used by the binary only.
+[[bans.deny]]
+crate = "codebase-fetch"
 wrappers = ["codebase"]
 
 # Nothing depends on the binary: no ban can say so (a ban also matches the workspace root),

@@ -1,0 +1,20 @@
+[package]
+name = "codebase-fetch"
+description = "Download a tool artifact over HTTPS, check it against the lock, extract it safely."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codebase-tools.workspace = true
+sha2.workspace = true
+ureq.workspace = true
+flate2.workspace = true
+tar.workspace = true
+zip.workspace = true
+lzma-rs.workspace = true
