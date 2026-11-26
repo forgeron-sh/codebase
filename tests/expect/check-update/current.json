@@ -1,0 +1,1 @@
+{"schema":"codebase-check-update/1","behind":false,"layers":[{"name":"base","source":"git:<POLICY>//layers/base@v1.0.0","current":"1.0.0","latest":"1.0.0","behind":false,"breaking":false},{"name":"kit","source":"git:<POLICY>//layers/kit@v1.0.0","current":"1.0.0","latest":"1.0.0","behind":false,"breaking":false}]}

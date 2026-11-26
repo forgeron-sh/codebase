@@ -12,6 +12,7 @@
 //! every system.
 
 mod answers;
+mod check;
 mod diff;
 mod merge;
 mod outcome;
@@ -25,6 +26,10 @@ mod target;
 mod version;
 
 pub use answers::{NewAnswers, new_answers};
+pub use check::{
+    CHECK_SCHEMA, CheckReport, EXIT_BEHIND, EXIT_BREAKING, EXIT_CURRENT, LayerStatus, UpdateKind,
+    json_schema as check_update_schema, update_kind,
+};
 pub use codebase_template::{KeyConflict, Result, TemplateError};
 pub use diff::unified_diff;
 pub use merge::{
@@ -43,4 +48,4 @@ pub use state::{
     StatusLayer, codes, content_hash, find_markers, marker_blocks, state_schema, status_schema,
 };
 pub use target::{Request, check_target, parse_request, target_reference};
-pub use version::latest_tag;
+pub use version::{is_release_tag, latest_tag};
