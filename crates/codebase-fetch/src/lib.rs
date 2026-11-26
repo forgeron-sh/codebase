@@ -9,6 +9,7 @@ mod error;
 mod extract;
 mod limits;
 mod transport;
+mod url;
 mod verify;
 
 pub use download::{Downloaded, fetch};

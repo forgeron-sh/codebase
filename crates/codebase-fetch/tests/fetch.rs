@@ -67,7 +67,10 @@ fn a_good_download_streams_to_a_file_and_its_hash_is_the_hash_of_the_served_byte
         got.path.file_name().and_then(|n| n.to_str()),
         Some("acme-scan_1.0.0_linux.tar.gz")
     );
-    assert_eq!(dir.listing()?, vec!["acme-scan_1.0.0_linux.tar.gz".to_owned()]);
+    assert_eq!(
+        dir.listing()?,
+        vec!["acme-scan_1.0.0_linux.tar.gz".to_owned()]
+    );
     Ok(())
 }
 
@@ -128,14 +131,9 @@ fn an_unacceptable_url_is_refused_before_any_connection() -> Test {
         String::new(),
     ];
     for url in urls {
-        let error = fetch(
-            &url,
-            dir.path(),
-            &Options::default(),
-            &HttpTransport::new(),
-        )
-        .err()
-        .ok_or_else(|| format!("{url:?} was accepted"))?;
+        let error = fetch(&url, dir.path(), &Options::default(), &HttpTransport::new())
+            .err()
+            .ok_or_else(|| format!("{url:?} was accepted"))?;
         assert_eq!(error.code(), codes::URL_REFUSED, "{url:?}: {error}");
     }
     // The loopback transport accepts one shape of URL, and refuses the others the same way.
@@ -179,7 +177,10 @@ fn a_redirect_to_another_https_path_is_followed() -> Test {
             "https://cdn.acme.example/blob/2",
             Mem::Redirect("final".to_owned()),
         )
-        .route("https://cdn.acme.example/blob/final", Mem::Ok(b"payload".to_vec()));
+        .route(
+            "https://cdn.acme.example/blob/final",
+            Mem::Ok(b"payload".to_vec()),
+        );
     let dir = Temp::new("redirect")?;
     let got = fetch(
         "https://downloads.acme.example/v1/acme.tar.gz",
@@ -222,7 +223,10 @@ fn a_redirect_that_leaves_https_is_refused() -> Test {
                 "https://downloads.acme.example/a",
                 Mem::Redirect(target.to_owned()),
             )
-            .route("http://cdn.acme.example/blob", Mem::Ok(b"downgraded".to_vec()));
+            .route(
+                "http://cdn.acme.example/blob",
+                Mem::Ok(b"downgraded".to_vec()),
+            );
         let dir = Temp::new("downgrade")?;
         let error = fetch(
             "https://downloads.acme.example/a",
@@ -243,9 +247,14 @@ fn a_redirect_that_leaves_https_is_refused() -> Test {
 fn a_redirect_without_a_target_is_refused() -> Test {
     let transport = Memory::new().route("https://a.example/x", Mem::RedirectWithoutTarget);
     let dir = Temp::new("no-target")?;
-    let error = fetch("https://a.example/x", dir.path(), &Options::default(), &transport)
-        .err()
-        .ok_or("accepted")?;
+    let error = fetch(
+        "https://a.example/x",
+        dir.path(),
+        &Options::default(),
+        &transport,
+    )
+    .err()
+    .ok_or("accepted")?;
     assert_eq!(error.code(), codes::REDIRECT_REFUSED);
     Ok(())
 }
@@ -268,8 +277,13 @@ fn chain(length: usize) -> Memory {
 fn five_redirects_are_followed_and_six_are_refused() -> Test {
     let dir = Temp::new("chain")?;
     let five = chain(5);
-    fetch("https://a.example/0", dir.path(), &Options::default(), &five)
-        .map_err(|e| e.render())?;
+    fetch(
+        "https://a.example/0",
+        dir.path(),
+        &Options::default(),
+        &five,
+    )
+    .map_err(|e| e.render())?;
     assert_eq!(five.requests().len(), 6);
 
     let dir = Temp::new("chain-six")?;
@@ -305,14 +319,24 @@ fn a_loopback_redirect_to_http_elsewhere_is_refused_and_to_the_loopback_is_follo
     let dir = Temp::new("loop-redirect")?;
     let transport = HttpTransport::loopback_http_for_tests();
     for path in ["/evil", "/secure"] {
-        let error = fetch(&server.url(path), dir.path(), &Options::default(), &transport)
-            .err()
-            .ok_or_else(|| format!("{path} was followed"))?;
+        let error = fetch(
+            &server.url(path),
+            dir.path(),
+            &Options::default(),
+            &transport,
+        )
+        .err()
+        .ok_or_else(|| format!("{path} was followed"))?;
         assert_eq!(error.code(), codes::REDIRECT_REFUSED, "{path}: {error}");
     }
     assert!(dir.listing()?.is_empty());
-    let got = fetch(&server.url("/hop"), dir.path(), &Options::default(), &transport)
-        .map_err(|e| e.render())?;
+    let got = fetch(
+        &server.url("/hop"),
+        dir.path(),
+        &Options::default(),
+        &transport,
+    )
+    .map_err(|e| e.render())?;
     assert_eq!(fs::read(got.path)?, b"target");
     Ok(())
 }
@@ -358,9 +382,14 @@ fn an_in_memory_body_over_the_limit_is_refused_even_when_it_lies_about_its_lengt
     // is covered by the endless loopback body above. This one is over by a single byte.
     let transport = Memory::new().route("https://a.example/x", Mem::Ok(vec![0; 1001]));
     let dir = Temp::new("limit-memory")?;
-    let error = fetch("https://a.example/x", dir.path(), &small_limits(), &transport)
-        .err()
-        .ok_or("accepted")?;
+    let error = fetch(
+        "https://a.example/x",
+        dir.path(),
+        &small_limits(),
+        &transport,
+    )
+    .err()
+    .ok_or("accepted")?;
     assert_eq!(error.code(), codes::LIMIT_DOWNLOAD);
     assert!(dir.listing()?.is_empty());
     Ok(())
@@ -545,7 +574,9 @@ fn the_proxy_variables_are_honoured() -> Test {
         assert_eq!(server.connections(), 1, "{variable}");
         let requests = server.requests();
         assert!(
-            requests.iter().any(|r| r.starts_with("CONNECT acme.invalid:443")),
+            requests
+                .iter()
+                .any(|r| r.starts_with("CONNECT acme.invalid:443")),
             "{variable}: {requests:?}"
         );
     }

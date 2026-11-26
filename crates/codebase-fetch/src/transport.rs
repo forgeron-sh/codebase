@@ -1,7 +1,7 @@
 //! The way bytes come from the network: a trait, and the `ureq` implementation of it.
 
 use std::fmt;
-use std::io::Read;
+use std::io::{self, Read};
 
 use crate::limits::Limits;
 
@@ -30,8 +30,8 @@ pub struct Response {
 pub enum TransportError {
     /// DNS, proxy, TLS or socket failure.
     Connect(String),
-    /// The connect timeout or the idle timeout.
-    Timeout(String),
+    /// A timeout expired: the name of the limit, `connect_timeout` or `idle_timeout`.
+    Timeout(&'static str),
     /// Any other failure.
     Other(String),
 }
@@ -39,7 +39,8 @@ pub enum TransportError {
 impl fmt::Display for TransportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Connect(text) | Self::Timeout(text) | Self::Other(text) => f.write_str(text),
+            Self::Connect(text) | Self::Other(text) => f.write_str(text),
+            Self::Timeout(limit) => write!(f, "`{limit}` expired"),
         }
     }
 }
@@ -95,7 +96,73 @@ impl Transport for HttpTransport {
         }
     }
 
-    fn get(&self, _url: &str, _limits: &Limits) -> Result<Response, TransportError> {
-        Err(TransportError::Other("not implemented yet".to_owned()))
+    fn get(&self, url: &str, limits: &Limits) -> Result<Response, TransportError> {
+        let mut builder = ureq::Agent::config_builder()
+            .https_only(!self.loopback)
+            // Redirects are followed by `fetch`, which checks every one of them.
+            .max_redirects(0)
+            .max_redirects_will_error(false)
+            .http_status_as_error(false)
+            .timeout_connect(Some(limits.connect_timeout))
+            .timeout_recv_response(Some(limits.idle_timeout))
+            .timeout_per_read(Some(limits.idle_timeout));
+        if self.loopback {
+            builder = builder.proxy(None);
+        }
+        let agent: ureq::Agent = builder.build().into();
+        let response = agent.get(url).call().map_err(map_error)?;
+        let (parts, body) = response.into_parts();
+        let header = |name: &str| {
+            parts
+                .headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned)
+        };
+        Ok(Response {
+            status: parts.status.as_u16(),
+            location: header("location"),
+            content_length: header("content-length").and_then(|text| text.trim().parse().ok()),
+            body: Box::new(TimedBody(body.into_reader())),
+        })
+    }
+}
+
+fn map_error(error: ureq::Error) -> TransportError {
+    if let ureq::Error::Timeout(timeout) = &error {
+        let connecting = matches!(
+            timeout,
+            ureq::Timeout::Connect | ureq::Timeout::Resolve | ureq::Timeout::Global
+        );
+        return TransportError::Timeout(if connecting {
+            "connect_timeout"
+        } else {
+            "idle_timeout"
+        });
+    }
+    if matches!(error, ureq::Error::Http(_) | ureq::Error::BadUri(_)) {
+        TransportError::Other(error.to_string())
+    } else {
+        TransportError::Connect(error.to_string())
+    }
+}
+
+/// The body of a response, with the timeouts of `ureq` reported as [`io::ErrorKind::TimedOut`],
+/// which is how [`crate::fetch`] knows that a server stopped sending.
+struct TimedBody(ureq::BodyReader<'static>);
+
+impl Read for TimedBody {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        self.0.read(buf).map_err(|error| {
+            let timed_out = error
+                .get_ref()
+                .and_then(|inner| inner.downcast_ref::<ureq::Error>())
+                .is_some_and(|inner| matches!(inner, ureq::Error::Timeout(_)));
+            if timed_out {
+                io::Error::new(io::ErrorKind::TimedOut, error)
+            } else {
+                error
+            }
+        })
     }
 }
