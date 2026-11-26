@@ -1,0 +1,9 @@
+schema = 1
+
+[[rule]]
+id = "policy-title"
+for = "path:."
+severity = "error"
+message = "POLICY.md must start with its title."
+fix = "Start POLICY.md with a line `# Policy of <name>`; the rest of the file is yours."
+file_matches = { file = "POLICY.md", pattern = '(?s)# Policy of [^\n]+\n.*' }

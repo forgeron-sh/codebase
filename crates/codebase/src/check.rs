@@ -158,24 +158,24 @@ fn run_rules(
     }
 }
 
-/// `codebase check [--staged] [--strict] [--format text|json]`.
-pub(crate) fn run(options: &Options) -> ExitCode {
-    let now = match clock(options.today) {
-        Ok(now) => now,
-        Err(code) => return code,
-    };
-    let (contract, text) = match load_contract(now) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
-    let evaluation = match run_rules(
+/// The rules of the contract over the repository of the current directory, not yet printed.
+/// The error is the exit code, after the problem has been reported.
+pub(crate) fn evaluate(options: &Options) -> Result<Evaluation, ExitCode> {
+    let now = clock(options.today)?;
+    let (contract, text) = load_contract(now)?;
+    run_rules(
         &contract,
         &text,
         now,
         options.staged,
         None,
         options.delegates,
-    ) {
+    )
+}
+
+/// `codebase check [--staged] [--strict] [--format text|json]`.
+pub(crate) fn run(options: &Options) -> ExitCode {
+    let evaluation = match evaluate(options) {
         Ok(evaluation) => evaluation,
         Err(code) => return code,
     };
@@ -208,7 +208,7 @@ pub(crate) fn commit_message(file: &str, format: Format, today: Option<Date>) ->
     ExitCode::from(exit_code(&evaluation.findings, false))
 }
 
-fn print_findings(evaluation: &Evaluation, format: Format) {
+pub(crate) fn print_findings(evaluation: &Evaluation, format: Format) {
     let rendered = match format {
         Format::Text => to_text(
             &evaluation.findings,

@@ -1,0 +1,280 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-update-state-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase update state, schema 1",
+  "description": "What an update that stopped on conflicts leaves in `.codebase/update/state.json`.",
+  "type": "object",
+  "properties": {
+    "allowed": {
+      "description": "The paths a resolution may change: at first the conflicted paths, then every path a\nfinding of `codebase check` named.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "conflicts": {
+      "description": "The paths that hold a conflict, by path.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "layers": {
+      "description": "The layers being updated, in the order of the lock.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LayerState"
+      }
+    },
+    "markers": {
+      "description": "The labels of the conflict markers.",
+      "$ref": "#/$defs/Markers"
+    },
+    "paths": {
+      "description": "Every path the update wrote, created or deleted, and every conflicted path, by path.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PathState"
+      }
+    },
+    "pending": {
+      "description": "What `--continue` writes, so that it needs no network.",
+      "$ref": "#/$defs/Pending"
+    },
+    "schema": {
+      "description": "Always `codebase-update-state/1`.",
+      "type": "string",
+      "const": "codebase-update-state/1"
+    },
+    "sidecars": {
+      "description": "The `.rej` and `.upstream` files the update wrote, by path.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "start": {
+      "description": "The commit `HEAD` pointed to when the update started: what `--abort` puts back.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "start",
+    "layers",
+    "paths",
+    "conflicts",
+    "sidecars",
+    "allowed",
+    "pending",
+    "markers"
+  ],
+  "$defs": {
+    "ConflictState": {
+      "description": "Where a conflict is.",
+      "type": "object",
+      "properties": {
+        "keys": {
+          "description": "The keys changed on both sides, for a patched file.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "description": "`lines`, `keys`, `binary`, `add`, `deleted-upstream`, `deleted-locally`, `no-base`,\n`ownership-changed`, `region-deleted`, `region-missing` or `unreadable`.",
+          "type": "string"
+        },
+        "lines": {
+          "description": "The lines of the file that held markers when the update wrote it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "lines",
+        "keys"
+      ]
+    },
+    "LayerState": {
+      "description": "A layer of the update, at the version it goes to.",
+      "type": "object",
+      "properties": {
+        "commit": {
+          "description": "The commit of that tag; git sources only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "from": {
+          "description": "The version before the update.",
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "description": "The source as it is written in `extends` after the update.",
+          "type": "string"
+        },
+        "tag": {
+          "description": "The tag the source names; git sources only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "to": {
+          "description": "The version after the update.",
+          "type": "string"
+        },
+        "tree": {
+          "description": "The hash of the layer's tree, as the lock records it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "source",
+        "from",
+        "to",
+        "tree"
+      ]
+    },
+    "Markers": {
+      "description": "The labels of the conflict markers: `<<<<<<< <yours>` and `>>>>>>> <upstream> <layer>@<version>`.",
+      "type": "object",
+      "properties": {
+        "upstream": {
+          "type": "string"
+        },
+        "yours": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "yours",
+        "upstream"
+      ]
+    },
+    "PathState": {
+      "description": "A path the update wrote or that holds a conflict.",
+      "type": "object",
+      "properties": {
+        "conflict": {
+          "description": "Set when the path holds a conflict.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConflictState"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outcome": {
+          "description": "`created`, `updated`, `merged`, `conflict`, `kept` or `deleted` (design/04 section 5.3).",
+          "type": "string"
+        },
+        "ownership": {
+          "description": "`managed`, `regions`, `seeded` or `patch`.",
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "description": "`sha256:<hex>` of the content the update left in the file; `null` when it deleted it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "outcome",
+        "ownership"
+      ]
+    },
+    "Pending": {
+      "description": "The texts `--continue` writes once the resolution is verified.",
+      "type": "object",
+      "properties": {
+        "answers": {
+          "description": "The text of `.codebase/answers.toml` for the new answers.",
+          "type": "string"
+        },
+        "extends": {
+          "description": "The references of `extends` that change.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReferenceState"
+          }
+        },
+        "lock": {
+          "description": "The text of `codebase.lock` for the new layers.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "lock",
+        "answers",
+        "extends"
+      ]
+    },
+    "ReferenceState": {
+      "description": "A reference of `extends` that changes.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "source": {
+          "description": "The source as `extends` writes it today, with its old reference.",
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "from",
+        "to"
+      ]
+    },
+    "Span": {
+      "description": "A range of lines, 1-based, both ends included.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ]
+    }
+  }
+}

@@ -21,6 +21,7 @@ mod plan;
 mod record;
 mod regions;
 mod render;
+mod state;
 mod target;
 mod version;
 
@@ -41,5 +42,10 @@ pub use ownership::{
 pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan};
 pub use record::{Bookkeeping, bookkeeping};
 pub use render::{Base, Entry, Rendering, render_new, render_old, render_old_moved};
+pub use state::{
+    ConflictState, LayerState, Marker, MarkerKind, Markers, PathState, Pending, ReferenceState,
+    STATE_DIR, STATE_FILE, STATE_SCHEMA, STATUS_SCHEMA, Span, State, Status, StatusConflict,
+    StatusLayer, codes, content_hash, find_markers, marker_blocks, state_schema, status_schema,
+};
 pub use target::{Request, check_target, parse_request, target_reference};
 pub use version::{is_release_tag, latest_tag};

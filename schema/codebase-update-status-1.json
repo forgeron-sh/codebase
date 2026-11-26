@@ -1,0 +1,123 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-update-status-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase update status, schema 1",
+  "description": "What `codebase update --status --json` prints.",
+  "type": "object",
+  "properties": {
+    "allowed": {
+      "description": "The paths a resolution may change.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "conflicts": {
+      "description": "The conflicts that still need a decision, by path.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StatusConflict"
+      }
+    },
+    "layers": {
+      "description": "The layers being updated.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StatusLayer"
+      }
+    },
+    "next": {
+      "description": "The next command; `null` when nothing is pending.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "pending": {
+      "description": "An update is in progress.",
+      "type": "boolean"
+    },
+    "schema": {
+      "description": "Always `codebase-update-status/1`.",
+      "type": "string",
+      "const": "codebase-update-status/1"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "pending",
+    "layers",
+    "conflicts",
+    "allowed"
+  ],
+  "$defs": {
+    "Span": {
+      "description": "A range of lines, 1-based, both ends included.",
+      "type": "object",
+      "properties": {
+        "end": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "start": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "start",
+        "end"
+      ]
+    },
+    "StatusConflict": {
+      "description": "A conflict that is not resolved.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string"
+        },
+        "lines": {
+          "description": "The lines of the file that still hold markers.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Span"
+          }
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "kind",
+        "lines"
+      ]
+    },
+    "StatusLayer": {
+      "description": "A layer being updated.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "from",
+        "to"
+      ]
+    }
+  }
+}

@@ -21,14 +21,16 @@ use codebase_template::{
     TemplateError, codes, questions, rewrite_extends, verify_pin,
 };
 use codebase_update::{
-    ConflictKind, ConflictStyle, Content, LineRange, MergeInputs, Outcome, OutcomeKind, PlanInputs,
-    Reason, Side, UpdateOptions as MergeStyle, bookkeeping, merge_update_labelled, new_answers,
-    parse_request, plan, render_new, render_old_moved, target_reference, unified_diff,
+    ConflictKind, ConflictStyle, Content, LayerState, LineRange, MergeInputs, Outcome, OutcomeKind,
+    PlanInputs, Reason, ReferenceState, Side, UpdateOptions as MergeStyle, bookkeeping,
+    merge_update_labelled, new_answers, parse_request, plan, render_new, render_old_moved,
+    target_reference, unified_diff,
 };
 use codebase_vcs::{GitErrorKind, dirty_paths, list_tags};
 
 use crate::check::{self, system_today};
 use crate::layers::{Failure, Resolved, Resolver};
+use crate::pending::{self, Stop};
 use crate::scaffold::{
     ANSWERS_FILE, LOCK_FILE, ask, dir_name, io_error, locked, read_answers_file, read_text,
     write_file,
@@ -282,7 +284,7 @@ fn is_whole_file(kind: ConflictKind) -> bool {
     }
 }
 
-fn remove_file(root: &Path, path: &Path) -> Result<(), Failure> {
+pub(crate) fn remove_file(root: &Path, path: &Path) -> Result<(), Failure> {
     match fs::remove_file(path) {
         Ok(()) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -300,7 +302,9 @@ fn remove_file(root: &Path, path: &Path) -> Result<(), Failure> {
 }
 
 /// Writes what the outcomes say: the files, and next to a conflict its `.rej` or `.upstream`.
-fn apply(root: &Path, outcomes: &[Outcome], style: ConflictStyle) -> Result<(), Failure> {
+/// Returns the sidecars it wrote, by path.
+fn apply(root: &Path, outcomes: &[Outcome], style: ConflictStyle) -> Result<Vec<String>, Failure> {
+    let mut sidecars = Vec::new();
     for outcome in outcomes {
         let full = root.join(&outcome.path);
         match &outcome.content {
@@ -317,20 +321,22 @@ fn apply(root: &Path, outcomes: &[Outcome], style: ConflictStyle) -> Result<(), 
         if style == ConflictStyle::Rej
             && let Some(rejected) = &conflict.rejected
         {
-            write_file(
-                &root.join(format!("{}.rej", outcome.path)),
-                rejected.as_bytes(),
-            )?;
+            let name = format!("{}.rej", outcome.path);
+            write_file(&root.join(&name), rejected.as_bytes())?;
+            sidecars.push(name);
         }
         if is_whole_file(conflict.kind)
             && let Some(sides) = &conflict.sides
             && let Some(theirs) = &sides.theirs
             && sides.yours.as_ref() != Some(theirs)
         {
-            write_file(&root.join(format!("{}.upstream", outcome.path)), theirs)?;
+            let name = format!("{}.upstream", outcome.path);
+            write_file(&root.join(&name), theirs)?;
+            sidecars.push(name);
         }
     }
-    Ok(())
+    sidecars.sort();
+    Ok(sidecars)
 }
 
 fn text_of(bytes: &[u8]) -> Option<&str> {
@@ -461,6 +467,7 @@ fn resolve_layers(
 fn update(options: &Options) -> Result<ExitCode, Failure> {
     let root = std::env::current_dir()
         .map_err(|error| Failure::message(format!("cannot find the current directory: {error}")))?;
+    pending::refuse_when_pending(&root)?;
     require_clean(&root)?;
 
     let contract = fs::read_to_string(root.join(CONTRACT_FILE)).map_err(|error| {
@@ -642,14 +649,8 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         return Ok(ExitCode::from(u8::from(conflicts > 0)));
     }
 
-    apply(&root, &outcomes, options.conflict)?;
-    if conflicts > 0 {
-        println!("{}.", plural(conflicts, "conflict"));
-        return Ok(ExitCode::from(1));
-    }
-    println!("Updated, no conflict.");
-
-    // The repository moves to the new version: `extends`, the lock, the answers.
+    // What the repository becomes once every conflict is resolved: `extends`, the lock, the
+    // answers. Computed before anything is written, so that a failure leaves the tree alone.
     let locked_layers: Vec<LockedLayer> = layers.new.iter().map(locked).collect();
     let mut changes = Vec::new();
     for (entry, now) in lock.layers.iter().zip(&layers.new) {
@@ -664,6 +665,54 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             });
         }
     }
+    let kept = bookkeeping(
+        &new_layers,
+        locked_layers.clone(),
+        &answers.answers,
+        &lock,
+        &record,
+        &|path| root.join(path).exists(),
+    )?;
+
+    let sidecars = apply(&root, &outcomes, options.conflict)?;
+    if conflicts > 0 {
+        println!("{}.", plural(conflicts, "conflict"));
+        let states = lock
+            .layers
+            .iter()
+            .zip(&locked_layers)
+            .map(|(entry, now)| LayerState {
+                name: now.name.clone(),
+                source: now.source.clone(),
+                from: entry.version.clone(),
+                to: now.version.clone(),
+                tag: now.tag.clone(),
+                commit: now.commit.clone(),
+                tree: now.tree.clone(),
+            })
+            .collect();
+        pending::write_state(&Stop {
+            root: &root,
+            outcomes: &outcomes,
+            sidecars,
+            layers: states,
+            lock_text: kept.lock.to_toml(),
+            answers_text: kept.record.to_toml(),
+            extends: changes
+                .iter()
+                .map(|change| ReferenceState {
+                    source: change.source.clone(),
+                    from: change.from.clone(),
+                    to: change.to.clone(),
+                })
+                .collect(),
+        })?;
+        println!("{}", pending::NEXT_STEPS);
+        return Ok(ExitCode::from(1));
+    }
+    println!("Updated, no conflict.");
+
+    // The repository moves to the new version.
     if !changes.is_empty() {
         let text = fs::read_to_string(root.join(CONTRACT_FILE))
             .map_err(|error| io_error("read", Path::new(CONTRACT_FILE), &error))?;
@@ -677,14 +726,6 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             write_file(&root.join(CONTRACT_FILE), rewritten.text.as_bytes())?;
         }
     }
-    let kept = bookkeeping(
-        &new_layers,
-        locked_layers,
-        &answers.answers,
-        &lock,
-        &record,
-        &|path| root.join(path).exists(),
-    )?;
     write_file(&root.join(LOCK_FILE), kept.lock.to_toml().as_bytes())?;
     write_file(&root.join(ANSWERS_FILE), kept.record.to_toml().as_bytes())?;
 

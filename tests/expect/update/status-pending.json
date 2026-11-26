@@ -1,0 +1,38 @@
+{
+  "schema": "codebase-update-status/1",
+  "pending": true,
+  "layers": [
+    {
+      "name": "base",
+      "from": "1.0.0",
+      "to": "1.1.0"
+    },
+    {
+      "name": "kit",
+      "from": "1.0.0",
+      "to": "1.1.0"
+    }
+  ],
+  "conflicts": [
+    {
+      "path": "POLICY.md",
+      "kind": "lines",
+      "lines": [
+        {
+          "start": 5,
+          "end": 11
+        }
+      ]
+    },
+    {
+      "path": "tools.toml",
+      "kind": "keys",
+      "lines": []
+    }
+  ],
+  "allowed": [
+    "POLICY.md",
+    "tools.toml"
+  ],
+  "next": "codebase update --continue"
+}
