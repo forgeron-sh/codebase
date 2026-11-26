@@ -56,6 +56,10 @@ How a mission runs:
 5. Never edit a decision, a check or the mission contract while the mission runs. If something is missing, set `status = "blocked"`, write what is needed in the Log, and ask.
 6. When all milestones pass, set `status = "done"`, add the Log entry, open or update the pull request.
 
+## Who runs a mission
+
+A mission is carried out by a coder session and checked by a fresh reviewer session, in a `light` or a `full` lane chosen from its `risk` (DEC-0052, `proposed`). The flow is in `FLOW.md`, the role prompts in `prompts/`, the coder's and reviewer's files of a mission in `runs/MIS-nnnn/`, the traps reviews found in `notebook/`, and the cost of each mission in `flow-log.md`. Steps 1 to 6 above are the coder's; the reviewer never edits code or tests.
+
 ## Technology checks (TC-nn)
 
 `design/11` §12 lists the technology choices (a template engine, an expression language, a git library...) that are hypotheses until tested. Each has an id `TC-nn`. The mission that first needs one runs its spike. Starting hypotheses: `adopt` (use it, no spike), `trial` (spike at the start of the first mission that uses it), `assess` (spike before deciding, the choice may fail), `hold` (avoid).
