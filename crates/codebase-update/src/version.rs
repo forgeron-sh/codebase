@@ -25,6 +25,12 @@ fn release(tag: &str) -> Option<(u64, u64, u64)> {
     Some(version)
 }
 
+/// Whether `tag` is a release tag: `X.Y.Z` or `vX.Y.Z`.
+#[must_use]
+pub fn is_release_tag(tag: &str) -> bool {
+    release(tag).is_some()
+}
+
 /// The highest release tag among `tags` (the names of the tags of the source's repository).
 ///
 /// # Errors

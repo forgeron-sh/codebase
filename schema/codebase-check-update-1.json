@@ -1,0 +1,72 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-check-update-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase check-update, schema 1",
+  "description": "What `codebase check-update --json` prints: `codebase-check-update/1`.",
+  "type": "object",
+  "properties": {
+    "behind": {
+      "description": "At least one layer is behind.",
+      "type": "boolean"
+    },
+    "layers": {
+      "description": "Every layer of the lock, in the order of the lock.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LayerStatus"
+      }
+    },
+    "schema": {
+      "description": "Always `codebase-check-update/1`.",
+      "type": "string",
+      "const": "codebase-check-update/1"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "behind",
+    "layers"
+  ],
+  "$defs": {
+    "LayerStatus": {
+      "description": "One layer of the lock.",
+      "type": "object",
+      "properties": {
+        "behind": {
+          "description": "The tree of the latest release is not the locked one.",
+          "type": "boolean"
+        },
+        "breaking": {
+          "description": "Behind, and the major part of `latest` is greater than the one of `current` (the minor\npart, while both majors are 0).",
+          "type": "boolean"
+        },
+        "current": {
+          "description": "The version the lock recorded.",
+          "type": "string"
+        },
+        "latest": {
+          "description": "The version of the layer's `layer.toml` at the latest release (the directory as it is\nfor a `path:` layer).",
+          "type": "string"
+        },
+        "name": {
+          "description": "The name of the layer, as in `codebase.lock`.",
+          "type": "string"
+        },
+        "source": {
+          "description": "The source as `codebase.lock` records it.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "source",
+        "current",
+        "latest",
+        "behind",
+        "breaking"
+      ]
+    }
+  }
+}

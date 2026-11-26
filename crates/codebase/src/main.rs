@@ -1,6 +1,7 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
 mod check;
+mod check_update;
 mod extends;
 mod layers;
 mod rules_test;
@@ -217,6 +218,17 @@ fn command() -> Command {
                 .arg(today_arg()),
         )
         .subcommand(
+            Command::new("check-update")
+                .about("Say whether newer versions of the layers are available; change nothing")
+                .after_help("Exit codes: 0 up to date, 10 a minor or patch update is available, 11 a breaking update is available, 2 the lock is missing or invalid, 4 git is missing or a source cannot be reached.")
+                .arg(
+                    Arg::new("json")
+                        .long("json")
+                        .action(ArgAction::SetTrue)
+                        .help("Print the answer as JSON (schema codebase-check-update/1)"),
+                ),
+        )
+        .subcommand(
             Command::new("lock")
                 .about("Pin the layers that `extends` names in codebase.lock"),
         )
@@ -384,6 +396,7 @@ fn main() -> ExitCode {
             accept_moved_tag: update_matches.get_flag("accept-moved-tag"),
             today: update_matches.get_one::<Date>("today").copied(),
         }),
+        Some(("check-update", check_matches)) => check_update::run(check_matches.get_flag("json")),
         Some(("lock", _)) => extends::lock(),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
