@@ -19,6 +19,14 @@
         "type": "string"
       }
     },
+    "findings": {
+      "description": "What `codebase check` found the last time `--continue` ran and failed; empty before.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/FindingState"
+      }
+    },
     "layers": {
       "description": "The layers being updated, in the order of the lock.",
       "type": "array",
@@ -29,6 +37,14 @@
     "markers": {
       "description": "The labels of the conflict markers.",
       "$ref": "#/$defs/Markers"
+    },
+    "migrations": {
+      "description": "The steps of the migrations that changed something, for the guide of the handoff\n(MIS-0016); absent in a state written before it.",
+      "type": "array",
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/MigrationState"
+      }
     },
     "paths": {
       "description": "Every path the update wrote, created or deleted, and every conflicted path, by path.",
@@ -71,6 +87,24 @@
     "markers"
   ],
   "$defs": {
+    "Blob": {
+      "description": "The bytes of a file inside the state: the text when it is UTF-8, else hexadecimal.",
+      "type": "object",
+      "properties": {
+        "content": {
+          "type": "string"
+        },
+        "encoding": {
+          "description": "`utf8` or `hex`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "encoding",
+        "content"
+      ]
+    },
     "ConflictState": {
       "description": "Where a conflict is.",
       "type": "object",
@@ -86,12 +120,48 @@
           "description": "`lines`, `keys`, `binary`, `add`, `deleted-upstream`, `deleted-locally`, `no-base`,\n`ownership-changed`, `region-deleted`, `region-missing` or `unreadable`.",
           "type": "string"
         },
+        "layers": {
+          "description": "The layers that produce the file, in order.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
         "lines": {
           "description": "The lines of the file that held markers when the update wrote it.",
           "type": "array",
           "items": {
             "$ref": "#/$defs/Span"
           }
+        },
+        "regions": {
+          "description": "The regions concerned, for a file of regions.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "type": "string"
+          }
+        },
+        "values": {
+          "description": "Both values of every key in `keys`.",
+          "type": "array",
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/KeyValues"
+          }
+        },
+        "versions": {
+          "description": "The three versions of the file, so that the handoff needs no network.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Versions"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "additionalProperties": false,
@@ -101,10 +171,85 @@
         "keys"
       ]
     },
+    "FindingState": {
+      "description": "An error that `codebase check` found when `--continue` ran and failed.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "fix": {
+          "description": "What to do about it.",
+          "type": "string"
+        },
+        "line": {
+          "description": "The 1-based line in `path`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "description": "The file, with `/`; `null` for a finding about no file.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "code",
+        "message",
+        "fix"
+      ]
+    },
+    "KeyValues": {
+      "description": "The two values of a key that both sides changed; `null` is a key that is absent.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "upstream": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "yours": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "key"
+      ]
+    },
     "LayerState": {
       "description": "A layer of the update, at the version it goes to.",
       "type": "object",
       "properties": {
+        "changelog": {
+          "description": "The sections of the layer's `CHANGELOG.md` for the versions after `from` up to `to`;\n`null` when the layer has no changelog, empty when it has no such section.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null
+        },
         "commit": {
           "description": "The commit of that tag; git sources only.",
           "type": [
@@ -163,6 +308,30 @@
       "required": [
         "yours",
         "upstream"
+      ]
+    },
+    "MigrationState": {
+      "description": "A step of a migration that changed something.",
+      "type": "object",
+      "properties": {
+        "origin": {
+          "description": "`base/2.0.0/rename-support`.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The path the step starts from.",
+          "type": "string"
+        },
+        "what": {
+          "description": "What the step did: `a.md moved to b.md`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "what",
+        "origin"
       ]
     },
     "PathState": {
@@ -275,6 +444,46 @@
         "start",
         "end"
       ]
+    },
+    "Versions": {
+      "description": "The three versions of a conflicted file; `null` is a version that does not exist.",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "`O`: the old render; `null` when it does not exist or could not be reproduced.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Blob"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "upstream": {
+          "description": "`N`: the new render.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Blob"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "yours": {
+          "description": "`W`: the file in the working tree when the update started.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Blob"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
     }
   }
 }
