@@ -2,7 +2,7 @@
 id = "MIS-0014"
 title = "`codebase check-update`: is an update available, without changing anything"
 initiative = "INI-0002"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0009"]
 decided = ["DEC-0014", "DEC-0015", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase/", "crates/codebase-update/", "schema/", "tests/expect/check-update/"]
