@@ -1,0 +1,7 @@
+id = "already-moved"
+phase = "before"
+
+[[step]]
+op = "move"
+from = ".github/SUPPORT.md"
+to = "SUPPORT.md"

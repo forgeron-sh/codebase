@@ -1,0 +1,6 @@
+id = "file"
+phase = "before"
+
+[[step]]
+op = "delete"
+path = "OLD.md"

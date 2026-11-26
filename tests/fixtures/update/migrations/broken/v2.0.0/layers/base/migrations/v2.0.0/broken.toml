@@ -1,0 +1,11 @@
+id = "broken"
+phase = "before"
+
+[[step]]
+op = "delete"
+path = "tmp/unused"
+
+[[step]]
+op = "move"
+from = "OLD.md"
+to = "NOTES.md"

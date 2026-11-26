@@ -59,6 +59,9 @@ fn span(range: codebase_update::LineRange) -> Span {
 pub(crate) struct Stop<'a> {
     pub(crate) root: &'a Path,
     pub(crate) outcomes: &'a [Outcome],
+    /// Every path the update wrote or removed, migrations included: `--abort` restores them
+    /// and `--continue` does not take them for edits outside the update.
+    pub(crate) migrated: Vec<String>,
     pub(crate) sidecars: Vec<String>,
     pub(crate) layers: Vec<LayerState>,
     pub(crate) lock_text: String,
@@ -120,6 +123,13 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
     }
     paths.sort_by(|a, b| a.path.cmp(&b.path));
     conflicts.sort();
+    let mut allowed = conflicts.clone();
+    for path in &stop.migrated {
+        if !paths.iter().any(|entry| &entry.path == path) && !allowed.contains(path) {
+            allowed.push(path.clone());
+        }
+    }
+    allowed.sort();
     let mut sidecars = stop.sidecars.clone();
     sidecars.sort();
     let state = State {
@@ -127,7 +137,7 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
         start,
         layers: stop.layers.clone(),
         paths,
-        allowed: conflicts.clone(),
+        allowed,
         conflicts,
         sidecars,
         pending: Pending {

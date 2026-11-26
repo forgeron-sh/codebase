@@ -46,7 +46,9 @@ pub fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn std::erro
 }
 
 /// The policy repository, with the files of `tests/fixtures/update/<overlay>/<version>/` copied
-/// over each version that has such a directory (MIS-0015 adds a rule of the layer `base`).
+/// over each version that has such a directory: MIS-0013 adds migrations and what they need to
+/// move (`migrations/<name>`, which has a `v2.0.0` only), MIS-0015 adds a rule of the layer
+/// `base` (`pending`).
 pub fn policy_repository_with(
     scratch: &Scratch,
     overlay: Option<&str>,
@@ -122,7 +124,15 @@ pub fn new_at(
 pub fn repository_at_v1(
     scratch: &Scratch,
 ) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
-    let repo = policy_repository(scratch)?;
+    repository_at_v1_with(scratch, None)
+}
+
+/// [`repository_at_v1`] for a policy whose v2.0.0 has the files of an overlay.
+pub fn repository_at_v1_with(
+    scratch: &Scratch,
+    overlay: Option<&str>,
+) -> Result<(PathBuf, PathBuf), Box<dyn std::error::Error>> {
+    let repo = policy_repository_with(scratch, overlay)?;
     let work = scratch.0.join("work");
     fs::create_dir_all(&work)?;
     let dir = new_at(&work, "demo", &repo, "v1.0.0")?;

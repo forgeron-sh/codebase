@@ -1,0 +1,8 @@
+id = "already-set"
+phase = "before"
+
+[[step]]
+op = "toml_set"
+file = "codebase.toml"
+path = "agents.aliases"
+value = ["CLAUDE.md"]

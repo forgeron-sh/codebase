@@ -1,0 +1,1 @@
+use app::new::Thing;

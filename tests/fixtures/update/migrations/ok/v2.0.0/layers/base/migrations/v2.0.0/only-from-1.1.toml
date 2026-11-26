@@ -1,0 +1,7 @@
+id = "only-from-1.1"
+from = ">=1.1.0, <2.0.0"
+phase = "before"
+
+[[step]]
+op = "delete"
+path = "NOTES.md"

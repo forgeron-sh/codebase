@@ -1,0 +1,12 @@
+Updating 2 layers: base 1.0.0 → 2.0.0, kit 1.0.0 → 2.0.0
+updated   AGENTS.md (no local changes)
+kept      NOTES.md (seeded: yours since creation)
+migrated  OLD.md moved to docs/OLD.md (migration base/2.0.0/move-old)
+updated   POLICY.md (no local changes)
+created   SUPPORT.md (new in base 2.0.0)
+kept      codebase.toml (seeded: yours since creation)
+migrated  codebase.toml set policy.waiver_max_days (migration base/2.0.0/set-waiver-max-days)
+updated   tools.toml (no local changes)
+created   tools/lint/CHANGELOG.md (new in kit 2.0.0)
+Updated, no conflict.
+conform: 0 errors, 0 warnings, 0 infos · 0 rules

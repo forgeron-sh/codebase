@@ -2,7 +2,7 @@
 id = "MIS-0013"
 title = "Migrations as data and their runner"
 initiative = "INI-0002"
-status = "ready"
+status = "done"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0048"]
 touches = ["crates/codebase-update/", "crates/codebase-template/", "crates/codebase/", "tests/fixtures/migrations/", "tests/fixtures/update/", "tests/expect/update/", "layers/base/migrations/README.md", "layers/ts/migrations/README.md", "layers/rust/migrations/README.md", "docs/migrations.md"]
@@ -55,3 +55,8 @@ None (the `regex` crate and the format-preserving editors are already settled).
 A migration of the fixtures cannot be made idempotent with the six operations: record it and ask the owner (it would be a missing operation of `design/04` §8). A design question about the interaction of a migration with the three-way merge comes up that this contract does not settle.
 
 ## Log
+
+- 2026-11-26 coder: J1 and J2 done on `claude/affectionate-mendel-fmwko1`, status `review`. Report in `work/runs/MIS-0013/report.md`. New codes: `CBK-0419` (a `command` step, refused), `CBK-0420` (a step that cannot apply, or a layer with migrations whose versions are not `X.Y.Z`); format errors are `CBK-0400`. Open question for the owner: a managed file moved by a `before` migration has no base at its new path (finding 1 of the report).
+- 2026-11-26, reviewer (`work/runs/MIS-0013/review.md`, round 1, full lane): valid, no blocking finding; every attack held and 8 mutants were killed.
+- 2026-11-26, owner, by the orchestrator, taking the most conservative option each time, nothing reopened: (1) a managed file moved by a `before` migration has no merge base at its new path, so it conflicts when its text differs from the layer's; `design/04` section 5.2 is not changed, and the J2 line "with the merged content" is read as "with the content of the layer" (the fixture moves a file whose text does not change). Moving the base along with the file is a later decision. (2) The `after` phase still runs when conflicts remain; whether it should is a notebook item. (3) The symbolic-link guard stays. (4) The root `codebase.lock` and `examples/*/codebase.lock` changed because the required READMEs changed the tree hash.
+- 2026-11-26, merge with `main` (MIS-0014 and MIS-0015 already merged): the codes of this mission became `CBK-0425` (`command` step) and `CBK-0426` (a step that cannot apply), because MIS-0015 took `CBK-0419` to `CBK-0424`. The state file of a pending update lists the paths the migrations wrote under `allowed`, so that `--abort` restores them and `--continue` does not take them for outside edits; no test covers an update that is both pending and migrated. 575 tests passed, 7 skipped.

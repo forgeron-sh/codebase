@@ -750,3 +750,188 @@ impl Document for JsonDocument {
         self.0.to_string()
     }
 }
+
+// ----- Edits of a migration (design/04 section 8) -----
+
+fn toml_to_edit(value: &toml::Value) -> std::result::Result<TomlValue, String> {
+    Ok(match value {
+        toml::Value::String(text) => TomlValue::from(text.as_str()),
+        toml::Value::Integer(number) => TomlValue::from(*number),
+        toml::Value::Float(number) => TomlValue::from(*number),
+        toml::Value::Boolean(flag) => TomlValue::from(*flag),
+        toml::Value::Datetime(date) => date
+            .to_string()
+            .parse::<TomlValue>()
+            .map_err(|error| format!("`{date}` is not a TOML date: {error}"))?,
+        toml::Value::Array(items) => {
+            let mut array = toml_edit::Array::new();
+            for item in items {
+                array.push(toml_to_edit(item)?);
+            }
+            TomlValue::Array(array)
+        }
+        toml::Value::Table(table) => {
+            let mut inline = toml_edit::InlineTable::new();
+            for (key, item) in table {
+                inline.insert(key, toml_to_edit(item)?);
+            }
+            TomlValue::InlineTable(inline)
+        }
+    })
+}
+
+fn edit_to_toml(value: &TomlValue) -> Option<toml::Value> {
+    Some(match value {
+        TomlValue::String(text) => toml::Value::String(text.value().clone()),
+        TomlValue::Integer(number) => toml::Value::Integer(*number.value()),
+        TomlValue::Float(number) => toml::Value::Float(*number.value()),
+        TomlValue::Boolean(flag) => toml::Value::Boolean(*flag.value()),
+        TomlValue::Datetime(date) => toml::Value::Datetime(date.value().to_string().parse().ok()?),
+        TomlValue::Array(array) => {
+            toml::Value::Array(array.iter().map(edit_to_toml).collect::<Option<_>>()?)
+        }
+        TomlValue::InlineTable(table) => toml::Value::Table(
+            table
+                .iter()
+                .map(|(key, item)| edit_to_toml(item).map(|value| (key.to_owned(), value)))
+                .collect::<Option<_>>()?,
+        ),
+    })
+}
+
+fn item_to_toml(item: &Item) -> Option<toml::Value> {
+    match item {
+        Item::Value(value) => edit_to_toml(value),
+        Item::Table(table) => Some(toml::Value::Table(
+            table
+                .iter()
+                .map(|(key, item)| item_to_toml(item).map(|value| (key.to_owned(), value)))
+                .collect::<Option<_>>()?,
+        )),
+        Item::ArrayOfTables(tables) => Some(toml::Value::Array(
+            tables
+                .iter()
+                .map(|table| {
+                    table
+                        .iter()
+                        .map(|(key, item)| item_to_toml(item).map(|value| (key.to_owned(), value)))
+                        .collect::<Option<_>>()
+                        .map(toml::Value::Table)
+                })
+                .collect::<Option<_>>()?,
+        )),
+        Item::None => None,
+    }
+}
+
+fn message(error: &TemplateError) -> String {
+    error.diagnostic.what.clone()
+}
+
+/// Sets the key `path` (dotted) of the TOML file `text` to `value`, keeping the comments, the
+/// order and the layout of everything else (DEC-0048). `Ok(None)` when the key already has
+/// the value: the edit is idempotent.
+///
+/// # Errors
+///
+/// The file is not TOML, the path crosses something that is not a table, or the value cannot
+/// be written.
+pub fn set_toml_key(
+    text: &str,
+    path: &str,
+    value: &toml::Value,
+) -> std::result::Result<Option<String>, String> {
+    let mut document = TomlDocument::parse("the file", text).map_err(|e| message(&e))?;
+    let keys: Vec<String> = segments(path).iter().map(|s| (*s).to_owned()).collect();
+    let mut item = Some(document.0.as_item());
+    for key in &keys {
+        item = item.and_then(|current| current.get(key));
+    }
+    if item.and_then(item_to_toml).as_ref() == Some(value) {
+        return Ok(None);
+    }
+    let leaf = toml_to_edit(value)?;
+    document
+        .set("the file", &keys, &leaf)
+        .map_err(|e| message(&e))?;
+    Ok(Some(document.print()))
+}
+
+fn toml_to_json(value: &toml::Value) -> std::result::Result<Json, String> {
+    Ok(match value {
+        toml::Value::String(text) => Json::String(text.clone()),
+        toml::Value::Integer(number) => Json::Number(number.to_string()),
+        toml::Value::Float(number) if number.is_finite() => Json::Number(number.to_string()),
+        toml::Value::Float(number) => return Err(format!("`{number}` cannot be written in JSON")),
+        toml::Value::Boolean(flag) => Json::Bool(*flag),
+        toml::Value::Datetime(date) => {
+            return Err(format!("the date `{date}` cannot be written in JSON"));
+        }
+        toml::Value::Array(items) => Json::Array(
+            items
+                .iter()
+                .map(toml_to_json)
+                .collect::<std::result::Result<_, _>>()?,
+        ),
+        toml::Value::Table(table) => Json::Object(
+            table
+                .iter()
+                .map(|(key, item)| toml_to_json(item).map(|json| (key.clone(), json)))
+                .collect::<std::result::Result<_, _>>()?,
+        ),
+    })
+}
+
+/// Like [`set_toml_key`], for a JSON file (comments and layout are kept, DEC-0048).
+///
+/// # Errors
+///
+/// The file is not JSON, the path crosses something that is not an object, or the value
+/// cannot be written in JSON.
+pub fn set_json_key(
+    text: &str,
+    path: &str,
+    value: &toml::Value,
+) -> std::result::Result<Option<String>, String> {
+    let json = toml_to_json(value)?;
+    let mut document = JsonDocument::parse("the file", text).map_err(|e| message(&e))?;
+    let keys: Vec<String> = segments(path).iter().map(|s| (*s).to_owned()).collect();
+    let mut node = document.0.value();
+    for key in &keys {
+        node = node
+            .and_then(|current| current.as_object())
+            .and_then(|object| object.get(key))
+            .and_then(|property| property.value());
+    }
+    if node.as_ref().and_then(from_node).as_ref() == Some(&json) {
+        return Ok(None);
+    }
+    let leaf = JsonLeaf {
+        json,
+        text: String::new(),
+    };
+    document
+        .set("the file", &keys, &leaf)
+        .map_err(|e| message(&e))?;
+    Ok(Some(document.print()))
+}
+
+/// Replaces every match of `pattern` in `text` by `replacement` (`${name}` and `$1` refer to
+/// groups). `Ok(None)` when nothing changes.
+///
+/// # Errors
+///
+/// `pattern` is not a regular expression.
+pub fn replace_text(
+    text: &str,
+    pattern: &str,
+    replacement: &str,
+) -> std::result::Result<Option<String>, String> {
+    let regex = regex::Regex::new(pattern).map_err(|error| error.to_string())?;
+    let replaced = regex.replace_all(text, replacement);
+    Ok(if replaced == text {
+        None
+    } else {
+        Some(replaced.into_owned())
+    })
+}

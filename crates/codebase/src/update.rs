@@ -17,14 +17,15 @@ use std::process::ExitCode;
 use codebase_contract::{Date, parse};
 use codebase_model::CONTRACT_FILE;
 use codebase_template::{
-    Answer, AnswersFile, Layer, LayerSource, Lock, LockedLayer, Ownership, ReferenceChange,
+    Answer, AnswersFile, Layer, LayerSource, Lock, LockedLayer, Ownership, Phase, ReferenceChange,
     TemplateError, codes, questions, rewrite_extends, verify_pin,
 };
 use codebase_update::{
-    ConflictKind, ConflictStyle, Content, LayerState, LineRange, MergeInputs, Outcome, OutcomeKind,
-    PlanInputs, Reason, ReferenceState, Side, UpdateOptions as MergeStyle, bookkeeping,
-    merge_update_labelled, new_answers, parse_request, plan, render_new, render_old_moved,
-    target_reference, unified_diff,
+    ConflictKind, ConflictStyle, Content, Files, LayerChange, LayerState, LineRange, MergeInputs,
+    Outcome, OutcomeKind, PlanInputs, Reason, ReferenceState, Side, Tree,
+    UpdateOptions as MergeStyle, bookkeeping, merge_update_labelled, new_answers, parse_request,
+    plan, render_new, render_old_moved, run_migrations, select_migrations, target_reference,
+    unified_diff,
 };
 use codebase_vcs::{GitErrorKind, dirty_paths, list_tags};
 
@@ -93,14 +94,112 @@ fn require_clean(root: &Path) -> Result<(), Failure> {
 }
 
 /// What reading a file of the working tree gives: its bytes, `None` when it is not there.
-type Tree = Result<Option<Vec<u8>>, String>;
+type Bytes = Result<Option<Vec<u8>>, String>;
 
-fn working_tree(root: &Path) -> impl Fn(&str) -> Tree + '_ {
+fn working_tree(root: &Path) -> impl Fn(&str) -> Bytes + '_ {
     move |path: &str| match fs::read(root.join(path)) {
         Ok(bytes) => Ok(Some(bytes)),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(error) => Err(error.to_string()),
     }
+}
+
+/// The working tree as the migrations read it. A symbolic link on the way to a path is refused:
+/// a migration comes from a layer, and a link must not let it read or write outside the
+/// repository.
+struct DiskFiles<'a> {
+    root: &'a Path,
+}
+
+impl DiskFiles<'_> {
+    fn walk(&self, dir: &Path, relative: &str, out: &mut Vec<String>) -> Result<(), String> {
+        let mut entries: Vec<_> = fs::read_dir(dir)
+            .map_err(|error| format!("cannot read `{relative}`: {error}"))?
+            .collect::<Result<_, _>>()
+            .map_err(|error| format!("cannot read `{relative}`: {error}"))?;
+        entries.sort_by_key(fs::DirEntry::file_name);
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let kind = entry
+                .file_type()
+                .map_err(|error| format!("cannot read `{relative}/{name}`: {error}"))?;
+            if kind.is_symlink() || name == ".git" {
+                continue;
+            }
+            let path = format!("{relative}/{name}");
+            if kind.is_dir() {
+                self.walk(&entry.path(), &path, out)?;
+            } else if kind.is_file() {
+                out.push(path);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Files for DiskFiles<'_> {
+    fn read(&self, path: &str) -> Bytes {
+        let full = self.root.join(path);
+        match fs::read(&full) {
+            Ok(bytes) => Ok(Some(bytes)),
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+                ) || full.is_dir() =>
+            {
+                Ok(None)
+            }
+            Err(error) => Err(format!("cannot read `{path}`: {error}")),
+        }
+    }
+
+    fn list(&self, dir: &str) -> Result<Vec<String>, String> {
+        let full = self.root.join(dir);
+        let mut out = Vec::new();
+        let is_real_dir = fs::symlink_metadata(&full).is_ok_and(|meta| meta.is_dir());
+        if is_real_dir {
+            self.walk(&full, dir, &mut out)?;
+        }
+        Ok(out)
+    }
+
+    fn check(&self, path: &str) -> Result<(), String> {
+        let mut current = self.root.to_path_buf();
+        let mut shown = String::new();
+        for segment in path.split('/') {
+            current.push(segment);
+            if !shown.is_empty() {
+                shown.push('/');
+            }
+            shown.push_str(segment);
+            match fs::symlink_metadata(&current) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    return Err(format!(
+                        "`{path}` goes through the symbolic link `{shown}`, which a migration does not follow; replace the link by the file or directory it points to, commit, and update again"
+                    ));
+                }
+                Ok(_) => {}
+                Err(_) => return Ok(()),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The record of the answers as the tree has it now, when a migration edited it.
+fn record_in(tree: &Tree, original: &AnswersFile) -> Result<AnswersFile, Failure> {
+    if !tree.is_edited(ANSWERS_FILE) {
+        return Ok(original.clone());
+    }
+    let bytes = tree
+        .read(ANSWERS_FILE)
+        .map_err(Failure::message)?
+        .ok_or_else(|| Failure::message(format!("a migration removed `{ANSWERS_FILE}`")))?;
+    let text = String::from_utf8(bytes).map_err(|_| {
+        Failure::message(format!("`{ANSWERS_FILE}` is not UTF-8 after a migration"))
+    })?;
+    AnswersFile::parse(&text).map_err(|error| Failure::from(error).invalid())
 }
 
 /// The source with another reference.
@@ -301,17 +400,27 @@ pub(crate) fn remove_file(root: &Path, path: &Path) -> Result<(), Failure> {
     Ok(())
 }
 
-/// Writes what the outcomes say: the files, and next to a conflict its `.rej` or `.upstream`.
-/// Returns the sidecars it wrote, by path.
-fn apply(root: &Path, outcomes: &[Outcome], style: ConflictStyle) -> Result<Vec<String>, Failure> {
+/// Writes what the update computed: the files that differ from the disk, the removals first
+/// (a file can become a directory), and next to a conflict its `.rej` or `.upstream`. Returns
+/// the sidecars it wrote, by path.
+fn apply(
+    root: &Path,
+    changes: &BTreeMap<String, Option<Vec<u8>>>,
+    outcomes: &[Outcome],
+    style: ConflictStyle,
+) -> Result<Vec<String>, Failure> {
     let mut sidecars = Vec::new();
-    for outcome in outcomes {
-        let full = root.join(&outcome.path);
-        match &outcome.content {
-            Content::Write(bytes) => write_file(&full, bytes)?,
-            Content::Remove => remove_file(root, &full)?,
-            Content::Leave => {}
+    for (path, change) in changes {
+        if change.is_none() {
+            remove_file(root, &root.join(path))?;
         }
+    }
+    for (path, change) in changes {
+        if let Some(bytes) = change {
+            write_file(&root.join(path), bytes)?;
+        }
+    }
+    for outcome in outcomes {
         let Some(conflict) = &outcome.conflict else {
             continue;
         };
@@ -346,23 +455,20 @@ fn text_of(bytes: &[u8]) -> Option<&str> {
     std::str::from_utf8(bytes).ok()
 }
 
-/// The unified diff of every file the update would write, for `--dry-run`.
-fn diffs(outcomes: &[Outcome], read: &dyn Fn(&str) -> Tree) -> String {
+/// The unified diff of every file the update would write, for `--dry-run`: `changes` is what
+/// differs from the disk, `read` reads the disk.
+fn diffs(changes: &BTreeMap<String, Option<Vec<u8>>>, read: &dyn Fn(&str) -> Bytes) -> String {
     let mut out = String::new();
-    for outcome in outcomes {
-        let new: Option<&[u8]> = match &outcome.content {
-            Content::Write(bytes) => Some(bytes),
-            Content::Remove => None,
-            Content::Leave => continue,
-        };
-        let old = read(&outcome.path).ok().flatten();
+    for (path, new) in changes {
+        let new: Option<&[u8]> = new.as_deref();
+        let old = read(path).ok().flatten();
         let old_name = if old.is_some() {
-            format!("a/{}", outcome.path)
+            format!("a/{path}")
         } else {
             "/dev/null".to_owned()
         };
         let new_name = if new.is_some() {
-            format!("b/{}", outcome.path)
+            format!("b/{path}")
         } else {
             "/dev/null".to_owned()
         };
@@ -370,7 +476,7 @@ fn diffs(outcomes: &[Outcome], read: &dyn Fn(&str) -> Tree) -> String {
         let new_text = new.map(text_of);
         match (old_text, new_text) {
             (Some(None), _) | (_, Some(None)) => {
-                out.push_str(&format!("Binary file {} differs\n", outcome.path));
+                out.push_str(&format!("Binary file {path} differs\n"));
             }
             (old_text, new_text) => out.push_str(&unified_diff(
                 &old_name,
@@ -543,8 +649,35 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
     let answers = new_answers(&record.answers, &new_layers, &given, &builtins)?;
 
     let sources: Vec<String> = layers.new.iter().map(|r| r.source.to_string()).collect();
-    let rendering = render_new(&new_layers, &sources, &answers.answers, &record.projects)?;
-    let read = working_tree(&root);
+
+    // The migrations of the layers that change version. The `before` ones edit the working
+    // tree in memory, and the merge below reads that tree; nothing is written until the whole
+    // update is computed.
+    let disk = DiskFiles { root: &root };
+    let mut tree = Tree::new(&disk);
+    let migration_changes: Vec<LayerChange> = new_layers
+        .iter()
+        .zip(&layers.old)
+        .map(|(layer, old)| LayerChange {
+            layer,
+            old_version: old.version(),
+        })
+        .collect();
+    let selected = select_migrations(&migration_changes)?;
+    let mut migrated = run_migrations(&mut tree, &selected, Phase::Before)?;
+    // `rename_project` may have renamed a project of the answers file: the new render and the
+    // merge go by the record as the tree has it now. The old render does not (it was made
+    // above, from the record on the disk).
+    let record_now = record_in(&tree, &record)?;
+
+    let rendering = render_new(
+        &new_layers,
+        &sources,
+        &answers.answers,
+        &record_now.projects,
+    )?;
+    let read_disk = working_tree(&root);
+    let read = |path: &str| tree.read(path);
     let plan = plan(&PlanInputs {
         old: &base,
         new: &rendering,
@@ -573,7 +706,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             plan: &plan,
             old: &base,
             new: &rendering,
-            record: &record,
+            record: &record_now,
             tree: &read,
             options: MergeStyle {
                 style: options.conflict,
@@ -583,6 +716,19 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         },
         &label,
     )?;
+
+    // The merged result goes into the tree, and the `after` migrations run on it. A migration
+    // that cannot apply stops here, with nothing written.
+    for outcome in &outcomes {
+        match &outcome.content {
+            Content::Write(bytes) => tree.write(&outcome.path, bytes.clone()),
+            Content::Remove => tree.remove(&outcome.path),
+            Content::Leave => {}
+        }
+    }
+    migrated.extend(run_migrations(&mut tree, &selected, Phase::After)?);
+    let file_changes = tree.changes().map_err(Failure::message)?;
+    let record_final = record_in(&tree, &record)?;
 
     let versions: Vec<String> = lock
         .layers
@@ -602,6 +748,9 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         plural(lock.layers.len(), "layer"),
         versions.join(", ")
     );
+    // One line per path whose outcome is not `unchanged`, and one per step that migrated
+    // something, sorted by path; at one path the outcome comes first.
+    let mut lines: Vec<(&str, u8, usize, String)> = Vec::new();
     for outcome in &outcomes {
         // A seeded file the layers did not change has nothing to report.
         let untouched = outcome.kind == OutcomeKind::Kept
@@ -618,8 +767,28 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         }
         let owner = owner_of(&outcome.path).unwrap_or_default();
         if let Some((word, reason)) = describe(outcome, &owner) {
-            println!("{word:<10}{} ({reason})", outcome.path);
+            lines.push((
+                &outcome.path,
+                0,
+                lines.len(),
+                format!("{word:<10}{} ({reason})", outcome.path),
+            ));
         }
+    }
+    for step in &migrated {
+        lines.push((
+            &step.path,
+            1,
+            lines.len(),
+            format!(
+                "{:<10}{} (migration {})",
+                "migrated", step.what, step.origin
+            ),
+        ));
+    }
+    lines.sort_by(|a, b| (a.0, a.1, a.2).cmp(&(b.0, b.1, b.2)));
+    for (_, _, _, line) in &lines {
+        println!("{line}");
     }
     let conflicts = outcomes
         .iter()
@@ -641,7 +810,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                 plural(conflicts, "conflict")
             );
         }
-        let text = diffs(&outcomes, &read);
+        let text = diffs(&file_changes, &read_disk);
         if !text.is_empty() {
             println!();
             print!("{text}");
@@ -670,11 +839,11 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         locked_layers.clone(),
         &answers.answers,
         &lock,
-        &record,
+        &record_final,
         &|path| root.join(path).exists(),
     )?;
 
-    let sidecars = apply(&root, &outcomes, options.conflict)?;
+    let sidecars = apply(&root, &file_changes, &outcomes, options.conflict)?;
     if conflicts > 0 {
         println!("{}.", plural(conflicts, "conflict"));
         let states = lock
@@ -694,6 +863,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         pending::write_state(&Stop {
             root: &root,
             outcomes: &outcomes,
+            migrated: file_changes.keys().cloned().collect(),
             sidecars,
             layers: states,
             lock_text: kept.lock.to_toml(),

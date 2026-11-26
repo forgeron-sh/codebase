@@ -15,6 +15,7 @@ mod answers;
 mod check;
 mod diff;
 mod merge;
+mod migrate;
 mod outcome;
 mod ownership;
 mod plan;
@@ -34,6 +35,10 @@ pub use codebase_template::{KeyConflict, Result, TemplateError};
 pub use diff::unified_diff;
 pub use merge::{
     ConflictStyle, FileMerge, LineRange, MergeOptions, Merged, diff3_merge, three_way,
+};
+pub use migrate::{
+    Executed, Files, LayerChange, Selected, Tree, run as run_migrations,
+    select as select_migrations,
 };
 pub use outcome::{Conflict, ConflictKind, Content, Outcome, OutcomeKind, Reason, Side, Sides};
 pub use ownership::{

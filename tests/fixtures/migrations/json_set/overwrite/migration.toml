@@ -1,0 +1,8 @@
+id = "overwrite"
+phase = "before"
+
+[[step]]
+op = "json_set"
+file = "package.json"
+path = "scripts.build"
+value = "tsc -b"

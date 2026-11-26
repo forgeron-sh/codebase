@@ -1,0 +1,8 @@
+# The contract of the repository.
+schema = 1
+name = "demo"  # the name
+
+[agents]
+# the files agents read
+files = ["AGENTS.md"]
+aliases = ["CLAUDE.md"]
