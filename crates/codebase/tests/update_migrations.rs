@@ -12,8 +12,10 @@ mod support;
 
 use std::fs;
 
-use support::update::{TODAY, edit_and_commit, expect, fresh_at, repository_at_v1_with, snapshot};
-use support::{Scratch, Test, code, codebase, err, out};
+use support::update::{
+    TODAY, edit_and_commit, expect, fresh_at, repository_at_v1_with, snapshot, stage_all,
+};
+use support::{Scratch, Test, code, codebase, err, git, out};
 
 const V2: [&str; 9] = [
     "update",
@@ -94,6 +96,8 @@ fn migrations_run_in_their_phases_and_the_update_checks_out() -> Test {
     let check = codebase(&dir, &["check", "--today", TODAY])?;
     assert_eq!(code(&check), 0, "{}{}", out(&check), err(&check));
     // Nothing is left to migrate: the repository is at its targets.
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: update"])?;
     let again = update(&dir, &[])?;
     assert_eq!(code(&again), 0, "{}{}", out(&again), err(&again));
     assert!(out(&again).starts_with("Up to date: "), "{}", out(&again));
@@ -106,11 +110,9 @@ fn the_dry_run_prints_the_migrated_lines_and_writes_nothing() -> Test {
     let (dir, _repo) = repository_at_v1_with(&scratch, Some("ok"))?;
     let before = snapshot(&dir)?;
 
-    let real = {
-        let (other, _) =
-            repository_at_v1_with(&Scratch::new("update-migrations-dry-real")?, Some("ok"))?;
-        update(&other, &[])?
-    };
+    let scratch_real = Scratch::new("update-migrations-dry-real")?;
+    let (other, _) = repository_at_v1_with(&scratch_real, Some("ok"))?;
+    let real = update(&other, &[])?;
     let output = update(&dir, &["--dry-run"])?;
     assert_eq!(code(&output), 0, "stderr: {}", err(&output));
     let migrated = |text: &str| -> Vec<String> {
@@ -210,5 +212,33 @@ fn a_moved_managed_file_edited_locally_is_a_conflict_at_its_new_path() -> Test {
             assert_eq!(new, old, "{kept} still describes the old version");
         }
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_migration_does_not_follow_a_symbolic_link_out_of_the_repository() -> Test {
+    // `docs` is a link to a directory outside the repository; the migration moves a file to
+    // `docs/OLD.md`. It must not write there.
+    let scratch = Scratch::new("update-migrations-link")?;
+    let (dir, _repo) = repository_at_v1_with(&scratch, Some("ok"))?;
+    let outside = scratch.0.join("outside");
+    fs::create_dir_all(&outside)?;
+    std::os::unix::fs::symlink(&outside, dir.join("docs"))?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: a link"])?;
+    let before = snapshot(&dir)?;
+
+    let output = update(&dir, &[])?;
+    assert_eq!(code(&output), 1, "stdout: {}", out(&output));
+    let message = err(&output);
+    assert!(message.contains("CBK-0420"), "{message}");
+    assert!(message.contains("symbolic link"), "{message}");
+    assert_eq!(
+        fs::read_dir(&outside)?.count(),
+        0,
+        "nothing was written outside"
+    );
+    assert_eq!(snapshot(&dir)?, before);
     Ok(())
 }
