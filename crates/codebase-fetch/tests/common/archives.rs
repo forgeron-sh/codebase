@@ -1,0 +1,352 @@
+//! Archives written by hand, byte by byte, so that a test can say what no archive tool would:
+//! absolute paths, `..`, NUL, backslashes, links that escape, device files, lying headers.
+
+use std::io::Write;
+
+use flate2::Compression;
+use flate2::write::{DeflateEncoder, GzEncoder};
+
+/// One entry of a tar archive.
+#[derive(Clone)]
+pub struct T {
+    pub name: Vec<u8>,
+    pub flag: u8,
+    pub mode: u32,
+    pub data: Vec<u8>,
+    pub link: Vec<u8>,
+}
+
+impl T {
+    pub fn file(name: &str, data: &[u8]) -> Self {
+        Self {
+            name: name.as_bytes().to_vec(),
+            flag: b'0',
+            mode: 0o644,
+            data: data.to_vec(),
+            link: Vec::new(),
+        }
+    }
+
+    pub fn dir(name: &str) -> Self {
+        Self {
+            name: name.as_bytes().to_vec(),
+            flag: b'5',
+            mode: 0o755,
+            data: Vec::new(),
+            link: Vec::new(),
+        }
+    }
+
+    pub fn symlink(name: &str, target: &str) -> Self {
+        Self {
+            name: name.as_bytes().to_vec(),
+            flag: b'2',
+            mode: 0o777,
+            data: Vec::new(),
+            link: target.as_bytes().to_vec(),
+        }
+    }
+
+    pub fn hard_link(name: &str, target: &str) -> Self {
+        Self {
+            flag: b'1',
+            ..Self::symlink(name, target)
+        }
+    }
+
+    /// An entry of another type: `3` character device, `4` block device, `6` FIFO.
+    pub fn special(name: &str, flag: u8) -> Self {
+        Self {
+            flag,
+            ..Self::file(name, b"")
+        }
+    }
+
+    pub fn raw_name(name: &[u8], data: &[u8]) -> Self {
+        Self {
+            name: name.to_vec(),
+            ..Self::file("", data)
+        }
+    }
+
+    pub fn mode(mut self, mode: u32) -> Self {
+        self.mode = mode;
+        self
+    }
+}
+
+fn octal(value: u64, width: usize) -> Vec<u8> {
+    let mut text = format!("{value:0width$o}", width = width - 1).into_bytes();
+    text.push(0);
+    text
+}
+
+fn put(block: &mut [u8; 512], at: usize, bytes: &[u8]) {
+    for (offset, byte) in bytes.iter().enumerate() {
+        if let Some(slot) = block.get_mut(at + offset) {
+            *slot = *byte;
+        }
+    }
+}
+
+fn header(name: &[u8], flag: u8, mode: u32, size: u64, link: &[u8]) -> [u8; 512] {
+    let mut block = [0_u8; 512];
+    put(
+        &mut block,
+        0,
+        name.get(..name.len().min(99)).unwrap_or_default(),
+    );
+    put(&mut block, 100, &octal(u64::from(mode), 8));
+    put(&mut block, 108, &octal(0, 8));
+    put(&mut block, 116, &octal(0, 8));
+    put(&mut block, 124, &octal(size, 12));
+    put(&mut block, 136, &octal(0, 12));
+    put(&mut block, 148, b"        ");
+    put(&mut block, 156, &[flag]);
+    put(
+        &mut block,
+        157,
+        link.get(..link.len().min(99)).unwrap_or_default(),
+    );
+    put(&mut block, 257, b"ustar\0");
+    put(&mut block, 263, b"00");
+    let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
+    put(&mut block, 148, format!("{sum:06o}\0 ").as_bytes());
+    block
+}
+
+fn padded(out: &mut Vec<u8>, data: &[u8]) {
+    out.extend_from_slice(data);
+    let rest = data.len() % 512;
+    if rest != 0 {
+        out.extend(std::iter::repeat_n(0_u8, 512 - rest));
+    }
+}
+
+/// A tar archive of these entries. A name of 100 bytes or more, or with a NUL in it, is written
+/// as a GNU long name, which a reader must hand back byte for byte.
+pub fn tar(entries: &[T]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for entry in entries {
+        if entry.name.len() > 99 || entry.name.contains(&0) {
+            let mut long = entry.name.clone();
+            long.push(0);
+            out.extend_from_slice(&header(
+                b"././@LongLink",
+                b'L',
+                0,
+                u64::try_from(long.len()).unwrap_or(0),
+                b"",
+            ));
+            padded(&mut out, &long);
+        }
+        let size = u64::try_from(entry.data.len()).unwrap_or(0);
+        out.extend_from_slice(&header(
+            &entry.name,
+            entry.flag,
+            entry.mode,
+            size,
+            &entry.link,
+        ));
+        padded(&mut out, &entry.data);
+    }
+    out.extend(std::iter::repeat_n(0_u8, 1024));
+    out
+}
+
+pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    // Writing to a `Vec` does not fail.
+    drop(encoder.write_all(bytes));
+    encoder.finish().unwrap_or_default()
+}
+
+/// Replaces the `ISIZE` trailer of a gzip stream, the size it claims to unpack to.
+pub fn claim_gzip_size(gz: &mut [u8], claimed: u32) {
+    let end = gz.len();
+    for (offset, byte) in claimed.to_le_bytes().iter().enumerate() {
+        if let Some(slot) = gz.get_mut(end - 4 + offset) {
+            *slot = *byte;
+        }
+    }
+}
+
+pub fn xz(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut input = bytes;
+    drop(lzma_rs::xz_compress(&mut input, &mut out));
+    out
+}
+
+/// One entry of a zip archive.
+#[derive(Clone)]
+pub struct Z {
+    pub name: Vec<u8>,
+    pub data: Vec<u8>,
+    /// The Unix `st_mode`, in the external attributes; `None` for an archive made on another
+    /// system.
+    pub mode: Option<u32>,
+    pub deflate: bool,
+    /// The uncompressed size the headers claim, when it is not the real one.
+    pub claimed: Option<u32>,
+}
+
+impl Z {
+    pub fn file(name: &str, data: &[u8]) -> Self {
+        Self {
+            name: name.as_bytes().to_vec(),
+            data: data.to_vec(),
+            mode: Some(0o100_644),
+            deflate: false,
+            claimed: None,
+        }
+    }
+
+    pub fn dir(name: &str) -> Self {
+        Self {
+            mode: Some(0o040_755),
+            ..Self::file(name, b"")
+        }
+    }
+
+    pub fn symlink(name: &str, target: &str) -> Self {
+        Self {
+            mode: Some(0o120_777),
+            ..Self::file(name, target.as_bytes())
+        }
+    }
+
+    pub fn raw_name(name: &[u8], data: &[u8]) -> Self {
+        Self {
+            name: name.to_vec(),
+            ..Self::file("", data)
+        }
+    }
+
+    /// An entry whose type bits are those of a device, FIFO or socket: `0o020_000`,
+    /// `0o060_000`, `0o010_000` or `0o140_000`.
+    pub fn special(name: &str, type_bits: u32) -> Self {
+        Self {
+            mode: Some(type_bits | 0o644),
+            ..Self::file(name, b"")
+        }
+    }
+
+    pub fn perm(mut self, perm: u32) -> Self {
+        self.mode = self.mode.map(|mode| (mode & 0o170_000) | perm);
+        self
+    }
+
+    pub fn no_unix_mode(mut self) -> Self {
+        self.mode = None;
+        self
+    }
+
+    pub fn deflated(mut self) -> Self {
+        self.deflate = true;
+        self
+    }
+
+    pub fn claiming(mut self, size: u32) -> Self {
+        self.claimed = Some(size);
+        self
+    }
+}
+
+fn crc32(data: &[u8]) -> u32 {
+    let mut crc = 0xffff_ffff_u32;
+    for byte in data {
+        crc ^= u32::from(*byte);
+        for _ in 0..8 {
+            crc = if crc & 1 == 1 {
+                (crc >> 1) ^ 0xedb8_8320
+            } else {
+                crc >> 1
+            };
+        }
+    }
+    !crc
+}
+
+fn le16(out: &mut Vec<u8>, value: u16) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+fn le32(out: &mut Vec<u8>, value: u32) {
+    out.extend_from_slice(&value.to_le_bytes());
+}
+
+pub fn zip(entries: &[Z]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut central = Vec::new();
+    for entry in entries {
+        let (method, stored): (u16, Vec<u8>) = if entry.deflate {
+            let mut encoder = DeflateEncoder::new(Vec::new(), Compression::default());
+            drop(encoder.write_all(&entry.data));
+            (8, encoder.finish().unwrap_or_default())
+        } else {
+            (0, entry.data.clone())
+        };
+        let crc = crc32(&entry.data);
+        let compressed = u32::try_from(stored.len()).unwrap_or(0);
+        let size = entry
+            .claimed
+            .unwrap_or_else(|| u32::try_from(entry.data.len()).unwrap_or(0));
+        let name_len = u16::try_from(entry.name.len()).unwrap_or(u16::MAX);
+        let offset = u32::try_from(out.len()).unwrap_or(0);
+
+        le32(&mut out, 0x0403_4b50);
+        le16(&mut out, 20);
+        le16(&mut out, 0);
+        le16(&mut out, method);
+        le16(&mut out, 0);
+        le16(&mut out, 0x21);
+        le32(&mut out, crc);
+        le32(&mut out, compressed);
+        le32(&mut out, size);
+        le16(&mut out, name_len);
+        le16(&mut out, 0);
+        out.extend_from_slice(&entry.name);
+        out.extend_from_slice(&stored);
+
+        le32(&mut central, 0x0201_4b50);
+        // Made by Unix when there are Unix attributes, by FAT when there are none.
+        le16(
+            &mut central,
+            if entry.mode.is_some() {
+                3 << 8 | 20
+            } else {
+                20
+            },
+        );
+        le16(&mut central, 20);
+        le16(&mut central, 0);
+        le16(&mut central, method);
+        le16(&mut central, 0);
+        le16(&mut central, 0x21);
+        le32(&mut central, crc);
+        le32(&mut central, compressed);
+        le32(&mut central, size);
+        le16(&mut central, name_len);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le32(&mut central, entry.mode.map_or(0, |mode| mode << 16));
+        le32(&mut central, offset);
+        central.extend_from_slice(&entry.name);
+    }
+    let central_offset = u32::try_from(out.len()).unwrap_or(0);
+    let central_size = u32::try_from(central.len()).unwrap_or(0);
+    out.extend_from_slice(&central);
+    let count = u16::try_from(entries.len()).unwrap_or(u16::MAX);
+    le32(&mut out, 0x0605_4b50);
+    le16(&mut out, 0);
+    le16(&mut out, 0);
+    le16(&mut out, count);
+    le16(&mut out, count);
+    le32(&mut out, central_size);
+    le32(&mut out, central_offset);
+    le16(&mut out, 0);
+    out
+}

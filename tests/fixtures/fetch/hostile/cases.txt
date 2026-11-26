@@ -1,0 +1,46 @@
+# The hostile archives of MIS-0020 (J4). None is stored: `crates/codebase-fetch/tests/extract.rs`
+# builds each one, byte by byte, with `tests/common/archives.rs`, as a tar (written as tar.gz and
+# as tar.xz) and/or a zip. Every case has a line in `tests/expect/fetch/hostile.txt` with the
+# error code and the entry path that must come back, and must leave the destination empty or
+# absent and nothing beside it.
+#
+# name | formats | what the archive does
+absolute-path | tar zip | writes `/etc/cron.d/evil`
+dotdot | tar zip | writes `../evil`, outside the root
+dotdot-nested | tar zip | writes `a/../../b`
+dotdot-inside | tar zip | `a/b/../c` stays in the root, and is refused all the same
+drive-letter | tar zip | writes `C:/evil`
+drive-relative | tar zip | writes `C:evil`
+colon-stream | tar zip | writes `evil:stream`, an NTFS alternate data stream
+backslash | tar zip | writes `dir\evil`, a separator on Windows
+backslash-traversal | tar zip | writes `..\..\evil`
+nul | tar zip | writes a path with a NUL in it, which a C library cuts short
+empty-name | tar zip | a file with no name
+not-utf8 | tar | a path that is not UTF-8
+case-fold-file | tar zip | `A` and `a`, one file on a case-insensitive disk
+case-fold-directory | tar zip | `Dir/x` and `dir/y`
+case-fold-unicode | tar zip | `strasse` and `STRASSE` spelled with an eszett, which folds to `ss`
+symlink-outside | tar zip | `evil -> ../../etc`
+symlink-absolute | tar zip | `evil -> /etc/passwd`
+symlink-backslash | tar zip | `evil -> ..\..\etc`
+symlink-chain-escape | tar zip | `p/q -> ..` is inside, `r -> p/q/..` is not once `q` is followed
+symlink-then-file | tar zip | `link -> sub`, then a file `link/payload`: the classic two-step escape
+symlink-to-dot-then-file | tar zip | `a -> .`, then `a/b`
+hard-link | tar | a hard link to a file of the archive
+device-char | tar zip | a character device
+device-block | tar | a block device
+fifo | tar zip | a FIFO
+socket | zip | a socket
+unknown-type | tar | an entry type that is not defined
+setuid | tar zip | a file with mode 4755
+setgid | tar zip | a file with mode 2755
+entry-count | tar zip | one entry more than the limit
+declared-size-bomb | tar | 5 MB of zeros whose gzip trailer claims 100 bytes, over a 1 MiB limit
+size-bomb | tar zip | 5 MB of zeros in a file, over a 1 MiB limit
+many-files-total | tar zip | twenty files of 100 KiB, each under the limit, over it together
+zip-lying-size | zip | headers claim 10 bytes for a stream that inflates to 5 MB
+path-too-long | tar zip | a path of 4141 bytes
+depth-65 | tar zip | a path of 65 components
+duplicate-other-content | tar zip | `f` twice, with different content
+file-then-directory | tar zip | a file `x`, then `x/y`
+truncated | tar zip | a good archive cut at 60 %

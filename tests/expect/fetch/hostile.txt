@@ -1,0 +1,42 @@
+# What each hostile archive of `tests/fixtures/fetch/hostile/cases.txt` must be refused with:
+# the case, the error code and the entry path as the archive spells it. `*` stands for any
+# path; a path that ends in `...` is a prefix.
+absolute-path CBK-0474 /etc/cron.d/evil
+dotdot CBK-0475 ../evil
+dotdot-nested CBK-0475 a/../../b
+dotdot-inside CBK-0475 a/b/../c
+drive-letter CBK-0476 C:/evil
+drive-relative CBK-0476 C:evil
+colon-stream CBK-0476 evil:stream
+backslash CBK-0477 dir\evil
+backslash-traversal CBK-0477 ..\..\evil
+nul CBK-0478 evil...
+empty-name CBK-0479 *
+not-utf8 CBK-0479 *
+case-fold-file CBK-0480 a
+case-fold-directory CBK-0480 dir/y
+case-fold-unicode CBK-0480 STRASSE
+symlink-outside CBK-0481 evil
+symlink-absolute CBK-0481 evil
+symlink-backslash CBK-0481 evil
+symlink-chain-escape CBK-0481 r
+symlink-then-file CBK-0485 link/payload
+symlink-to-dot-then-file CBK-0485 a/b
+hard-link CBK-0482 hard
+device-char CBK-0483 dev/char
+device-block CBK-0483 dev/block
+fifo CBK-0483 dev/fifo
+socket CBK-0483 dev/socket
+unknown-type CBK-0483 odd
+setuid CBK-0484 suid
+setgid CBK-0484 sgid
+entry-count CBK-0464 f100
+declared-size-bomb CBK-0465 big.bin
+size-bomb CBK-0465 big.bin
+many-files-total CBK-0465 chunk10
+zip-lying-size CBK-0487 *
+path-too-long CBK-0466 xxxxxxxxxx...
+depth-65 CBK-0467 d/d/d/...
+duplicate-other-content CBK-0486 f
+file-then-directory CBK-0486 x/y
+truncated CBK-0487 *
