@@ -19,6 +19,7 @@ mod extends;
 mod fsdir;
 mod layer;
 mod lock;
+mod migration;
 mod patch;
 mod regions;
 mod render;
@@ -35,7 +36,8 @@ pub use layer::{
     Question, QuestionKind,
 };
 pub use lock::{AnswersFile, Lock, LockedFile, LockedLayer, ProjectRecord};
-pub use patch::{KeyConflict, KeyMerge, merge_keys};
+pub use migration::{Migration, Phase, Requirement, Step, Version};
+pub use patch::{KeyConflict, KeyMerge, merge_keys, replace_text, set_json_key, set_toml_key};
 pub use regions::{Region, merge_regions};
 pub use render::{
     GeneratedFile, Insert, KindOutput, PatchRecord, Rendered, apply_insert, render, render_kind,

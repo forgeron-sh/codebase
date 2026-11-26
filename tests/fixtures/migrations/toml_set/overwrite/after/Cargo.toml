@@ -1,0 +1,3 @@
+[package]
+name = "demo"
+edition = "2024"  # keep this comment

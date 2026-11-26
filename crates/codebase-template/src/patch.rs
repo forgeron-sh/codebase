@@ -750,3 +750,46 @@ impl Document for JsonDocument {
         self.0.to_string()
     }
 }
+
+// ----- Edits of a migration (design/04 section 8) -----
+
+const NOT_YET: &str = "migrations are not implemented yet";
+
+/// Sets a key of a TOML file.
+///
+/// # Errors
+///
+/// Not implemented yet.
+pub fn set_toml_key(
+    _text: &str,
+    _path: &str,
+    _value: &toml::Value,
+) -> std::result::Result<Option<String>, String> {
+    Err(NOT_YET.to_owned())
+}
+
+/// Sets a key of a JSON file.
+///
+/// # Errors
+///
+/// Not implemented yet.
+pub fn set_json_key(
+    _text: &str,
+    _path: &str,
+    _value: &toml::Value,
+) -> std::result::Result<Option<String>, String> {
+    Err(NOT_YET.to_owned())
+}
+
+/// Replaces the matches of a regular expression.
+///
+/// # Errors
+///
+/// Not implemented yet.
+pub fn replace_text(
+    _text: &str,
+    _pattern: &str,
+    _replacement: &str,
+) -> std::result::Result<Option<String>, String> {
+    Err(NOT_YET.to_owned())
+}

@@ -1,0 +1,8 @@
+id = "no-match"
+phase = "before"
+
+[[step]]
+op = "replace_regex"
+file = "src/lib.rs"
+pattern = '(?m)^use (?P<krate>[a-z_]+)::old::'
+replacement = "use ${krate}::new::"

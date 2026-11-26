@@ -1,0 +1,7 @@
+id = "already-renamed"
+phase = "before"
+
+[[step]]
+op = "rename_project"
+from = "tools/lint"
+to = "tools/linter"

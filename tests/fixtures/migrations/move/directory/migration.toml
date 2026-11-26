@@ -1,0 +1,7 @@
+id = "directory"
+phase = "before"
+
+[[step]]
+op = "move"
+from = "docs"
+to = "handbook"

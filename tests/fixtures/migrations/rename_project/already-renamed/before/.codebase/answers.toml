@@ -1,0 +1,14 @@
+version = 1
+
+[answers]
+project_name = "demo"
+
+[files]
+"README.md" = "sha256:aa"
+
+[project."tools/linter"]
+kind = "tool"
+layer = "kit"
+
+[project."tools/linter".files]
+"tools/linter/README.md" = "sha256:bb"

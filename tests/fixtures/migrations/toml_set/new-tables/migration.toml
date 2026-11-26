@@ -1,0 +1,8 @@
+id = "new-tables"
+phase = "before"
+
+[[step]]
+op = "toml_set"
+file = "Cargo.toml"
+path = "workspace.lints.clippy.pedantic"
+value = "warn"

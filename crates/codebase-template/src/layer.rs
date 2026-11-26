@@ -13,6 +13,7 @@ use serde::Deserialize;
 
 use crate::digest::sha256_hex;
 use crate::error::{Result, TemplateError, codes};
+use crate::migration::{Migration, load_all};
 
 /// How a generated file is owned (design/04 section 7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -244,6 +245,7 @@ pub struct Layer {
     questions: Vec<Question>,
     declarations: BTreeMap<String, FileDecl>,
     kinds: BTreeMap<String, KindSpec>,
+    migrations: Vec<Migration>,
     trim_blocks: bool,
     lstrip_blocks: bool,
     tree: Arc<BTreeMap<String, Vec<u8>>>,
@@ -502,6 +504,7 @@ impl Layer {
                 },
             );
         }
+        let migrations = load_all(&manifest.name, &tree)?;
         let layer = Self {
             name: manifest.name,
             version: manifest.version,
@@ -509,6 +512,7 @@ impl Layer {
             questions,
             declarations,
             kinds,
+            migrations,
             trim_blocks: manifest.render.trim_blocks,
             lstrip_blocks: manifest.render.lstrip_blocks,
             tree: Arc::new(tree),
@@ -535,6 +539,12 @@ impl Layer {
     #[must_use]
     pub fn version(&self) -> &str {
         &self.version
+    }
+
+    /// The migrations of the layer, sorted by version then id (design/04 section 8).
+    #[must_use]
+    pub fn migrations(&self) -> &[Migration] {
+        &self.migrations
     }
 
     /// The language of the layer, for `add --lang`.

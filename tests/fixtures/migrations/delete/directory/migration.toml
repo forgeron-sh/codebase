@@ -1,0 +1,6 @@
+id = "directory"
+phase = "before"
+
+[[step]]
+op = "delete"
+path = "tmp"

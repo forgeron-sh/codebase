@@ -1,0 +1,8 @@
+id = "new-key"
+phase = "before"
+
+[[step]]
+op = "json_set"
+file = "package.json"
+path = "scripts.test"
+value = "vitest"
