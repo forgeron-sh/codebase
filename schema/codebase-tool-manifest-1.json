@@ -1,0 +1,371 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-tool-manifest-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase tool manifest, schema 1",
+  "description": "A tool described as data: where its versions come from, which artifact each platform\ndownloads, and how the download is verified.",
+  "type": "object",
+  "properties": {
+    "artifact": {
+      "description": "What each platform downloads. One or more.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Artifact"
+      }
+    },
+    "bins": {
+      "description": "The executables the tool provides, relative `/`-separated paths.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "homepage": {
+      "description": "The home page of the tool.",
+      "type": "string"
+    },
+    "licence": {
+      "description": "An SPDX expression. A GPL, AGPL or LGPL tool is refused.",
+      "type": "string"
+    },
+    "name": {
+      "description": "The name of the tool: a plain file name, no `/`.",
+      "type": "string"
+    },
+    "schema": {
+      "description": "Always `1`.",
+      "type": "integer",
+      "format": "uint32",
+      "const": 1,
+      "minimum": 0
+    },
+    "verify": {
+      "description": "How a download is verified.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Verify"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "versions": {
+      "description": "Where the versions of the tool are listed.",
+      "$ref": "#/$defs/Versions"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "homepage",
+    "licence",
+    "bins",
+    "versions",
+    "artifact"
+  ],
+  "$defs": {
+    "Archive": {
+      "description": "What a download is.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "tar.gz",
+            "tar.xz",
+            "zip"
+          ]
+        },
+        {
+          "description": "The download is the executable itself.",
+          "type": "string",
+          "const": "none"
+        }
+      ]
+    },
+    "Artifact": {
+      "description": "The download of one or more platforms.",
+      "type": "object",
+      "properties": {
+        "arch": {
+          "description": "The word of `{arch}` for each architecture (`arm64`, `x64`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "archive": {
+          "description": "What the download is.",
+          "$ref": "#/$defs/Archive"
+        },
+        "bin_path": {
+          "description": "Where the executable is in the download (the file name for `archive = \"none\"`).\nRelative, `/`-separated, same placeholders as `url`.",
+          "type": "string"
+        },
+        "libc": {
+          "description": "The word of `{libc}` for each libc (`gnu`, `musl`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "os": {
+          "description": "The word of `{os}` for each operating system (`darwin`, `linux`, `windows`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "platforms": {
+          "description": "The platforms this download is for. One platform is listed in one `[[artifact]]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Platform"
+          }
+        },
+        "url": {
+          "description": "The download URL, `https://` only, with `{version}`, `{os}`, `{arch}`, `{libc}`\nand `{ext}`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "platforms",
+        "url",
+        "archive",
+        "bin_path"
+      ]
+    },
+    "ChecksumFormat": {
+      "description": "The format of a file of checksums.",
+      "oneOf": [
+        {
+          "description": "The output of `sha256sum`: a digest, a space, a file name.",
+          "type": "string",
+          "const": "sha256sum"
+        }
+      ]
+    },
+    "Checksums": {
+      "description": "A file of checksums.",
+      "type": "object",
+      "properties": {
+        "format": {
+          "description": "How the file is written.",
+          "$ref": "#/$defs/ChecksumFormat"
+        },
+        "url": {
+          "description": "Where the file is, `https://` only, `{version}` is the only placeholder.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "url",
+        "format"
+      ]
+    },
+    "Platform": {
+      "description": "A platform: an operating system, an architecture and, on Linux, a libc.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "darwin-arm64",
+            "darwin-x64",
+            "linux-x64-gnu",
+            "linux-x64-musl",
+            "linux-arm64-gnu",
+            "linux-arm64-musl",
+            "windows-x64",
+            "windows-arm64"
+          ]
+        },
+        {
+          "description": "Either libc: a static build, or one that runs on both.",
+          "type": "string",
+          "const": "linux-x64"
+        },
+        {
+          "description": "Either libc.",
+          "type": "string",
+          "const": "linux-arm64"
+        }
+      ]
+    },
+    "Provenance": {
+      "description": "What proves where a release comes from, by `kind`. Only a GitHub attestation has keys\nin this schema; the keys of the other kinds come with the mission that verifies them.",
+      "oneOf": [
+        {
+          "description": "A GitHub artifact attestation (SLSA provenance).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "github-attestation"
+            },
+            "repo": {
+              "description": "`owner/name`, the repository that built the release.",
+              "type": "string"
+            },
+            "signer_workflow": {
+              "description": "The workflow that must have signed it.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "repo"
+          ]
+        },
+        {
+          "description": "A Sigstore bundle.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "sigstore"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A minisign signature.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "minisign"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "A PGP signature of the checksums file.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "pgp-checksums"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "Verify": {
+      "description": "How a download is verified. This crate checks that the section is well formed; it\nverifies nothing.",
+      "type": "object",
+      "properties": {
+        "checksums": {
+          "description": "A file of checksums published with the release.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Checksums"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "provenance": {
+          "description": "A signature or an attestation published with the release.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Provenance"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Versions": {
+      "description": "The source of the versions of a tool, by `source`. Versions are listed, never\nresolved here: this crate reads no network.",
+      "oneOf": [
+        {
+          "description": "The releases of a GitHub repository.",
+          "type": "object",
+          "properties": {
+            "repo": {
+              "description": "`owner/name`.",
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "const": "github-releases"
+            },
+            "tag": {
+              "description": "The tag of a version, with `{version}`: `v{version}`.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "repo",
+            "tag"
+          ]
+        },
+        {
+          "description": "A JSON document that lists the versions.",
+          "type": "object",
+          "properties": {
+            "path": {
+              "description": "Where the version is in each entry of the document.",
+              "type": "string"
+            },
+            "source": {
+              "type": "string",
+              "const": "json-index"
+            },
+            "url": {
+              "description": "Where the document is, `https://` only.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "url",
+            "path"
+          ]
+        },
+        {
+          "description": "The tags of a git repository.",
+          "type": "object",
+          "properties": {
+            "source": {
+              "type": "string",
+              "const": "git-tags"
+            },
+            "url": {
+              "description": "The repository, `https://` only.",
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "source",
+            "url"
+          ]
+        }
+      ]
+    }
+  }
+}
