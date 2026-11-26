@@ -1,6 +1,6 @@
 # How a mission is run
 
-Settled by DEC-0052 (`proposed` until the owner accepts it). Two roles, two lanes.
+Settled by DEC-0052 (accepted by the owner on 2026-11-26). Two roles, two lanes.
 
 The lane comes from the mission's `risk`, unless its front matter sets `lane`.
 
