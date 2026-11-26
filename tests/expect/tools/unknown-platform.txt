@@ -1,0 +1,6 @@
+error[CBK-0435]: `artifact[0].platforms[0]` is `freebsd-x64`, which is not a platform
+  --> invalid/unknown-platform.toml:13
+   = key: artifact[0].platforms[0]
+   = why: the platforms are fixed, so that a lock can name them
+   = fix: use one of `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-x64-musl`, `linux-arm64-gnu`, `linux-arm64-musl`, `windows-x64`, `windows-arm64`, `linux-x64`, `linux-arm64`
+   = docs: https://docs.codebase.invalid/e/CBK-0435

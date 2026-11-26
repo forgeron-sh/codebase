@@ -1,0 +1,6 @@
+error[CBK-0439]: `artifact[0].bin_path` is `acme-bad`, with no extension, for `windows-x64`
+  --> invalid/windows-no-exe.toml:16
+   = key: artifact[0].bin_path
+   = why: on Windows the `.exe` is part of the name and is written out
+   = fix: write `acme-bad.exe`
+   = docs: https://docs.codebase.invalid/e/CBK-0439

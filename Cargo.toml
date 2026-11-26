@@ -9,6 +9,7 @@ members = [
     "crates/codebase-template",
     "crates/codebase-update",
     "crates/codebase-report",
+    "crates/codebase-tools",
     "crates/codebase",
     "xtask",
 ]
@@ -43,6 +44,7 @@ codebase-rules = { path = "crates/codebase-rules" }
 codebase-template = { path = "crates/codebase-template" }
 codebase-update = { path = "crates/codebase-update" }
 codebase-report = { path = "crates/codebase-report" }
+codebase-tools = { path = "crates/codebase-tools" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

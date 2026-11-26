@@ -1,0 +1,6 @@
+error[CBK-0436]: platform `linux-x64` is listed in `artifact[0]` and in `artifact[1]`
+  --> invalid/duplicate-platform.toml:19
+   = key: artifact[1].platforms[0]
+   = why: a platform downloads one artifact
+   = fix: remove `linux-x64` from one of the two
+   = docs: https://docs.codebase.invalid/e/CBK-0436

@@ -1,0 +1,27 @@
+# A made-up runtime: a JSON index, tar.xz archives with a versioned folder, a libc.
+schema = 1
+name = "acme-runtime"
+homepage = "https://acme-runtime.example/"
+licence = "Apache-2.0"
+bins = ["bin/acme-runtime", "bin/acme-pkg"]
+
+[versions]
+source = "json-index"
+url = "https://downloads.acme.example/runtime/index.json"
+path = "version"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64"]
+url = "https://downloads.acme.example/runtime/v{version}/runtime-v{version}-{os}-{arch}.{ext}"
+archive = "tar.xz"
+bin_path = "runtime-v{version}-{os}-{arch}/bin/acme-runtime"
+
+[[artifact]]
+platforms = ["linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu"]
+url = "https://downloads.acme.example/runtime/v{version}/runtime-v{version}-{os}-{arch}-{libc}.{ext}"
+archive = "tar.xz"
+bin_path = "runtime-v{version}-{os}-{arch}-{libc}/bin/acme-runtime"
+
+[verify]
+checksums = { url = "https://downloads.acme.example/runtime/v{version}/SHASUMS256.txt", format = "sha256sum" }
+provenance = { kind = "pgp-checksums" }

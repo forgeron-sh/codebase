@@ -1,0 +1,6 @@
+error[CBK-0438]: `artifact[0].bin_path` is `../acme-bad`, which contains `..`
+  --> invalid/path-dotdot.toml:16
+   = key: artifact[0].bin_path
+   = why: a path in a manifest is relative, `/`-separated and stays inside the download
+   = fix: write it like `bin/acme-scan`
+   = docs: https://docs.codebase.invalid/e/CBK-0438

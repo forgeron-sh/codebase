@@ -305,6 +305,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "codebase-tools"
+version = "0.0.0"
+dependencies = [
+ "jsonschema",
+ "schemars",
+ "serde",
+ "serde_json",
+ "toml",
+]
+
+[[package]]
 name = "codebase-update"
 version = "0.0.0"
 dependencies = [

@@ -1,0 +1,6 @@
+error[CBK-0437]: `artifact[0].url` has a `{` at character 61 that is not closed
+  --> invalid/unclosed-placeholder.toml:14
+   = key: artifact[0].url
+   = why: templates have five placeholders and no expression, no condition
+   = fix: close it with `}`
+   = docs: https://docs.codebase.invalid/e/CBK-0437

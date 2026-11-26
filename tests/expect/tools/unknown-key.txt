@@ -1,0 +1,12 @@
+error[CBK-0430]: unknown key `maintainer` at the top level
+  --> invalid/unknown-key.toml:6
+   = key: maintainer
+   = why: unknown keys are errors: a typo in a manifest must never be silently ignored
+   = fix: remove `maintainer`, or use one of `schema`, `name`, `homepage`, `licence`, `bins`, `versions`, `artifact`, `verify`
+   = docs: https://docs.codebase.invalid/e/CBK-0430
+error[CBK-0430]: unknown key `branch` in `versions`
+  --> invalid/unknown-key.toml:12
+   = key: versions.branch
+   = why: unknown keys are errors: a typo in a manifest must never be silently ignored
+   = fix: remove `branch`, or use one of `source`, `repo`, `tag`
+   = docs: https://docs.codebase.invalid/e/CBK-0430

@@ -1,0 +1,6 @@
+error[CBK-0437]: `artifact[0].url` uses `{cpu}`, which is not a placeholder
+  --> invalid/unknown-placeholder.toml:14
+   = key: artifact[0].url
+   = why: templates have five placeholders and no expression, no condition
+   = fix: use one of `{version}`, `{os}`, `{arch}`, `{libc}`, `{ext}`
+   = docs: https://docs.codebase.invalid/e/CBK-0437

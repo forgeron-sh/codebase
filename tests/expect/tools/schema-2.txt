@@ -1,0 +1,6 @@
+error[CBK-0433]: `schema = 2` is not a schema this version of codebase reads (schema 1)
+  --> invalid/schema-2.toml:1
+   = key: schema
+   = why: a manifest of another schema may mean something this version does not know
+   = fix: write `schema = 1`, or use a version of codebase that reads that schema
+   = docs: https://docs.codebase.invalid/e/CBK-0433

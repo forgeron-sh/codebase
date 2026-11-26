@@ -1,0 +1,29 @@
+# A made-up tool: GitHub releases, a checksum file and a provenance.
+schema = 1
+name = "acme-scan"
+homepage = "https://acme-scan.example/"
+licence = "MIT"
+bins = ["acme-scan"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme-scan"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-arm64", "linux-x64"]
+url = "https://downloads.acme.example/scan/v{version}/acme-scan_{version}_{os}_{arch}.tar.gz"
+os = { darwin = "macos", linux = "linux" }
+arch = { arm64 = "aarch64", x64 = "x86_64" }
+archive = "tar.gz"
+bin_path = "acme-scan"
+
+[[artifact]]
+platforms = ["windows-x64"]
+url = "https://downloads.acme.example/scan/v{version}/acme-scan_{version}_windows_x86_64.zip"
+archive = "zip"
+bin_path = "acme-scan.exe"
+
+[verify]
+checksums = { url = "https://downloads.acme.example/scan/v{version}/acme-scan_{version}_checksums.txt", format = "sha256sum" }
+provenance = { kind = "github-attestation", repo = "acme/acme-scan", signer_workflow = "acme/acme-scan/.github/workflows/release.yml" }
