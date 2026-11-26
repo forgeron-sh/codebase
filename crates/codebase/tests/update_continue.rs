@@ -254,6 +254,32 @@ fn a_heading_underline_is_not_a_marker() -> Test {
 }
 
 #[test]
+fn the_committed_schemas_are_the_generated_ones() -> Test {
+    for (file, generated, how) in [
+        (
+            "codebase-update-state-1.json",
+            codebase_update::state_schema(),
+            "state",
+        ),
+        (
+            "codebase-update-status-1.json",
+            codebase_update::status_schema(),
+            "status",
+        ),
+    ] {
+        // Git may check the file out with CRLF line endings on Windows.
+        let committed = fs::read_to_string(support::repo_root().join("schema").join(file))?
+            .replace("\r\n", "\n");
+        assert_eq!(
+            committed, generated,
+            "schema/{file} is out of date: regenerate it with `cargo run -p codebase-update \
+             --example generate-update-schemas {how} > schema/{file}`"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn status_says_what_is_left() -> Test {
     let scratch = Scratch::new("continue-status")?;
     let (dir, _repo) = conflicting_repository(&scratch)?;

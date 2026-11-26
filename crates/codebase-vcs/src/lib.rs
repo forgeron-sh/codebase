@@ -20,10 +20,12 @@ use codebase_model::{FileSource, SourceError};
 mod fetch;
 mod status;
 mod tags;
+mod worktree;
 
 pub use fetch::{FetchedTree, Fetcher};
 pub use status::dirty_paths;
 pub use tags::{Tag, list_tags};
+pub use worktree::{CommittedFile, file_at, head_commit, stage_all, unstage_all};
 
 /// Why a repository cannot be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
