@@ -5,7 +5,7 @@ initiative = "INI-0003"
 status = "ready"
 depends_on = ["MIS-0018"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]
-touches = ["crates/codebase-tools/", "crates/codebase-template/", "crates/codebase-update/", "crates/codebase/", "schema/", "tests/fixtures/tools/", "tests/expect/tools/", "docs/tools.md"]
+touches = ["crates/codebase-tools/", "crates/codebase-contract/", "crates/codebase-template/", "crates/codebase-update/", "crates/codebase/", "schema/", "tests/fixtures/contract/", "tests/fixtures/tools/", "tests/expect/tools/", "docs/tools.md"]
 risk = "T1"
 needs_owner = []
 +++
@@ -25,7 +25,7 @@ The lock is the trust anchor (`design/05` §5, rule 2): an install verifies agai
 - Writing is deterministic: fixed key order, LF, no timestamp, no absolute path, the same text on the three systems for the same data. Reading then writing a valid lock gives the same bytes.
 - Checks, as functions over the lock and the manifests (no I/O), with codes from `CBK-0441`: a platform id that MIS-0018 does not know; a `sha256` that is not 64 lowercase hex digits; a `url` that is not `https://`; a duplicated tool name; a version that is not exact (a range, an alias such as `latest`, `lts`); an empty `verified`; a `verified` of the wrong shape. With the manifest at hand: the `manifest` hash differs from the manifest's (the manifest changed since the lock was made, `design/05` §5), a platform the manifest lists but the lock lacks when the contract's `[toolchain] platforms` names it (default: `darwin-arm64`, `darwin-x64`, `linux-x64-gnu`, `linux-arm64-gnu`, `windows-x64`), and a locked URL that is not the one `artifact(platform, version)` gives.
 - `frozen(lock, tools, platform)`: the check of `codebase install --frozen` (`design/05` §5, rule 5), a pure function: ok when every tool of the contract has an entry for `platform` with the contract's exact version; otherwise a list of what is missing, each naming the tool and the platform.
-- `info` finding `CBK-04xx` from `codebase check` for every `verified = ["tofu"]` entry, and an `error` when `[policy.tools] allow_tofu = false` is set by a layer (`design/05` §5, rule 3). If the contract schema has no such key yet, the mission adds it to `[policy.tools]` and its schema; if that cannot be done inside `touches`, stop.
+- `info` finding `CBK-04xx` from `codebase check` for every `verified = ["tofu"]` entry, and an `error` when `[policy.tools] allow_tofu = false` is set by a layer (`design/05` §5, rule 3). The contract schema has neither key yet, and the mission adds both in `crates/codebase-contract/` (`touches` was widened for it on 2026-11-26, after the first coder run stopped on this): `[policy.tools] allow_tofu` a boolean, default `true`, merged across layers with the strictest value winning (`false` beats `true`); `[toolchain] platforms` an array of platform ids of MIS-0018, validated against them, default as below; both added to the types, to their validation and layer merge, to the regenerated `schema/codebase-1.json` and to a contract test.
 - The contract's `[toolchain.tools]` entries are exact versions (`design/02` §3.6): a tool of the contract with no lock entry is a `codebase check` error `CBK-04xx` saying to run `codebase tool add` (MIS-0022), and a lock entry of a tool the contract no longer lists is an error saying the same in reverse. Both only when the repository has a `[toolchain.tools]` table or a `[[tool]]` entry; a repository with neither is not checked.
 - The JSON Schema `schema/codebase-lock-1.json` is created if the lock has none, and kept in step by a test. If the lock already has a schema, it is extended.
 - Rust rules of `AGENTS.md`. No new dependency.
@@ -55,3 +55,4 @@ Producing entries (resolving a version, downloading, hashing real artifacts: MIS
 Keeping the tools through an update needs a change of the update's state schema (`codebase-update-state/1`) that breaks an existing state file: record it and ask. The lock model cannot hold the tools without a `version = 2`: record it and ask.
 
 ## Log
+- 2026-11-26, orchestrator: the first coder run stopped on the Stop-when clause because `allow_tofu` and `platforms` are not in the contract schema and `crates/codebase-contract/` was not in `touches`. The contract is corrected as above (touches widened, shape of the two keys given, strictest value wins for `allow_tofu`); nothing else changed.
