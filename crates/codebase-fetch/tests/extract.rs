@@ -311,11 +311,11 @@ fn the_binary_is_made_executable_and_a_zip_without_unix_attributes_gets_plain_mo
     let run = Run::new("zip-plain", "acme.zip", &zip(&entries), false)?;
     run.extract(Archive::Zip, BIN, &Limits::default())
         .map_err(|e| e.render())?;
-    let mode = |path: &str| -> Result<u32, Box<dyn Error>> {
+    let mode = |run: &Run, path: &str| -> Result<u32, Box<dyn Error>> {
         Ok(fs::metadata(run.dest.join(path))?.permissions().mode() & 0o7777)
     };
-    assert_eq!(mode("acme-1.0/bin/acme")? & 0o111, 0o111);
-    assert_eq!(mode("acme-1.0/notes.txt")? & 0o111, 0);
+    assert_eq!(mode(&run, "acme-1.0/bin/acme")? & 0o111, 0o111);
+    assert_eq!(mode(&run, "acme-1.0/notes.txt")? & 0o111, 0);
 
     // A tar whose binary is mode 644 is made executable too, and nothing else is.
     let entries = [
@@ -325,8 +325,8 @@ fn the_binary_is_made_executable_and_a_zip_without_unix_attributes_gets_plain_mo
     let run = Run::new("tar-plain", "acme.tar.gz", &gzip(&tar(&entries)), false)?;
     run.extract(Archive::TarGz, BIN, &Limits::default())
         .map_err(|e| e.render())?;
-    assert_eq!(mode("acme-1.0/bin/acme")? & 0o111, 0o111);
-    assert_eq!(mode("acme-1.0/notes.txt")?, 0o600);
+    assert_eq!(mode(&run, "acme-1.0/bin/acme")? & 0o111, 0o111);
+    assert_eq!(mode(&run, "acme-1.0/notes.txt")?, 0o600);
     Ok(())
 }
 
@@ -352,12 +352,14 @@ fn a_top_folder_is_not_stripped_and_a_duplicate_with_the_same_content_is_extract
         Z::file("acme-1.0/bin/acme", b"same"),
     ];
     let run = Run::new("dup-same-zip", "a.zip", &zip(&entries), false)?;
-    // A zip with the same name twice may be refused by the reader itself; if it is read, the
-    // content is the one that is there.
-    match run.extract(Archive::Zip, BIN, &Limits::default()) {
-        Ok(()) => assert_eq!(fs::read(run.dest.join(BIN))?, b"same"),
-        Err(error) => assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}"),
-    }
+    // The zip reader keeps one entry per name and hides the others, so a repeated name cannot
+    // be compared with the earlier entry: a zip that repeats one is refused, whatever it holds.
+    let error = run
+        .extract(Archive::Zip, BIN, &Limits::default())
+        .err()
+        .ok_or("a zip that repeats a name was extracted")?;
+    assert_eq!(error.code(), codes::DUPLICATE_ENTRY, "{error}");
+    run.assert_nothing_left(false, "zip with a repeated name")?;
     Ok(())
 }
 
@@ -656,15 +658,18 @@ fn every_hostile_archive_is_refused_with_its_code_and_path_and_leaves_nothing() 
     let mut problems = Vec::new();
     let mut runs = 0;
     for case in cases()? {
-        let want = &expected
-            .iter()
-            .find(|(name, _)| name == case.name)
-            .ok_or_else(|| format!("no expectation for {}", case.name))?
-            .1;
         for format in Format::ALL {
             let Some(bytes) = case_bytes(&case, format) else {
                 continue;
             };
+            // A line `name@zip` overrides the line of `name` for the zip.
+            let specific = format!("{}@zip", case.name);
+            let want = &expected
+                .iter()
+                .find(|(name, _)| format == Format::Zip && *name == specific)
+                .or_else(|| expected.iter().find(|(name, _)| name == case.name))
+                .ok_or_else(|| format!("no expectation for {}", case.name))?
+                .1;
             for precreate in [false, true] {
                 runs += 1;
                 let label = format!(
@@ -717,7 +722,10 @@ fn the_cases_file_the_builders_and_the_expectations_name_the_same_archives() -> 
             .map(|l| l.split(" | ").next().unwrap_or_default().to_owned())
             .collect();
     let built: BTreeSet<String> = cases()?.iter().map(|c| c.name.to_owned()).collect();
-    let expected: BTreeSet<String> = expectations()?.into_iter().map(|(name, _)| name).collect();
+    let expected: BTreeSet<String> = expectations()?
+        .into_iter()
+        .map(|(name, _)| name.split('@').next().unwrap_or_default().to_owned())
+        .collect();
     assert_eq!(listed, built);
     assert_eq!(built, expected);
     // Every dangerous shape of the contract is there.
@@ -972,7 +980,7 @@ fn a_limit_is_exact_and_names_itself_when_it_is_hit() -> Test {
     for (entry, code, name) in [
         (T::file("a/b/c/d", b"x"), codes::LIMIT_DEPTH, "max_depth"),
         (
-            T::file("twenty-one-bytes-nam", b"x"),
+            T::file("twenty-one-bytes-name", b"x"),
             codes::LIMIT_PATH,
             "max_path_bytes",
         ),
@@ -1021,7 +1029,7 @@ fn the_xz_decoder_reads_twenty_megabytes_made_by_the_system_xz_within_thirty_sec
         T::file("acme-1.0/random.bin", &pseudo_random(7 * MIB)),
         T::file("acme-1.0/zeros.bin", &vec![0; 6 * MIB]),
     ];
-    let text: Vec<u8> = (0..120_000)
+    let text: Vec<u8> = (0..200_000)
         .flat_map(|i| {
             format!("line {i} of mixed text content for the archive spike\n").into_bytes()
         })
