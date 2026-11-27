@@ -2,7 +2,7 @@
 id = "MIS-0020"
 title = "Fetch and verify: download over HTTPS, check against the lock, extract safely"
 initiative = "INI-0003"
-status = "ready"
+status = "blocked"
 depends_on = ["MIS-0019"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]
 touches = ["crates/codebase-fetch/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/", "design/11-architecture-and-codebase.md", "tests/fixtures/fetch/", "tests/expect/fetch/", "docs/tools.md", "docs/fetch.md"]
@@ -75,3 +75,4 @@ S1 fails (a licence not on the list, a crate that needs a C compiler or `unsafe`
 
 ## Log
 - 2026-11-26, orchestrator: the first coder run stopped on S1 (`webpki-roots` is `CDLA-Permissive-2.0`, not on the list; `ring` needs a C compiler). Decision, taken by the orchestrator under the owner's standing delegation and to be reversed on the owner's word: add `CDLA-Permissive-2.0` to `deny.toml` (permissive, a data licence, no GPL family involved) and accept `ring` with a C compiler on the machines that build `codebase` (CI runners have one; users install binaries). Pure Rust TLS providers are not chosen: they are less audited. Contract text of S1 and of the dependency paragraph updated; nothing else changed.
+- 2026-11-26, orchestrator: BLOCKED after three full-lane review rounds (DEC-0052 rule). The code is on branch `claude/mis-0020-fetch-and-verify` at f90f94d, not merged; the history, the findings and the three options for the owner are in `work/runs/MIS-0020/summary.md`. Round 3 found one blocking finding that earlier rounds could not see (B4: the table of paths and the directories made for the prefixes of entry paths are not bounded by `max_entries`, 26 GiB of memory possible from an 8 MB archive) and two serious zip points (N2, N3). The owner decides: a fourth round scoped to the memory and time accounting of the extractor (recommended), a narrower mission, or acceptance with known limits.
