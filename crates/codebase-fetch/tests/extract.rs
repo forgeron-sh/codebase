@@ -1376,6 +1376,50 @@ fn headers_that_look_a_little_like_sparse_ones_but_are_not_still_extract() -> Te
     Ok(())
 }
 
+#[test]
+fn the_other_entry_types_of_old_tar_are_refused_without_being_read() -> Test {
+    // `X` (Solaris extended header), `V` (volume), `M` (multi-volume), `N` (old long name), `D`
+    // (GNU directory dump), `7` (contiguous): the `tar` crate skips their data and the extraction
+    // refuses them as special files.
+    for flag in [b'X', b'V', b'M', b'N', b'D', b'7'] {
+        let entries = [T::special("odd", flag), T::file("f", b"x")];
+        let run = Run::new("old-types", "a.tar.gz", &gzip(&tar(&entries)), false)?;
+        let error = run
+            .extract(Archive::TarGz, "f", &Limits::default())
+            .err()
+            .ok_or_else(|| format!("type {} was accepted", char::from(flag)))?;
+        assert_eq!(
+            error.code(),
+            codes::SPECIAL_FILE,
+            "{}: {error}",
+            char::from(flag)
+        );
+        run.assert_nothing_left(false, "old type")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn pax_keys_for_sparse_files_do_not_make_the_tar_crate_read_anything_more() -> Test {
+    // The crate looks at `size`, `uid` and `gid` of a pax record and nothing else: a sparse key
+    // leaves the entry an ordinary file.
+    let record = pax_record("GNU.sparse.realsize", "1099511627776");
+    let entries = [
+        T {
+            name: b"pax".to_vec(),
+            flag: b'x',
+            data: record.into_bytes(),
+            ..T::file("", b"")
+        },
+        T::file("f", b"data"),
+    ];
+    let run = Run::new("pax-sparse", "a.tar.gz", &gzip(&tar(&entries)), false)?;
+    run.extract(Archive::TarGz, "f", &Limits::default())
+        .map_err(|e| e.render())?;
+    assert_eq!(fs::read(run.dest.join("f"))?, b"data");
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------------------
 // B1 and B2 measured: the extraction runs in a child process that reports its peak memory.
 

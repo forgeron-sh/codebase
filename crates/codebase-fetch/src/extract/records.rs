@@ -9,14 +9,16 @@
 //! header. Every byte is passed on unchanged.
 //!
 //! The framing has to be the crate's, or a record could hide where this reader sees data and the
-//! crate sees a header. Two things move it and are therefore not read: a pax `size` record, which
-//! overrides the size of the next entry (refused), and a GNU sparse entry, which is followed by
-//! headers that are not entries (the reader stops measuring, and the extraction refuses a sparse
-//! entry as a special file before the crate goes any further). After the first block of zeros,
-//! which is where the crate stops, nothing is looked at.
+//! crate sees a header. Two things move it or make the crate read more than it frames, and are
+//! therefore refused at the header, before the crate reads anything further: a pax `size`
+//! record, which overrides the size of the next entry, and a GNU sparse entry (type `S`), or any
+//! old GNU header whose `isextended` byte is set, which the crate follows with extension headers
+//! that are not entries and keeps a record of every one of them in memory. After the first block
+//! of zeros, which is where the crate stops, nothing is looked at.
 
 use std::io::{self, Read};
 
+use super::path::show;
 use super::state::Failure;
 use crate::error::{FetchError, codes};
 
@@ -88,6 +90,18 @@ impl<R: Read> Records<R> {
             return Ok(());
         }
         let flag = head.get(156).copied().unwrap_or_default();
+        // An old GNU header has the magic `ustar  ` and a NUL; its byte 482 is `isextended`. In a
+        // POSIX header the same byte is a letter of a long prefix, and means nothing of the kind.
+        let gnu = head.get(257..265) == Some(b"ustar  \0".as_slice());
+        if flag == b'S' || (gnu && head.get(482).is_some_and(|byte| *byte != 0)) {
+            let name = head
+                .get(..100)
+                .unwrap_or_default()
+                .split(|byte| *byte == 0)
+                .next()
+                .unwrap_or_default();
+            return Err(self.refuse(self.sparse(&show(name))));
+        }
         let Some(size) = head.get(124..136).and_then(size_of) else {
             // The `tar` crate fails on this header itself.
             self.state = State::Pass;
@@ -101,7 +115,6 @@ impl<R: Read> Records<R> {
             return Ok(());
         };
         match flag {
-            b'S' => self.state = State::Pass,
             b'L' | b'K' | b'x' | b'g' => {
                 if size > self.limit {
                     return Err(self.refuse(self.too_big(flag, size)));
@@ -145,6 +158,20 @@ impl<R: Read> Records<R> {
         }
         self.state = State::Header;
         Ok(())
+    }
+
+    fn sparse(&self, name: &str) -> FetchError {
+        FetchError::new(
+            codes::SPECIAL_FILE,
+            format!(
+                "the entry `{name}` of {}: it is a GNU sparse entry, or its header says that more sparse headers follow",
+                self.archive
+            ),
+            "the `tar` crate keeps a record of every extension header of a sparse entry in memory, and a tool archive has no sparse file (design/07 section 6)",
+            "do not install this archive",
+            self.archive.as_str(),
+            name,
+        )
     }
 
     fn too_big(&self, flag: u8, size: u64) -> FetchError {
