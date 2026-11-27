@@ -1615,6 +1615,71 @@ fn a_pax_size_override_is_refused_because_it_moves_the_framing() -> Test {
 }
 
 // ---------------------------------------------------------------------------------------
+// Fix round 2. B3: the `tar` crate keeps a record of every extension header of a GNU sparse
+// entry, so a sparse entry is refused at its header. B1-bis: tar.xz is not supported yet.
+
+#[test]
+fn a_gnu_sparse_entry_is_refused_as_a_special_file() -> Test {
+    for blocks in [0_u64, 1, 5] {
+        let run = Run::new(
+            "sparse",
+            "a.tar.gz",
+            &gzip(&archives::sparse_tar(blocks)),
+            false,
+        )?;
+        let error = run
+            .extract(Archive::TarGz, "f", &Limits::default())
+            .err()
+            .ok_or("a sparse entry was accepted")?;
+        assert_eq!(
+            error.code(),
+            codes::SPECIAL_FILE,
+            "{blocks} blocks: {error}"
+        );
+        run.assert_nothing_left(false, "sparse entry")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_gnu_header_that_says_more_headers_follow_is_refused_whatever_its_type() -> Test {
+    // A regular file, with the old GNU magic and the `isextended` byte set.
+    let bytes = gzip(&archives::gnu_file_with_isextended("f", b"data"));
+    let run = Run::new("isextended", "a.tar.gz", &bytes, false)?;
+    let error = run
+        .extract(Archive::TarGz, "f", &Limits::default())
+        .err()
+        .ok_or("a header with isextended set was accepted")?;
+    assert_eq!(error.code(), codes::SPECIAL_FILE, "{error}");
+    run.assert_nothing_left(false, "isextended")?;
+    Ok(())
+}
+
+#[test]
+fn headers_that_look_a_little_like_sparse_ones_but_are_not_still_extract() -> Test {
+    // A POSIX header with a long prefix: its byte 482 is a letter of the path, not a flag.
+    let prefix = "p".repeat(150);
+    let bytes = gzip(&archives::ustar_with_long_prefix(&prefix, "file", b"data"));
+    let run = Run::new("long-prefix", "a.tar.gz", &bytes, false)?;
+    let path = format!("{prefix}/file");
+    run.extract(Archive::TarGz, &path, &Limits::default())
+        .map_err(|e| e.render())?;
+    assert_eq!(fs::read(run.dest.join(&path))?, b"data");
+    // An old GNU header, as GNU tar writes it, with nothing sparse in it.
+    let entries = [
+        T::dir("d/").gnu(),
+        T::file("d/f", b"hello").gnu().mode(0o755),
+        T::file("d/g", &[7; 1000]).gnu().binary(),
+    ];
+    let run = Run::new("old-gnu", "a.tar.gz", &gzip(&tar(&entries)), false)?;
+    run.extract(Archive::TarGz, "d/f", &Limits::default())
+        .map_err(|e| e.render())?;
+    assert_eq!(fs::read(run.dest.join("d/f"))?, b"hello");
+    assert_eq!(fs::metadata(run.dest.join("d/g"))?.len(), 1000);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
 // B1 and B2 measured: the extraction runs in a child process that reports its peak memory.
 
 #[cfg(target_os = "linux")]
@@ -1679,7 +1744,30 @@ mod memory {
         bin: &str,
         env: &[(&str, u64)],
     ) -> Result<(String, u64), Box<dyn Error>> {
-        let mut command = Command::new(std::env::current_exe()?);
+        measured_under(archive, kind, bin, env, None)
+    }
+
+    /// The same, in a process whose address space is limited to this many kB (`ulimit -v`): a
+    /// process that goes over it is killed, and the test fails because it did not finish.
+    fn measured_under(
+        archive: &Path,
+        kind: &str,
+        bin: &str,
+        env: &[(&str, u64)],
+        address_space_kb: Option<u64>,
+    ) -> Result<(String, u64), Box<dyn Error>> {
+        let exe = std::env::current_exe()?;
+        let mut command = match address_space_kb {
+            Some(kb) => {
+                let mut command = Command::new("sh");
+                command
+                    .arg("-c")
+                    .arg(format!("ulimit -v {kb}; exec \"$0\" \"$@\""))
+                    .arg(&exe);
+                command
+            }
+            None => Command::new(&exe),
+        };
         command
             .args([
                 "--exact",
@@ -1763,13 +1851,13 @@ mod memory {
             BIN,
             &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
         )?;
-        assert!(result.starts_with(codes::LIMIT_XZ), "{result}");
+        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
         assert!(result.contains("max_xz_block_bytes"), "{result}");
         assert!(hwm < SMALL_KB, "peak {hwm} kB");
 
         // The block limit never exceeds the extraction limit: 64 MiB is the cap for both.
         let (result, hwm) = measured(&single, "xz", BIN, &[("EXTRACTED", 64 * MB)])?;
-        assert!(result.starts_with(codes::LIMIT_XZ), "{result}");
+        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
         assert!(hwm < SMALL_KB, "peak {hwm} kB");
         Ok(())
     }
@@ -1816,7 +1904,7 @@ mod memory {
             BIN,
             &[("EXTRACTED", 16 * MB), ("ENTRIES", 10)],
         )?;
-        assert!(result.starts_with(codes::LIMIT_XZ), "{result}");
+        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
         assert!(hwm < SMALL_KB, "peak {hwm} kB");
         Ok(())
     }
@@ -1841,7 +1929,7 @@ mod memory {
             BIN,
             &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
         )?;
-        assert!(result.starts_with(codes::LIMIT_XZ), "{result}");
+        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
         assert!(hwm < SMALL_KB, "peak {hwm} kB");
 
         let blocks = zeros_tar(work.path(), "lie-blocks", 64 * MB, &["--block-size=8MiB"])?;
@@ -1860,6 +1948,63 @@ mod memory {
         )?;
         assert!(result.starts_with(codes::ARCHIVE_UNREADABLE), "{result}");
         assert!(hwm < 3 * SMALL_KB, "peak {hwm} kB");
+        Ok(())
+    }
+
+    #[test]
+    fn a_sparse_header_chain_is_refused_with_a_small_peak_under_a_memory_limit() -> Test {
+        let work = Temp::new("mem-sparse")?;
+        for mib in [64_u64, 512] {
+            let gz = work.path().join(format!("sparse-{mib}.tar.gz"));
+            archives::write_sparse_gz(&gz, mib * MB / 512)?;
+            // One gigabyte of address space: the process is killed if it keeps a record of the
+            // chain, and the test then fails because the child never reports.
+            let (result, hwm) = measured_under(&gz, "gz", "f", &[], Some(1_000_000))?;
+            assert!(
+                result.starts_with(codes::SPECIAL_FILE),
+                "{mib} MiB: {result}"
+            );
+            assert!(hwm < SMALL_KB, "{mib} MiB: peak {hwm} kB");
+            fs::remove_file(&gz)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_tar_xz_is_refused_before_it_is_read() -> Test {
+        let work = Temp::new("xz-refused")?;
+        let plain = work.path().join("acme.tar");
+        fs::write(&plain, tar(&good_tar(false)?))?;
+        let xz = system_xz(&plain, &[])?;
+        let dest = work.path().join("dest");
+        let error = extract(&xz, Archive::TarXz, BIN, &dest, &Limits::default())
+            .err()
+            .ok_or("a tar.xz was extracted")?;
+        assert_eq!(error.code(), codes::XZ_UNSUPPORTED, "{error}");
+        let text = error.to_string();
+        for part in ["tar.xz is not supported yet", "tar.gz", "zip"] {
+            assert!(text.contains(part), "{part} is not in {text}");
+        }
+        assert!(!dest.exists(), "the destination was touched");
+        // Refused before it is opened: a file that is not there gets the same answer.
+        let error = extract(
+            &work.path().join("absent.tar.xz"),
+            Archive::TarXz,
+            BIN,
+            &dest,
+            &Limits::default(),
+        )
+        .err()
+        .ok_or("accepted")?;
+        assert_eq!(error.code(), codes::XZ_UNSUPPORTED, "{error}");
+        // And a destination that is in use is left alone.
+        fs::create_dir(&dest)?;
+        fs::write(dest.join("mine"), b"x")?;
+        let error = extract(&xz, Archive::TarXz, BIN, &dest, &Limits::default())
+            .err()
+            .ok_or("accepted")?;
+        assert_eq!(error.code(), codes::XZ_UNSUPPORTED, "{error}");
+        assert_eq!(fs::read(dest.join("mine"))?, b"x");
         Ok(())
     }
 

@@ -16,6 +16,8 @@ pub struct T {
     pub link: Vec<u8>,
     /// Write the size field in the GNU base-256 form instead of octal text.
     pub binary_size: bool,
+    /// Write the old GNU magic (`ustar  `) instead of the POSIX one.
+    pub gnu: bool,
 }
 
 impl T {
@@ -27,6 +29,7 @@ impl T {
             data: data.to_vec(),
             link: Vec::new(),
             binary_size: false,
+            gnu: false,
         }
     }
 
@@ -38,6 +41,7 @@ impl T {
             data: Vec::new(),
             link: Vec::new(),
             binary_size: false,
+            gnu: false,
         }
     }
 
@@ -49,6 +53,7 @@ impl T {
             data: Vec::new(),
             link: target.as_bytes().to_vec(),
             binary_size: false,
+            gnu: false,
         }
     }
 
@@ -81,6 +86,11 @@ impl T {
 
     pub fn binary(mut self) -> Self {
         self.binary_size = true;
+        self
+    }
+
+    pub fn gnu(mut self) -> Self {
+        self.gnu = true;
         self
     }
 }
@@ -140,9 +150,15 @@ fn header_with_field(
     );
     put(&mut block, 257, b"ustar\0");
     put(&mut block, 263, b"00");
-    let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
-    put(&mut block, 148, format!("{sum:06o}\0 ").as_bytes());
+    seal(&mut block);
     block
+}
+
+/// Writes the checksum of a header into it.
+fn seal(block: &mut [u8; 512]) {
+    put(block, 148, b"        ");
+    let sum: u32 = block.iter().map(|byte| u32::from(*byte)).sum();
+    put(block, 148, format!("{sum:06o}\0 ").as_bytes());
 }
 
 fn padded(out: &mut Vec<u8>, data: &[u8]) {
@@ -176,13 +192,12 @@ pub fn tar(entries: &[T]) -> Vec<u8> {
         } else {
             octal(size, 12)
         };
-        out.extend_from_slice(&header_with_field(
-            &entry.name,
-            entry.flag,
-            entry.mode,
-            &field,
-            &entry.link,
-        ));
+        let mut block = header_with_field(&entry.name, entry.flag, entry.mode, &field, &entry.link);
+        if entry.gnu {
+            put(&mut block, 257, b"ustar  \0");
+            seal(&mut block);
+        }
+        out.extend_from_slice(&block);
         padded(&mut out, &entry.data);
     }
     out.extend(std::iter::repeat_n(0_u8, 1024));
@@ -425,4 +440,87 @@ pub fn write_big_gz(
     let mut encoder = GzEncoder::new(file, Compression::fast());
     write_big(&mut encoder, name, flag, 0o644, size)?;
     encoder.finish().map(drop)
+}
+
+/// The header of a GNU sparse entry that says more sparse headers follow (`isextended`, at byte
+/// 482 of the old GNU header).
+fn sparse_header() -> [u8; 512] {
+    let mut block = header_with_field(b"sparse", b'S', 0o644, &octal(0, 12), b"");
+    put(&mut block, 257, b"ustar  \0");
+    put(&mut block, 482, &[1]);
+    put(&mut block, 483, &octal(0, 12));
+    seal(&mut block);
+    block
+}
+
+/// A block of 21 sparse entries, each with an offset and a length of eleven `0` characters (a
+/// length that is text, not an empty field), and the flag that another block follows.
+fn sparse_block(extended: bool) -> [u8; 512] {
+    let mut block = [0_u8; 512];
+    for entry in 0..21 {
+        put(&mut block, entry * 24, b"00000000000\0");
+        put(&mut block, entry * 24 + 12, b"00000000000\0");
+    }
+    put(&mut block, 504, &[u8::from(extended)]);
+    block
+}
+
+/// A gzip file of a GNU sparse entry followed by `blocks` extension headers (the shape that makes
+/// the `tar` crate keep a record of every one of them), about `blocks` times 512 bytes unpacked.
+pub fn write_sparse_gz(path: &std::path::Path, blocks: u64) -> std::io::Result<()> {
+    let file = std::fs::File::create(path)?;
+    let mut encoder = GzEncoder::new(file, Compression::fast());
+    encoder.write_all(&sparse_header())?;
+    for index in 0..blocks {
+        encoder.write_all(&sparse_block(index + 1 < blocks))?;
+    }
+    encoder.write_all(&[0_u8; 1024])?;
+    encoder.finish().map(drop)
+}
+
+/// A tar of a GNU sparse entry followed by `blocks` extension headers, in memory.
+pub fn sparse_tar(blocks: u64) -> Vec<u8> {
+    let mut out = sparse_header().to_vec();
+    for index in 0..blocks {
+        out.extend_from_slice(&sparse_block(index + 1 < blocks));
+    }
+    out.extend_from_slice(&[0_u8; 1024]);
+    out
+}
+
+/// A tar of one regular file with an old GNU header whose `isextended` byte is set.
+pub fn gnu_file_with_isextended(name: &str, data: &[u8]) -> Vec<u8> {
+    let mut block = header(
+        name.as_bytes(),
+        b'0',
+        0o644,
+        u64::try_from(data.len()).unwrap_or(0),
+        b"",
+    );
+    put(&mut block, 257, b"ustar  \0");
+    put(&mut block, 482, &[1]);
+    seal(&mut block);
+    let mut out = block.to_vec();
+    padded(&mut out, data);
+    out.extend_from_slice(&[0_u8; 1024]);
+    out
+}
+
+/// A tar of one regular file with a POSIX header whose prefix is 150 bytes long, so that the
+/// byte at 482 is a letter of the prefix, which an old GNU header would call `isextended`. The
+/// path is the prefix, a `/` and the name.
+pub fn ustar_with_long_prefix(prefix: &str, name: &str, data: &[u8]) -> Vec<u8> {
+    let mut block = header(
+        name.as_bytes(),
+        b'0',
+        0o644,
+        u64::try_from(data.len()).unwrap_or(0),
+        b"",
+    );
+    put(&mut block, 345, prefix.as_bytes());
+    seal(&mut block);
+    let mut out = block.to_vec();
+    padded(&mut out, data);
+    out.extend_from_slice(&[0_u8; 1024]);
+    out
 }

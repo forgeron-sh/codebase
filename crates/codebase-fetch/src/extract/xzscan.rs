@@ -269,7 +269,7 @@ impl Walker<'_> {
 
     fn block_too_big(&self, block_limit: u64, limits: &Limits) -> FetchError {
         FetchError::new(
-            codes::LIMIT_XZ,
+            codes::XZ_UNSUPPORTED,
             format!(
                 "{}: an xz block would unpack to more than {block_limit} bytes (limit `max_xz_block_bytes`, {} by default, never above `max_extracted_bytes`)",
                 self.archive, limits.max_xz_block_bytes
@@ -283,7 +283,7 @@ impl Walker<'_> {
 
     fn stream_too_big(&self, limits: &Limits) -> FetchError {
         FetchError::new(
-            codes::LIMIT_XZ,
+            codes::XZ_UNSUPPORTED,
             format!(
                 "{}: the xz stream would unpack to more than {} bytes (limit `max_extracted_bytes`, with room for tar headers)",
                 self.archive,
