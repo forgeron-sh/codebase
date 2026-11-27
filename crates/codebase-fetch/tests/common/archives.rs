@@ -221,13 +221,6 @@ pub fn claim_gzip_size(gz: &mut [u8], claimed: u32) {
     }
 }
 
-pub fn xz(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::new();
-    let mut input = bytes;
-    drop(lzma_rs::xz_compress(&mut input, &mut out));
-    out
-}
-
 /// One entry of a zip archive.
 #[derive(Clone)]
 pub struct Z {

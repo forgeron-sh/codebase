@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use codebase_fetch::{FetchError, Limits, codes, extract};
 use codebase_tools::Archive;
 
-use archives::{T, Z, claim_gzip_size, gzip, tar, xz, zip};
+use archives::{T, Z, claim_gzip_size, gzip, tar, zip};
 use temp::Temp;
 
 type Test = Result<(), Box<dyn Error>>;
@@ -29,17 +29,15 @@ fn repo() -> PathBuf {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Format {
     TarGz,
-    TarXz,
     Zip,
 }
 
 impl Format {
-    const ALL: [Format; 3] = [Format::TarGz, Format::TarXz, Format::Zip];
+    const ALL: [Format; 2] = [Format::TarGz, Format::Zip];
 
     fn kind(self) -> Archive {
         match self {
             Self::TarGz => Archive::TarGz,
-            Self::TarXz => Archive::TarXz,
             Self::Zip => Archive::Zip,
         }
     }
@@ -47,7 +45,6 @@ impl Format {
     fn file_name(self) -> &'static str {
         match self {
             Self::TarGz => "acme-1.0.tar.gz",
-            Self::TarXz => "acme-1.0.tar.xz",
             Self::Zip => "acme-1.0.zip",
         }
     }
@@ -142,7 +139,6 @@ fn pack_tar(format: Format, entries: &[T], cut_tar: bool) -> Vec<u8> {
     }
     match format {
         Format::TarGz => gzip(&raw),
-        Format::TarXz => xz(&raw),
         Format::Zip => Vec::new(),
     }
 }
@@ -151,7 +147,7 @@ fn good_bytes(format: Format) -> Result<Vec<u8>, Box<dyn Error>> {
     let links = cfg!(unix);
     Ok(match format {
         Format::Zip => zip(&good_zip(links)?),
-        Format::TarGz | Format::TarXz => pack_tar(format, &good_tar(links)?, false),
+        Format::TarGz => pack_tar(format, &good_tar(links)?, false),
     })
 }
 
@@ -633,7 +629,7 @@ fn cases() -> Result<Vec<Case>, Box<dyn Error>> {
 fn case_bytes(case: &Case, format: Format) -> Option<Vec<u8>> {
     let mut bytes = match format {
         Format::Zip => zip(case.zip.as_deref()?),
-        Format::TarGz | Format::TarXz => pack_tar(format, case.tar.as_deref()?, case.cut_tar),
+        Format::TarGz => pack_tar(format, case.tar.as_deref()?, case.cut_tar),
     };
     if format == Format::TarGz
         && let Some(claim) = case.gz_claim
@@ -687,10 +683,9 @@ fn every_hostile_archive_is_refused_with_its_code_and_path_and_leaves_nothing() 
             let Some(bytes) = case_bytes(&case, format) else {
                 continue;
             };
-            // A line `name@zip` or `name@xz` overrides the line of `name` for that format.
+            // A line `name@zip` overrides the line of `name` for the zip.
             let tag = match format {
                 Format::Zip => "zip",
-                Format::TarXz => "xz",
                 Format::TarGz => "gz",
             };
             let specific = format!("{}@{tag}", case.name);
@@ -1047,91 +1042,7 @@ fn an_archive_with_the_same_hostile_entry_after_good_ones_leaves_the_good_ones_o
 }
 
 // ---------------------------------------------------------------------------------------
-// xz, and what the extraction must not do.
-
-#[cfg(target_os = "linux")]
-#[test]
-fn the_xz_decoder_reads_twenty_megabytes_made_by_the_system_xz_within_thirty_seconds() -> Test {
-    use std::process::Command;
-    let work = Temp::new("xz")?;
-    let mut tree = vec![
-        T::file(BIN, b"#!/bin/sh\n").mode(0o755),
-        T::file("acme-1.0/random.bin", &pseudo_random(7 * MIB)),
-        T::file("acme-1.0/zeros.bin", &vec![0; 6 * MIB]),
-    ];
-    let text: Vec<u8> = (0..200_000)
-        .flat_map(|i| {
-            format!("line {i} of mixed text content for the archive spike\n").into_bytes()
-        })
-        .collect();
-    tree.push(T::file("acme-1.0/text.txt", &text));
-    let raw = tar(&tree);
-    assert!(raw.len() > 20 * MIB, "{}", raw.len());
-    let plain = work.path().join("acme.tar");
-    fs::write(&plain, &raw)?;
-    let status = Command::new("xz").arg("-k").arg(&plain).status()?;
-    assert!(
-        status.success(),
-        "the system `xz` failed: it must be installed to run this test"
-    );
-    fs::remove_file(&plain)?;
-    let archive = work.path().join("acme.tar.xz");
-    assert!(archive.is_file());
-
-    let dest = work.path().join("out");
-    let started = std::time::Instant::now();
-    extract(&archive, Archive::TarXz, BIN, &dest, &Limits::default()).map_err(|e| e.render())?;
-    let took = started.elapsed();
-    eprintln!("tar.xz of {} bytes read in {took:?}", raw.len());
-    assert!(took.as_secs() < 30, "took {took:?}");
-    assert_eq!(fs::read(dest.join("acme-1.0/text.txt"))?, text);
-    assert_eq!(
-        fs::metadata(dest.join("acme-1.0/zeros.bin"))?.len(),
-        u64::try_from(6 * MIB)?
-    );
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-#[test]
-fn an_xz_stream_with_a_sha256_check_is_refused_by_name_not_misread() -> Test {
-    use std::process::Command;
-    let work = Temp::new("xz-sha")?;
-    let plain = work.path().join("acme.tar");
-    fs::write(&plain, tar(&[T::file(BIN, b"x")]))?;
-    let status = Command::new("xz")
-        .args(["-k", "-C", "sha256"])
-        .arg(&plain)
-        .status()?;
-    assert!(status.success());
-    let dest = work.path().join("out");
-    let error = extract(
-        &work.path().join("acme.tar.xz"),
-        Archive::TarXz,
-        BIN,
-        &dest,
-        &Limits::default(),
-    )
-    .err()
-    .ok_or("a stream with a SHA-256 check was read")?;
-    assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE);
-    assert!(error.to_string().contains("SHA-256"), "{error}");
-    assert!(!dest.exists());
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn pseudo_random(len: usize) -> Vec<u8> {
-    let mut state = 0x2545_f491_4f6c_dd1d_u64;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes().first().copied().unwrap_or_default()
-        })
-        .collect()
-}
+// What the extraction must not do.
 
 fn source_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> {
     for entry in fs::read_dir(dir)? {
@@ -1177,212 +1088,8 @@ fn the_extraction_reads_entries_itself_and_runs_no_process() -> Test {
 }
 
 // ---------------------------------------------------------------------------------------
-// Fix round 1. B1: an xz block is held whole in memory by the decoder, so the structure of the
-// stream is read before any block is decoded. B2: the `tar` crate holds a GNU long-name,
-// long-link or pax record whole in memory, so the records are measured before it sees them.
-
-/// The place and size of the index of an xz stream, from its footer.
-fn xz_index(bytes: &[u8]) -> Result<(usize, usize), Box<dyn Error>> {
-    let footer = bytes.len().checked_sub(12).ok_or("too short")?;
-    let backward = u32::from_le_bytes(
-        bytes
-            .get(footer + 4..footer + 8)
-            .ok_or("no footer")?
-            .try_into()?,
-    );
-    let size = (usize::try_from(backward)? + 1) * 4;
-    Ok((footer.checked_sub(size).ok_or("index too long")?, size))
-}
-
-fn read_varint(bytes: &[u8]) -> (u64, usize) {
-    let mut value = 0_u64;
-    for (at, byte) in bytes.iter().enumerate() {
-        value |= u64::from(byte & 0x7f) << (7 * at);
-        if byte & 0x80 == 0 {
-            return (value, at + 1);
-        }
-    }
-    (value, bytes.len())
-}
-
-fn varint(mut value: u64) -> Vec<u8> {
-    let mut out = Vec::new();
-    loop {
-        let low = u8::try_from(value & 0x7f).unwrap_or(0);
-        value >>= 7;
-        if value == 0 {
-            out.push(low);
-            return out;
-        }
-        out.push(low | 0x80);
-    }
-}
-
-/// The xz stream with the uncompressed size of record `record` of its index replaced by `lie`,
-/// of the same encoded length, and the CRC32 of the index made right again.
-fn lie_in_index(mut bytes: Vec<u8>, record: usize, lie: u64) -> Result<Vec<u8>, Box<dyn Error>> {
-    let (start, size) = xz_index(&bytes)?;
-    let mut at = start + 1;
-    let (count, used) = read_varint(bytes.get(at..).ok_or("no count")?);
-    at += used;
-    assert!(
-        u64::try_from(record)? < count,
-        "the index has {count} records"
-    );
-    for index in 0..=record {
-        let (_, used) = read_varint(bytes.get(at..).ok_or("no unpadded size")?);
-        at += used;
-        let (_, used) = read_varint(bytes.get(at..).ok_or("no size")?);
-        if index == record {
-            let encoded = varint(lie);
-            assert_eq!(
-                encoded.len(),
-                used,
-                "the lie must have the length of the truth"
-            );
-            bytes
-                .get_mut(at..at + used)
-                .ok_or("no room")?
-                .copy_from_slice(&encoded);
-        }
-        at += used;
-    }
-    let crc = archives::crc32(bytes.get(start..start + size - 4).ok_or("no index")?);
-    bytes
-        .get_mut(start + size - 4..start + size)
-        .ok_or("no crc")?
-        .copy_from_slice(&crc.to_le_bytes());
-    Ok(bytes)
-}
-
-fn small_xz() -> Result<Vec<u8>, Box<dyn Error>> {
-    Ok(xz(&tar(&good_tar(false)?)))
-}
-
-#[test]
-fn an_xz_stream_with_a_broken_structure_is_refused_and_leaves_nothing() -> Test {
-    let good = small_xz()?;
-    let (index, size) = xz_index(&good)?;
-    let mut broken: Vec<(&str, Vec<u8>)> = Vec::new();
-    broken.push((
-        "cut in the footer",
-        good.get(..good.len() - 5).unwrap_or_default().to_vec(),
-    ));
-    broken.push((
-        "cut in the index",
-        good.get(..index + 3).unwrap_or_default().to_vec(),
-    ));
-    broken.push((
-        "no index or footer",
-        good.get(..index).unwrap_or_default().to_vec(),
-    ));
-    let mut padded = good.clone();
-    padded.extend_from_slice(&[0; 4]);
-    broken.push(("stream padding after the footer", padded));
-    let mut twice = good.clone();
-    twice.extend_from_slice(&good);
-    broken.push(("two streams", twice));
-    for (what, offset) in [
-        ("index crc", index + size - 1),
-        ("index indicator", index),
-        ("footer crc", good.len() - 12),
-        ("footer magic", good.len() - 1),
-        ("header magic", 1),
-        ("header crc", 8),
-    ] {
-        let mut bytes = good.clone();
-        if let Some(byte) = bytes.get_mut(offset) {
-            *byte ^= 0x55;
-        }
-        broken.push((what, bytes));
-    }
-    for (what, bytes) in broken {
-        for precreate in [false, true] {
-            let run = Run::new("xz-broken", "a.tar.xz", &bytes, precreate)?;
-            let error = run
-                .extract(Archive::TarXz, BIN, &Limits::default())
-                .err()
-                .ok_or_else(|| format!("{what}: accepted"))?;
-            assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{what}: {error}");
-            run.assert_nothing_left(precreate, what)?;
-        }
-    }
-    // The stream itself is fine.
-    let run = Run::new("xz-ok", "a.tar.xz", &good, false)?;
-    run.extract(Archive::TarXz, BIN, &Limits::default())
-        .map_err(|e| e.render())?;
-    Ok(())
-}
-
-#[test]
-fn an_index_that_disagrees_with_the_blocks_is_refused() -> Test {
-    let good = small_xz()?;
-    // One block: the index says it unpacks to 1 byte less in the last varint position, or more.
-    let (start, _) = xz_index(&good)?;
-    let (_, used) = read_varint(good.get(start + 2..).ok_or("no record")?);
-    let (truth, used_size) = read_varint(good.get(start + 2 + used..).ok_or("no size")?);
-    // Another value with the same encoded length.
-    let lie = if truth > 1 { truth - 1 } else { truth + 1 };
-    assert_eq!(varint(lie).len(), used_size);
-    let lying = lie_in_index(good, 0, lie)?;
-    let run = Run::new("xz-lie", "a.tar.xz", &lying, false)?;
-    let error = run
-        .extract(Archive::TarXz, BIN, &Limits::default())
-        .err()
-        .ok_or("a lying index was accepted")?;
-    assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}");
-    assert!(error.to_string().contains("index"), "{error}");
-    run.assert_nothing_left(false, "lying index")?;
-    Ok(())
-}
-
-/// An xz stream that is a header and one block header of this content, and nothing else.
-fn xz_with_block_header(block: &[u8]) -> Vec<u8> {
-    let mut out = vec![0xfd, b'7', b'z', b'X', b'Z', 0x00, 0x00, 0x04];
-    out.extend_from_slice(&archives::crc32(&[0x00, 0x04]).to_le_bytes());
-    out.extend_from_slice(block);
-    out.extend_from_slice(&archives::crc32(block).to_le_bytes());
-    out.extend_from_slice(&[0; 64]);
-    out
-}
-
-#[test]
-fn a_block_with_a_filter_other_than_lzma2_or_with_two_filters_is_refused() -> Test {
-    // header size byte 2 = 12 bytes with the CRC32; flags; filters as id, props size, props.
-    let cases = [
-        (
-            "delta alone",
-            vec![0x02, 0x00, 0x03, 0x01, 0x00, 0x00, 0x00, 0x00],
-        ),
-        (
-            "delta then lzma2",
-            vec![0x02, 0x01, 0x03, 0x01, 0x00, 0x21, 0x01, 0x16],
-        ),
-        (
-            "lzma2 then lzma2",
-            vec![0x02, 0x01, 0x21, 0x01, 0x16, 0x21, 0x01, 0x16],
-        ),
-    ];
-    for (what, block) in cases {
-        let run = Run::new(
-            "xz-filters",
-            "a.tar.xz",
-            &xz_with_block_header(&block),
-            false,
-        )?;
-        let error = run
-            .extract(Archive::TarXz, BIN, &Limits::default())
-            .err()
-            .ok_or_else(|| format!("{what}: accepted"))?;
-        assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{what}: {error}");
-        assert!(error.to_string().contains("filter"), "{what}: {error}");
-        run.assert_nothing_left(false, what)?;
-    }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------------------
-// B2 in process: the framing of the guard is exact, and a record over the limit is refused.
+// Fix round 1, B2: the `tar` crate holds a GNU long-name, long-link or pax record whole in
+// memory, so the records are measured before it sees them. The framing of the guard is exact, and a record over the limit is refused.
 
 fn tar_gz_of(entries: &[T], extra: &[u8]) -> Vec<u8> {
     let mut raw = tar(entries);
@@ -1437,14 +1144,9 @@ fn a_record_over_the_limit_is_refused_and_one_at_the_limit_is_read() -> Test {
         ..Limits::default()
     };
     // A long name: the record is the name and a NUL.
-    for (kind, label) in [(Archive::TarGz, "gz"), (Archive::TarXz, "xz")] {
-        let pack = |bytes: Vec<u8>| -> Vec<u8> {
-            if label == "gz" {
-                gzip(&bytes)
-            } else {
-                xz(&bytes)
-            }
-        };
+    {
+        let (kind, label) = (Archive::TarGz, "gz");
+        let pack = |bytes: Vec<u8>| gzip(&bytes);
         let name = |len: usize| "n".repeat(len);
         let at = Run::new(
             "record-at",
@@ -1585,19 +1287,14 @@ fn a_pax_size_override_is_refused_because_it_moves_the_framing() -> Test {
         },
         T::file("f", &[0; 1024]),
     ];
-    for (kind, bytes) in [
-        (Archive::TarGz, gzip(&tar(&entries))),
-        (Archive::TarXz, xz(&tar(&entries))),
-    ] {
-        let run = Run::new("pax-size", "a.tar", &bytes, false)?;
-        let error = run
-            .extract(kind, "f", &Limits::default())
-            .err()
-            .ok_or("a pax size override was accepted")?;
-        assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}");
-        assert!(error.to_string().contains("size"), "{error}");
-        run.assert_nothing_left(false, "pax size")?;
-    }
+    let run = Run::new("pax-size", "a.tar", &gzip(&tar(&entries)), false)?;
+    let error = run
+        .extract(Archive::TarGz, "f", &Limits::default())
+        .err()
+        .ok_or("a pax size override was accepted")?;
+    assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}");
+    assert!(error.to_string().contains("size"), "{error}");
+    run.assert_nothing_left(false, "pax size")?;
     // Other pax keys are fine.
     let ok = [
         T {
@@ -1706,7 +1403,7 @@ mod memory {
         let archive = PathBuf::from(std::env::var("CODEBASE_FETCH_CHILD_ARCHIVE")?);
         let kind = match std::env::var("CODEBASE_FETCH_CHILD_KIND")?.as_str() {
             "gz" => Archive::TarGz,
-            _ => Archive::TarXz,
+            other => return Err(format!("unknown kind {other}").into()),
         };
         let bin = std::env::var("CODEBASE_FETCH_CHILD_BIN")?;
         let mut limits = Limits::default();
@@ -1715,7 +1412,6 @@ mod memory {
                 "CODEBASE_FETCH_CHILD_EXTRACTED",
                 &mut limits.max_extracted_bytes,
             ),
-            ("CODEBASE_FETCH_CHILD_BLOCK", &mut limits.max_xz_block_bytes),
             ("CODEBASE_FETCH_CHILD_RECORD", &mut limits.max_record_bytes),
         ] {
             if let Ok(value) = std::env::var(name) {
@@ -1821,136 +1517,6 @@ mod memory {
         Ok(PathBuf::from(format!("{}.xz", plain.display())))
     }
 
-    fn zeros_tar(
-        dir: &Path,
-        name: &str,
-        size: u64,
-        xz_args: &[&str],
-    ) -> Result<PathBuf, Box<dyn Error>> {
-        let plain = dir.join(format!("{name}.tar"));
-        let mut file = fs::File::create(&plain)?;
-        archives::write_big(&mut file, BIN, b'0', 0o755, size)?;
-        drop(file);
-        system_xz(&plain, xz_args)
-    }
-
-    fn blocks_of(path: &Path) -> Result<u64, Box<dyn Error>> {
-        let bytes = fs::read(path)?;
-        let (start, _) = xz_index(&bytes)?;
-        Ok(read_varint(bytes.get(start + 1..).ok_or("no index")?).0)
-    }
-
-    #[test]
-    fn an_xz_block_over_the_block_limit_is_refused_before_it_is_decoded() -> Test {
-        let work = Temp::new("mem-xz")?;
-        let single = zeros_tar(work.path(), "single", 128 * MB, &[])?;
-        assert_eq!(blocks_of(&single)?, 1);
-        let (result, hwm) = measured(
-            &single,
-            "xz",
-            BIN,
-            &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
-        )?;
-        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
-        assert!(result.contains("max_xz_block_bytes"), "{result}");
-        assert!(hwm < SMALL_KB, "peak {hwm} kB");
-
-        // The block limit never exceeds the extraction limit: 64 MiB is the cap for both.
-        let (result, hwm) = measured(&single, "xz", BIN, &[("EXTRACTED", 64 * MB)])?;
-        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
-        assert!(hwm < SMALL_KB, "peak {hwm} kB");
-        Ok(())
-    }
-
-    #[test]
-    fn the_same_data_in_small_blocks_still_passes_under_the_lowered_limit() -> Test {
-        let work = Temp::new("mem-xz-blocks")?;
-        let blocks = zeros_tar(work.path(), "blocks", 128 * MB, &["--block-size=8MiB"])?;
-        assert!(blocks_of(&blocks)? >= 16, "{} blocks", blocks_of(&blocks)?);
-        let (result, hwm) = measured(
-            &blocks,
-            "xz",
-            BIN,
-            &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
-        )?;
-        assert_eq!(result, format!("OK {}", 128 * MB));
-        assert!(hwm < 3 * SMALL_KB, "peak {hwm} kB");
-        Ok(())
-    }
-
-    #[test]
-    fn a_block_within_the_limit_is_decoded_within_about_twice_its_size() -> Test {
-        let work = Temp::new("mem-xz-within")?;
-        let single = zeros_tar(work.path(), "within", 96 * MB, &[])?;
-        assert_eq!(blocks_of(&single)?, 1);
-        let (result, hwm) = measured(&single, "xz", BIN, &[])?;
-        assert_eq!(result, format!("OK {}", 96 * MB));
-        // The decoder grows its buffer by doubling: the block, and room for the next doubling.
-        assert!(
-            hwm < 96 * 1024 * 5 / 2,
-            "peak {hwm} kB for a block of {} kB",
-            96 * 1024
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_stream_of_small_blocks_over_the_stream_cap_is_refused() -> Test {
-        let work = Temp::new("mem-xz-total")?;
-        let blocks = zeros_tar(work.path(), "total", 64 * MB, &["--block-size=8MiB"])?;
-        let (result, hwm) = measured(
-            &blocks,
-            "xz",
-            BIN,
-            &[("EXTRACTED", 16 * MB), ("ENTRIES", 10)],
-        )?;
-        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
-        assert!(hwm < SMALL_KB, "peak {hwm} kB");
-        Ok(())
-    }
-
-    #[test]
-    fn an_index_that_lies_does_not_open_the_block_limit() -> Test {
-        let work = Temp::new("mem-xz-lie")?;
-        let single = zeros_tar(work.path(), "lie", 128 * MB, &[])?;
-        let bytes = fs::read(&single)?;
-        let (start, _) = xz_index(&bytes)?;
-        let (_, used) = read_varint(bytes.get(start + 2..).ok_or("no record")?);
-        let (truth, size_len) = read_varint(bytes.get(start + 2 + used..).ok_or("no size")?);
-        assert!(
-            truth > 128 * MB && varint(4 * MB).len() == size_len,
-            "{truth} {size_len}"
-        );
-        let lying = work.path().join("lying.tar.xz");
-        fs::write(&lying, lie_in_index(bytes, 0, 4 * MB)?)?;
-        let (result, hwm) = measured(
-            &lying,
-            "xz",
-            BIN,
-            &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
-        )?;
-        assert!(result.starts_with(codes::XZ_UNSUPPORTED), "{result}");
-        assert!(hwm < SMALL_KB, "peak {hwm} kB");
-
-        let blocks = zeros_tar(work.path(), "lie-blocks", 64 * MB, &["--block-size=8MiB"])?;
-        let lying = work.path().join("lying-blocks.tar.xz");
-        let bytes = fs::read(&blocks)?;
-        let (start, _) = xz_index(&bytes)?;
-        let (_, used) = read_varint(bytes.get(start + 2..).ok_or("no record")?);
-        let (_, size_len) = read_varint(bytes.get(start + 2 + used..).ok_or("no size")?);
-        assert_eq!(varint(4 * MB).len(), size_len);
-        fs::write(&lying, lie_in_index(bytes, 0, 4 * MB)?)?;
-        let (result, hwm) = measured(
-            &lying,
-            "xz",
-            BIN,
-            &[("EXTRACTED", 1024 * MB), ("BLOCK", 32 * MB)],
-        )?;
-        assert!(result.starts_with(codes::ARCHIVE_UNREADABLE), "{result}");
-        assert!(hwm < 3 * SMALL_KB, "peak {hwm} kB");
-        Ok(())
-    }
-
     #[test]
     fn a_sparse_header_chain_is_refused_with_a_small_peak_under_a_memory_limit() -> Test {
         let work = Temp::new("mem-sparse")?;
@@ -2027,21 +1593,6 @@ mod memory {
             );
             assert!(result.contains("max_record_bytes"), "{result}");
             assert!(hwm < SMALL_KB, "gz {}: peak {hwm} kB", char::from(flag));
-        }
-        for (flag, name) in [(b'L', "././@LongLink"), (b'x', "pax")] {
-            let plain = work.path().join(format!("{}.tar", char::from(flag)));
-            let mut file = fs::File::create(&plain)?;
-            archives::write_big(&mut file, name, flag, 0o644, 160 * MB)?;
-            drop(file);
-            // In small blocks: one block of the stream is held whole by the decoder (B1 bounds it).
-            let xz = system_xz(&plain, &["--block-size=4MiB"])?;
-            let (result, hwm) = measured(&xz, "xz", "f", &[])?;
-            assert!(
-                result.starts_with(codes::LIMIT_RECORD),
-                "xz {}: {result}",
-                char::from(flag)
-            );
-            assert!(hwm < SMALL_KB, "xz {}: peak {hwm} kB", char::from(flag));
         }
         Ok(())
     }

@@ -75,10 +75,6 @@ wrappers = ["codebase-fetch"]
 crate = "zip"
 wrappers = ["codebase-fetch"]
 
-[[bans.deny]]
-crate = "lzma-rs"
-wrappers = ["codebase-fetch"]
-
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
 # and template <- update <- codebase.
 [[bans.deny]]

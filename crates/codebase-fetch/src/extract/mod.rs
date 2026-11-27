@@ -8,7 +8,6 @@ mod formats;
 mod path;
 mod records;
 mod state;
-mod xzscan;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
@@ -44,6 +43,10 @@ pub fn extract(
         || archive_file.display().to_string(),
         |n| n.to_string_lossy().into_owned(),
     );
+    // Before anything is looked at, opened or created.
+    if kind == Archive::TarXz {
+        return Err(xz_unsupported(&name));
+    }
     // `bin_path` comes from a manifest that was checked, and is checked again: it is joined to
     // a directory that holds files of an attacker.
     let bin = bin_components(bin_path, limits)?;
@@ -54,6 +57,20 @@ pub fn extract(
         clean(destination, existed);
     }
     outcome
+}
+
+/// `tar.xz` is not read: the xz decoder available holds a whole block in memory, and a block of a
+/// few kilobytes can unpack to gigabytes, so no limit of this crate can bound it. A streaming
+/// decoder with a limit on its output is needed first.
+fn xz_unsupported(archive: &str) -> FetchError {
+    FetchError::new(
+        codes::XZ_UNSUPPORTED,
+        format!("cannot extract {archive}: tar.xz is not supported yet"),
+        "reading an xz stream needs a streaming xz decoder with a limit on its output, and the one available holds a whole block in memory, which a hostile archive can make gigabytes",
+        "use the tar.gz or zip artifact of the tool, if the vendor publishes one for this platform",
+        archive,
+        "",
+    )
 }
 
 fn bin_components(bin_path: &str, limits: &Limits) -> Result<Vec<String>, FetchError> {
@@ -144,7 +161,7 @@ fn unpack(
     match kind {
         Archive::None => copy_single(archive_file, bin, destination, limits, name),
         Archive::TarGz => formats::tar_gz(open()?, limits, name, extractor(), &failure),
-        Archive::TarXz => formats::tar_xz(open()?, limits, name, extractor(), &failure),
+        Archive::TarXz => Err(xz_unsupported(name)),
         Archive::Zip => formats::zip(open()?, limits, name, extractor()),
     }
 }

@@ -242,18 +242,6 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
-        name: "lzma-rs-outside-fetch",
-        root: k("codebase-rules", &["lzma-rs"], "MIT"),
-        others: &[k("lzma-rs", &[], "MIT")],
-        expect_failure: Some("error[banned]"),
-    },
-    BanCase {
-        name: "lzma-rs-in-fetch",
-        root: k("codebase-fetch", &["lzma-rs"], "MIT"),
-        others: &[k("lzma-rs", &[], "MIT")],
-        expect_failure: None,
-    },
-    BanCase {
         name: "flate2-in-zip",
         root: k("zip", &["flate2"], "MIT"),
         others: &[k("flate2", &[], "MIT")],

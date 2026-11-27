@@ -1,6 +1,6 @@
 # The hostile archives of MIS-0020 (J4). None is stored: `crates/codebase-fetch/tests/extract.rs`
-# builds each one, byte by byte, with `tests/common/archives.rs`, as a tar (written as tar.gz and
-# as tar.xz) and/or a zip. Every case has a line in `tests/expect/fetch/hostile.txt` with the
+# builds each one, byte by byte, with `tests/common/archives.rs`, as a tar (written as tar.gz)
+# and/or a zip. Every case has a line in `tests/expect/fetch/hostile.txt` with the
 # error code and the entry path that must come back, and must leave the destination empty or
 # absent and nothing beside it.
 #
