@@ -1,6 +1,6 @@
 # Fetch: download, verify, extract
 
-`crates/codebase-fetch` puts the bytes of a tool on a developer's disk: it downloads the artifact a manifest names for a platform, checks it against the lock, and extracts it into a directory it is given, refusing every hostile archive (`design/05` section 5, `design/07` section 6). It also makes a lock entry for a platform from a download. It is separate from `codebase-tools` so that the HTTP, TLS and archive libraries stay out of the crates that only read manifests and locks; `deny.toml` lets only this crate use `ureq`, `flate2`, `tar`, `zip` and `lzma-rs`, and only `codebase` use this crate.
+`crates/codebase-fetch` puts the bytes of a tool on a developer's disk: it downloads the artifact a manifest names for a platform, checks it against the lock, and extracts it into a directory it is given, refusing every hostile archive (`design/05` section 5, `design/07` section 6). It also makes a lock entry for a platform from a download. It is separate from `codebase-tools` so that the HTTP, TLS and archive libraries stay out of the crates that only read manifests and locks; `deny.toml` lets only this crate use `ureq`, `flate2`, `tar` and `zip`, and only `codebase` use this crate.
 
 What it does not do: install into the store or lock between processes (MIS-0021), write `codebase.lock` or read the repository (MIS-0022), resolve versions, verify a signature or a provenance (NB-0018), send a credential, use a mirror or a custom CA bundle. The tools it is given are made-up ones in the tests (`acme-*`); no real asset name or checksum is stored here.
 
@@ -37,7 +37,6 @@ let made = create_entry(&manifest, "1.4.2", Platform::LinuxX64Gnu, &transport, d
 | `max_path_bytes` | 4096 | CBK-0466 |
 | `max_depth` (path components) | 64 | CBK-0467 |
 | `max_checksums_bytes` | 1 MiB | CBK-0463 |
-| `max_xz_block_bytes` (never above `max_extracted_bytes`) | 256 MiB | CBK-0490 |
 | `max_record_bytes` (a tar long name, long link or pax record; never above 16 times `max_path_bytes`, 64 KiB at least) | 64 KiB | CBK-0491 |
 
 A limit that is hit names itself, its value and how to raise it.
@@ -50,7 +49,9 @@ A limit that is hit names itself, its value and how to raise it.
 
 ## Extract
 
-`extract(archive_file, kind, bin_path, destination, limits)` reads `tar.gz`, `tar.xz` and `zip` itself, entry by entry, and writes each one: no library's own unpack is called. `Archive::None` copies the file to `bin_path`. The destination must be an empty directory or absent (a symlink is not followed); on any error what was written is removed, so it is empty or absent again, and nothing is written beside it.
+`extract(archive_file, kind, bin_path, destination, limits)` reads `tar.gz` and `zip` itself, entry by entry, and writes each one: no library's own unpack is called. `Archive::None` copies the file to `bin_path`. **`tar.xz` is not supported yet.** `extract` refuses `Archive::TarXz` before it opens the file or touches the destination (CBK-0490): the only xz decoder available holds a whole block in memory, a block of a few kilobytes can unpack to gigabytes, and no scan of the stream was found that reads it the way the decoder does (a reviewer built a 61 KB file that a scanner of the chunk headers measured as 512 bytes and the decoder expanded to 400 MiB). A streaming xz decoder with a limit on its output is needed first. The manifest still accepts `archive = "tar.xz"`; use the `tar.gz` or `zip` artifact of the tool, where the vendor publishes one.
+
+The destination must be an empty directory or absent (a symlink is not followed); on any error what was written is removed, so it is empty or absent again, and nothing is written beside it.
 
 Refused, each with its own code and the path of the entry as the archive spells it:
 
@@ -61,18 +62,21 @@ Refused, each with its own code and the path of the entry as the archive spells 
 - hard links; devices, FIFOs, sockets and any entry that is not a file, a directory or a symlink; setuid and setgid files;
 - a path listed twice with different content or a different kind (the same content twice is extracted once; a zip that repeats a name is refused whatever it holds, because the zip reader keeps one entry per name);
 - more entries, bytes, path bytes or levels than the limits. Bytes are counted on what is really produced, never on a header, and the decompressed stream has its own cap (the limit plus headers and padding) for what no entry accounts for;
-- a truncated or corrupt archive, an entry that ends before its header says, an xz stream with a SHA-256 check (`lzma-rs` reads CRC32 and CRC64 only); also, for an xz stream, the refusals of the paragraph on memory above.
+- a tar GNU long-name, long-link or pax record over `max_record_bytes` (CBK-0491); a pax `size` record (it moves where the next entry starts, CBK-0487); a GNU sparse entry (type `S`), or an old GNU header (magic `ustar  `) whose `isextended` byte is set (CBK-0483): all refused at the header, before the `tar` crate reads further;
+- a truncated or corrupt archive, an entry that ends before its header says (CBK-0487).
 
 Files keep their mode bits on Unix, without setuid and setgid; directories are made `755`; the file of `bin_path` gets its execute bits. `bin_path` must exist, be a regular file and be reached without a link, else CBK-0488; a top folder of the archive is not stripped. On Windows there are no mode bits, and a symlink is created with `symlink_file` or `symlink_dir`, which needs the privilege to create symlinks.
 
-### Memory, and what is bounded
+### What is bounded
 
-Two libraries hold more in memory than a stream of bytes would, and neither is allowed to be fed what a limit on the extracted bytes would let through:
+Each line names the test that checks it (`crates/codebase-fetch/tests/`).
 
-- **xz.** `lzma-rs` decodes a whole block into memory before it writes a byte, and a block of a few kilobytes can unpack to gigabytes. Before any block is decoded the structure of the stream is read from the file: the header of every block, and the header of every LZMA2 chunk inside it (each says how many bytes it unpacks to and how many it takes, so the chunks are skipped over without being decoded). A block over `max_xz_block_bytes`, or a stream over the cap of the decompressed stream, is refused (CBK-0490). The index is then read and must say what the blocks said: it is never trusted for a size, only compared. A malformed, missing or inconsistent header, index or footer, a block with more than one filter or a filter that is not LZMA2 (a delta filter doubles what it is given, and `lzma-rs` does not read one), a SHA-256 integrity check, and anything after the one stream are refused (CBK-0487). **What is bounded:** the memory of the decoder is the block it is decoding, so it is about twice `max_xz_block_bytes` at the most (256 MiB, so about 512 MiB, by default; the decoder grows its buffer by doubling), plus a few 64 KiB parts in a channel. **What is not:** an archive made of one block larger than the limit is refused, not read; a producer must use smaller blocks (`xz --block-size=64MiB` or the multi-threaded `xz -T`), or the caller raises the limit. The scan reads the compressed file once more, which costs a fraction of the decoding.
-- **tar records.** The `tar` crate reads a GNU long name (`L`), a GNU long link (`K`) and a pax record (`x`, `g`) whole into memory, as big as the record says. A reader between the decompressor and the crate walks the 512-byte headers with the crate's own rules (the size field in octal or base 256, the data rounded up to 512, the end at the first block of zeros) and refuses a record over `max_record_bytes` before the crate sees its header (CBK-0491). Every byte is passed on unchanged. Two things would move the framing, so they are not read: a pax `size` record (it overrides the size of the next entry) is refused (CBK-0487), and a GNU sparse entry stops the measuring (the extraction refuses a sparse entry as a special file before the crate reads further). **What is bounded:** a record in a gzip or xz stream costs at most `max_record_bytes` in memory, whatever it says. **What is not:** the data of a file entry is streamed, not held; the zip central directory is read whole by the `zip` crate before the entry limit applies.
-
-`tar.xz` is decoded by `lzma-rs` on a thread that feeds the reader `tar` pulls from, through a channel of a few 64 KiB parts: nothing is spooled to disk, and the decoder runs ahead of the entries by one block at most. A 22 MB tar in an xz made by the system `xz` is scanned and read in about a quarter of a second in a release build.
+- **A download:** the bytes (`max_download_bytes`, on the bytes that arrive and on `Content-Length`), the redirects, a checksum file (`max_checksums_bytes`), and the time without a byte (`idle_timeout`, `fetch.rs`, `verify.rs`).
+- **An extraction:** the entries, the bytes produced, the bytes of a path and its depth, counted as the entries are read (`extract.rs`, the hostile cases and `a_limit_is_exact_...`); a file entry is streamed, never held.
+- **tar records:** a GNU long name, long link or pax record costs at most `max_record_bytes` of memory, whatever it claims: 160 MiB records of each kind in a gzip stream peak at about 5 MB (`memory::a_huge_record_...`, in a child process, Linux only). The `tar` crate reads these whole, so a reader in front of it measures them with the crate's own framing and passes every byte on unchanged.
+- **Sparse files:** none are read. The `tar` crate keeps a record of every extension header of a sparse entry in memory, so a GNU sparse entry, and any old GNU header with `isextended` set, is refused at its header: 64 MiB and 512 MiB chains of extension headers in a gzip stream are refused at about 5 MB of memory under `ulimit -v` of 1 GB (`memory::a_sparse_header_chain_...`). A POSIX header with a long prefix, whose byte 482 is a letter of the path, is not mistaken for one.
+- **The pax `size` record** is refused: it overrides where the next entry starts, so a reader that measures records cannot follow the `tar` crate if it is allowed.
+- **No xz:** `tar.xz` is refused up front, with nothing opened or created (`memory::a_tar_xz_is_refused_before_it_is_read`).
 
 ## Error codes
 
@@ -105,22 +109,28 @@ Each error has a code, what, why, fix, a docs link and a location (the URL or fi
 - CBK-0480: two entries whose paths differ only by case.
 - CBK-0481: a symlink whose target resolves outside the root, directly or through other links, or loops.
 - CBK-0482: a hard link.
-- CBK-0483: a device file, FIFO, socket or other entry that is not a file, a directory or a symlink.
+- CBK-0483: a device file, FIFO, socket, GNU sparse entry (or old GNU header with `isextended` set) or other entry that is not a file, a directory or a symlink.
 - CBK-0484: a file with a setuid or setgid bit.
 - CBK-0485: an entry written through a symlink that the archive created.
 - CBK-0486: a path listed twice with different content or kind.
-- CBK-0487: an archive that cannot be read: truncated, corrupt, or an xz feature that is not supported.
+- CBK-0487: an archive that cannot be read: truncated, corrupt, an entry that ends early, or a pax `size` record.
 - CBK-0488: `bin_path` is not a path inside the archive, is missing, is not a regular file, or goes through a link. Fix `bin_path` in the manifest.
 - CBK-0489: the destination of an extraction is not an empty directory or an absent path.
-- CBK-0490: an xz block that would unpack to more than `max_xz_block_bytes`, or an xz stream that would unpack to more than the cap of the decompressed stream, found in its structure before anything was decoded. Raise the limit if the archive is trusted, or use an archive made with smaller blocks.
+- CBK-0490: a `tar.xz` archive: not supported yet. Use the `tar.gz` or `zip` artifact of the tool.
 - CBK-0491: a tar GNU long-name, long-link or pax record over `max_record_bytes`. Raise the limit if the archive is trusted.
 
 A manifest or a version that `codebase-tools` refuses comes back with the code `codebase-tools` gave it (`CBK-0434` for a version that is not a plain version).
 
 ## Known limits
 
-- Case folding is per character (Unicode upper-case then lower-case); Unicode normalisation (the NFC and NFD forms that macOS treats as equal) is not applied.
-- Windows reserved names (`CON`, `NUL.txt`) and trailing dots or spaces are not refused: a component with a colon or a backslash is.
-- A pax `size` record, a GNU sparse entry, two filters in an xz block and a stream of more than one xz stream are refused, not read, because each moves a bound that this crate measures.
-- The symlink rules are tested on Linux; on Windows the code that creates a link is not run by the tests of this repository's CI beyond compilation.
-- The idle timeout of a download is the per-read timeout of `ureq`; a thread that reads a body is never left behind.
+What is not bounded, or not checked, today:
+
+- **zip:** the `zip` crate reads the whole central directory before the entry limit applies (measured: about 228 MiB for 1 000 000 entries); the entry limit then stops the extraction at 100 000. A zip that repeats a name is refused whatever it holds.
+- **Memory held per entry:** the table of the paths seen keeps two copies of each path, up to `max_path_bytes` each, for up to `max_entries` entries: at the defaults a hostile archive of 100 000 paths of 4096 bytes would hold several hundred megabytes. No test measures this.
+- **The cap of the decompressed gzip stream** (the byte limit plus 1536 bytes per allowed entry plus 1 MiB) is in the code, and no test makes it fire on its own: the per-entry byte count fires first in every case built.
+- **No total deadline on a download:** `idle_timeout` restarts with every byte, so a server that sends one byte a minute is never given up on; `connect_timeout` is handed to `ureq` and is not tested.
+- **Case folding** is per character (Unicode upper-case then lower-case); Unicode normalisation (the NFC and NFD forms that macOS treats as equal) is not applied.
+- **Windows:** reserved names (`CON`, `NUL.txt`) and trailing dots or spaces are not refused (a component with a colon or a backslash is); the code that creates a symlink is compiled by CI but no test of this repository runs it.
+- **tar.xz** is not supported (CBK-0490), and so is nothing that needs an xz decoder.
+- A tar cut at an entry boundary, with no end blocks, is accepted by the `tar` crate and so by this one.
+- The tests that measure memory read `VmHWM` from `/proc/self/status` and run on Linux only.
