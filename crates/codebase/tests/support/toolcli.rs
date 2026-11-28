@@ -3,8 +3,10 @@
 //! with `CODEBASE_TEST_LOOPBACK`, which sends every `https://<host>/<path>` request to
 //! `http://127.0.0.1:<port>/<host>/<path>` (debug builds only).
 //!
-//! The archives are those of `tests/fixtures/store/`: `acme-hello.tar.gz` holds
-//! `acme-hello/bin/acme-hello`, `acme-hello.zip` holds `acme-hello/bin/acme-hello.exe`.
+//! The archives of `acme` are those of `tests/fixtures/store/`: `acme-hello.tar.gz` holds
+//! `acme-hello/bin/acme-hello`, `acme-hello.zip` holds `acme-hello/bin/acme-hello.exe`. The
+//! archive of `acme-b`, `tests/fixtures/toolcli/acme-b.zip`, holds `acme-b/acme-b.exe`: its
+//! SHA-256 is not the one of any archive of `acme`, so that no install finds it already kept.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -200,7 +202,7 @@ pub fn all_routes() -> Result<Routes, Box<dyn Error>> {
         ACME_LATEST_PATH.to_owned(),
         release_json(&format!("v{ACME_LATEST}")),
     ));
-    routes.push((acme_b_path("2.0.0"), store_fixture("acme-hello.zip")?));
+    routes.push((acme_b_path("2.0.0"), fixture("acme-b.zip")?));
     Ok(routes)
 }
 
@@ -383,7 +385,7 @@ pub fn acme_lock(version: &str, platforms: &[&str]) -> Result<String, Box<dyn Er
 /// use.
 pub fn acme_b_lock(version: &str, platforms: &[&str]) -> Result<String, Box<dyn Error>> {
     let manifest = sha256(&fixture("acme-b.toml")?);
-    let zip = sha256(&store_fixture("acme-hello.zip")?);
+    let zip = sha256(&fixture("acme-b.zip")?);
     let mut out = format!(
         "[[tool]]\nname = \"acme-b\"\nversion = \"{version}\"\nmanifest = \"sha256:{manifest}\"\n"
     );

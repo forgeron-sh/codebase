@@ -1,0 +1,3 @@
+acme 1.2.0 {platform}: already installed
+acme-b 2.0.0 {platform}: info[CBK-0452]: the lock entry was trusted on first use: nothing signed the release, only its SHA-256 in the lock is checked
+acme-b 2.0.0 {platform}: already installed

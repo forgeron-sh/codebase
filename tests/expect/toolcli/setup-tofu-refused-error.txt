@@ -1,0 +1,1 @@
+error[CBK-0452]: the lock entry of `acme-b` 2.0.0 for `linux-x64-gnu` was trusted on first use, which `[policy.tools] allow_tofu = false` forbids

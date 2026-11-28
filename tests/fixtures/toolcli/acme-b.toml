@@ -1,5 +1,6 @@
-# A made-up tool of the command tests (MIS-0022): one zip for every platform, no checksum
-# file (its entries are trusted on first use), versions listed by a JSON index.
+# A made-up tool of the command tests (MIS-0022): one zip of its own (acme-b.zip, beside this
+# file) for every platform, no checksum file (its entries are trusted on first use), versions
+# listed by a JSON index.
 schema = 1
 name = "acme-b"
 homepage = "https://acme.example/b/"
@@ -15,4 +16,4 @@ path = "version"
 platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl", "windows-x64", "windows-arm64"]
 url = "https://downloads.acme.example/acme-b/{version}/acme-b.zip"
 archive = "zip"
-bin_path = "acme-hello/bin/acme-hello.exe"
+bin_path = "acme-b/acme-b.exe"
