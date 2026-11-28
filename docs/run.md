@@ -1,0 +1,142 @@
+# Running the tasks: `codebase run`
+
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+
+It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
+
+The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are made by the crate `codebase-run`, a state machine over the plan with no process, no clock and no thread of its own; the binary gives it the processes.
+
+## Options
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--jobs N` | the number of CPUs (`available_parallelism`, 1 when unknown) | the slots the running tasks share; at least 1 |
+| `--continue` | | after a failure, every task that does not depend on it still runs |
+| `--fail-fast` | | after a failure, the running tasks are terminated as for a timeout |
+| `--kill-grace <duration>` | `10s` | the time between a termination request and the kill; a duration as the contract writes them (`500ms`, `10s`, `5m`, `1h`) |
+| `--platform <id>` | the machine's | the platform whose installed tools go on PATH |
+
+`--continue` and `--fail-fast` together are a usage error (exit 2).
+
+## Order and slots
+
+A task starts when every task it needs has succeeded and its slots are free. A task takes `resources.cpus` slots (1 when not set, at most `--jobs`: a task asking for more than the machine has still runs, alone). The ready tasks are taken by the length of the longest chain of tasks that depend on them (counted in tasks: there is no history of durations yet), then by project, then by name, so that the order is the same on every system. The first ready task that does not fit waits for its slots, and no task behind it passes it: a task that needs every slot is not starved by smaller ones.
+
+## Failures, retries, timeouts
+
+A task that exits with a status other than 0, is stopped by a signal, times out, or cannot be started has failed. Its dependants never start, and the summary names the task that blocked them. Then:
+
+- by default, no new task starts; the running ones finish (their retries included);
+- with `--continue`, every task that does not depend on a failure still runs;
+- with `--fail-fast`, the running tasks are terminated as for a timeout and reported `interrupted`.
+
+`retries = n`: a failed task is run again at once, up to n more times, and every retry is announced (`codebase: <task>: attempt 2 of 3 (attempt 1: exit 1)`). A task that fails and then passes is `flaky`, in its line and in the totals, and the run still succeeds. A timeout is a failure of the attempt.
+
+`timeout`: when it elapses, the task is asked to stop and, after `--kill-grace`, killed:
+
+- Unix: `SIGTERM` to the task's process group, then `SIGKILL` to the group. Every process of a task is started in its own group, so its children are reached too.
+- Windows: the process tree is ended at once with `taskkill /PID <pid> /T /F`: there is no grace. A termination request that the task could answer needs a job object, which `std` does not give and which needs `unsafe` code, forbidden in Codebase.
+
+On Unix, when the first process of a group exits, what is left of its group (a child started in the background) is killed before that process is reaped: no child outlives its task, and none holds its output open. A process that leaves its group (`setsid`) is not reached. On Windows, children left by a task that exited are not ended. When the output of a process stays open 2 seconds after it exited, the task ends without waiting for the rest of it.
+
+## Ctrl-C
+
+The first Ctrl-C stops scheduling, asks the running tasks to stop (Unix: `SIGINT` to each group; Windows: the console has already given it to them) and waits for them, however long. A second one kills them (`SIGKILL` to each group; Windows: `taskkill /T /F`). The tasks that were running are `interrupted`, those that had not started are `skipped`, and the exit status is 130 on every system.
+
+A process that outlives Codebase when Codebase itself is killed (`kill -9`, a power loss) is not stopped: `design/06` section 11 asks for `PR_SET_PDEATHSIG` on Linux and a job object on Windows, both of which need `unsafe` code where the process is started. That is a limit of this version.
+
+## Environment
+
+The environment of a task is strict: `[env] mode = "loose"`, in the contract or in a task's `env`, is refused (CBK-0527), since the waiver that must justify it is not enforced yet. A task's environment is, in this order, a later value replacing an earlier one of the same name:
+
+1. the allowlist of `codebase exec --strict` (`docs/exec.md`): `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP`, `LANG`, `TERM`, `CI`, the proxy variables and every `CODEBASE_*` variable, when set in Codebase's environment; the same list, the same code;
+2. the names of `pass` and `hashed` of `[env]`, then of the task's `env`, taken from Codebase's environment when they are set there;
+3. the variables of the files of `files` of `[env]`, then of the task's `env`;
+4. for a `run`, the `NAME=value` words before its command;
+5. `PATH`, and `GOTOOLCHAIN=local` when the contract has a `go` entry, as `exec` sets them: a `pass` name, a file or a word cannot change them (`pass = ["PATH"]` has no effect).
+
+Nothing else is inherited. On Windows, names are compared without case.
+
+An environment file is a path relative to the root of the repository (a leading `/` also means the root; `..` and absolute paths are refused), read when the run starts. It is `KEY=VALUE` per line: `KEY` is letters, digits and `_`, not starting with a digit; `VALUE` is everything after the first `=`, as written, with no quoting rules and no expansion. Empty lines and lines starting with `#` are skipped, and a CR before the end of a line is dropped. A file that does not exist or cannot be read is CBK-0531; a line that is not that is CBK-0532, with its number.
+
+## PATH
+
+The PATH of a task is the `bin` directories of the tools of `[toolchain.tools]`, found as `codebase exec` finds them (the same code), then the system directories of `exec --strict` (`/usr/bin`, `/bin`; Windows: `%SystemRoot%\System32`). A tool that is not installed is an error naming it and saying to run `codebase setup` (CBK-0497); a tree that is not the lock's is CBK-0507. Nothing is downloaded or installed. A contract with no tool needs no store and no lock.
+
+## Commands
+
+The working directory of a task is its project's directory.
+
+`run` is split by Codebase's own parser, with no shell:
+
+- words are separated by spaces and tabs; `'...'` keeps everything as it is; `"..."` keeps everything but `\"`, `\\`, `` \` `` and `\$`, which give the character; outside double quotes `\` is a character (a Windows path is written as it is);
+- `&&` chains commands: they run one after the other, each a process in its own group, and the chain stops at the first that fails;
+- leading `NAME=value` words (`NAME` unquoted) set the environment of their command only;
+- anything a shell would act on is refused, with a message saying to use `script` (CBK-0530): outside quotes `|`, `;`, `&`, `<`, `>`, `(`, `)`, `$`, a backquote, `*`, `?`, `[`, a new line, and `~` or `#` at the start of a word; inside double quotes `$` and a backquote. A quote left open and an empty command are refused too. No globbing, no pipe, no redirection, no `$` expansion.
+
+A program written as a path (it holds `/`, or `\` on Windows) is run from the project's directory and is not looked for before the task starts (a task it needs may make it). Any other program is looked for on the task's PATH, as `exec` looks (with `PATHEXT` on Windows), for every task before any task starts: one that is not there is CBK-0533 (exit 4). A program that is found and that the system refuses to start fails its task (CBK-0534).
+
+`script` is run by `sh -c '<script>'` on Unix and by `cmd /D /S /C "<script>"` on Windows, `sh` and `cmd` being looked for on the task's PATH like any program: it is a real shell, with the shell's own rules.
+
+A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not evaluated, and a template would be run as its text.
+
+## What is carried and not enforced yet
+
+| Field | In this version |
+| --- | --- |
+| `persistent = true` | refused (CBK-0528): `ready_when` is not implemented |
+| `cache`, `inputs`, `outputs` | not enforced yet: there is no cache, every task runs every time |
+| `protected` | not enforced yet: nothing is restored before a task |
+| `network` | not enforced yet: there is no sandbox |
+| `resources.memory`, `resources.class` | not enforced yet: only `resources.cpus` counts (the resource broker is MIS-0027) |
+| `ready_when` | not enforced yet |
+
+Nobody should read the contract as stronger than this.
+
+## Output
+
+Each line a task writes is printed as `<project>#<task> | <line>`, its standard output to standard output and its standard error to standard error, a whole line at a time: the lines of two tasks never mix inside a line. A last line without an end of line is printed when the task ends; a line longer than 64 KiB is printed in parts; a CR before the end of a line is dropped; an empty line is `<project>#<task> |`. Every control character but the tab is written `\u{..}`: an escape sequence of a task cannot drive the terminal, and the raw text is not kept.
+
+Codebase's own lines go to standard error and start with `codebase: `: a failed attempt, a retry, a timeout and the termination request, a kill, a Ctrl-C.
+
+The summary, on standard output, has one line per task in the order of the plan, then the totals:
+
+```text
+failed      packages/a#broken  1 attempt: exit 3  0.1s
+skipped     packages/a#blocked  needs packages/a#broken, which failed  0.0s
+ok          packages/a#fine  1 attempt  0.1s
+flaky       packages/a#flaky  2 attempts, attempt 1: exit 1  0.2s
+timed out   packages/a#slow  1 attempt  0.2s
+5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted
+```
+
+The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run. An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
+
+## Exit codes
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | every task succeeded (a flaky one included) |
+| 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
+| 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532), or a usage error |
+| 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
+| 130 | interrupted by Ctrl-C |
+
+## Error codes
+
+Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0534`, in `codebase_run::codes`.
+
+- CBK-0527: `mode = "loose"` in `[env]` or in a task's `env`: `codebase run` runs tasks with a strict environment only, since the waiver that must justify a loose one is not enforced yet. List the variables in `pass`.
+- CBK-0528: a task is `persistent = true`, which `codebase run` does not run yet. Start it yourself, or remove `persistent`.
+- CBK-0529: the `run` or the `script` of a task holds a `{{ ... }}` template, which is not evaluated. Write the value in the command.
+- CBK-0530: a `run` that the shell-less parser refuses: shell syntax (a pipe, a redirection, `$`, a glob...), a quote left open, an empty command. Use `script` for a shell script.
+- CBK-0531: an environment file of `env.files` does not exist, cannot be read, is not valid UTF-8, or is not a relative path inside the repository. Create the file, or remove it from `files`.
+- CBK-0532: a line of an environment file is not `KEY=VALUE`; the message has its number. Write it as `KEY=VALUE`, or start it with `#`.
+- CBK-0533: the program of a task is not on the task's PATH; the message names that PATH. Add the tool to `[toolchain.tools]` and run `codebase setup`, or install the command on the machine.
+- CBK-0534: the program of a task was found and could not be started (not a program of this system, no permission). The task has failed.
+
+## Limits
+
+- No cache, no inputs or outputs, no sandbox, no resource classes, no persistent tasks: above.
+- A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
+- Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

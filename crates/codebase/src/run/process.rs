@@ -119,7 +119,12 @@ impl<'a> Processes<'a> {
                 let id = self.owners.get(&serial).map_or("?", |task| self.id(*task));
                 let text = String::from_utf8_lossy(&text);
                 let text = text.strip_suffix('\r').unwrap_or(&text);
-                let line = format!("{id} | {}\n", escape_output(text));
+                // An empty line has no space after the bar: no line ends with a blank.
+                let line = if text.is_empty() {
+                    format!("{id} |\n")
+                } else {
+                    format!("{id} | {}\n", escape_output(text))
+                };
                 // One write per line: the lines of two tasks never mix.
                 if stderr {
                     std::io::stderr().lock().write_all(line.as_bytes()).ok();

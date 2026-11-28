@@ -1,0 +1,31 @@
+//! The codes of `codebase run` follow those of the plan, are unique, and each is described
+//! once in `docs/run.md` (DEC-0039).
+
+use std::collections::BTreeSet;
+use std::error::Error;
+use std::fs;
+use std::path::Path;
+
+use codebase_run::codes;
+
+#[test]
+fn every_code_is_new_unique_and_described_once_in_docs_run() -> Result<(), Box<dyn Error>> {
+    let unique: BTreeSet<&str> = codes::ALL.iter().copied().collect();
+    assert_eq!(unique.len(), codes::ALL.len(), "a code is listed twice");
+    // The last code of the plan (MIS-0025) is CBK-0526: these follow it, one after the other.
+    for (index, code) in codes::ALL.iter().enumerate() {
+        assert_eq!(*code, format!("CBK-{:04}", 527 + index));
+    }
+    let docs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/run.md"))?;
+    for code in codes::ALL {
+        let described = docs
+            .lines()
+            .filter(|line| line.starts_with(&format!("- {code}: ")))
+            .count();
+        assert_eq!(
+            described, 1,
+            "{code} is described {described} times in docs/run.md"
+        );
+    }
+    Ok(())
+}
