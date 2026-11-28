@@ -293,7 +293,10 @@ fn a_tool_that_is_not_installed_stops_the_run_before_any_task() -> Test {
     let output = repo.run(&["run", "marker", "tool"], &[])?;
     let stderr = err(&output);
     assert_eq!(code(&output), 4, "{stderr}");
-    assert!(stderr.contains("CBK-0497"), "{stderr}");
+    assert!(
+        stderr.contains(codebase_store::codes::NOT_INSTALLED),
+        "{stderr}"
+    );
     assert!(
         stderr.contains("`acme`") && stderr.contains("codebase setup"),
         "{stderr}"
