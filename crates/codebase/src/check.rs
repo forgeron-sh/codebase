@@ -15,6 +15,7 @@ use codebase_model::CONTRACT_FILE;
 use codebase_report::{to_github, to_json, to_sarif, to_text};
 use codebase_rules::{Evaluation, Failure, Host, Input, evaluate_with, exit_code};
 
+use crate::extends::Fragment;
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model};
 
 const EXIT_INTERNAL: u8 = 3;
@@ -48,6 +49,13 @@ pub(crate) fn system_today() -> Option<Date> {
 /// Reads and validates `codebase.toml`. An expired waiver is not a problem of the contract
 /// here: it is a finding of the run, so the contract is parsed again without the date.
 fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
+    load_contract_with_fragments(now).map(|(contract, text, _)| (contract, text))
+}
+
+/// [`load_contract`], and the fragments of the layers it merged, in order.
+pub(crate) fn load_contract_with_fragments(
+    now: Date,
+) -> Result<(Contract, String, Vec<Fragment>), ExitCode> {
     let file = CONTRACT_FILE;
     let text = match fs::read_to_string(Path::new(file)) {
         Ok(text) => text,
@@ -62,10 +70,11 @@ fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
             return Err(fail(file, "", &[diagnostic], EXIT_CONTRACT));
         }
     };
-    let extended = |contract: Contract, text: String| match crate::extends::resolve(contract) {
-        Ok(contract) => Ok((contract, text)),
-        Err(diagnostics) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
-    };
+    let extended =
+        |contract: Contract, text: String| match crate::extends::resolve_with_fragments(contract) {
+            Ok((contract, fragments)) => Ok((contract, text, fragments)),
+            Err(diagnostics) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
+        };
     match check(&text, now) {
         Ok(contract) => extended(contract, text),
         Err(diagnostics) => {
@@ -81,7 +90,7 @@ fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
     }
 }
 
-fn clock(today: Option<Date>) -> Result<Date, ExitCode> {
+pub(crate) fn clock(today: Option<Date>) -> Result<Date, ExitCode> {
     today.or_else(system_today).ok_or_else(|| {
         eprintln!("error: the system clock cannot be read; pass `--today YYYY-MM-DD`");
         ExitCode::from(EXIT_ENVIRONMENT)

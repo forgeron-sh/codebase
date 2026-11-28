@@ -1,0 +1,6 @@
+schema = 1
+
+[tasks.build]
+for = "*"
+run = "build"
+needs = ["build"]

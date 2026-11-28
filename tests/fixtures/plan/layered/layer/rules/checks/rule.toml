@@ -1,0 +1,8 @@
+schema = 1
+
+# A task a layer gives every project.
+[tasks.check]
+for = "*"
+run = "check-all"
+inputs = ["a/**"]
+timeout = "1m"

@@ -1,0 +1,468 @@
+[
+  {
+    "id": "apps/web#deploy",
+    "project": "apps/web",
+    "name": "deploy",
+    "command": {
+      "script": "./deploy.sh"
+    },
+    "cwd": "apps/web",
+    "inputs": [],
+    "outputs": [],
+    "needs": [],
+    "protected": [],
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 59
+      }
+    ],
+    "provenance": {
+      "script": [
+        {
+          "file": "codebase.toml",
+          "line": 60
+        }
+      ]
+    }
+  },
+  {
+    "id": "apps/web#test",
+    "project": "apps/web",
+    "name": "test",
+    "command": {
+      "run": "playwright test"
+    },
+    "cwd": "apps/web",
+    "inputs": [
+      "src/**",
+      "test/**"
+    ],
+    "outputs": [],
+    "needs": [
+      "packages/tools#build",
+      "packages/ui#build"
+    ],
+    "protected": [],
+    "persistent": false,
+    "ready_when": "listening",
+    "cache": true,
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 23
+      },
+      {
+        "file": "codebase.toml",
+        "line": 48
+      }
+    ],
+    "provenance": {
+      "cache": [
+        {
+          "file": "codebase.toml",
+          "line": 28
+        }
+      ],
+      "inputs": [
+        {
+          "file": "codebase.toml",
+          "line": 26
+        }
+      ],
+      "needs": [
+        {
+          "file": "codebase.toml",
+          "line": 50
+        }
+      ],
+      "persistent": [
+        {
+          "file": "codebase.toml",
+          "line": 51
+        }
+      ],
+      "ready_when": [
+        {
+          "file": "codebase.toml",
+          "line": 52
+        }
+      ],
+      "run": [
+        {
+          "file": "codebase.toml",
+          "line": 49
+        }
+      ]
+    }
+  },
+  {
+    "id": "packages/legacy#build",
+    "project": "packages/legacy",
+    "name": "build",
+    "command": {
+      "run": "tsc -b"
+    },
+    "cwd": "packages/legacy",
+    "inputs": [
+      "src/**",
+      "tsconfig.json"
+    ],
+    "outputs": [
+      "dist/**"
+    ],
+    "needs": [],
+    "env": {
+      "hashed": [
+        "NODE_ENV"
+      ]
+    },
+    "timeout": "5m",
+    "retries": 1,
+    "network": "none",
+    "protected": [
+      "dist/.keep"
+    ],
+    "resources": {
+      "cpus": 2,
+      "class": "heavy"
+    },
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 10
+      }
+    ],
+    "provenance": {
+      "env": [
+        {
+          "file": "codebase.toml",
+          "line": 16
+        }
+      ],
+      "inputs": [
+        {
+          "file": "codebase.toml",
+          "line": 13
+        }
+      ],
+      "network": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "outputs": [
+        {
+          "file": "codebase.toml",
+          "line": 14
+        }
+      ],
+      "protected": [
+        {
+          "file": "codebase.toml",
+          "line": 15
+        }
+      ],
+      "resources": [
+        {
+          "file": "codebase.toml",
+          "line": 17
+        }
+      ],
+      "retries": [
+        {
+          "file": "codebase.toml",
+          "line": 19
+        }
+      ],
+      "run": [
+        {
+          "file": "codebase.toml",
+          "line": 12
+        }
+      ],
+      "timeout": [
+        {
+          "file": "codebase.toml",
+          "line": 18
+        }
+      ]
+    }
+  },
+  {
+    "id": "packages/legacy#lint",
+    "project": "packages/legacy",
+    "name": "lint",
+    "command": {
+      "run": "eslint ."
+    },
+    "cwd": "packages/legacy",
+    "inputs": [],
+    "outputs": [],
+    "needs": [],
+    "protected": [],
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 55
+      }
+    ],
+    "provenance": {
+      "run": [
+        {
+          "file": "codebase.toml",
+          "line": 56
+        }
+      ]
+    }
+  },
+  {
+    "id": "packages/tools#build",
+    "project": "packages/tools",
+    "name": "build",
+    "command": {
+      "run": "tsc -b"
+    },
+    "cwd": "packages/tools",
+    "inputs": [
+      "bin/**"
+    ],
+    "outputs": [
+      "dist/**"
+    ],
+    "needs": [],
+    "env": {
+      "hashed": [
+        "NODE_ENV"
+      ]
+    },
+    "timeout": "5m",
+    "retries": 1,
+    "network": "none",
+    "protected": [],
+    "resources": {
+      "memory": "1GiB"
+    },
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 10
+      },
+      {
+        "file": "codebase.toml",
+        "line": 43
+      }
+    ],
+    "provenance": {
+      "env": [
+        {
+          "file": "codebase.toml",
+          "line": 16
+        }
+      ],
+      "inputs": [
+        {
+          "file": "codebase.toml",
+          "line": 44
+        }
+      ],
+      "network": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "outputs": [
+        {
+          "file": "codebase.toml",
+          "line": 14
+        }
+      ],
+      "protected": [
+        {
+          "file": "codebase.toml",
+          "line": 45
+        }
+      ],
+      "resources": [
+        {
+          "file": "codebase.toml",
+          "line": 46
+        }
+      ],
+      "retries": [
+        {
+          "file": "codebase.toml",
+          "line": 19
+        }
+      ],
+      "run": [
+        {
+          "file": "codebase.toml",
+          "line": 12
+        }
+      ],
+      "timeout": [
+        {
+          "file": "codebase.toml",
+          "line": 18
+        }
+      ]
+    }
+  },
+  {
+    "id": "packages/ui#build",
+    "project": "packages/ui",
+    "name": "build",
+    "command": {
+      "run": "vite build"
+    },
+    "cwd": "packages/ui",
+    "inputs": [
+      "src/**",
+      "tsconfig.json",
+      "vite.config.ts"
+    ],
+    "outputs": [
+      "out/**"
+    ],
+    "needs": [],
+    "env": {
+      "pass": [
+        "CI"
+      ]
+    },
+    "timeout": "10m",
+    "retries": 1,
+    "network": "any",
+    "protected": [
+      "dist/.keep"
+    ],
+    "resources": {
+      "cpus": 2,
+      "class": "heavy"
+    },
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 10
+      },
+      {
+        "file": "codebase.toml",
+        "line": 35
+      }
+    ],
+    "provenance": {
+      "env": [
+        {
+          "file": "codebase.toml",
+          "line": 39
+        }
+      ],
+      "inputs": [
+        {
+          "file": "codebase.toml",
+          "line": 13
+        },
+        {
+          "file": "codebase.toml",
+          "line": 37
+        }
+      ],
+      "network": [
+        {
+          "file": "codebase.toml",
+          "line": 41
+        }
+      ],
+      "outputs": [
+        {
+          "file": "codebase.toml",
+          "line": 38
+        }
+      ],
+      "protected": [
+        {
+          "file": "codebase.toml",
+          "line": 15
+        }
+      ],
+      "resources": [
+        {
+          "file": "codebase.toml",
+          "line": 17
+        }
+      ],
+      "retries": [
+        {
+          "file": "codebase.toml",
+          "line": 19
+        }
+      ],
+      "run": [
+        {
+          "file": "codebase.toml",
+          "line": 36
+        }
+      ],
+      "timeout": [
+        {
+          "file": "codebase.toml",
+          "line": 40
+        }
+      ]
+    }
+  },
+  {
+    "id": "packages/ui#test",
+    "project": "packages/ui",
+    "name": "test",
+    "command": {
+      "script": "vitest run"
+    },
+    "cwd": "packages/ui",
+    "inputs": [
+      "src/**",
+      "test/**"
+    ],
+    "outputs": [],
+    "needs": [
+      "packages/tools#build"
+    ],
+    "protected": [],
+    "cache": true,
+    "defined": [
+      {
+        "file": "codebase.toml",
+        "line": 23
+      }
+    ],
+    "provenance": {
+      "cache": [
+        {
+          "file": "codebase.toml",
+          "line": 28
+        }
+      ],
+      "inputs": [
+        {
+          "file": "codebase.toml",
+          "line": 26
+        }
+      ],
+      "needs": [
+        {
+          "file": "codebase.toml",
+          "line": 27
+        }
+      ],
+      "script": [
+        {
+          "file": "codebase.toml",
+          "line": 25
+        }
+      ]
+    }
+  }
+]

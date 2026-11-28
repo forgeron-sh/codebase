@@ -1,0 +1,5 @@
+{
+  "name": "cli-layered",
+  "private": true,
+  "workspaces": ["packages/*"]
+}

@@ -1,0 +1,5 @@
+apps/docs#build
+packages/core#build
+packages/lib#codegen
+packages/lib#build  needs packages/core#build, packages/lib#codegen
+apps/app#build  needs packages/lib#build
