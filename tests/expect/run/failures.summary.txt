@@ -1,0 +1,6 @@
+failed      packages/a#broken  1 attempt: exit 3  <duration>
+skipped     packages/a#blocked  needs packages/a#broken, which failed  <duration>
+ok          packages/a#fine  1 attempt  <duration>
+flaky       packages/a#flaky  2 attempts, attempt 1: exit 1  <duration>
+timed out   packages/a#slow  1 attempt  <duration>
+5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted

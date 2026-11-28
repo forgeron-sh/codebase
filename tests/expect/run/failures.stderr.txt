@@ -1,0 +1,4 @@
+codebase: packages/a#broken: failed: exit 3
+codebase: packages/a#flaky: failed: exit 1
+codebase: packages/a#flaky: attempt 2 of 3 (attempt 1: exit 1)
+codebase: packages/a#slow: timed out after 200ms: terminating

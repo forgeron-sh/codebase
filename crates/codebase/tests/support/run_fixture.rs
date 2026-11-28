@@ -5,7 +5,8 @@
 //! separated by commas that the task sets with a `NAME=value` word before its command. It is a
 //! compiled program, so it runs on the three systems with no shell. Its actions print, sleep,
 //! exit with a code, write its process id or a file in its working directory, and start a
-//! grandchild (another copy, with its own actions) that it does not wait for.
+//! grandchild (another copy, with its own actions) that it does not wait for, and fail on its
+//! first run only.
 //!
 //! A repository is a git repository of npm projects under `packages/`, with a contract the test
 //! writes, a store home beside it, and the fixture binary beside it. [`Guard`] kills, when it is
@@ -81,6 +82,13 @@ pub fn act_as_tool() {
                     .env(ACTIONS, format!("pid:gc.pid,sleep:{ms},write:{file}"))
                     .spawn()
                     .ok();
+            }
+            // `fail-once:<file>`: the first run creates the file and exits 1, the next go on.
+            "fail-once" => {
+                if !Path::new(rest).exists() {
+                    fs::write(rest, "failed once\n").ok();
+                    std::process::exit(1);
+                }
             }
             "exit" => std::process::exit(rest.parse().unwrap_or(1)),
             _ => {}
