@@ -15,6 +15,7 @@ use codebase_contract::{
 };
 use codebase_fetch::{HttpTransport, Transport};
 use codebase_model::CONTRACT_FILE;
+use codebase_store::escape_control;
 use codebase_template::Lock;
 use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, manifest_digest};
 
@@ -33,6 +34,7 @@ pub(crate) fn exit_of(code: &str) -> u8 {
         fetch::TIMEOUT,
         fetch::OFFLINE,
         fetch::IO,
+        fetch::HTTP_STATUS,
         store::HOME,
         store::IO,
         store::LOCK_TIMEOUT,
@@ -47,10 +49,26 @@ pub(crate) fn exit_of(code: &str) -> u8 {
     }
 }
 
+/// The text of a diagnostic for a terminal, with the control characters of its fields (a text
+/// a server sent may be in them) escaped.
+pub(crate) fn rendered(diagnostic: &Diagnostic) -> String {
+    let mut shown = diagnostic.clone();
+    for field in [
+        &mut shown.what,
+        &mut shown.why,
+        &mut shown.fix,
+        &mut shown.manifest,
+        &mut shown.key,
+    ] {
+        *field = escape_control(field);
+    }
+    shown.render()
+}
+
 /// Prints the diagnostics on stderr and returns the exit status of the first.
 pub(crate) fn report(diagnostics: &[Diagnostic]) -> u8 {
     for diagnostic in diagnostics {
-        eprint!("{}", diagnostic.render());
+        eprint!("{}", rendered(diagnostic));
     }
     diagnostics
         .first()
@@ -67,6 +85,30 @@ pub(crate) fn problem(
     key: &str,
 ) -> Diagnostic {
     Diagnostic::new(code, what, why, fix, file, key, None)
+}
+
+/// The refusal of a tool that has no checksum file when the policy forbids trust on first use:
+/// made before any download, so that nothing is written (`tool add`, `setup`).
+pub(crate) fn tofu_refused(read: &Read, allow_tofu: bool) -> Option<Diagnostic> {
+    let will_be_tofu = read
+        .manifest
+        .verify
+        .as_ref()
+        .and_then(|verify| verify.checksums.as_ref())
+        .is_none();
+    (will_be_tofu && !allow_tofu).then(|| {
+        problem(
+            codebase_tools::codes::LOCK_TOFU,
+            format!(
+                "`{}` has no checksum file or signature, and `[policy.tools] allow_tofu = false` forbids trust on first use",
+                read.manifest.name
+            ),
+            "an entry that nothing verified is trusted on first use, which the policy of the repository forbids",
+            format!("add `[verify]` to `{}`, or use another tool", read.path),
+            &read.path,
+            "verify",
+        )
+    })
 }
 
 /// `codebase.toml` as it is written, and the contract with its layers.

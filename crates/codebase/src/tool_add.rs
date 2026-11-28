@@ -14,16 +14,17 @@ use std::process::ExitCode;
 use codebase_contract::ToolchainEntry;
 use codebase_fetch::{Transport, create_entry};
 use codebase_model::CONTRACT_FILE;
-use codebase_store::{codes as store_codes, github_api_from_env, home_from_env, latest_release};
+use codebase_store::{
+    codes as store_codes, github_api_from_env, home_from_env, is_plain_version, latest_release,
+};
 use codebase_template::{Lock, set_toml_key};
 use codebase_tools::{
     LOCK_FILE, LockedPlatform, LockedTool, Platform, Versions, codes as tool_codes,
-    is_exact_version,
 };
 
 use crate::tool_check::contract_platforms;
 use crate::tool_common::{
-    Loaded, Read, load_contract, load_lock, problem, read_manifest, report, transport,
+    Loaded, Read, load_contract, load_lock, problem, read_manifest, report, tofu_refused, transport,
 };
 use crate::workspace::EXIT_ENVIRONMENT;
 
@@ -103,7 +104,7 @@ fn add(options: &Options) -> Result<ExitCode, Stop> {
             "versions.source",
         )]));
     }
-    if requested != "latest" && !is_exact_version(requested) {
+    if requested != "latest" && !is_plain_version(requested) {
         return Err(before(&[problem(
             store_codes::VERSION_NOT_EXACT,
             format!(
@@ -115,22 +116,8 @@ fn add(options: &Options) -> Result<ExitCode, Stop> {
             "",
         )]));
     }
-    let will_be_tofu = manifest
-        .verify
-        .as_ref()
-        .and_then(|verify| verify.checksums.as_ref())
-        .is_none();
-    if will_be_tofu && !loaded.merged.allow_tofu() {
-        return Err(before(&[problem(
-            tool_codes::LOCK_TOFU,
-            format!(
-                "`{name}` has no checksum file or signature, and `[policy.tools] allow_tofu = false` forbids trust on first use"
-            ),
-            "an entry that nothing verified is trusted on first use, which the policy of the repository forbids",
-            format!("add `[verify]` to `{}`, or use another tool", read.path),
-            &read.path,
-            "verify",
-        )]));
+    if let Some(refused) = tofu_refused(&read, loaded.merged.allow_tofu()) {
+        return Err(before(&[refused]));
     }
     let (contract_key, previous) = contract_key(&loaded, name).map_err(|d| before(&d))?;
 
@@ -190,7 +177,12 @@ fn add(options: &Options) -> Result<ExitCode, Stop> {
         &contract_key,
         &toml::Value::String(version.clone()),
     )
-    .map_err(|error| before(&[contract_edit(name, &error)]))?;
+    .map_err(|_| {
+        before(&[contract_edit(
+            name,
+            "its entry, `[toolchain.tools]` or `[toolchain]` is an inline table, which this command does not rewrite",
+        )])
+    })?;
     if complete && new_contract.is_none() {
         println!("{name} {version}: already pinned and locked; nothing written");
         return Ok(ExitCode::SUCCESS);

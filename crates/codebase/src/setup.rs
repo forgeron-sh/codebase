@@ -16,7 +16,9 @@ use codebase_tools::{LOCK_FILE, LockedTool, Platform, codes as tool_codes, froze
 
 use crate::tool_add::{lock_platforms, print_locked};
 use crate::tool_check::{contract_platforms, contract_tools};
-use crate::tool_common::{load_contract, load_lock, problem, read_manifest, report, transport};
+use crate::tool_common::{
+    load_contract, load_lock, problem, read_manifest, report, tofu_refused, transport,
+};
 use crate::workspace::EXIT_ENVIRONMENT;
 
 /// What the command line asked for.
@@ -101,6 +103,10 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
                 continue;
             }
             let read = read_manifest(name).map_err(|d| nothing_done(&d))?;
+            // Refused before any download, as `tool add` refuses it.
+            if let Some(refused) = tofu_refused(&read, loaded.merged.allow_tofu()) {
+                return Err(nothing_done(&[refused]));
+            }
             if let Some(tool) = entry
                 && tool.manifest != read.digest
             {

@@ -9,7 +9,9 @@ Each error has a code, what, why, fix and a docs link (DEC-0039); the codes are 
 | 0 | done, or nothing to do |
 | 1 | refused, or a download, a checksum or a verification failed |
 | 2 | `codebase.toml` or `codebase.lock` is invalid or cannot be read |
-| 4 | the environment: the network, the tool store, the platform of the machine |
+| 4 | the environment: the network (an answer with an error status included), the tool store, the platform of the machine |
+
+A text a server sent (a tag, an error) is shown with its control characters escaped as `\u{..}`: it never reaches the terminal as an escape sequence or a line of its own.
 
 `tool outdated` adds 10, as `codebase check-update` does.
 
@@ -17,7 +19,7 @@ Each error has a code, what, why, fix and a docs link (DEC-0039); the codes are 
 
 Pins the exact version in `[toolchain.tools]` of `codebase.toml` and writes the `[[tool]]` entry of `codebase.lock` for every platform of `[toolchain] platforms` (default: the five of `docs/tools.md`) that the manifest lists.
 
-- The version is exact (the test of the lock: a digit first, no range, no wildcard, no alias), or `latest` when the manifest's `[versions] source` is `github-releases`. Any other alias or range (`lts`, `^1.2`), and `latest` for `json-index` or `git-tags`, is refused before any network access (CBK-0500).
+- The version is exact (the test of the lock: a digit first, no range, no wildcard, no alias; and no empty part between dots, so `1.2.0.` and `1..2` are refused), or `latest` when the manifest's `[versions] source` is `github-releases`. Any other alias or range (`lts`, `^1.2`), and `latest` for `json-index` or `git-tags`, is refused before any network access (CBK-0500).
 - `latest` is the release that `<api>/repos/<owner>/<name>/releases/latest` names, read for `tag_name`, `prerelease` and `draft` only; a draft or a prerelease is refused (CBK-0502), and the version is what the manifest's `tag` (`v{version}`) leaves of the tag. The base URL `<api>` is `--github-api`, else `CODEBASE_GITHUB_API`, else `https://api.github.com`. The request is anonymous: no token is read or sent, and a rate limit (`403`, `429`) is an error that says so (CBK-0503).
 - For each platform the manifest lists, the artifact is downloaded, hashed and, when the manifest has `[verify].checksums`, checked against the checksum file (`create_entry`, `docs/fetch.md`), in a temporary name of `tools/.downloads/` of the store that is removed at the end. The platforms the manifest does not list are named in the output, and get no entry (a musl platform, for example, `design/05` section 9). A manifest that lists none of the contract's platforms is refused (CBK-0473).
 - Nothing is written until every download and check has passed: a failing checksum, an unreachable server or a refused version leaves both files as they were, and the command says so.
@@ -33,7 +35,7 @@ Installs every tool of `[toolchain.tools]` into the tool store (`docs/store.md`)
 - Each tool is installed with `codebase_store::install`: the download is verified against the SHA-256 of the lock, always, and kept in `tools/.downloads/`. A tool already installed is not downloaded again: a second run makes no request.
 - `--offline`, or `CODEBASE_OFFLINE=1`: no network; the tools are installed from the kept downloads, and a tool whose download is not kept is an error naming it, its platform and its SHA-256 (CBK-0496).
 - `--platform <id>`: installs for that platform instead of the machine's, to fill a cache for another system. A machine that is not one of the eight platforms needs it (CBK-0504).
-- An entry trusted on first use is installed with an `info` line (CBK-0452), and refused, with nothing downloaded for it, when `[policy.tools] allow_tofu = false`.
+- An entry trusted on first use is installed with an `info` line (CBK-0452), and refused, with nothing downloaded for it, when `[policy.tools] allow_tofu = false`. Without `--frozen`, a tool the lock lacks and whose manifest has no checksum file is refused under that policy as `tool add` refuses it: before any download, with nothing installed or written.
 - A tool whose manifest changed since its entry was made is refused (CBK-0449): `codebase tool add` makes the entry again.
 - `--frozen`: the lock is never written. A tool of the contract that the lock lacks at its version, or an entry without the platform, is an error naming the tool and the platform (CBK-0455), and nothing is installed. The only requests are the downloads of the URLs of the lock. This is the mode of CI, which the command does not guess from the environment: pass the flag.
 - Without `--frozen`, a tool the lock lacks at the contract's version is locked first, as `tool add` locks it (every platform of the contract the manifest lists, and the one installed), and a platform an entry lacks is added to it; `codebase.lock` is written once, before any install, and the output says so. A failure there stops the command with nothing installed and the lock as it was.

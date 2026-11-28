@@ -12,12 +12,12 @@
 use std::process::ExitCode;
 
 use codebase_store::{
-    RELEASE_CACHE_AGE, github_api_from_env, home_from_env, latest_release_cached,
+    RELEASE_CACHE_AGE, escape_control, github_api_from_env, home_from_env, latest_release_cached,
 };
 use codebase_tools::Versions;
 
 use crate::tool_check::contract_tools;
-use crate::tool_common::{exit_of, load_contract, read_manifest, report, transport};
+use crate::tool_common::{exit_of, load_contract, read_manifest, rendered, report, transport};
 
 /// The exit status when a newer pin is available, as `codebase check-update`.
 const EXIT_DIFFERS: u8 = 10;
@@ -94,9 +94,12 @@ pub(crate) fn run(options: &Options) -> ExitCode {
                 );
             }
             Err(error) => {
-                println!("{name} {version}: not checked: {}", error.diagnostic().what);
                 let diagnostic = error.diagnostic();
-                eprint!("{}", diagnostic.render());
+                println!(
+                    "{name} {version}: not checked: {}",
+                    escape_control(&diagnostic.what)
+                );
+                eprint!("{}", rendered(diagnostic));
                 failed = failed.or(Some(exit_of(diagnostic.code)));
             }
         }

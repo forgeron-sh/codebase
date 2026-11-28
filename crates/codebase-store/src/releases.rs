@@ -39,6 +39,28 @@ pub fn github_api_from_env(argument: Option<&str>) -> String {
         .to_owned()
 }
 
+/// `text` with every control character (an ESC, a newline, a NUL...) written as its escape
+/// `\u{..}`: a text a server sent is shown, never interpreted by the terminal.
+#[must_use]
+pub fn escape_control(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// An exact version (`codebase_tools::is_exact_version`) whose dot-separated parts are none
+/// empty: `1.2.0.` and `1..2` name no release, and would go into a URL and a path.
+#[must_use]
+pub fn is_plain_version(text: &str) -> bool {
+    codebase_tools::is_exact_version(text) && !text.split('.').any(str::is_empty)
+}
+
 /// The latest release of a repository, as the manifest names its versions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -99,7 +121,8 @@ pub fn latest_release(
         unreadable(
             repo,
             format!(
-                "the latest release of `{repo}` is tagged `{tag}`, which is not a tag `{tag_template}` of the manifest"
+                "the latest release of `{repo}` is tagged `{}`, which is not a tag `{tag_template}` of the manifest",
+                escape_control(&tag)
             ),
         )
     })?;
@@ -230,7 +253,10 @@ fn tag_of(bytes: &[u8], repo: &str) -> Result<String, StoreError> {
     let value: Value = serde_json::from_slice(bytes).map_err(|error| {
         unreadable(
             repo,
-            format!("the answer of the releases API for `{repo}` is not JSON: {error}"),
+            format!(
+                "the answer of the releases API for `{repo}` is not JSON: {}",
+                escape_control(&error.to_string())
+            ),
         )
     })?;
     let field = |name: &str| value.get(name);
@@ -253,7 +279,10 @@ fn tag_of(bytes: &[u8], repo: &str) -> Result<String, StoreError> {
         let kind = if draft { "a draft" } else { "a prerelease" };
         return Err(StoreError::new(
             codes::NO_RELEASE,
-            format!("the latest release of `{repo}`, `{tag}`, is {kind}"),
+            format!(
+                "the latest release of `{repo}`, `{}`, is {kind}",
+                escape_control(tag)
+            ),
             "`latest` is the newest release that is neither a draft nor a prerelease",
             "pin an exact version",
             repo,
@@ -268,14 +297,27 @@ fn tag_of(bytes: &[u8], repo: &str) -> Result<String, StoreError> {
 fn version_of(tag: &str, template: &str) -> Option<String> {
     let (prefix, suffix) = template.split_once("{version}")?;
     let version = tag.strip_prefix(prefix)?.strip_suffix(suffix)?;
-    codebase_tools::is_exact_version(version).then(|| version.to_owned())
+    is_plain_version(version).then(|| version.to_owned())
 }
 
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
 
-    use super::{is_repo, kept, tag_of, version_of};
+    use super::{escape_control, is_plain_version, is_repo, kept, tag_of, version_of};
+
+    #[test]
+    fn control_characters_are_escaped_and_versions_have_no_empty_part() {
+        assert_eq!(
+            escape_control("v1\u{1b}[31m\nx\u{0}"),
+            "v1\\u{1b}[31m\\u{a}x\\u{0}"
+        );
+        assert_eq!(escape_control("plain é"), "plain é");
+        for bad in ["1.2.0.", "1..2", ".1", "1.2 ", ""] {
+            assert!(!is_plain_version(bad), "{bad:?}");
+        }
+        assert!(is_plain_version("1.2.0-rc.1"));
+    }
 
     #[test]
     fn the_version_is_what_the_template_leaves_of_the_tag() {

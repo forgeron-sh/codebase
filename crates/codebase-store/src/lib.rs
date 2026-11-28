@@ -22,6 +22,6 @@ pub use install::{
 };
 pub use layout::MARKER;
 pub use releases::{
-    DEFAULT_GITHUB_API, GITHUB_API_VARIABLE, RELEASE_CACHE_AGE, Release, github_api_from_env,
-    latest_release, latest_release_cached,
+    DEFAULT_GITHUB_API, GITHUB_API_VARIABLE, RELEASE_CACHE_AGE, Release, escape_control,
+    github_api_from_env, is_plain_version, latest_release, latest_release_cached,
 };
