@@ -1,0 +1,11 @@
+# MIS-0024 review, round 1 (light lane, head eb8e2ec)
+
+Written by the orchestrator from the reviewer's message (the session cannot write files).
+
+Verdict: valid, no blocking finding. J1 to J3 hold; tests replayed on the commits before the code (J1: 10 of 14 fail against the stub, 4 cannot fail against an always-erroring stub; J2: five fail before the fix, three guard unchanged behaviour; J3: both fail as uid 65534, skip as root). fmt, clippy, nextest (928 passed, 9 skipped), the new tests 3 times, the permission tests as uid 65534, deny and `xtask shop --check` clean on Linux.
+
+Attacks held: 400 `kill -9` runs and 200 `exit` runs around `write_atomic` left no bad target (278 and 141 temporary leftovers); two concurrent writers both killed left no bad target; a reader during 5 s of concurrent writers saw 403 825 reads, none mixed or missing; on a full tmpfs the target stayed intact and no leftover remained; strace shows create (O_EXCL), write, fchmod, fsync of the file, rename, and no directory sync, as the contract says; `tool add` with EIO injected on the lock rename and on the contract rename ended in the documented states and a second run repaired them; every unreadable-lock case of `codebase lock` left the file byte for byte (an empty lock and a comments-only lock are refused); stale `*.tmp-*` files are read by nothing.
+
+Findings (non-blocking, the first three fixed in 896de07 and a4c193c): a leftover temporary file with the same pid blocked every later write (reproduced in a pid namespace as pid 1); the temporary file was created 0666 minus umask and chmodded after the write (a 0600 target was staged 0644 for a moment); J3's test made the directory read-only before the command so it did not exercise "lock staged, contract fails" in the binary. Open, notebook: a CRLF lock becomes LF after `codebase lock`; owner and group of the replaced file are not kept; a symlinked target is replaced by a regular file; `codebase lock` drops the `[files.*]` entries of an existing lock (the shop's lock goes from its full size to 482 bytes); a 250-byte name fails with ENAMETOOLONG where `fs::write` works (irrelevant for the two fixed names).
+
+Not run: macOS and Windows (rename onto an existing or read-only file on Windows, `F_FULLFSYNC`), power loss.
