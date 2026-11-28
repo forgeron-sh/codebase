@@ -2,7 +2,7 @@
 id = "MIS-0024"
 title = "Write safety: atomic writes of the lock and the contract, and a lock that is never erased"
 initiative = "INI-0003"
-status = "ready"
+status = "done"
 depends_on = ["MIS-0023"]
 decided = ["DEC-0039"]
 touches = ["crates/codebase/", "crates/codebase-template/", "crates/codebase-store/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/store.md"]
@@ -52,3 +52,8 @@ NB-0019, NB-0030, NB-0031; `crates/codebase/src/extends.rs`, `setup.rs`, `tool_a
 The atomic rename of a file onto an existing one cannot be made to work on one of the three systems with `std` alone: record what was measured and ask. Fixing `codebase lock` needs the lock format to change.
 
 ## Log
+- 2026-11-28, coder (Opus), `claude/mis-0024-write-safety`: J1 to J3 tests first then code (19bc3ab, 3a69243, d15a0ee, 283e2a6, 34829b6, eb8e2ec). `write_atomic` and the two-half `stage`/`Staged::commit` in `crates/codebase-template/src/atomic.rs` (no new dependency); `codebase lock` refuses a lock it cannot read (exit 2, CBK-0411, no new code) instead of dropping its tools; `tool add`, `setup` and `scaffold` write the lock and the contract through it. fmt, clippy, nextest (928 passed, 9 skipped), deny and `xtask shop --check` pass on Linux; the permission tests were also run as uid 65534. Not run: macOS, Windows. No file outside `touches`.
+- Where the contract left room, the coder chose (confirmed by the orchestrator, most conservative): the new file keeps the mode of the one it replaces and a read-only target is refused before anything is written; every unreadable lock is refused with CBK-0411 (an I/O error, non-UTF-8 text, invalid TOML, another `version`, an unknown key, an unreadable `[[tool]]` entry); `tool add` prepares the lock and the contract, renames the lock then the contract, and any failure up to the lock's rename counts as "nothing written"; `scaffold` uses a small helper, the shared `write_file` of `update` and the migrations is unchanged.
+- 2026-11-28, reviewer (fresh, Opus, light lane, `work/runs/MIS-0024/review.md`): valid, no blocking finding. 400 runs of `kill -9` and 200 of `exit` around a write, two concurrent writers killed, a reader during concurrent writers (403 825 reads, none mixed or missing) and a full 64 KiB tmpfs (ENOSPC, target intact, no leftover) found no bad target; `tool add` with a failure injected on each rename left the documented states; stale `*.tmp-*` files are read by nothing. Fixed in a second pass (a4c193c tests, 896de07 code): a crash leftover with the same pid blocked every later write (the temporary name now tries the next number, up to 1000, and never touches a file it did not create), the temporary file is created with the target's mode before any byte is written, and a binary-level test with a read-only `codebase.toml`. The coder's session was cut by an account rate limit during that pass and resumed; nothing was lost.
+- Notebook: NB-0019 and NB-0030 are fixed by this mission; NB-0034 holds the remaining candidates (including that `codebase lock` still drops `[files.*]`). Not re-reviewed by a fresh session after the second pass.
+

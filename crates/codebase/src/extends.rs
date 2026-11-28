@@ -6,12 +6,13 @@
 //! own contract on top: the merge semantics of design/02 section 6, in `codebase-contract`.
 
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::ExitCode;
 
 use codebase_contract::{Contract, Diagnostic, merge, parse};
 use codebase_model::CONTRACT_FILE;
-use codebase_template::{LayerSource, Lock, LockedLayer, codes};
+use codebase_template::{LayerSource, Lock, LockedLayer, codes, write_atomic};
 
 use crate::layers::{Failure, Resolved, Resolver};
 use crate::workspace::{EXIT_CONTRACT, fail};
@@ -70,7 +71,7 @@ pub(crate) fn resolve(contract: Contract) -> Result<Contract, Vec<Diagnostic>> {
         Ok(text) => Lock::parse(&text).map_err(|error| {
             problem(
                 format!("`{LOCK_FILE}` is not valid: {}", error.diagnostic.what),
-                "run `codebase lock` to write it again",
+                "fix or remove the file by hand, then run `codebase lock`",
             )
         })?,
         Err(_) => {
@@ -163,21 +164,67 @@ pub(crate) fn lock() -> ExitCode {
             tree: resolved.pin.tree.clone(),
         })
         .collect();
-    // The tools of a lock that is already there are not the business of `extends`.
-    let tools = fs::read_to_string(LOCK_FILE)
-        .ok()
-        .and_then(|text| Lock::parse(&text).ok())
-        .map(|lock| lock.tools)
-        .unwrap_or_default();
+    // The tools of a lock that is already there are not the business of `extends`; a lock
+    // that cannot be read is left as it is rather than rewritten without them (NB-0019).
+    let tools = match fs::read(LOCK_FILE) {
+        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+        Err(error) => {
+            return unreadable_lock(
+                "",
+                Diagnostic::new(
+                    codes::LOCK,
+                    format!("cannot read `{LOCK_FILE}`: {error}"),
+                    "",
+                    "",
+                    None,
+                ),
+            );
+        }
+        Ok(bytes) => {
+            let parsed = String::from_utf8(bytes)
+                .map_err(|error| {
+                    (
+                        String::new(),
+                        Diagnostic::new(
+                            codes::LOCK,
+                            format!("`{LOCK_FILE}` is not UTF-8 text: {error}"),
+                            "",
+                            "",
+                            None,
+                        ),
+                    )
+                })
+                .and_then(|text| match Lock::parse(&text) {
+                    Ok(lock) => Ok(lock),
+                    Err(error) => Err((text, *error.diagnostic)),
+                });
+            match parsed {
+                Ok(lock) => lock.tools,
+                Err((text, diagnostic)) => return unreadable_lock(&text, diagnostic),
+            }
+        }
+    };
     let lock = Lock {
         layers: locked,
         tools,
         files: std::collections::BTreeMap::new(),
     };
-    if let Err(error) = fs::write(LOCK_FILE, lock.to_toml()) {
-        eprintln!("error: cannot write `{LOCK_FILE}`: {error}");
+    if let Err(error) = write_atomic(Path::new(LOCK_FILE), lock.to_toml().as_bytes()) {
+        eprintln!("error: cannot write `{LOCK_FILE}`: {error}; it is as it was");
         return ExitCode::from(4);
     }
     println!("Pinned {} layer(s) in {LOCK_FILE}", layers.len());
     ExitCode::SUCCESS
+}
+
+/// Refuses a lock that exists and cannot be read: `diagnostic` says why, at its line of
+/// `text`, and the command writes nothing.
+fn unreadable_lock(text: &str, diagnostic: Diagnostic) -> ExitCode {
+    let refused = Diagnostic {
+        why: "`codebase lock` rewrites the layers and keeps the `[[tool]]` entries of the lock: rewriting a lock it cannot read would lose them".to_owned(),
+        fix: "fix or remove the file by hand, then run `codebase lock` again; nothing was written"
+            .to_owned(),
+        ..diagnostic
+    };
+    fail(LOCK_FILE, text, &[refused], EXIT_CONTRACT)
 }
