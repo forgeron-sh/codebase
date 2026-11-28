@@ -102,6 +102,10 @@ const TRIES: u32 = 1000;
 fn create_temporary(
     path: &Path,
     name: &OsStr,
+    #[cfg_attr(
+        not(unix),
+        expect(unused_variables, reason = "only Unix sets the mode at creation")
+    )]
     permissions: Option<&fs::Permissions>,
 ) -> io::Result<(PathBuf, fs::File)> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
@@ -112,8 +116,6 @@ fn create_temporary(
         use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
         options.mode(permissions.mode());
     }
-    #[cfg(not(unix))]
-    drop(permissions);
     let mut last = PathBuf::new();
     for _ in 0..TRIES {
         let mut temporary_name = name.to_os_string();
