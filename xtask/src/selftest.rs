@@ -260,6 +260,12 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "fetch-in-store",
+        root: k("codebase-store", &["codebase-fetch"], "MIT"),
+        others: &[k("codebase-fetch", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "licence-gpl",
         root: k("uses-gpl", &["gpl-dep"], "MIT"),
         others: &[k("gpl-dep", &[], "GPL-3.0-only")],
