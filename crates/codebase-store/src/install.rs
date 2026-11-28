@@ -142,7 +142,7 @@ pub fn install(
             outcome: Outcome::AlreadyInstalled,
         });
     }
-    let archive = download(home, name, entry, transport, options)?;
+    let (archive, outcome) = obtain(home, name, entry, transport, options)?;
     let staging = place(
         home,
         &version_dir,
@@ -156,7 +156,7 @@ pub fn install(
     Ok(Installed {
         bins: bins_of(home, &target, &artifact)?,
         dir: target,
-        outcome: Outcome::Downloaded,
+        outcome,
     })
 }
 
@@ -291,6 +291,32 @@ fn hook(options: &Options, stage: Stage) {
     }
 }
 
+/// The archive of `entry`: the kept download when it is there and still matches the lock,
+/// else a new download, unless offline.
+fn obtain(
+    home: &Path,
+    name: &str,
+    entry: &LockedPlatform,
+    transport: &dyn Transport,
+    options: &Options,
+) -> Result<(PathBuf, Outcome), StoreError> {
+    let kept = layout::downloads(home).join(&entry.sha256);
+    if fs::symlink_metadata(&kept).is_ok_and(|meta| meta.is_file()) {
+        // Checked every time: the file may have changed on disk since it was verified.
+        match verify_against_lock(&kept, name, entry) {
+            Ok(()) => return Ok((kept, Outcome::FromDownloads)),
+            Err(error) if options.offline => return Err(StoreError::from_fetch(&error, home)),
+            // Online, a file that does not match was removed and is downloaded again.
+            Err(_) => {}
+        }
+    }
+    if options.offline {
+        return Err(offline_missing(home, &kept, name, entry));
+    }
+    let archive = download(home, name, entry, transport, options)?;
+    Ok((archive, Outcome::Downloaded))
+}
+
 /// Downloads the archive of `entry` into a temporary directory of `tools/.downloads`, verifies
 /// it against the lock and keeps it as `tools/.downloads/<sha256>`.
 fn download(
@@ -309,7 +335,14 @@ fn download(
     };
     let kept = downloads.join(&entry.sha256);
     let outcome = fetch(&entry.url, &scratch, &fetch_options, transport)
-        .map_err(|e| StoreError::from_fetch(&e, home))
+        .map_err(|e| {
+            // `CODEBASE_OFFLINE=1`, read by `codebase-fetch`, says the same as `offline`.
+            if e.code() == codebase_fetch::codes::OFFLINE {
+                offline_missing(home, &kept, name, entry)
+            } else {
+                StoreError::from_fetch(&e, home)
+            }
+        })
         .and_then(|got| {
             hook(options, Stage::AfterDownload);
             verify_against_lock(&got.path, name, entry)
@@ -508,6 +541,20 @@ fn not_installed(
         "a tool is found in the store only once its tree is complete, with its marker",
         "run `codebase install`, which installs the tools of the lock",
         shown(home, target),
+        name,
+    )
+}
+
+fn offline_missing(home: &Path, kept: &Path, name: &str, entry: &LockedPlatform) -> StoreError {
+    StoreError::new(
+        codes::OFFLINE_MISSING,
+        format!(
+            "`{name}` for `{}` is not installed, and its archive (SHA-256 {}) is not among the kept downloads",
+            entry.id, entry.sha256
+        ),
+        "offline (`--offline` or `CODEBASE_OFFLINE=1`), a tool is installed from `tools/.downloads` only",
+        "run `codebase install` once with the network on: the archive is kept for the next offline install",
+        shown(home, kept),
         name,
     )
 }
