@@ -1,6 +1,6 @@
 //! Install a tool into the store, locate its binaries, collect the kept downloads.
 
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -21,7 +21,7 @@ pub enum Stage {
     AfterDownload,
     /// The archive is extracted into `tools/<name>/<version>/.tmp-*`.
     AfterExtraction,
-    /// The tree is complete and read-only, not yet renamed to its final name.
+    /// The tree is complete, with its marker, still writable, not yet renamed to its final name.
     BeforeRename,
 }
 
@@ -111,8 +111,8 @@ impl Sha256 {
 /// A tree that is complete (its marker holds the SHA-256 of `entry`) is returned as it is, with
 /// no network access. Otherwise the archive is downloaded to `tools/.downloads/tmp-*`, verified
 /// against `entry` and kept as `tools/.downloads/<sha256>`, extracted into
-/// `tools/<name>/<version>/.tmp-*`, checked, marked, made read-only and renamed to its final
-/// name. A failure leaves nothing under a final name.
+/// `tools/<name>/<version>/.tmp-*`, checked, marked, renamed to its final name and made
+/// read-only. A failure leaves nothing under a final name.
 ///
 /// # Errors
 ///
@@ -307,7 +307,11 @@ fn download(
             hook(options, Stage::AfterDownload);
             verify_against_lock(&got.path, name, entry)
                 .map_err(|e| StoreError::from_fetch(&e, home))?;
-            File::open(&got.path)
+            // Flushing a file to disk needs a handle that may write it: on Windows,
+            // `FlushFileBuffers` on a handle opened for reading is refused.
+            OpenOptions::new()
+                .write(true)
+                .open(&got.path)
                 .and_then(|file| file.sync_all())
                 .map_err(|e| io_error(home, "write", &got.path, &e))?;
             fs::rename(&got.path, &kept).map_err(|e| io_error(home, "rename", &got.path, &e))
@@ -365,13 +369,13 @@ fn fill(
     }
     tree::write_marker(staging, &entry.sha256)
         .map_err(|e| io_error(home, "write", &staging.join(MARKER), &e))?;
-    tree::make_read_only(staging).map_err(|e| io_error(home, "make read-only", staging, &e))?;
     hook(options, Stage::BeforeRename);
     Ok(())
 }
 
 /// Renames the complete `staging` to `target`. A tree already there is incomplete or from
-/// another archive: it is first renamed to a temporary name, then removed.
+/// another archive: it is first renamed to a temporary name, then removed. The tree is made
+/// read-only after its rename.
 fn replace(
     home: &Path,
     version_dir: &Path,
@@ -380,7 +384,10 @@ fn replace(
 ) -> Result<(), StoreError> {
     if fs::symlink_metadata(target).is_ok() {
         let aside = version_dir.join(unique(TEMP_TREE));
-        if let Err(error) = fs::rename(target, &aside) {
+        // An installed tree is read-only, and macOS renames a directory only when it may write
+        // it (its `..` entry changes).
+        let renamed = tree::make_top_writable(target).and_then(|()| fs::rename(target, &aside));
+        if let Err(error) = renamed {
             drop(tree::remove_tree(staging));
             return Err(io_error(home, "rename", target, &error));
         }
@@ -391,7 +398,10 @@ fn replace(
     fs::rename(staging, target).map_err(|error| {
         drop(tree::remove_tree(staging));
         io_error(home, "rename", staging, &error)
-    })
+    })?;
+    // Read-only only once renamed, for the same reason. A crash here leaves a complete tree
+    // that is still writable: complete does not depend on the mode.
+    tree::make_read_only(target).map_err(|e| io_error(home, "make read-only", target, &e))
 }
 
 fn artifact_of(
