@@ -55,6 +55,8 @@ pub fn act_as_tool() {
         .filter(|key| !key.starts_with('='))
         .collect();
     names.sort();
+    // libtest has written `test fixture_tool ... ` without an end of line.
+    println!();
     println!("tool-name={name}");
     println!("tool-exe={}", exe.display());
     println!(

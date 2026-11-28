@@ -2,6 +2,7 @@
 
 mod check;
 mod check_update;
+mod exec;
 mod extends;
 mod layers;
 mod pending;
@@ -274,6 +275,7 @@ fn command() -> Command {
                 .about("Pin the layers that `extends` names in codebase.lock"),
         )
         .subcommand(setup_command("setup").visible_alias("install"))
+        .subcommand(exec_command())
         .subcommand(
             Command::new("tool")
                 .about("The tools of the contract: pin, lock and compare versions")
@@ -332,6 +334,36 @@ fn setup_command(name: &'static str) -> Command {
                 .value_name("ID")
                 .value_parser(setup::platform_ids())
                 .help("Install for this platform instead of the machine's (for caches)"),
+        )
+}
+
+/// `codebase exec`.
+fn exec_command() -> Command {
+    Command::new("exec")
+        .about("Run a command with the tools of the contract first on its PATH")
+        .after_help("Exit codes: the command's own exit code; 1 the command was stopped by a signal; 2 codebase.toml or codebase.lock is invalid; 4 a tool is not installed or not the lock's, or the command cannot be found or started.")
+        .arg(
+            Arg::new("strict")
+                .long("strict")
+                .action(ArgAction::SetTrue)
+                .help("PATH is the tools then the system directories only, and the environment is reduced to an allowlist"),
+        )
+        .arg(
+            Arg::new("platform")
+                .long("platform")
+                .value_name("ID")
+                .value_parser(setup::platform_ids())
+                .help("Use the tools installed for this platform instead of the machine's"),
+        )
+        .arg(
+            Arg::new("command")
+                .value_name("COMMAND")
+                .num_args(1..)
+                .required(true)
+                .trailing_var_arg(true)
+                .allow_hyphen_values(true)
+                .value_parser(clap::value_parser!(std::ffi::OsString))
+                .help("The command and its arguments, after `--`"),
         )
 }
 
@@ -513,6 +545,16 @@ fn main() -> ExitCode {
             platform: setup_matches
                 .get_one::<String>("platform")
                 .and_then(|id| codebase_tools::Platform::from_id(id)),
+        }),
+        Some(("exec", exec_matches)) => exec::run(&exec::Options {
+            strict: exec_matches.get_flag("strict"),
+            platform: exec_matches
+                .get_one::<String>("platform")
+                .and_then(|id| codebase_tools::Platform::from_id(id)),
+            command: exec_matches
+                .get_many::<std::ffi::OsString>("command")
+                .map(|values| values.cloned().collect())
+                .unwrap_or_default(),
         }),
         Some(("tool", tool_matches)) => match tool_matches.subcommand() {
             Some(("add", add_matches)) => tool_add::run(&tool_add::Options {

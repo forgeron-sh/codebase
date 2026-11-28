@@ -385,10 +385,8 @@ fn gotoolchain_is_local_with_a_go_entry_and_absent_without() -> Test {
     let Some(platform) = current() else {
         return Ok(());
     };
-    let with_go = format!(
-        "schema = 1\n\n[toolchain]\ngo = \"1.23.4\"\n\n[toolchain.tools]\nacme-two = \"2.0.0\"\nacme = \"1.0.0\"\n"
-    );
-    let repo = installed("go", &with_go, platform)?;
+    let with_go = "schema = 1\n\n[toolchain]\ngo = \"1.23.4\"\n\n[toolchain.tools]\nacme-two = \"2.0.0\"\nacme = \"1.0.0\"\n";
+    let repo = installed("go", with_go, platform)?;
     for flags in [&[][..], &["--strict"][..]] {
         let output = repo.run(
             &exec_args(flags, "acme"),
