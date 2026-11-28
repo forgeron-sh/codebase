@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use codebase_store::{Outcome, codes as store_codes, home_from_env, install};
 use codebase_template::Lock;
-use codebase_tools::{LOCK_FILE, LockedTool, Platform, codes as tool_codes};
+use codebase_tools::{LOCK_FILE, LockedTool, Platform, codes as tool_codes, frozen};
 
 use crate::tool_add::{lock_platforms, print_locked};
 use crate::tool_check::{contract_platforms, contract_tools};
@@ -21,6 +21,8 @@ use crate::workspace::EXIT_ENVIRONMENT;
 
 /// What the command line asked for.
 pub(crate) struct Options {
+    /// Never write the lock: what it lacks is an error.
+    pub(crate) frozen: bool,
     /// No network: install from the kept downloads only.
     pub(crate) offline: bool,
     /// Another platform than the machine's.
@@ -64,6 +66,22 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
         .map(|(_, lock)| lock.tools.clone())
         .unwrap_or_default();
 
+    if options.frozen
+        && let Err(mut diagnostics) = frozen(&tools, &wanted, platform)
+    {
+        // A tool missing at its version is missing for every platform: say which one this is.
+        for diagnostic in &mut diagnostics {
+            if !diagnostic.what.contains(&format!("`{id}`")) {
+                diagnostic.what = format!("{} (platform `{id}`)", diagnostic.what);
+            }
+        }
+        let code = report(&diagnostics);
+        eprintln!(
+            "error: `--frozen` installs from {LOCK_FILE} as it is: nothing was installed, and {LOCK_FILE} was not written"
+        );
+        return Err(ExitCode::from(code));
+    }
+
     let home = home_from_env(None)
         .map_err(|error| ExitCode::from(report(std::slice::from_ref(error.diagnostic()))))?;
     let store_options = codebase_store::Options {
@@ -72,7 +90,7 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
     };
     let transport = transport();
 
-    {
+    if !options.frozen {
         let contract = contract_platforms(&loaded.merged);
         let mut changed = false;
         for (name, version) in &wanted {

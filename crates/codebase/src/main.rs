@@ -11,6 +11,7 @@ mod setup;
 mod tool_add;
 mod tool_check;
 mod tool_common;
+mod tool_outdated;
 mod update;
 mod workspace;
 
@@ -288,6 +289,12 @@ fn command() -> Command {
                                 .help("The tool and an exact version, or `latest` for a tool whose versions come from GitHub releases"),
                         )
                         .arg(github_api_arg()),
+                )
+                .subcommand(
+                    Command::new("outdated")
+                        .about("Say which tools of the contract have a newer release; change nothing")
+                        .after_help("Exit codes: 0 every pin checked is the latest release; 10 a latest release differs from its pin; 1, 2 or 4 a tool could not be checked (as `tool add`).")
+                        .arg(github_api_arg()),
                 ),
         )
         .subcommand(
@@ -306,7 +313,13 @@ fn command() -> Command {
 fn setup_command(name: &'static str) -> Command {
     Command::new(name)
         .about("Install every tool of the contract into the tool store, from codebase.lock")
-        .after_help("Exit codes: 0 every tool installed; 1 a tool was refused or failed its verification; 2 codebase.toml or codebase.lock is invalid; 4 the network, the tool store or the platform of the machine.")
+        .after_help("Exit codes: 0 every tool installed; 1 a tool was refused or failed its verification, or `--frozen` found the lock without it; 2 codebase.toml or codebase.lock is invalid; 4 the network, the tool store or the platform of the machine.")
+        .arg(
+            Arg::new("frozen")
+                .long("frozen")
+                .action(ArgAction::SetTrue)
+                .help("Never write codebase.lock: a tool or platform it lacks is an error (CI)"),
+        )
         .arg(
             Arg::new("offline")
                 .long("offline")
@@ -495,6 +508,7 @@ fn main() -> ExitCode {
         Some(("check-update", check_matches)) => check_update::run(check_matches.get_flag("json")),
         Some(("lock", _)) => extends::lock(),
         Some(("setup", setup_matches)) => setup::run(&setup::Options {
+            frozen: setup_matches.get_flag("frozen"),
             offline: setup_matches.get_flag("offline"),
             platform: setup_matches
                 .get_one::<String>("platform")
@@ -507,6 +521,9 @@ fn main() -> ExitCode {
                     .cloned()
                     .unwrap_or_default(),
                 github_api: add_matches.get_one::<String>("github-api").cloned(),
+            }),
+            Some(("outdated", outdated_matches)) => tool_outdated::run(&tool_outdated::Options {
+                github_api: outdated_matches.get_one::<String>("github-api").cloned(),
             }),
             Some(_) | None => ExitCode::from(2),
         },

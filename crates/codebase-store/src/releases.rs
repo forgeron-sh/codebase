@@ -4,7 +4,8 @@
 //! `prerelease` and `draft`. No token is read or sent: the requests are anonymous.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use codebase_fetch::{Transport, fetch_limited};
 use serde_json::Value;
@@ -105,6 +106,78 @@ pub fn latest_release(
     Ok(Release { tag, version })
 }
 
+/// How long [`latest_release_cached`] keeps an answer: 24 hours (design/05 section 4).
+pub const RELEASE_CACHE_AGE: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// [`latest_release`], from an answer kept under `cache/releases/` of the home when it is
+/// younger than `max_age`, and keeping the answer it asks for. The second value says whether
+/// the answer came from the cache. Offline, a kept answer is used and no other is asked for.
+/// A kept answer that cannot be read, or one dated in the future, is asked for again; an
+/// answer that cannot be kept is not an error.
+///
+/// # Errors
+///
+/// Those of [`latest_release`].
+pub fn latest_release_cached(
+    home: &Path,
+    api: &str,
+    repo: &str,
+    tag_template: &str,
+    transport: &dyn Transport,
+    options: &Options,
+    max_age: Duration,
+) -> Result<(Release, bool), StoreError> {
+    check_home(home)?;
+    let api = api.trim_end_matches('/');
+    let file = cache_file(home, api, repo);
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    if let Some(tag) = kept(&file, now, max_age) {
+        // The template may have changed since: the version is read from the tag again.
+        if let Some(version) = version_of(&tag, tag_template) {
+            return Ok((Release { tag, version }, true));
+        }
+    }
+    let release = latest_release(home, api, repo, tag_template, transport, options)?;
+    keep(&file, now, &release.tag);
+    Ok((release, false))
+}
+
+/// `cache/releases/<sha256 of the base URL and the repository>`.
+fn cache_file(home: &Path, api: &str, repo: &str) -> PathBuf {
+    let digest = codebase_tools::manifest_digest(format!("{api}\n{repo}").as_bytes());
+    let name = digest.strip_prefix("sha256:").unwrap_or(&digest).to_owned();
+    home.join("cache").join("releases").join(name)
+}
+
+/// The tag kept in `file`, when it was kept less than `max_age` before `now`.
+fn kept(file: &Path, now: u64, max_age: Duration) -> Option<String> {
+    let text = fs::read_to_string(file).ok()?;
+    let mut lines = text.lines();
+    let at: u64 = lines.next()?.parse().ok()?;
+    let tag = lines.next()?.to_owned();
+    let young = at <= now && now - at < max_age.as_secs();
+    (young && !tag.is_empty() && lines.next().is_none()).then_some(tag)
+}
+
+/// Keeps the answer, written under a temporary name and renamed, so that a reader never sees
+/// half of it. A failure leaves the cache as it was: the next run asks again.
+fn keep(file: &Path, now: u64, tag: &str) {
+    let Some(dir) = file.parent() else {
+        return;
+    };
+    if fs::create_dir_all(dir).is_err() {
+        return;
+    }
+    let temporary = dir.join(unique("tmp-"));
+    if fs::write(&temporary, format!("{now}\n{tag}\n")).is_err()
+        || fs::rename(&temporary, file).is_err()
+    {
+        drop(fs::remove_file(&temporary));
+    }
+}
+
 /// `owner/name`, each part a plain name.
 fn is_repo(repo: &str) -> bool {
     let plain = |part: &str| {
@@ -200,7 +273,9 @@ fn version_of(tag: &str, template: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_repo, tag_of, version_of};
+    use std::time::Duration;
+
+    use super::{is_repo, kept, tag_of, version_of};
 
     #[test]
     fn the_version_is_what_the_template_leaves_of_the_tag() {
@@ -214,6 +289,25 @@ mod tests {
         assert_eq!(version_of("v", "v{version}"), None);
         assert_eq!(version_of("vnext", "v{version}"), None);
         assert_eq!(version_of("v1.3.0", "v"), None);
+    }
+
+    #[test]
+    fn a_kept_answer_is_used_while_it_is_young() {
+        let dir = std::env::temp_dir().join(format!("cbk-releases-{}", std::process::id()));
+        drop(std::fs::create_dir_all(&dir));
+        let file = dir.join("kept");
+        let day = Duration::from_secs(86_400);
+        assert!(std::fs::write(&file, "1000\nv1.3.0\n").is_ok());
+        assert_eq!(kept(&file, 1000, day).as_deref(), Some("v1.3.0"));
+        assert_eq!(kept(&file, 1000 + 86_399, day).as_deref(), Some("v1.3.0"));
+        assert_eq!(kept(&file, 1000 + 86_400, day), None);
+        assert_eq!(kept(&file, 999, day), None, "dated in the future");
+        for broken in ["", "x\nv1\n", "1000\n", "1000\nv1\nmore\n"] {
+            assert!(std::fs::write(&file, broken).is_ok());
+            assert_eq!(kept(&file, 1000, day), None, "{broken:?}");
+        }
+        assert_eq!(kept(&dir.join("absent"), 1000, day), None);
+        drop(std::fs::remove_dir_all(&dir));
     }
 
     #[test]

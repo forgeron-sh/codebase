@@ -22,7 +22,7 @@ Pins the exact version in `[toolchain.tools]` of `codebase.toml` and writes the 
 - For each platform the manifest lists, the artifact is downloaded, hashed and, when the manifest has `[verify].checksums`, checked against the checksum file (`create_entry`, `docs/fetch.md`), in a temporary name of `tools/.downloads/` of the store that is removed at the end. The platforms the manifest does not list are named in the output, and get no entry (a musl platform, for example, `design/05` section 9). A manifest that lists none of the contract's platforms is refused (CBK-0473).
 - Nothing is written until every download and check has passed: a failing checksum, an unreachable server or a refused version leaves both files as they were, and the command says so.
 - A tool without a checksum file gets entries trusted on first use (`verified = ["tofu"]`), which the output says; it is refused before any download when `[policy.tools] allow_tofu = false` (CBK-0452).
-- `codebase.toml` is edited in place: one key changes, its comments, order and layout stay. A tool already pinned as a table `[toolchain.tools.<name>]` gets its `version` changed. A tool read `from` a native file or installed by a `source` or a `manager`, an inline `[toolchain]` table, or a name with a `.` is refused with nothing written (CBK-0506).
+- `codebase.toml` is edited in place: one key changes, its comments, order and layout stay. A tool already pinned as a table `[toolchain.tools.<name>]` gets its `version` changed. A tool read `from` a native file or installed by a `source` or a `manager`, an inline table (`[toolchain]`, `[toolchain.tools]`, or the tool's own `{ version = ... }`), or a name with a `.` is refused with nothing written (CBK-0506).
 - A tool already pinned at that version, whose entry was made from the same manifest and has every platform, is left as it is, and the command says so. At another version, the pin and the entry are replaced. At the same version with a platform missing (one added to `[toolchain] platforms`), the entries already there are kept and only the missing ones are made.
 - A lock that cannot be read is an error (exit 2), never rewritten.
 
@@ -35,6 +35,26 @@ Installs every tool of `[toolchain.tools]` into the tool store (`docs/store.md`)
 - `--platform <id>`: installs for that platform instead of the machine's, to fill a cache for another system. A machine that is not one of the eight platforms needs it (CBK-0504).
 - An entry trusted on first use is installed with an `info` line (CBK-0452), and refused, with nothing downloaded for it, when `[policy.tools] allow_tofu = false`.
 - A tool whose manifest changed since its entry was made is refused (CBK-0449): `codebase tool add` makes the entry again.
+- `--frozen`: the lock is never written. A tool of the contract that the lock lacks at its version, or an entry without the platform, is an error naming the tool and the platform (CBK-0455), and nothing is installed. The only requests are the downloads of the URLs of the lock. This is the mode of CI, which the command does not guess from the environment: pass the flag.
 - Without `--frozen`, a tool the lock lacks at the contract's version is locked first, as `tool add` locks it (every platform of the contract the manifest lists, and the one installed), and a platform an entry lacks is added to it; `codebase.lock` is written once, before any install, and the output says so. A failure there stops the command with nothing installed and the lock as it was.
 - A tool that fails does not stop the others: each is said, and the command ends with the list of the tools not installed and the exit status of the first.
 - The command asks no question and writes nothing in the repository but the lock in the case above. The home of the store is `CODEBASE_HOME` (`docs/store.md`).
+
+## `codebase tool outdated`
+
+For each tool of `[toolchain.tools]` whose versions come from GitHub releases, the latest release (as `tool add` resolves `latest`) and whether it is the pin or differs from it. A tool of another source is listed as `not checked: source not supported yet`. It writes no file of the repository.
+
+```text
+acme 1.2.0: latest release 1.3.0, differs from the pin
+acme-b 2.0.0: not checked: source not supported yet (json-index)
+acme-c 3.1.0: latest release 3.1.0, same as the pin (cached answer)
+```
+
+- The answer of the releases API for a repository is kept for 24 hours under `cache/releases/` of `CODEBASE_HOME`, keyed by the base URL of the API and the repository, and a line that used it ends with `(cached answer)`. Offline, a kept answer is used; without one the tool is not checked (CBK-0457).
+- `--github-api` and `CODEBASE_GITHUB_API` as for `tool add`.
+- A tool that cannot be checked (no manifest, a rate limit, no network) is said on its line, its error on stderr, and the others are still checked.
+- Exit: 0 when every pin checked is its latest release, 10 when one differs (as `codebase check-update`), and the exit status of the first tool that could not be checked otherwise.
+
+## Tests
+
+The tests of these commands (`crates/codebase/tests/tool_cli.rs`, `setup.rs`, `frozen_ci.rs`) serve the releases API, the artifacts and the checksum files from a loopback server. A debug build of `codebase` reads `CODEBASE_TEST_LOOPBACK=<port>` and sends every `https://<host>/<path>` request, after the URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it, and those tests pass there without running.
