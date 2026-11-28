@@ -12,11 +12,12 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use codebase_contract::Date;
+use codebase_model::CONTRACT_FILE;
 use codebase_template::{
     Answers, AnswersFile, GeneratedFile, Layer, LayerSource, Lock, LockedLayer, Ownership,
     ProjectRecord, Question, QuestionKind, Rendered, Shape, TemplateError, Verdict, apply_insert,
     check_answer, codes, merge_regions, questions, render_kind, render_with, sha256_hex,
-    verify_pin,
+    verify_pin, write_atomic,
 };
 
 use crate::check::system_today;
@@ -59,6 +60,19 @@ pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
         fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
     }
     fs::write(path, bytes).map_err(|error| io_error("write", path, &error))
+}
+
+/// Writes a file of the repository: `codebase.toml` and `codebase.lock` (`relative`, from its
+/// root) whole or not at all (MIS-0024), the others as [`write_file`] does.
+fn write_repository_file(root: &Path, relative: &str, bytes: &[u8]) -> Result<(), Failure> {
+    let path = root.join(relative);
+    if relative != CONTRACT_FILE && relative != LOCK_FILE {
+        return write_file(&path, bytes);
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
+    }
+    write_atomic(&path, bytes).map_err(|error| io_error("write", &path, &error))
 }
 
 fn not_empty(what: String, fix: &str) -> Failure {
@@ -235,7 +249,7 @@ fn into_existing_write(
 ) -> Result<(), Failure> {
     let full = target.join(path);
     if !full.exists() {
-        return write_file(&full, &file.content);
+        return write_repository_file(target, path, &file.content);
     }
     if !into_existing {
         return Err(not_empty(
@@ -248,7 +262,7 @@ fn into_existing_write(
             fs::read_to_string(&full).map_err(|error| io_error("read", &full, &error))?;
         let text = merge_regions(Some(&existing), &file.regions);
         if text != existing {
-            write_file(&full, text.as_bytes())?;
+            write_repository_file(target, path, text.as_bytes())?;
             merged.push(path.to_owned());
         }
     } else {
@@ -378,7 +392,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
             &mut merged,
         )?;
     }
-    write_file(&target.join(LOCK_FILE), lock.to_toml().as_bytes())?;
+    write_repository_file(&target, LOCK_FILE, lock.to_toml().as_bytes())?;
     write_file(&target.join(ANSWERS_FILE), record.to_toml().as_bytes())?;
 
     let from: Vec<String> = resolved
@@ -512,14 +526,14 @@ fn run_add(options: &AddOptions) -> Result<(), Failure> {
             "choose another name, or remove the directory",
         ));
     }
-    let mut edits: Vec<(PathBuf, String)> = Vec::new();
+    let mut edits: Vec<(&str, String)> = Vec::new();
     for insert in &output.inserts {
         let path = root.join(&insert.file);
         match fs::read_to_string(&path) {
             Ok(text) => {
                 let edited = apply_insert(&text, insert);
                 if edited != text {
-                    edits.push((path, edited));
+                    edits.push((&insert.file, edited));
                 }
             }
             Err(_) => eprintln!(
@@ -533,7 +547,7 @@ fn run_add(options: &AddOptions) -> Result<(), Failure> {
         write_file(&root.join(path), &file.content)?;
     }
     for (path, text) in &edits {
-        write_file(path, text.as_bytes())?;
+        write_repository_file(&root, path, text.as_bytes())?;
     }
     record.projects.insert(
         output.dir.clone(),
@@ -555,7 +569,7 @@ fn run_add(options: &AddOptions) -> Result<(), Failure> {
             tools: lock.tools,
             files: lock.files,
         };
-        write_file(&root.join(LOCK_FILE), new_lock.to_toml().as_bytes())?;
+        write_repository_file(&root, LOCK_FILE, new_lock.to_toml().as_bytes())?;
     }
     println!(
         "Added {} `{}` in {}/ from {}@{} ({} files).",

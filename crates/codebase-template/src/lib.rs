@@ -8,10 +8,12 @@
 //! the update algorithm relies on (design/04 section 2). The template engine is MiniJinja
 //! (DEC-0013, DEC-0047); it is used from this crate only.
 //!
-//! Reading a directory ([`read_directory`]) is the only file access here; fetching layers from
-//! git is the job of `codebase-vcs`, and the binary joins the two.
+//! Reading a directory ([`read_directory`]) and the whole-or-absent write of the lock and the
+//! contract ([`write_atomic`]) are the only file access here; fetching layers from git is the
+//! job of `codebase-vcs`, and the binary joins the two.
 
 mod answers;
+mod atomic;
 mod digest;
 mod engine;
 mod error;
@@ -27,6 +29,7 @@ mod shape;
 mod source;
 
 pub use answers::{Answer, Answers, MAX_ASKED, check_answer, default_text, questions};
+pub use atomic::{Staged, stage, write_atomic};
 pub use digest::sha256_hex;
 pub use error::{Result, TemplateError, codes};
 pub use extends::{ReferenceChange, Rewritten, rewrite_extends};
