@@ -105,6 +105,22 @@ mod tests {
             native_pin("go.mod", "module m\ngo 1.22\n"),
             pin("go", "1.22")
         );
+        // Tabs, and a comment after the version.
+        assert_eq!(
+            native_pin("go.mod", "module m\ngo\t1.22\n"),
+            pin("go", "1.22")
+        );
+        assert_eq!(
+            native_pin(
+                "go.mod",
+                "module m\ngo 1.23.0\ntoolchain\tgo1.23.4 // pinned\n"
+            ),
+            pin("toolchain", "1.23.4")
+        );
+        assert_eq!(
+            native_pin("go.mod", "module m\ngo 1.22// x\n"),
+            pin("go", "1.22")
+        );
         let lock = "[[package]]\nname = \"a\"\nversion = \"1.0.0\"\n\n[[package]]\nname = \"b\"\nversion = \"2.0.0\"\n";
         assert_eq!(native_pin("Cargo.lock:b", lock), pin("version", "2.0.0"));
         assert_eq!(

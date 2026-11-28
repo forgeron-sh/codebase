@@ -357,3 +357,40 @@ fn a_home_that_does_not_exist_yet_is_ok() -> Test {
     assert!(!missing.exists(), "doctor created the home");
     Ok(())
 }
+
+#[test]
+fn no_userinfo_of_a_go_variable_or_a_proxy_is_printed() -> Test {
+    let Some(platform) = current() else {
+        return Ok(());
+    };
+    let contract = format!("[toolchain]\ngo = \"1.23.4\"\n\n{TOOLS}");
+    let repo = repo("userinfo", &contract, platform)?;
+    let cases = [
+        (
+            "GOSUMDB",
+            "sum.golang.org https://user:pa/ss+tok@sum.example",
+        ),
+        ("GOSUMDB", "https://u:p#w@sum.example"),
+        ("GOSUMDB", "https://user:tok,en@sum.example"),
+        ("GOFLAGS", "-x https://me:a b@h.example"),
+        (
+            "GOFLAGS",
+            "-ldflags=-X=main.token=t0k3n -modfile=/home/me/go.mod",
+        ),
+        ("HTTPS_PROXY", "http://alice:pa/ss@proxy.example"),
+        ("HTTPS_PROXY", "http://alice:secret@"),
+    ];
+    for (name, value) in cases {
+        let output = doctor(&repo, &[(name, value)])?;
+        let printed = format!("{}{}", out(&output), err(&output));
+        for secret in [
+            "user", "pa/ss", "tok", "p#w", "me:a", "t0k3n", "/home/me", "alice", "secret",
+        ] {
+            assert!(
+                !printed.contains(secret),
+                "{name}={value}: `{secret}` printed:\n{printed}"
+            );
+        }
+    }
+    Ok(())
+}

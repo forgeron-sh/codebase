@@ -248,3 +248,36 @@ fn print_identity_runs_no_process() -> Test {
     );
     Ok(())
 }
+
+#[test]
+fn a_native_file_with_crlf_line_ends_has_the_identity_of_its_lf_copy() -> Test {
+    let repo = repo("crlf", PLATFORM)?;
+    let lf = identity(&repo)?;
+    repo.write("rust-toolchain.toml", &RUST_TOOLCHAIN.replace('\n', "\r\n"))?;
+    repo.write("go.mod", &GO_MOD.replace('\n', "\r\n"))?;
+    assert_eq!(identity(&repo)?, lf);
+    assert_eq!(lf, expected("identity-tools.txt")?);
+    Ok(())
+}
+
+#[test]
+fn a_native_file_that_is_not_utf8_is_an_error() -> Test {
+    let repo = repo("utf8", PLATFORM)?;
+    std::fs::write(
+        repo.dir.join("go.mod"),
+        b"module example.invalid/\xff\n\ngo 1.23.0\n",
+    )?;
+    let output = repo.run(
+        &["exec", "--print-identity", "--platform", PLATFORM],
+        &[],
+        &[],
+    )?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert!(
+        err(&output).contains(&format!("error[{NATIVE_PIN}]")),
+        "{}",
+        err(&output)
+    );
+    assert!(err(&output).contains("UTF-8"), "{}", err(&output));
+    Ok(())
+}

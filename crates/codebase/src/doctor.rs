@@ -684,12 +684,77 @@ mod tests {
     }
 
     #[test]
-    fn userinfo_is_taken_out_of_every_url() {
+    fn a_word_with_userinfo_is_never_shown() {
+        let gosumdb = |value: &str| {
+            go_lines(&env(&[("GOSUMDB", value)]), System::Unix)
+                .get(1)
+                .map(Line::render)
+                .unwrap_or_default()
+        };
         assert_eq!(
-            without_userinfo("sum.example+key https://u:p@sum.example/x"),
-            "sum.example+key https://sum.example/x"
+            gosumdb("sum.golang.org https://user:pa/ss+tok@sum.example"),
+            "info: go: GOSUMDB=sum.golang.org <redacted>"
         );
-        assert_eq!(without_userinfo("-mod=mod"), "-mod=mod");
+        assert_eq!(
+            gosumdb("https://u:p#w@sum.example"),
+            "info: go: GOSUMDB=<redacted>"
+        );
+        assert_eq!(
+            gosumdb("https://user:tok,en@sum.example"),
+            "info: go: GOSUMDB=<redacted>,<redacted>"
+        );
+        assert_eq!(
+            gosumdb("-x https://me:a b@h.example"),
+            "info: go: GOSUMDB=-x <redacted> <redacted>"
+        );
+        // A value with no userinfo is shown as it is seen.
+        assert_eq!(
+            gosumdb("sum.golang.org+033de0ae+Ac4zctda0e5eza"),
+            "info: go: GOSUMDB=sum.golang.org+033de0ae+Ac4zctda0e5eza"
+        );
+    }
+
+    #[test]
+    fn goflags_shows_the_names_of_the_flags_only() {
+        let goflags = |value: &str| {
+            go_lines(&env(&[("GOFLAGS", value)]), System::Unix)
+                .get(2)
+                .map(Line::render)
+                .unwrap_or_default()
+        };
+        assert_eq!(
+            goflags("-x https://me:a b@h.example"),
+            "info: go: GOFLAGS is set, flags: -x <redacted> <redacted>"
+        );
+        assert_eq!(
+            goflags("-ldflags=-X=main.token=abc -modfile=/home/me/go.mod  -mod=mod"),
+            "info: go: GOFLAGS is set, flags: -ldflags -modfile -mod"
+        );
+    }
+
+    #[test]
+    fn the_host_of_a_proxy_is_after_the_last_at_sign() {
+        assert_eq!(
+            proxy_host("http://alice:pa/ss@proxy.example").as_deref(),
+            Some("proxy.example")
+        );
+        assert_eq!(
+            proxy_host("http://alice:p@ss@proxy.example:8080/x").as_deref(),
+            Some("proxy.example")
+        );
+        assert_eq!(proxy_host("http://alice:secret@"), None);
+        assert_eq!(proxy_host("http://alice:secret@/x"), None);
+        let lines = network_lines(
+            &env(&[("HTTPS_PROXY", "http://alice:secret@")]),
+            System::Unix,
+        );
+        assert_eq!(
+            lines.first().map(Line::render).unwrap_or_default(),
+            format!(
+                "warning[{}]: network: HTTPS_PROXY is set (not readable); fix: write it as http://host:port",
+                exec_codes::PROXY_UNREADABLE
+            )
+        );
     }
 
     #[test]
