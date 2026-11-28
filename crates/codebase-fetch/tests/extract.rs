@@ -1995,7 +1995,9 @@ mod memory {
                 "{entries}: peak {} kB",
                 measure.hwm
             );
-            assert!(measure.millis < 20_000, "{entries}: {} ms", measure.millis);
+            // Almost all of it is the file system making and then removing 100 000 nested
+            // directories: 16 s in a release build here, about as long in a debug build.
+            assert!(measure.millis < 60_000, "{entries}: {} ms", measure.millis);
         }
         Ok(())
     }
@@ -2175,7 +2177,8 @@ mod memory {
         archives::write_shared_header_zip(&path, 1, 256 * MB)?;
         let measure = measure_under(&path, "zip", "n00000", &[], Some(1_000_000))?;
         assert!(measure.result.starts_with("OK"), "{}", measure.result);
-        assert!(measure.millis < 10_000, "{} ms", measure.millis);
+        // 0.6 s in a release build here, 5.4 s in a debug build.
+        assert!(measure.millis < 30_000, "{} ms", measure.millis);
         Ok(())
     }
 }

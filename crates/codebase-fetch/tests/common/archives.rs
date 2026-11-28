@@ -539,12 +539,13 @@ pub fn zip_with_end(entries: &[Z], end: &End) -> Vec<u8> {
 
 /// Writes a zip whose central directory claims `count` entries and a directory of `count` times
 /// 46 bytes, with a ZIP64 end record, and nothing else: the file is sparse, about `count` times
-/// 46 bytes long, so that a reader that believes the count before it reads anything allocates
-/// for all of them.
+/// 47 bytes long, so that a reader that believes the count before it reads anything allocates
+/// for all of them (the `zip` crate trusts a count no larger than the directory's offset, or
+/// its size over 46).
 pub fn write_claiming_zip64(path: &std::path::Path, count: u64) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom};
     let size = count * 46;
-    let at = size + 4096;
+    let at = count + 4096 + size;
     let mut file = std::fs::File::create(path)?;
     file.set_len(at)?;
     file.seek(SeekFrom::Start(at))?;
