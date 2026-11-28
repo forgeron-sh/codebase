@@ -293,3 +293,48 @@ fn a_pair_is_written_whole_when_both_are_prepared() -> Test {
     assert_eq!(dir.names()?, ["codebase.lock", "codebase.toml"]);
     Ok(())
 }
+
+#[test]
+fn a_leftover_of_a_crashed_write_with_the_same_pid_is_skipped_and_kept() -> Test {
+    // A container runs `codebase` as pid 1 every time: a crash leaves `<name>.tmp-1-0`, which
+    // the next run would name again. It is never removed or overwritten, and never blocks.
+    let dir = Dir::new()?;
+    let path = dir.join("codebase.lock");
+    fs::write(&path, "as it was\n")?;
+    let pid = std::process::id();
+    let leftovers = [
+        format!("codebase.lock.tmp-{pid}-0"),
+        format!("codebase.lock.tmp-{pid}-1"),
+    ];
+    for name in &leftovers {
+        fs::write(dir.join(name), format!("leftover {name}\n"))?;
+    }
+    write_atomic(&path, b"new\n")?;
+    assert_eq!(fs::read(&path)?, b"new\n");
+    for name in &leftovers {
+        assert_eq!(
+            fs::read_to_string(dir.join(name))?,
+            format!("leftover {name}\n")
+        );
+    }
+    let mut expected = vec!["codebase.lock".to_owned()];
+    expected.extend(leftovers.iter().cloned());
+    assert_eq!(dir.names()?, expected);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_temporary_file_is_never_wider_than_the_target() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = Dir::new()?;
+    let path = dir.join("codebase.toml");
+    fs::write(&path, "private\n")?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600))?;
+    let staged = stage(&path, b"still private\n")?;
+    let mode = fs::metadata(staged.temporary())?.permissions().mode() & 0o777;
+    assert_eq!(mode & !0o600, 0, "the temporary file is {mode:o}");
+    staged.commit()?;
+    assert_eq!(fs::metadata(&path)?.permissions().mode() & 0o777, 0o600);
+    Ok(())
+}

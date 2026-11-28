@@ -426,3 +426,53 @@ fn a_read_only_directory_leaves_both_files_and_no_temporary_file() -> Test {
 fn a_read_only_directory_leaves_both_files_and_no_temporary_file() {
     eprintln!("skipped: a read-only directory is a Unix permission");
 }
+
+/// MIS-0024: the lock is prepared, then the contract cannot be (a read-only `codebase.toml`,
+/// refused for every user, root included, on every system): the prepared lock is removed,
+/// and both files are as they were.
+#[test]
+fn a_read_only_contract_leaves_both_files_and_no_temporary_file() -> Test {
+    fn names(dir: &std::path::Path) -> Result<Vec<String>, Box<dyn Error>> {
+        let mut out = Vec::new();
+        for entry in std::fs::read_dir(dir)? {
+            out.push(entry?.file_name().to_string_lossy().into_owned());
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(acme_routes(&["1.2.0", "1.3.0"], &[])?)?;
+    let repo = repo("ro-contract", &contract()?)?;
+    let first = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&first), 0, "{}", err(&first));
+    let contract_path = repo.dir.join("codebase.toml");
+    let contract_before = std::fs::read(&contract_path)?;
+    let lock_before = std::fs::read(repo.dir.join("codebase.lock"))?;
+    let names_before = names(&repo.dir)?;
+
+    let mut permissions = std::fs::metadata(&contract_path)?.permissions();
+    permissions.set_readonly(true);
+    std::fs::set_permissions(&contract_path, permissions.clone())?;
+    let output = add(&repo, Some(&server), "acme@1.3.0");
+    // Windows refuses to remove a read-only file: the attribute is cleared before any assert.
+    #[expect(
+        clippy::permissions_set_readonly_false,
+        reason = "the file is the test's own, made writable again so that it can be removed"
+    )]
+    permissions.set_readonly(false);
+    std::fs::set_permissions(&contract_path, permissions)?;
+    let output = output?;
+    assert_eq!(code(&output), 4, "{}", err(&output));
+    assert!(
+        err(&output).contains("nothing was written"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(std::fs::read(&contract_path)?, contract_before);
+    assert_eq!(std::fs::read(repo.dir.join("codebase.lock"))?, lock_before);
+    assert_eq!(names(&repo.dir)?, names_before);
+    Ok(())
+}
