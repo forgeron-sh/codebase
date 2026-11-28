@@ -45,14 +45,18 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<(), Box<dyn Error>> 
 fn the_codes_follow_those_of_codebase_fetch_without_a_gap() {
     let unique: BTreeSet<&str> = codes::ALL.iter().copied().collect();
     assert_eq!(unique.len(), codes::ALL.len(), "a code is listed twice");
-    let last_of_fetch = codebase_fetch::codes::ALL
+    // The number after the last code of `codebase-fetch`, read from its registry (a code of
+    // that crate is never written in another one).
+    let last_of_fetch: usize = codebase_fetch::codes::ALL
         .last()
-        .copied()
+        .and_then(|code| code.strip_prefix("CBK-"))
+        .and_then(|digits| digits.parse().ok())
         .unwrap_or_default();
-    assert_eq!(last_of_fetch, "CBK-0492");
+    assert!(last_of_fetch > 0);
     for (index, code) in codes::ALL.iter().enumerate() {
-        assert_eq!(*code, format!("CBK-{:04}", 493 + index));
+        assert_eq!(*code, format!("CBK-{:04}", last_of_fetch + 1 + index));
     }
+    assert_eq!(codes::ALL.first().copied(), Some("CBK-0493"));
 }
 
 #[test]
