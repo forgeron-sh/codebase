@@ -1,0 +1,9 @@
+schema = 1
+
+[project."packages/a".tasks.build]
+run = "build a"
+needs = ["packages/b#build"]
+
+[project."packages/b".tasks.build]
+run = "build b"
+needs = ["packages/a#build"]

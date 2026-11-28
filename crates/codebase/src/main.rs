@@ -8,6 +8,7 @@ mod extends;
 mod identity;
 mod layers;
 mod pending;
+mod plan;
 mod rules_test;
 mod scaffold;
 mod setup;
@@ -307,6 +308,26 @@ fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("plan")
+                .about("Print the tasks the targets need, in the order they can run; runs nothing")
+                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`.\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target that selects nothing; 2 codebase.toml is invalid; 4 no git repository.")
+                .arg(
+                    Arg::new("targets")
+                        .value_name("TARGET")
+                        .required(true)
+                        .num_args(1..)
+                        .help("`name`, `project#name` or `selector#name`"),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .value_name("FORMAT")
+                        .value_parser(["text", "json"])
+                        .default_value("text")
+                        .help("text (one line per task with what it needs) or json (codebase-plan/1)"),
+                ),
+        )
+        .subcommand(
             Command::new("workspace")
                 .about("Print the workspace model: projects, kinds and edges")
                 .arg(
@@ -584,6 +605,19 @@ fn main() -> ExitCode {
             }),
             Some(_) | None => ExitCode::from(2),
         },
+        Some(("plan", plan_matches)) => {
+            let targets: Vec<&str> = plan_matches
+                .get_many::<String>("targets")
+                .into_iter()
+                .flatten()
+                .map(String::as_str)
+                .collect();
+            let format = match plan_matches.get_one::<String>("format").map(String::as_str) {
+                Some("json") => plan::Format::Json,
+                Some(_) | None => plan::Format::Text,
+            };
+            plan::run(&targets, format)
+        }
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }

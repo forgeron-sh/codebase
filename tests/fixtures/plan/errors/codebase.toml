@@ -1,0 +1,9 @@
+schema = 1
+
+[tasks.build]
+for = "*"
+run = "build"
+
+[project."packages/a".tasks.test]
+run = "test"
+needs = ["packages/zzz#build", "lint", "tag:nothing#build", "packages/b#lint"]

@@ -61,10 +61,27 @@ fn resolve_all(contract: &Contract) -> Result<Vec<(String, Resolved)>, Vec<Diagn
     Ok(out)
 }
 
+/// A contract fragment of a layer, as it was merged.
+pub(crate) struct Fragment {
+    /// The layer, as `extends` names it.
+    pub(crate) layer: String,
+    /// The path of the fragment inside the layer.
+    pub(crate) path: String,
+    pub(crate) text: String,
+}
+
 /// The contract with the rules of its layers, and no `extends` left to resolve.
 pub(crate) fn resolve(contract: Contract) -> Result<Contract, Vec<Diagnostic>> {
+    resolve_with_fragments(contract).map(|(contract, _)| contract)
+}
+
+/// [`resolve`], and the fragments of the layers in the order they were merged, for the
+/// provenance of what they set.
+pub(crate) fn resolve_with_fragments(
+    contract: Contract,
+) -> Result<(Contract, Vec<Fragment>), Vec<Diagnostic>> {
     if contract.extends.is_empty() {
-        return Ok(contract);
+        return Ok((contract, Vec::new()));
     }
     let layers = resolve_all(&contract)?;
     let lock = match fs::read_to_string(LOCK_FILE) {
@@ -85,6 +102,7 @@ pub(crate) fn resolve(contract: Contract) -> Result<Contract, Vec<Diagnostic>> {
         schema: contract.schema,
         ..Contract::default()
     };
+    let mut merged_fragments = Vec::new();
     for (source, resolved) in &layers {
         let pinned = lock.layers.iter().find(|layer| &layer.source == source);
         match pinned {
@@ -129,11 +147,16 @@ pub(crate) fn resolve(contract: Contract) -> Result<Contract, Vec<Diagnostic>> {
                 )
             })?;
             merged = merge(&merged, &fragment)?;
+            merged_fragments.push(Fragment {
+                layer: source.clone(),
+                path: path.to_owned(),
+                text,
+            });
         }
     }
     let mut own = contract;
     own.extends.clear();
-    merge(&merged, &own)
+    Ok((merge(&merged, &own)?, merged_fragments))
 }
 
 /// `codebase lock`: pins the layers of `extends` in `codebase.lock`.

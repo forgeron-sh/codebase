@@ -1,0 +1,124 @@
+[
+  {
+    "id": "packages/a#check",
+    "project": "packages/a",
+    "name": "check",
+    "command": {
+      "run": "check-all"
+    },
+    "cwd": "packages/a",
+    "inputs": [
+      "a/**",
+      "b/**"
+    ],
+    "outputs": [],
+    "needs": [],
+    "timeout": "1m",
+    "retries": 2,
+    "protected": [],
+    "defined": [
+      {
+        "file": "rules/checks/rule.toml",
+        "layer": "path:layer",
+        "line": 4
+      },
+      {
+        "file": "codebase.toml",
+        "line": 4
+      }
+    ],
+    "provenance": {
+      "inputs": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 7
+        },
+        {
+          "file": "codebase.toml",
+          "line": 5
+        }
+      ],
+      "retries": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "run": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 6
+        }
+      ],
+      "timeout": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 8
+        }
+      ]
+    }
+  },
+  {
+    "id": "packages/b#check",
+    "project": "packages/b",
+    "name": "check",
+    "command": {
+      "run": "check-all"
+    },
+    "cwd": "packages/b",
+    "inputs": [
+      "c/**"
+    ],
+    "outputs": [],
+    "needs": [],
+    "timeout": "1m",
+    "retries": 2,
+    "protected": [],
+    "defined": [
+      {
+        "file": "rules/checks/rule.toml",
+        "layer": "path:layer",
+        "line": 4
+      },
+      {
+        "file": "codebase.toml",
+        "line": 4
+      },
+      {
+        "file": "codebase.toml",
+        "line": 8
+      }
+    ],
+    "provenance": {
+      "inputs": [
+        {
+          "file": "codebase.toml",
+          "line": 9
+        }
+      ],
+      "retries": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "run": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 6
+        }
+      ],
+      "timeout": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 8
+        }
+      ]
+    }
+  }
+]

@@ -1,0 +1,5 @@
+{
+  "name": "graph",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"]
+}

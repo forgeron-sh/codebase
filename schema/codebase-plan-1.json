@@ -1,0 +1,353 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-plan-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase plan, schema 1",
+  "description": "The tasks a list of targets needs, in the order they can run.",
+  "type": "object",
+  "properties": {
+    "edges": {
+      "description": "Sorted by the position of `from`, then of `to`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Edge"
+      }
+    },
+    "schema": {
+      "description": "Always `codebase-plan/1`.",
+      "type": "string",
+      "const": "codebase-plan/1"
+    },
+    "targets": {
+      "description": "The targets as given.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tasks": {
+      "description": "The tasks the targets select, and every task they need, each once, a task after every\ntask it needs; ties by project, then name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Task"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "targets",
+    "tasks",
+    "edges"
+  ],
+  "$defs": {
+    "Command": {
+      "description": "What a task runs, as the contract gives it: the text is not parsed and `{{ ... }}` is\nnot evaluated here.",
+      "oneOf": [
+        {
+          "description": "A command line, for Codebase's own parser.",
+          "type": "object",
+          "properties": {
+            "run": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "run"
+          ]
+        },
+        {
+          "description": "A shell script.",
+          "type": "object",
+          "properties": {
+            "script": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "script"
+          ]
+        }
+      ]
+    },
+    "Edge": {
+      "description": "One edge of the graph: `from` needs `to`.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "from",
+        "to"
+      ]
+    },
+    "Env": {
+      "description": "The environment of tasks.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "Environment files; never `.env`, secrets are never inputs.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "hashed": {
+          "description": "Passed and part of every task key.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "mode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnvMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pass": {
+          "description": "Passed, not hashed.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "EnvMode": {
+      "description": "How the environment of a task is built.",
+      "oneOf": [
+        {
+          "description": "Only what is passed or hashed. The default.",
+          "type": "string",
+          "const": "strict"
+        },
+        {
+          "description": "Everything; must be justified in a waiver.",
+          "type": "string",
+          "const": "loose"
+        }
+      ]
+    },
+    "Network": {
+      "description": "Whether a task may use the network.",
+      "type": "string",
+      "enum": [
+        "none",
+        "any"
+      ]
+    },
+    "Origin": {
+      "description": "Where a value was written: a file of the repository, or a file of a layer.",
+      "type": "object",
+      "properties": {
+        "file": {
+          "description": "`codebase.toml`, or the path of a contract fragment inside its layer.",
+          "type": "string"
+        },
+        "layer": {
+          "description": "The layer, as `extends` names it; absent for the repository's own contract.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "description": "The 1-based line of the key.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "file",
+        "line"
+      ]
+    },
+    "Resources": {
+      "description": "What the scheduler needs to place a task.",
+      "type": "object",
+      "properties": {
+        "class": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cpus": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "memory": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Task": {
+      "description": "A task of one project, with every field resolved (design/06 section 2).",
+      "type": "object",
+      "properties": {
+        "cache": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "command": {
+          "$ref": "#/$defs/Command"
+        },
+        "cwd": {
+          "description": "The directory the task runs in: the project's.",
+          "type": "string"
+        },
+        "defined": {
+          "description": "The tables that define the task for this project: `[tasks.<name>]`, then\n`[project.\"x\".tasks.<name>]`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Origin"
+          }
+        },
+        "env": {
+          "description": "The task's additions over `[env]`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Env"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "description": "`<project>#<name>`.",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "As written, relative to the project; globs are not expanded here.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "name": {
+          "description": "The name of the task.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "The ids of the tasks this one needs, sorted.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "network": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Network"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outputs": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "persistent": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "project": {
+          "description": "The id of the project.",
+          "type": "string"
+        },
+        "protected": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "provenance": {
+          "description": "For each field a contract states, where: the one that sets a scalar, every one that\nadds to a list or a table.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Origin"
+            }
+          }
+        },
+        "ready_when": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "resources": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Resources"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "retries": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "timeout": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "project",
+        "name",
+        "command",
+        "cwd",
+        "inputs",
+        "outputs",
+        "needs",
+        "protected",
+        "defined",
+        "provenance"
+      ]
+    }
+  }
+}

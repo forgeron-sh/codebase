@@ -76,7 +76,7 @@ crate = "zip"
 wrappers = ["codebase-fetch"]
 
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
-# and template <- update <- codebase.
+# template <- update <- codebase, and model, rules <- plan <- codebase.
 [[bans.deny]]
 crate = "codebase-contract"
 wrappers = ["codebase-model", "codebase"]
@@ -90,20 +90,23 @@ wrappers = [
     "codebase-template",
     "codebase-update",
     "codebase-report",
+    "codebase-plan",
     "codebase",
 ]
 
+# The plan's tests build the model of their fixtures from npm manifests; its library does not.
 [[bans.deny]]
 crate = "codebase-ecosystems"
-wrappers = ["codebase"]
+wrappers = ["codebase", "codebase-plan"]
 
 [[bans.deny]]
 crate = "codebase-vcs"
 wrappers = ["codebase"]
 
+# The plan (MIS-0025) reaches the selectors of the rules.
 [[bans.deny]]
 crate = "codebase-rules"
-wrappers = ["codebase"]
+wrappers = ["codebase", "codebase-plan"]
 
 [[bans.deny]]
 crate = "codebase-template"
@@ -116,6 +119,11 @@ wrappers = ["codebase"]
 
 [[bans.deny]]
 crate = "codebase-report"
+wrappers = ["codebase"]
+
+# The task plan (design/11 section 2: contract, model, rules <- plan) is used by the binary only.
+[[bans.deny]]
+crate = "codebase-plan"
 wrappers = ["codebase"]
 
 # The fetch crate (design/11 section 2) is used by the binary and the tool store only.

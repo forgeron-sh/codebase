@@ -1,0 +1,5 @@
+{
+  "name": "layered",
+  "private": true,
+  "workspaces": ["packages/*"]
+}
