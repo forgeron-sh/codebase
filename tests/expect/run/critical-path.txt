@@ -1,0 +1,9 @@
+packages/core#build
+packages/lib#build
+apps/web#build
+apps/web#test
+apps/api#build
+apps/api#lint
+apps/docs#build
+apps/web#deploy
+packages/core#test

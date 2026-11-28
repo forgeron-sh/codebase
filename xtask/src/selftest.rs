@@ -278,6 +278,18 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "run-outside-binary",
+        root: k("codebase-plan", &["codebase-run"], "MIT"),
+        others: &[k("codebase-run", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "run-in-binary",
+        root: k("codebase", &["codebase-run"], "MIT"),
+        others: &[k("codebase-run", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "rustix-outside-binary",
         root: k("codebase-rules", &["rustix"], "MIT"),
         others: &[k("rustix", &[], "MIT")],

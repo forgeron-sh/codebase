@@ -51,6 +51,7 @@ contract ◄── model ◄── ecosystems
               fetch, tools ◄── store (the tool store, $CODEBASE_HOME/tools: install, lock, locate)
 mcp, lsp ── rules, model, report
 plan ── rules, model (and contract through it); used by the binary only (the task plan, MIS-0025)
+run ── nothing of the workspace; used by the binary only (the scheduler of `codebase run`, a state machine over an executor: no process, no clock, MIS-0026)
 codebase (bin) ── everything; nothing depends on it
 ```
 
