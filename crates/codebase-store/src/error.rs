@@ -64,8 +64,8 @@ impl StoreError {
     }
 
     /// An error of `codebase-tools` (a manifest or a version it refuses), with its own code.
-    pub(crate) fn from_tools(diagnostic: Box<Diagnostic>, home: &Path) -> Self {
-        Self::relative(*diagnostic, home)
+    pub(crate) fn from_tools(diagnostic: &Diagnostic, home: &Path) -> Self {
+        Self::relative(diagnostic.clone(), home)
     }
 
     fn relative(mut diagnostic: Diagnostic, home: &Path) -> Self {
@@ -141,4 +141,34 @@ pub(crate) fn io_error(
         place,
         "",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_error_of_codebase_fetch_loses_the_home_from_its_paths() {
+        let home = std::env::temp_dir().join("codebase-store-no-such-home");
+        let file = home.join("tools").join(".downloads").join("x");
+        let entry = codebase_tools::LockedPlatform::new(
+            "linux-x64-gnu",
+            "https://acme.example/x",
+            "0".repeat(64),
+            vec!["tofu".to_owned()],
+        );
+        let Err(error) = codebase_fetch::verify_against_lock(&file, "acme", &entry) else {
+            unreachable!("a missing file was verified");
+        };
+        let shown = home.display().to_string();
+        assert!(error.render().contains(&shown), "{}", error.render());
+        let relative = StoreError::from_fetch(&error, &home);
+        assert_eq!(relative.code(), error.code());
+        assert!(!relative.render().contains(&shown), "{}", relative.render());
+        assert!(
+            relative.render().contains(".downloads"),
+            "{}",
+            relative.render()
+        );
+    }
 }

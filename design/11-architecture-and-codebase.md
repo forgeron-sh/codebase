@@ -48,6 +48,7 @@ contract ◄── model ◄── ecosystems
    │          ├── engine ◄── sandbox, remote
    │          └── report
    └── tools ◄── engine, fetch
+              fetch, tools ◄── store (the tool store, $CODEBASE_HOME/tools: install, lock, locate)
 mcp, lsp ── rules, model, report
 codebase (bin) ── everything; nothing depends on it
 ```

@@ -5,15 +5,17 @@
 //! archives are kept in `tools/.downloads/` for offline installs. Downloading, verifying and
 //! extracting are `codebase-fetch`'s; this crate runs no process and adds no command.
 
+mod clean;
 mod error;
 mod home;
 mod install;
 mod layout;
+mod tree;
 
+pub use clean::clean_temporary;
 pub use error::{StoreError, codes};
 pub use home::{HOME_VARIABLE, home_from_env, offline_from_env};
 pub use install::{
-    BinPath, Installed, Options, Outcome, Sha256, Stage, clean_temporary, gc_downloads, install,
-    locate,
+    BinPath, Installed, Options, Outcome, Sha256, Stage, gc_downloads, install, locate,
 };
 pub use layout::MARKER;

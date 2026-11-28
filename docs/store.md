@@ -1,0 +1,87 @@
+# The tool store
+
+`crates/codebase-store` installs a tool that the lock describes into the store of the machine and says where its binaries are (`design/05` section 7). It builds on `codebase-fetch` (download, verify, extract: `docs/fetch.md`) and `codebase-tools` (manifests and the lock: `docs/tools.md`). It adds no command, runs no process and reads no repository: the commands come with MIS-0022, `codebase exec` and the PATH with MIS-0023.
+
+## Layout
+
+```text
+$CODEBASE_HOME
+  tools/
+    <name>/<version>/<platform>/     an installed tree, read-only, with its marker
+    <name>/<version>/.tmp-*          an extraction in progress, or a tree set aside
+    .downloads/<sha256>              verified archives, kept for offline installs
+    .downloads/tmp-*                 a download in progress
+    .locks/<name>.lock               the per-tool lock
+```
+
+The home is `~/.local/share/codebase` (`%LOCALAPPDATA%\codebase` on Windows), moved by `CODEBASE_HOME`, and by an argument of the command over both. `home_from_env(argument)` is the one function that reads them, and `offline_from_env()` the one that reads `CODEBASE_OFFLINE`; everything else takes the home and the options as values. A home that is not an absolute path is refused (CBK-0493): a relative one would move with the current directory. `XDG_DATA_HOME` is not read.
+
+A tree is complete when it is a directory whose marker, `.codebase-installed`, is a regular file holding the SHA-256 of the archive it was extracted from. A tree without the marker, or whose marker names another archive than the lock entry, is incomplete and is replaced by the next install.
+
+## The API
+
+```rust
+let home = home_from_env(None)?;
+let options = Options { offline: offline_from_env(), ..Options::default() };
+let installed = install(&home, &locked_platform, &manifest, "1.4.2", Platform::LinuxX64Gnu, &HttpTransport::new(), &options)?;
+let bins = locate(&home, "acme-scan", "1.4.2", Platform::LinuxX64Gnu, &manifest)?;
+let removed = clean_temporary(&home, &options)?;
+let keep: Vec<Sha256> = locked_hashes.iter().filter_map(|sha| Sha256::parse(sha)).collect();
+let collected = gc_downloads(&home, &keep)?;
+```
+
+`Options` holds `offline`, the `Limits` of `codebase-fetch`, `stale_after` (default 1 hour) and `lock_wait` (default 10 minutes).
+
+## Install
+
+`install(home, entry, manifest, version, platform, transport, options)`, where `entry` is the lock entry of `platform`:
+
+1. The name of the manifest, the version and the entry are checked: each becomes a folder of the store, so a name or a version that is not plain, an entry of another platform or a `sha256` that is not 64 lowercase hex digits is refused before anything is written (CBK-0498, or the code `codebase-tools` gives a version).
+2. The per-tool lock `tools/.locks/<name>.lock` is taken (below).
+3. If `tools/<name>/<version>/<platform>/` is complete for the entry's SHA-256, it is returned as it is: no network access, nothing read from the downloads.
+4. Otherwise the archive is `tools/.downloads/<sha256>`, verified again against the entry (the hash is computed, always), or, when not offline, it is downloaded into `tools/.downloads/tmp-*`, verified against the lock with `verify_against_lock`, put on disk and renamed to `tools/.downloads/<sha256>`. Online, a kept archive that does not match its name is removed and downloaded again; offline, it is an error (the CBK-0469 of `codebase-fetch`). Offline, an archive that is not kept is an error naming the tool, the platform and the hash, and saying to run `codebase install` once with the network (CBK-0496).
+5. The archive is extracted into `tools/<name>/<version>/.tmp-*` by `codebase-fetch`'s `extract`, with every rule of `docs/fetch.md`. An archive that holds `.codebase-installed` at its root is refused (CBK-0499). The `bin_path` of the platform's artifact must be a regular file of the tree (the CBK-0488 of `codebase-fetch`).
+6. The marker is written last and put on disk, the tree is made read-only (no write bit on Unix, files and directories; the read-only attribute of the files on Windows; links are left as they are), and it is renamed to `<platform>`. A tree already under that name (incomplete, or from another archive) is first renamed to a `.tmp-*` name and removed.
+
+A failure removes what it made. A crash, or a failure whose cleanup fails, leaves only temporary names: never a directory under its final name without its marker, and never a file under `tools/.downloads/<sha256>` that was not verified.
+
+`Installed` says where the tree is, the binaries, and how it was got: `AlreadyInstalled`, `FromDownloads` or `Downloaded`.
+
+## The per-tool lock
+
+Two processes installing the same tool, from two worktrees for example, coordinate through `tools/.locks/<name>.lock`, locked with the file locking of the operating system (`File::try_lock` of `std`). The second one waits, polling, then finds the tree complete and reuses it: the archive is downloaded once. A wait longer than `lock_wait` is an error naming the lock file (CBK-0495). A process that dies, killed or crashed, releases its lock with it, so it never blocks the next install. The lock files are never removed.
+
+The lock is per tool name, for every version and platform of it. Installs of two different tools do not wait for each other; two tools whose archives have the same SHA-256 share the kept download.
+
+## Locate
+
+`locate(home, name, version, platform, manifest)` returns the absolute path of the `bin_path` of the platform's artifact in the installed tree. It only reads: a tree without its marker, or without the binary, is not installed (CBK-0497). The entries of the manifest's `bins` are names of the tool's executables, not paths in the archive, and are not resolved here.
+
+## Temporary names and kept downloads
+
+`clean_temporary(home, options)` removes the temporary names (`tools/.downloads/tmp-*` and `tools/<name>/<version>/.tmp-*`) older than `stale_after`, and returns them, relative to the home. A tree of a tool whose lock another process holds is not looked at, and a name younger than `stale_after` is kept, so a live install is never touched. `install` does the same for the temporary names of its own tool, under its lock, and for the downloads.
+
+`gc_downloads(home, keep)` removes the archives of `tools/.downloads` whose SHA-256 is not in `keep`, and returns them. A temporary name, or any name that is not a SHA-256, is never removed. Nothing calls it yet; the policy of what to keep comes with the commands.
+
+## Diagnostics
+
+A path in an error is relative to the home (`tools/.locks/acme-scan.lock`), or named by the tool, the version and the platform; the home itself never appears, also in the errors of `codebase-fetch` that the store passes on, which keep their own code.
+
+## Error codes
+
+Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0499`.
+
+- CBK-0493: the home of the store cannot be found (neither `CODEBASE_HOME` nor the base of the default home is set), or is not an absolute path. Set `CODEBASE_HOME` to an absolute path.
+- CBK-0494: a file or directory of the store could not be created, read, written, renamed, removed or locked. Check the permissions and the free space of the home.
+- CBK-0495: another install of the same tool held the lock for longer than `lock_wait`. The error names the lock file. Wait for the other install, or raise the wait.
+- CBK-0496: offline, and the archive of the tool is not in `tools/.downloads`. The error names the tool, the platform and the SHA-256. Run `codebase install` once with the network.
+- CBK-0497: the tool is not installed for the platform, or its tree is incomplete. Run `codebase install`.
+- CBK-0498: a tool name, a version or a lock entry that cannot name a place in the store: a name that is not plain, the entry of another platform, a `sha256` that is not 64 lowercase hex digits, a name that is not the manifest's.
+- CBK-0499: the archive holds `.codebase-installed` at its root, the name of the marker of a complete install. It cannot be installed into the store.
+
+## Known limits
+
+- **Platforms:** the tests run on Linux here; CI runs them on macOS and Windows too. The rename of a read-only directory within its parent, the release of a lock by a killed process and the polling of `try_lock` are what those runs check.
+- **Stale age:** the age of a temporary name is the modification time of its own entry. A download that runs for longer than `stale_after` in another process could be removed by `clean_temporary` of a third one (an install of the same tool waits on the lock instead).
+- **A running binary:** replacing a tree whose binary is running fails on Windows (the file is in use), with CBK-0494.
+- **fsync:** the archive and the marker are put on disk before their renames; the directories are not synced, which `std` cannot do on Windows.
