@@ -8,6 +8,7 @@ mod formats;
 mod path;
 mod records;
 mod state;
+mod zipdir;
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};

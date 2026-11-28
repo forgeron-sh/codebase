@@ -9,6 +9,7 @@ use flate2::read::GzDecoder;
 use super::path::{Parsed, parse, show};
 use super::records::Records;
 use super::state::{Extractor, Failure};
+use super::zipdir;
 use crate::error::{FetchError, codes};
 use crate::limits::Limits;
 
@@ -165,16 +166,36 @@ impl Read for Counting<'_> {
 }
 
 pub(super) fn zip(
-    file: File,
+    mut file: File,
     limits: &Limits,
     archive: &str,
     mut extractor: Extractor<'_>,
 ) -> Result<(), FetchError> {
-    let mut zip = zip::ZipArchive::new(file).map_err(|e| extractor.unreadable(&e.to_string()))?;
+    // Before the reader allocates for the entries the end record claims and loads the central
+    // directory.
+    zipdir::check(&mut file, limits, archive)?;
+    // The layout `zipdir` accepted has no prefix: the reader is told so, and looks nowhere else.
+    let config = zip::read::Config {
+        archive_offset: zip::read::ArchiveOffset::Known(0),
+    };
+    let mut zip = zip::ZipArchive::with_config(config, file)
+        .map_err(|e| extractor.unreadable(&e.to_string()))?;
     // The reader keeps one entry per name and hides the others: a repeated name cannot be
     // compared with the earlier entry, so it is refused.
     if zip.has_duplicate_names() {
         return Err(extractor.duplicate_names());
+    }
+    // Entries that share bytes (one local header for many names, one stream read again and
+    // again) would make the bytes read, and the time, grow with the entries and not with the
+    // file: each byte of the file belongs to one entry at most.
+    match zip.has_overlapping_entries() {
+        Ok(false) => {}
+        Ok(true) => {
+            return Err(extractor.unreadable(
+                "its entries overlap: two of them share a local header or data, or one runs into the central directory",
+            ));
+        }
+        Err(error) => return Err(extractor.unreadable(&error.to_string())),
     }
     for index in 0..zip.len() {
         let mut entry = zip
