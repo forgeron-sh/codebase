@@ -25,3 +25,16 @@ Pins the exact version in `[toolchain.tools]` of `codebase.toml` and writes the 
 - `codebase.toml` is edited in place: one key changes, its comments, order and layout stay. A tool already pinned as a table `[toolchain.tools.<name>]` gets its `version` changed. A tool read `from` a native file or installed by a `source` or a `manager`, an inline `[toolchain]` table, or a name with a `.` is refused with nothing written (CBK-0506).
 - A tool already pinned at that version, whose entry was made from the same manifest and has every platform, is left as it is, and the command says so. At another version, the pin and the entry are replaced. At the same version with a platform missing (one added to `[toolchain] platforms`), the entries already there are kept and only the missing ones are made.
 - A lock that cannot be read is an error (exit 2), never rewritten.
+
+## `codebase setup`, `codebase install`
+
+Installs every tool of `[toolchain.tools]` into the tool store (`docs/store.md`), for the platform of the machine, from `codebase.lock`. `install` is the same command with the same flags.
+
+- Each tool is installed with `codebase_store::install`: the download is verified against the SHA-256 of the lock, always, and kept in `tools/.downloads/`. A tool already installed is not downloaded again: a second run makes no request.
+- `--offline`, or `CODEBASE_OFFLINE=1`: no network; the tools are installed from the kept downloads, and a tool whose download is not kept is an error naming it, its platform and its SHA-256 (CBK-0496).
+- `--platform <id>`: installs for that platform instead of the machine's, to fill a cache for another system. A machine that is not one of the eight platforms needs it (CBK-0504).
+- An entry trusted on first use is installed with an `info` line (CBK-0452), and refused, with nothing downloaded for it, when `[policy.tools] allow_tofu = false`.
+- A tool whose manifest changed since its entry was made is refused (CBK-0449): `codebase tool add` makes the entry again.
+- Without `--frozen`, a tool the lock lacks at the contract's version is locked first, as `tool add` locks it (every platform of the contract the manifest lists, and the one installed), and a platform an entry lacks is added to it; `codebase.lock` is written once, before any install, and the output says so. A failure there stops the command with nothing installed and the lock as it was.
+- A tool that fails does not stop the others: each is said, and the command ends with the list of the tools not installed and the exit status of the first.
+- The command asks no question and writes nothing in the repository but the lock in the case above. The home of the store is `CODEBASE_HOME` (`docs/store.md`).

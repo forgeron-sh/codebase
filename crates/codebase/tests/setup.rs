@@ -77,7 +77,7 @@ fn setup_installs_both_tools_and_a_second_run_reaches_no_network() -> Test {
     let output = repo.run(Some(&server), &["setup"], &[])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert_eq!(out(&output), expected_for("setup-first.txt", platform)?);
-    let files = repo.home_files("tools")?;
+    let files = repo.home_files("")?;
     for tool in [("acme", "1.2.0"), ("acme-b", "2.0.0")] {
         let bin = binary(tool.0, tool.1, platform);
         assert!(files.contains(&bin), "{bin} in {files:#?}");
@@ -158,7 +158,7 @@ fn platform_installs_the_tools_of_another_platform() -> Test {
     let output = repo.run(Some(&server), &["setup", "--platform", other], &[])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert_eq!(out(&output), expected_for("setup-first.txt", other)?);
-    let files = repo.home_files("tools")?;
+    let files = repo.home_files("")?;
     for tool in [("acme", "1.2.0"), ("acme-b", "2.0.0")] {
         let bin = binary(tool.0, tool.1, other);
         assert!(files.contains(&bin), "{bin} in {files:#?}");
@@ -186,7 +186,7 @@ fn a_tofu_entry_is_installed_with_the_info_and_refused_when_the_policy_forbids_i
     assert_eq!(out(&output), expected("setup-tofu-refused.txt")?);
     let first = err(&output).lines().next().unwrap_or_default().to_owned() + "\n";
     assert_eq!(first, expected("setup-tofu-refused-error.txt")?);
-    let files = repo.home_files("tools")?;
+    let files = repo.home_files("")?;
     assert!(files.contains(&binary("acme", "1.2.0", "linux-x64-gnu")));
     assert!(
         !files.iter().any(|file| file.starts_with("tools/acme-b/")),

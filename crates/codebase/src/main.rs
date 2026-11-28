@@ -7,6 +7,7 @@ mod layers;
 mod pending;
 mod rules_test;
 mod scaffold;
+mod setup;
 mod tool_add;
 mod tool_check;
 mod tool_common;
@@ -271,6 +272,7 @@ fn command() -> Command {
             Command::new("lock")
                 .about("Pin the layers that `extends` names in codebase.lock"),
         )
+        .subcommand(setup_command("setup").visible_alias("install"))
         .subcommand(
             Command::new("tool")
                 .about("The tools of the contract: pin, lock and compare versions")
@@ -297,6 +299,26 @@ fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Print the model as JSON (schema codebase-workspace/1)"),
                 ),
+        )
+}
+
+/// `codebase setup`, also called `codebase install`.
+fn setup_command(name: &'static str) -> Command {
+    Command::new(name)
+        .about("Install every tool of the contract into the tool store, from codebase.lock")
+        .after_help("Exit codes: 0 every tool installed; 1 a tool was refused or failed its verification; 2 codebase.toml or codebase.lock is invalid; 4 the network, the tool store or the platform of the machine.")
+        .arg(
+            Arg::new("offline")
+                .long("offline")
+                .action(ArgAction::SetTrue)
+                .help("No network: install from the kept downloads only (also CODEBASE_OFFLINE=1)"),
+        )
+        .arg(
+            Arg::new("platform")
+                .long("platform")
+                .value_name("ID")
+                .value_parser(setup::platform_ids())
+                .help("Install for this platform instead of the machine's (for caches)"),
         )
 }
 
@@ -472,6 +494,12 @@ fn main() -> ExitCode {
         }),
         Some(("check-update", check_matches)) => check_update::run(check_matches.get_flag("json")),
         Some(("lock", _)) => extends::lock(),
+        Some(("setup", setup_matches)) => setup::run(&setup::Options {
+            offline: setup_matches.get_flag("offline"),
+            platform: setup_matches
+                .get_one::<String>("platform")
+                .and_then(|id| codebase_tools::Platform::from_id(id)),
+        }),
         Some(("tool", tool_matches)) => match tool_matches.subcommand() {
             Some(("add", add_matches)) => tool_add::run(&tool_add::Options {
                 tool: add_matches
