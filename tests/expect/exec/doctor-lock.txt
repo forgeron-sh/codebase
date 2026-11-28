@@ -1,0 +1,8 @@
+ok: home: the tool store's home exists and is writable
+info: tool acme: 1.0.0 is installed for {platform}; the lock has no entry to check it against
+info: tool acme-two: 2.0.0 is installed for {platform}; the lock has no entry to check it against
+error[CBK-0455]: lock: the lock has no entry of `acme` for `{platform}`; fix: run `codebase tool add` on a machine that may change the lock, and commit it
+error[CBK-0455]: lock: the lock has no entry of `acme-two` for `{platform}`; fix: run `codebase tool add` on a machine that may change the lock, and commit it
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set

@@ -1,0 +1,5 @@
+ok: home: the tool store's home does not exist yet; `codebase setup` creates it
+ok: tools: no tool in [toolchain.tools]
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set

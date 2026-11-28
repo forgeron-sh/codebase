@@ -1,0 +1,7 @@
+ok: home: the tool store's home exists and is writable
+ok: tool acme: 1.0.0 is installed for {platform}, from the archive of the lock
+ok: tool acme-two: 2.0.0 is installed for {platform}, from the archive of the lock
+ok: lock: codebase.lock has every tool of the contract for {platform}
+info: network: HTTPS_PROXY is set (host proxy.example)
+info: network: NO_PROXY is set
+info: network: CODEBASE_OFFLINE is set

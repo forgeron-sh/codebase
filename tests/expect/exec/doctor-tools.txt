@@ -1,0 +1,7 @@
+ok: home: the tool store's home exists and is writable
+error[CBK-0497]: tool acme: the tree of 1.0.0 for {platform} is incomplete: its binary is missing; fix: run `codebase setup`, which replaces it
+warning[CBK-0497]: tool acme-two: 2.0.0 is not installed for {platform}; fix: run `codebase setup`
+ok: lock: codebase.lock has every tool of the contract for {platform}
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set
