@@ -6,6 +6,7 @@
 //! says what was measured). Whatever fails, the temporary file is removed and the target is as
 //! it was. A temporary file left by a crash is never read; it can be deleted by hand.
 
+use std::ffi::OsStr;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
@@ -62,7 +63,6 @@ impl Drop for Staged {
 /// `path` names no file, is read-only, or the temporary file could not be created, written or
 /// synced; nothing is left behind.
 pub fn stage(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
-    static NEXT: AtomicU64 = AtomicU64::new(0);
     let Some(name) = path.file_name() else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -80,18 +80,8 @@ pub fn stage(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
         // A directory is refused by the rename; a missing file gets the default mode.
         Ok(_) | Err(_) => None,
     };
-    let mut temporary_name = name.to_os_string();
-    temporary_name.push(format!(
-        ".tmp-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    let temporary = path.with_file_name(temporary_name);
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)?;
-    // From here the file exists: dropping `staged` on an error removes it.
+    let (temporary, mut file) = create_temporary(path, name, permissions.as_ref())?;
+    // From here the file exists and is ours: dropping `staged` on an error removes it.
     let staged = Staged {
         temporary,
         target: path.to_path_buf(),
@@ -103,15 +93,66 @@ pub fn stage(path: &Path, bytes: &[u8]) -> io::Result<Staged> {
     written.map(|()| staged)
 }
 
+/// How many names `<name>.tmp-<pid>-<n>` are tried: a name already taken is a leftover of a
+/// crashed run with the same pid (a container runs `codebase` as pid 1 every time).
+const TRIES: u32 = 1000;
+
+/// Creates a new temporary file next to `path`, with at most the permissions of the target
+/// from the start. A file already there is never opened, removed or overwritten.
+fn create_temporary(
+    path: &Path,
+    name: &OsStr,
+    permissions: Option<&fs::Permissions>,
+) -> io::Result<(PathBuf, fs::File)> {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    if let Some(permissions) = permissions {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode());
+    }
+    #[cfg(not(unix))]
+    drop(permissions);
+    let mut last = PathBuf::new();
+    for _ in 0..TRIES {
+        let mut temporary_name = name.to_os_string();
+        temporary_name.push(format!(
+            ".tmp-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let temporary = path.with_file_name(temporary_name);
+        match options.open(&temporary) {
+            Ok(file) => return Ok((temporary, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => last = temporary,
+            Err(error) => {
+                return Err(io::Error::new(
+                    error.kind(),
+                    format!("cannot create `{}`: {error}", temporary.display()),
+                ));
+            }
+        }
+    }
+    Err(io::Error::new(
+        io::ErrorKind::AlreadyExists,
+        format!(
+            "{TRIES} temporary names are taken, the last `{}`: remove the leftovers of crashed writes",
+            last.display()
+        ),
+    ))
+}
+
 fn write_and_sync(
     file: &mut fs::File,
     bytes: &[u8],
     permissions: Option<fs::Permissions>,
 ) -> io::Result<()> {
-    file.write_all(bytes)?;
+    // The mode is the target's before any byte is written (the umask may have narrowed it).
     if let Some(permissions) = permissions {
         file.set_permissions(permissions)?;
     }
+    file.write_all(bytes)?;
     file.sync_all()
 }
 
