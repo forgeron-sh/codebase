@@ -30,7 +30,7 @@ let keep: Vec<Sha256> = locked_hashes.iter().filter_map(|sha| Sha256::parse(sha)
 let collected = gc_downloads(&home, &keep)?;
 ```
 
-`Options` holds `offline`, the `Limits` of `codebase-fetch`, `stale_after` (default 1 hour) and `lock_wait` (default 10 minutes).
+`Options` holds `offline`, the `Limits` of `codebase-fetch`, `stale_after` (default 1 hour) and `lock_wait` (default 10 minutes). Its hidden `test_hook` is called at three stages of an install (after the download, after the extraction, before the final rename) so that the tests can hold the lock there or exit as a crash would; it is `None` in every production path.
 
 ## Install
 

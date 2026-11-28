@@ -137,8 +137,8 @@ pub fn install(
     let target = version_dir.join(platform.id());
 
     let _lock = ToolLock::acquire(home, name, options.lock_wait)?;
-    // Under the lock no other process installs this tool: what a crash left is known stale
-    // by its age alone, as everywhere else.
+    // What a crashed install of this tool left is removed once it is stale. Under the lock none
+    // of it can be live, but the age is the one rule for every temporary name of the store.
     clean::own(home, name, options.stale_after);
     if tree::is_complete(&target, &entry.sha256) {
         return Ok(Installed {
