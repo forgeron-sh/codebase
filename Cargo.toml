@@ -10,6 +10,7 @@ members = [
     "crates/codebase-update",
     "crates/codebase-report",
     "crates/codebase-tools",
+    "crates/codebase-fetch",
     "crates/codebase",
     "xtask",
 ]
@@ -36,6 +37,10 @@ minijinja = { version = "=3.1.0", default-features = false, features = ["builtin
 toml_edit = { version = "=0.25.20", default-features = false, features = ["parse", "display"] }
 imara-diff = { version = "=0.2.0", default-features = false }
 jsonc-parser = { version = "=0.34.0", default-features = false, features = ["cst"] }
+ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
+flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
+tar = { version = "=0.4.46", default-features = false }
+zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2"] }
 codebase-contract = { path = "crates/codebase-contract" }
 codebase-model = { path = "crates/codebase-model" }
 codebase-ecosystems = { path = "crates/codebase-ecosystems" }
@@ -45,6 +50,7 @@ codebase-template = { path = "crates/codebase-template" }
 codebase-update = { path = "crates/codebase-update" }
 codebase-report = { path = "crates/codebase-report" }
 codebase-tools = { path = "crates/codebase-tools" }
+codebase-fetch = { path = "crates/codebase-fetch" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

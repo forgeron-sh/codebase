@@ -1,0 +1,16 @@
+# A made-up tool with nothing to check a download against.
+schema = 1
+name = "acme-tofu"
+homepage = "https://acme-tofu.example/"
+licence = "Apache-2.0"
+bins = ["acme-tofu"]
+
+[versions]
+source = "git-tags"
+url = "https://git.acme.example/acme/acme-tofu.git"
+
+[[artifact]]
+platforms = ["linux-x64-gnu"]
+url = "https://downloads.acme.example/tofu/v{version}/acme-tofu-linux-x64.zip"
+archive = "zip"
+bin_path = "acme-tofu"

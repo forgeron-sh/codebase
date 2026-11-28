@@ -1,0 +1,14 @@
+# The tree the good archives extract to (MIS-0020, J4): path, kind, mode and, for a link, its
+# target. The modes are octal and are checked on Unix only: the file modes of the archive are
+# kept (without setuid and setgid, which are refused), directories are made 755, and the file
+# of `bin_path` gets its execute bits when the archive did not give them. The contents of the
+# files are the files of `tests/fixtures/fetch/good/`.
+acme-1.0 dir 755
+acme-1.0/bin dir 755
+acme-1.0/bin/acme file 755
+acme-1.0/lib dir 755
+acme-1.0/lib/data.txt file 640
+acme-1.0/share dir 755
+acme-1.0/share/doc dir 755
+acme-1.0/share/doc/README.txt file 644
+acme-1.0/share/doc/LATEST link - README.txt

@@ -1,0 +1,20 @@
+# A made-up tool that declares a provenance and has no checksum file: nothing is claimed.
+schema = 1
+name = "acme-signed"
+homepage = "https://acme-signed.example/"
+licence = "MIT"
+bins = ["acme-signed"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme-signed"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["linux-x64-gnu"]
+url = "https://downloads.acme.example/signed/v{version}/acme-signed"
+archive = "none"
+bin_path = "acme-signed"
+
+[verify]
+provenance = { kind = "sigstore" }
