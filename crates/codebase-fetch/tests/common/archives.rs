@@ -223,6 +223,10 @@ pub fn tar_entry(entry: &T) -> Vec<u8> {
 
 /// Writes these entries as a tar.gz file, one at a time, so that a test can make an archive of
 /// many entries without holding its tar.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the Linux-only memory tests use it")
+)]
 pub fn write_tar_gz(
     path: &std::path::Path,
     entries: &mut dyn Iterator<Item = T>,
@@ -331,6 +335,10 @@ impl Z {
     }
 
     /// An extra field of `len` bytes in the central directory header, of an id no reader knows.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(dead_code, reason = "only the Linux-only memory tests use it")
+    )]
     pub fn central_extra(mut self, len: u16) -> Self {
         let body = len.saturating_sub(4);
         let mut extra = vec![0x66, 0x66];
@@ -542,6 +550,10 @@ pub fn zip_with_end(entries: &[Z], end: &End) -> Vec<u8> {
 /// 47 bytes long, so that a reader that believes the count before it reads anything allocates
 /// for all of them (the `zip` crate trusts a count no larger than the directory's offset, or
 /// its size over 46).
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the Linux-only memory tests use it")
+)]
 pub fn write_claiming_zip64(path: &std::path::Path, count: u64) -> std::io::Result<()> {
     use std::io::{Seek, SeekFrom};
     let size = count * 46;
@@ -626,6 +638,10 @@ pub fn write_shared_header_zip(
 
 /// Writes a tar of one entry of this type, name and mode whose data is `size` bytes of zeros,
 /// a megabyte at a time, so that a test can make an archive of gigabytes without holding it.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the Linux-only memory tests use it")
+)]
 pub fn write_big(
     out: &mut dyn Write,
     name: &str,
@@ -653,6 +669,10 @@ pub fn write_big(
 }
 
 /// A tar whose first entry is a record of `flag` that is `size` bytes long, as a gzip file.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the Linux-only memory tests use it")
+)]
 pub fn write_big_gz(
     path: &std::path::Path,
     name: &str,
@@ -690,6 +710,10 @@ fn sparse_block(extended: bool) -> [u8; 512] {
 
 /// A gzip file of a GNU sparse entry followed by `blocks` extension headers (the shape that makes
 /// the `tar` crate keep a record of every one of them), about `blocks` times 512 bytes unpacked.
+#[cfg_attr(
+    not(target_os = "linux"),
+    expect(dead_code, reason = "only the Linux-only memory tests use it")
+)]
 pub fn write_sparse_gz(path: &std::path::Path, blocks: u64) -> std::io::Result<()> {
     let file = std::fs::File::create(path)?;
     let mut encoder = GzEncoder::new(file, Compression::fast());
