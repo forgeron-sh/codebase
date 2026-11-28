@@ -1780,6 +1780,41 @@ fn a_pax_header_has_at_most_64_records() -> Test {
 }
 
 #[test]
+fn pax_record_bytes_count_against_max_names_bytes() -> Test {
+    // Two pax headers of 320 bytes each, before two files `f` with the same content. The
+    // names (`f`, 2 bytes) are counted on their own.
+    let mut entries = pax_unit(64);
+    entries.extend(pax_unit(64));
+    let bytes = gzip(&tar(&entries));
+    let run = Run::new("pax-bytes", "a.tar.gz", &bytes, false)?;
+    run.extract(
+        Archive::TarGz,
+        "f",
+        &Limits {
+            max_names_bytes: 640,
+            ..Limits::default()
+        },
+    )
+    .map_err(|e| e.render())?;
+    let run = Run::new("pax-bytes-over", "a.tar.gz", &bytes, false)?;
+    let error = refused(
+        &run,
+        Archive::TarGz,
+        "f",
+        &Limits {
+            max_names_bytes: 639,
+            ..Limits::default()
+        },
+    )?;
+    assert_eq!(error.code(), codes::LIMIT_INDEX, "{error}");
+    for part in ["pax", "max_names_bytes", "639"] {
+        assert!(error.to_string().contains(part), "{error}");
+    }
+    run.assert_nothing_left(false, "pax bytes")?;
+    Ok(())
+}
+
+#[test]
 fn link_names_and_targets_are_plain_ascii_without_a_trailing_dot_or_space() -> Test {
     for (name, target, key) in [
         ("l\u{e9}", "f", "l\u{e9}"),
@@ -2386,6 +2421,38 @@ mod memory {
             measure.result
         );
         assert!(measure.millis < 2_000, "{} ms", measure.millis);
+        Ok(())
+    }
+
+    #[test]
+    fn pax_headers_of_few_long_records_are_bounded_in_total() -> Test {
+        // Each header at the record limit with 64 records of 1 023 bytes: 67 000 of them filled
+        // the stream cap and took 26.6 s in a release build here once the count was limited.
+        // 2 000 of them here.
+        let work = Temp::new("pax-bytes-time")?;
+        let gz = work.path().join("pax.tar.gz");
+        let record = format!("1023 a={}\n", "v".repeat(1_015));
+        archives::write_tar_gz(
+            &gz,
+            &mut (0..2_000).flat_map(|_| {
+                [
+                    T {
+                        name: b"pax".to_vec(),
+                        flag: b'x',
+                        data: record.repeat(64).into_bytes(),
+                        ..T::file("", b"")
+                    },
+                    T::file("f", b""),
+                ]
+            }),
+        )?;
+        let measure = measure_under(&gz, "gz", "f", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::LIMIT_INDEX),
+            "{}",
+            measure.result
+        );
+        assert!(measure.millis < 5_000, "{} ms", measure.millis);
         Ok(())
     }
 }
