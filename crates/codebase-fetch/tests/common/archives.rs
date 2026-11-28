@@ -319,6 +319,10 @@ impl Z {
         self
     }
 
+    #[cfg_attr(
+        not(unix),
+        expect(dead_code, reason = "only the Unix-only tests use it")
+    )]
     pub fn no_unix_mode(mut self) -> Self {
         self.mode = None;
         self
@@ -638,10 +642,6 @@ pub fn write_shared_header_zip(
 
 /// Writes a tar of one entry of this type, name and mode whose data is `size` bytes of zeros,
 /// a megabyte at a time, so that a test can make an archive of gigabytes without holding it.
-#[cfg_attr(
-    not(target_os = "linux"),
-    expect(dead_code, reason = "only the Linux-only memory tests use it")
-)]
 pub fn write_big(
     out: &mut dyn Write,
     name: &str,
