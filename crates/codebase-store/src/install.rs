@@ -9,9 +9,10 @@ use codebase_tools::{LockedPlatform, Manifest, Platform, ResolvedArtifact};
 
 use crate::clean;
 use crate::error::{StoreError, codes, io_error, shown};
+use crate::home::check_home;
 use crate::layout::{self, MARKER, TEMP_DOWNLOAD, TEMP_TREE};
-use crate::lock::ToolLock;
-use crate::tree::{self, under, unique};
+use crate::lock;
+use crate::tree::{self, unique};
 
 /// A point of an install where a test can stop the process, to see what a crash leaves.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -129,20 +130,25 @@ pub fn install(
     transport: &dyn Transport,
     options: &Options,
 ) -> Result<Installed, StoreError> {
+    check_home(home)?;
     let name = manifest.name.as_str();
     check_name(name)?;
     let artifact = artifact_of(home, manifest, version, platform)?;
+    let bin = bin_components(name, &artifact.bin_path)?;
     check_entry(name, entry, platform)?;
     let version_dir = layout::version_dir(home, name, version);
     let target = version_dir.join(platform.id());
 
-    let _lock = ToolLock::acquire(home, name, options.lock_wait)?;
+    // Shared with every other install, exclusive to `gc_downloads`: the kept archive stays
+    // until this install has extracted it.
+    let _downloads = lock::downloads_shared(home, options.lock_wait)?;
+    let _lock = lock::tool(home, name, options.lock_wait)?;
     // What a crashed install of this tool left is removed once it is stale. Under the lock none
     // of it can be live, but the age is the one rule for every temporary name of the store.
     clean::own(home, name, options.stale_after);
-    if tree::is_complete(&target, &entry.sha256) {
+    if tree::is_complete(&target, &entry.sha256) && tree::is_file_inside(&target, &bin) {
         return Ok(Installed {
-            bins: bins_of(home, &target, &artifact)?,
+            bins: bins_of(home, &target, &artifact, &bin)?,
             dir: target,
             outcome: Outcome::AlreadyInstalled,
         });
@@ -152,14 +158,14 @@ pub fn install(
         home,
         &version_dir,
         &archive,
-        &artifact,
+        (&artifact, &bin),
         name,
         entry,
         options,
     )?;
     replace(home, &version_dir, &staging, &target)?;
     Ok(Installed {
-        bins: bins_of(home, &target, &artifact)?,
+        bins: bins_of(home, &target, &artifact, &bin)?,
         dir: target,
         outcome,
     })
@@ -179,6 +185,7 @@ pub fn locate(
     platform: Platform,
     manifest: &Manifest,
 ) -> Result<Vec<BinPath>, StoreError> {
+    check_home(home)?;
     check_name(name)?;
     if manifest.name != name {
         return Err(StoreError::new(
@@ -194,13 +201,12 @@ pub fn locate(
         ));
     }
     let artifact = artifact_of(home, manifest, version, platform)?;
+    let bin = bin_components(name, &artifact.bin_path)?;
     let target = layout::version_dir(home, name, version).join(platform.id());
-    let bin_is_file =
-        fs::symlink_metadata(under(&target, &artifact.bin_path)).is_ok_and(|meta| meta.is_file());
-    if tree::marker_of(&target).is_none() || !bin_is_file {
+    if tree::marker_of(&target).is_none() || !tree::is_file_inside(&target, &bin) {
         return Err(not_installed(home, &target, name, version, platform));
     }
-    bins_of(home, &target, &artifact)
+    bins_of(home, &target, &artifact, &bin)
 }
 
 /// Removes the archives of `tools/.downloads` whose SHA-256 is not in `keep`, and returns them.
@@ -209,8 +215,13 @@ pub fn locate(
 ///
 /// # Errors
 ///
-/// A download cannot be listed or removed ([`codes::IO`]).
+/// An install runs: nothing is removed ([`codes::LOCK_TIMEOUT`]); a download cannot be listed
+/// or removed ([`codes::IO`]).
 pub fn gc_downloads(home: &Path, keep: &[Sha256]) -> Result<Vec<Sha256>, StoreError> {
+    check_home(home)?;
+    // No install runs while this is held, and none starts: none can be between the check of a
+    // kept archive and its extraction.
+    let _downloads = lock::downloads_exclusive(home)?;
     let dir = layout::downloads(home);
     let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
@@ -312,7 +323,7 @@ fn place(
     home: &Path,
     version_dir: &Path,
     archive: &Path,
-    artifact: &ResolvedArtifact,
+    artifact: (&ResolvedArtifact, &[String]),
     name: &str,
     entry: &LockedPlatform,
     options: &Options,
@@ -331,7 +342,7 @@ fn fill(
     home: &Path,
     staging: &Path,
     archive: &Path,
-    artifact: &ResolvedArtifact,
+    (artifact, bin): (&ResolvedArtifact, &[String]),
     name: &str,
     entry: &LockedPlatform,
     options: &Options,
@@ -348,9 +359,8 @@ fn fill(
     if fs::symlink_metadata(staging.join(MARKER)).is_ok() {
         return Err(reserved(home, archive, name, &entry.id));
     }
-    // `extract` checked the binary; the tree is checked again as it will be marked.
-    let bin = under(staging, &artifact.bin_path);
-    if !fs::symlink_metadata(&bin).is_ok_and(|meta| meta.is_file()) {
+    // `extract` checked the binary; the tree is checked again, as `locate` will, as it is marked.
+    if !tree::is_file_inside(staging, bin) {
         return Err(bin_missing(name, &artifact.bin_path, &entry.id));
     }
     tree::write_marker(staging, &entry.sha256)
@@ -413,8 +423,10 @@ fn bins_of(
     home: &Path,
     target: &Path,
     artifact: &ResolvedArtifact,
+    components: &[String],
 ) -> Result<Vec<BinPath>, StoreError> {
-    let bin = under(target, &artifact.bin_path);
+    let mut bin = target.to_path_buf();
+    bin.extend(components);
     let path = std::path::absolute(&bin).map_err(|e| io_error(home, "resolve", &bin, &e))?;
     Ok(vec![BinPath {
         bin_path: artifact.bin_path.clone(),
@@ -427,6 +439,8 @@ fn bins_of(
 pub(crate) fn check_name(name: &str) -> Result<(), StoreError> {
     let ok = !name.is_empty()
         && !name.starts_with('.')
+        && !name.ends_with('.')
+        && !reserved_on_windows(name)
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
@@ -436,10 +450,51 @@ pub(crate) fn check_name(name: &str) -> Result<(), StoreError> {
     Err(StoreError::new(
         codes::INVALID_INPUT,
         format!("{name:?} is not a plain tool name"),
-        "the name of a tool is a folder of the store: letters, digits, `.`, `_` and `-`, not starting with `.`",
+        "the name of a tool is a folder of the store on every system: letters, digits, `.`, `_` and `-`, not starting or ending with `.`, and not a name Windows reserves (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`, with any extension)",
         "fix `name` in the manifest; `codebase_tools::parse` says what to change",
         name,
         "name",
+    ))
+}
+
+/// `con`, `prn`, `aux`, `nul`, `com1`..`com9`, `lpt1`..`lpt9`, in any case, with or without an
+/// extension: Windows opens a device for them in any folder. Refused everywhere, so that a store
+/// made on one system holds the same names as on another.
+fn reserved_on_windows(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    if matches!(stem.as_str(), "con" | "prn" | "aux" | "nul") {
+        return true;
+    }
+    let numbered = stem
+        .strip_prefix("com")
+        .or_else(|| stem.strip_prefix("lpt"));
+    numbered
+        .is_some_and(|digit| matches!(digit, "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9"))
+}
+
+/// The components of `bin_path`: relative, `/`-separated, none empty, `.` or `..`, no
+/// backslash, colon (a drive) or NUL. The rule `extract` applies, checked here too because
+/// `locate` and a complete tree join it to a directory without extracting anything.
+fn bin_components(name: &str, bin_path: &str) -> Result<Vec<String>, StoreError> {
+    let components: Vec<String> = bin_path.split('/').map(str::to_owned).collect();
+    let ok = !bin_path.is_empty()
+        && components.iter().all(|part| {
+            !part.is_empty() && part != "." && part != ".." && !part.contains(['\\', ':', '\0'])
+        });
+    if ok {
+        return Ok(components);
+    }
+    Err(StoreError::new(
+        codes::INVALID_INPUT,
+        format!("the `bin_path` of `{name}`, {bin_path:?}, is not a path inside its tree"),
+        "the binary is found at `bin_path` inside the tree of the tool: relative, `/`-separated, without an empty, `.` or `..` component, a backslash, a drive or a NUL",
+        "fix `bin_path` in the manifest; `codebase_tools::parse` says what to change",
+        name,
+        "bin_path",
     ))
 }
 

@@ -6,9 +6,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use crate::error::{StoreError, io_error, shown};
+use crate::home::check_home;
 use crate::install::{Options, check_name};
 use crate::layout::{self, TEMP_DOWNLOAD, TEMP_TREE};
-use crate::lock::ToolLock;
+use crate::lock;
 use crate::tree;
 
 /// Removes the temporary names of the store older than `options.stale_after`:
@@ -20,6 +21,7 @@ use crate::tree;
 ///
 /// A directory of the store cannot be listed, or a stale name removed ([`crate::codes::IO`]).
 pub fn clean_temporary(home: &Path, options: &Options) -> Result<Vec<String>, StoreError> {
+    check_home(home)?;
     let stale = options.stale_after;
     let mut removed = Vec::new();
     for tool in subdirectories(home, &layout::tools(home))? {
@@ -29,7 +31,7 @@ pub fn clean_temporary(home: &Path, options: &Options) -> Result<Vec<String>, St
         if check_name(name).is_err() {
             continue;
         }
-        let Some(_lock) = ToolLock::try_acquire(home, name)? else {
+        let Some(_lock) = lock::try_tool(home, name)? else {
             continue;
         };
         for version in subdirectories(home, &tool)? {
@@ -103,10 +105,7 @@ fn remove_stale(
         }
         let path = entry.path();
         // A time in the future, or none, is not stale: the name is kept.
-        let age = fs::symlink_metadata(&path)
-            .and_then(|meta| meta.modified())
-            .ok()
-            .and_then(|modified| now.duration_since(modified).ok());
+        let age = newest_change(&path).and_then(|modified| now.duration_since(modified).ok());
         if age.is_none_or(|age| age < stale) {
             continue;
         }
@@ -114,4 +113,18 @@ fn remove_stale(
         removed.push(path);
     }
     Ok(removed)
+}
+
+/// When `path` or an entry directly in it last changed: a download being written changes its
+/// `.part` file inside the temporary directory, not the directory. `None` when a time cannot be
+/// read, which keeps the name.
+fn newest_change(path: &Path) -> Option<SystemTime> {
+    let mut newest = fs::symlink_metadata(path).ok()?.modified().ok()?;
+    if let Ok(entries) = fs::read_dir(path) {
+        for entry in entries {
+            let modified = entry.ok()?.metadata().ok()?.modified().ok()?;
+            newest = newest.max(modified);
+        }
+    }
+    Some(newest)
 }

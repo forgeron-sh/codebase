@@ -3,7 +3,7 @@
 
 use std::fs;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -24,13 +24,6 @@ pub(crate) fn unique(prefix: &str) -> String {
     )
 }
 
-/// The path of `relative` (`/`-separated, already checked) under `root`.
-pub(crate) fn under(root: &Path, relative: &str) -> PathBuf {
-    let mut path = root.to_path_buf();
-    path.extend(relative.split('/'));
-    path
-}
-
 /// A tree is complete when it is a directory, not a link, whose marker is a regular file that
 /// holds `sha256`.
 pub(crate) fn is_complete(tree: &Path, sha256: &str) -> bool {
@@ -48,6 +41,25 @@ pub(crate) fn marker_of(tree: &Path) -> Option<String> {
     fs::read_to_string(marker)
         .ok()
         .map(|text| text.trim().to_owned())
+}
+
+/// True when `components`, followed from `root` without following any link, name a regular
+/// file: each component before the last is a directory, and none is a link.
+pub(crate) fn is_file_inside(root: &Path, components: &[String]) -> bool {
+    let mut at = root.to_path_buf();
+    let count = components.len();
+    for (index, part) in components.iter().enumerate() {
+        at.push(part);
+        let Ok(meta) = fs::symlink_metadata(&at) else {
+            return false;
+        };
+        let last = index + 1 == count;
+        let fits = if last { meta.is_file() } else { meta.is_dir() };
+        if !fits {
+            return false;
+        }
+    }
+    count > 0
 }
 
 /// Writes the marker, last, and puts it on disk before the tree is renamed.

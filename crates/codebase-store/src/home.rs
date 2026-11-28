@@ -45,6 +45,24 @@ pub fn offline_from_env() -> bool {
     codebase_fetch::offline_in_env()
 }
 
+/// Refuses a home that is not an absolute path, as [`home_from_env`] does: every function of
+/// the store that is given a home checks it before it reads or writes anything.
+pub(crate) fn check_home(home: &Path) -> Result<(), StoreError> {
+    if home.is_absolute() {
+        return Ok(());
+    }
+    Err(StoreError::new(
+        codes::HOME,
+        "the home of the tool store given is not an absolute path",
+        "a relative home would move with the current directory, and two runs would use two stores",
+        format!(
+            "pass an absolute path, such as the one `home_from_env` returns, or set `{HOME_VARIABLE}` to one"
+        ),
+        "home",
+        "",
+    ))
+}
+
 fn resolve(
     argument: Option<&Path>,
     variable: Option<OsString>,
