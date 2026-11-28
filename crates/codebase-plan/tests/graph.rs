@@ -67,6 +67,18 @@ impl Fixture {
         })
     }
 
+    /// The projects of a fixture with another contract.
+    fn with_text(name: &str, text: &str) -> Result<Self, Box<dyn Error>> {
+        let contract = parse(text).map_err(|d| format!("{name}: {d:?}"))?;
+        let workspace = build_workspace(&contract, Some(text), &load(name)?)
+            .map_err(|d| format!("{name}: {d:?}"))?;
+        Ok(Self {
+            text: text.to_owned(),
+            contract,
+            workspace,
+        })
+    }
+
     fn plan(&self, targets: &[&str]) -> Result<Plan, Vec<codebase_plan::Error>> {
         let sources = [Source {
             layer: None,
@@ -271,5 +283,48 @@ fn a_target_problem_and_a_contract_problem_are_both_reported() -> Test {
     let found = codes_of(&errors);
     assert_eq!(found.len(), 5, "{}", rendered(&errors));
     assert_eq!(found.last(), Some(&codes::EMPTY_TARGET));
+    Ok(())
+}
+
+/// No control character of the repository reaches a terminal: in a task name, a `needs` entry
+/// or a target, ESC, BEL and a newline are written `\u{..}`.
+#[test]
+fn control_characters_are_escaped_in_errors_and_in_the_text_plan() -> Test {
+    let text = "schema = 1\n\n\
+        [project.\"packages/a\".tasks.\"t\\u001b[31m\\u0007\\nx\"]\n\
+        run = \"r\"\n\
+        needs = [\"zz\\u001b\\u0007\\nq\"]\n\n\
+        [project.\"packages/b\".tasks.\"ok\\u001b\\u0007\\ny\"]\nrun = \"r\"\n";
+    let fixture = Fixture::with_text("layered", text)?;
+    let errors = fixture.errors(&["target\u{1b}\u{7}\nz"])?;
+    let shown = rendered(&errors);
+    assert_eq!(
+        codes_of(&errors),
+        [codes::UNKNOWN_TASK, codes::EMPTY_TARGET],
+        "{shown}"
+    );
+    for raw in ['\u{1b}', '\u{7}'] {
+        assert!(!shown.contains(raw), "{shown:?}");
+    }
+    // One line per part of an error: no line starts with the text after a newline.
+    assert!(
+        !shown
+            .lines()
+            .any(|l| l.starts_with('x') || l.starts_with('q') || l.starts_with('z')),
+        "{shown}"
+    );
+    assert!(
+        shown.contains("packages/a#t\\u{1b}[31m\\u{7}\\u{a}x"),
+        "{shown}"
+    );
+    assert!(shown.contains("zz\\u{1b}\\u{7}\\u{a}q"), "{shown}");
+
+    let valid = "schema = 1\n\n\
+        [project.\"packages/b\".tasks.\"ok\\u001b\\u0007\\ny\"]\nrun = \"r\"\n";
+    let plan = Fixture::with_text("layered", valid)?
+        .plan(&["packages/b#ok\u{1b}\u{7}\ny"])
+        .map_err(|e| rendered(&e))?;
+    let lines = plan.to_text();
+    assert_eq!(lines, "packages/b#ok\\u{1b}\\u{7}\\u{a}y\n");
     Ok(())
 }

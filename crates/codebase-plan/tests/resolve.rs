@@ -187,3 +187,143 @@ fn a_task_of_a_layer_carries_the_provenance_of_the_layer() -> Test {
     assert_eq!(json(&tasks)?, expected("resolve-layered.json")?);
     Ok(())
 }
+
+/// Resolves a layer fragment (when given) and the repository's own contract, merged as
+/// `codebase check` merges them, over the projects of the `layered` fixture (`packages/a`,
+/// `packages/b`).
+fn resolve_texts(
+    layer: Option<&str>,
+    own: &str,
+) -> Result<Result<Vec<Task>, Vec<codebase_plan::Error>>, Box<dyn Error>> {
+    let mut merged = Contract {
+        schema: 1,
+        ..Contract::default()
+    };
+    if let Some(text) = layer {
+        let fragment = parse(text).map_err(|d| format!("{d:?}"))?;
+        merged = merge(&merged, &fragment).map_err(|d| format!("{d:?}"))?;
+    }
+    let contract = parse(own).map_err(|d| format!("{d:?}"))?;
+    merged = merge(&merged, &contract).map_err(|d| format!("{d:?}"))?;
+    let workspace = workspace("layered", &merged, own)?;
+    let mut sources = Vec::new();
+    if let Some(text) = layer {
+        sources.push(Source {
+            layer: Some("path:layer"),
+            file: "rules/r/rule.toml",
+            text,
+        });
+    }
+    sources.push(Source {
+        layer: None,
+        file: "codebase.toml",
+        text: own,
+    });
+    let repository = Repository {
+        contract: &merged,
+        sources: &sources,
+        workspace: &workspace,
+    };
+    Ok(resolve(&repository))
+}
+
+const KINDS: &str = "schema = 1\n\n[kinds.package]\npaths = [\"packages/*\"]\n\n";
+
+/// The command of an override written both by a layer and by the repository: the text merged
+/// last, the repository's, sets it, whichever of `run` and `script` each one uses.
+#[test]
+fn the_repository_s_command_wins_over_the_layer_s_in_the_same_override() -> Test {
+    let layer = "schema = 1\n\n\
+        [project.\"packages/a\".tasks.t]\nscript = \"from-layer\"\n\n\
+        [project.\"packages/b\".tasks.t]\nrun = \"from-layer\"\n";
+    let own = format!(
+        "{KINDS}[tasks.t]\nfor = \"kind:package\"\nrun = \"x\"\n\n\
+        [project.\"packages/a\".tasks.t]\nrun = \"from-repo\"\n\n\
+        [project.\"packages/b\".tasks.t]\nscript = \"from-repo\"\n"
+    );
+    let tasks = resolve_texts(Some(layer), &own)?.map_err(|e| format!("{e:#?}"))?;
+    let a = task(&tasks, "packages/a#t")?;
+    assert_eq!(a.command, Command::Run("from-repo".to_owned()));
+    assert!(!a.provenance.contains_key("script"));
+    assert_eq!(
+        a.provenance
+            .get("run")
+            .map(|o| o.iter().map(ToString::to_string).collect::<Vec<_>>()),
+        Some(vec!["codebase.toml:11".to_owned()])
+    );
+    let b = task(&tasks, "packages/b#t")?;
+    assert_eq!(b.command, Command::Script("from-repo".to_owned()));
+    assert!(!b.provenance.contains_key("run"));
+    Ok(())
+}
+
+/// The same with no inherited task: the override stands alone.
+#[test]
+fn the_repository_s_command_wins_in_an_override_that_stands_alone() -> Test {
+    let layer = "schema = 1\n\n[project.\"packages/a\".tasks.t]\nscript = \"from-layer\"\n";
+    let own = "schema = 1\n\n[project.\"packages/a\".tasks.t]\nrun = \"from-repo\"\n";
+    let tasks = resolve_texts(Some(layer), own)?.map_err(|e| format!("{e:#?}"))?;
+    let a = task(&tasks, "packages/a#t")?;
+    assert_eq!(a.command, Command::Run("from-repo".to_owned()));
+    assert!(!a.provenance.contains_key("script"));
+    Ok(())
+}
+
+#[test]
+fn an_override_s_script_clears_an_inherited_run_and_the_reverse() -> Test {
+    let own = format!(
+        "{KINDS}[tasks.t]\nfor = \"kind:package\"\nrun = \"inherited\"\n\n\
+        [tasks.u]\nfor = \"kind:package\"\nscript = \"inherited\"\n\n\
+        [project.\"packages/a\".tasks.t]\nscript = \"own\"\n\n\
+        [project.\"packages/a\".tasks.u]\nrun = \"own\"\n"
+    );
+    let tasks = resolve_texts(None, &own)?.map_err(|e| format!("{e:#?}"))?;
+    let t = task(&tasks, "packages/a#t")?;
+    assert_eq!(t.command, Command::Script("own".to_owned()));
+    assert!(!t.provenance.contains_key("run"));
+    let u = task(&tasks, "packages/a#u")?;
+    assert_eq!(u.command, Command::Run("own".to_owned()));
+    assert!(!u.provenance.contains_key("script"));
+    // packages/b keeps the inherited commands.
+    assert_eq!(
+        task(&tasks, "packages/b#t")?.command,
+        Command::Run("inherited".to_owned())
+    );
+    Ok(())
+}
+
+/// In `[tasks.<name>]` itself, a layer's `run` and the repository's `script` are both kept by
+/// the merge: the task is refused (CBK-0523), in both directions.
+#[test]
+fn run_and_script_from_a_layer_and_the_repository_in_the_task_table_are_refused() -> Test {
+    for (layer_key, own_key) in [("run", "script"), ("script", "run")] {
+        let layer = format!("schema = 1\n\n[tasks.t]\nfor = \"*\"\n{layer_key} = \"l\"\n");
+        let own = format!("schema = 1\n\n[tasks.t]\n{own_key} = \"r\"\n");
+        let errors = resolve_texts(Some(&layer), &own)?.err().unwrap_or_default();
+        let found: Vec<&str> = errors.iter().map(|e| e.code).collect();
+        assert_eq!(
+            found,
+            [codebase_plan::codes::COMMAND, codebase_plan::codes::COMMAND],
+            "{layer_key}/{own_key}"
+        );
+    }
+    Ok(())
+}
+
+/// `"!replace"` is a marker only as the first entry of an override's `inputs`; anywhere else,
+/// and a second one after it, it is kept as a literal input.
+#[test]
+fn a_misplaced_or_repeated_replace_marker_is_kept_as_a_literal_input() -> Test {
+    let own = format!(
+        "{KINDS}[tasks.t]\nfor = \"kind:package\"\nrun = \"r\"\ninputs = [\"src/**\"]\n\n\
+        [project.\"packages/a\".tasks.t]\ninputs = [\"x\", \"!replace\"]\n\n\
+        [project.\"packages/b\".tasks.t]\ninputs = [\"!replace\", \"!replace\", \"y\"]\n"
+    );
+    let tasks = resolve_texts(None, &own)?.map_err(|e| format!("{e:#?}"))?;
+    assert_eq!(
+        task(&tasks, "packages/a#t")?.inputs,
+        ["src/**", "x", "!replace"]
+    );
+    assert_eq!(task(&tasks, "packages/b#t")?.inputs, ["!replace", "y"]);
+    Ok(())
+}
