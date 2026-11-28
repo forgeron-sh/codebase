@@ -53,8 +53,7 @@ fn read(name: &str, file: &str) -> Result<String, Box<dyn Error>> {
 }
 
 fn workspace(name: &str, contract: &Contract, text: &str) -> Result<Workspace, Box<dyn Error>> {
-    build_workspace(contract, Some(text), &load(name)?)
-        .map_err(|d| format!("{name}: {d:?}").into())
+    build_workspace(contract, Some(text), &load(name)?).map_err(|d| format!("{name}: {d:?}").into())
 }
 
 fn json(tasks: &[Task]) -> Result<String, Box<dyn Error>> {
@@ -62,7 +61,9 @@ fn json(tasks: &[Task]) -> Result<String, Box<dyn Error>> {
 }
 
 fn expected(file: &str) -> Result<String, Box<dyn Error>> {
-    Ok(fs::read_to_string(root().join("tests/expect/plan").join(file))?)
+    Ok(fs::read_to_string(
+        root().join("tests/expect/plan").join(file),
+    )?)
 }
 
 fn resolve_overrides() -> Result<Vec<Task>, Box<dyn Error>> {

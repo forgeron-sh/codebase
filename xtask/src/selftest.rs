@@ -266,6 +266,18 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "plan-outside-binary",
+        root: k("codebase-rules", &["codebase-plan"], "MIT"),
+        others: &[k("codebase-plan", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "plan-in-binary",
+        root: k("codebase", &["codebase-plan"], "MIT"),
+        others: &[k("codebase-plan", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "licence-gpl",
         root: k("uses-gpl", &["gpl-dep"], "MIT"),
         others: &[k("gpl-dep", &[], "GPL-3.0-only")],

@@ -50,6 +50,7 @@ contract ◄── model ◄── ecosystems
    └── tools ◄── engine, fetch
               fetch, tools ◄── store (the tool store, $CODEBASE_HOME/tools: install, lock, locate)
 mcp, lsp ── rules, model, report
+plan ── rules, model (and contract through it); used by the binary only (the task plan, MIS-0025)
 codebase (bin) ── everything; nothing depends on it
 ```
 

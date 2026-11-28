@@ -16,9 +16,7 @@ mod types;
 use codebase_model::Workspace;
 use codebase_model::contract::Contract;
 
-pub use types::{
-    Command, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, json_schema,
-};
+pub use types::{Command, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, json_schema};
 
 /// One text the contract was merged from.
 #[derive(Clone, Copy, Debug)]
@@ -50,7 +48,7 @@ pub struct Repository<'a> {
 /// points nowhere, an override that names no project, a task without a command, a cycle.
 pub fn resolve(repository: &Repository<'_>) -> Result<Vec<Task>, Vec<Error>> {
     let resolved = resolve::tasks(repository);
-    graph::check(resolved)
+    graph::check(repository, resolved)
 }
 
 /// The plan of `targets`: `name`, `project#name` or `selector#name`.
