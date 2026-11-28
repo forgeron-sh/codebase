@@ -493,6 +493,55 @@ fn cases() -> Result<Vec<Case>, Box<dyn Error>> {
             Some(vec![T::symlink("a", "."), T::file("a/b", b"x")]),
             Some(vec![Z::symlink("a", "."), Z::file("a/b", b"x")]),
         ),
+        // macOS normalises Unicode: `é` written as one code point (NFC) and as `e` and a
+        // combining accent (NFD) name the same file there, and two different ones here.
+        case(
+            "symlink-unicode-normalisation",
+            Some(vec![
+                T::dir("d"),
+                T::symlink("d/\u{e9}", ".."),
+                T::symlink("d/x", "e\u{301}/.."),
+                T::symlink("d/y", "e\u{301}/../.."),
+            ]),
+            Some(vec![
+                Z::dir("d"),
+                Z::symlink("d/\u{e9}", ".."),
+                Z::symlink("d/x", "e\u{301}/.."),
+                Z::symlink("d/y", "e\u{301}/../.."),
+            ]),
+        ),
+        // Windows drops a trailing dot or space: `a.` and `a ` are `a` there.
+        case(
+            "symlink-trailing-dot",
+            Some(vec![
+                T::dir("d"),
+                T::symlink("d/a", ".."),
+                T::symlink("d/y", "a./../.."),
+            ]),
+            Some(vec![
+                Z::dir("d"),
+                Z::symlink("d/a", ".."),
+                Z::symlink("d/y", "a./../.."),
+            ]),
+        ),
+        case(
+            "symlink-trailing-space",
+            Some(vec![
+                T::dir("d"),
+                T::symlink("d/a", ".."),
+                T::symlink("d/y", "a /../.."),
+            ]),
+            Some(vec![
+                Z::dir("d"),
+                Z::symlink("d/a", ".."),
+                Z::symlink("d/y", "a /../.."),
+            ]),
+        ),
+        case(
+            "symlink-name-trailing-dot",
+            Some(vec![T::dir("d"), T::symlink("d/a.", "..")]),
+            Some(vec![Z::dir("d"), Z::symlink("d/a.", "..")]),
+        ),
         case(
             "hard-link",
             Some(vec![
@@ -1537,8 +1586,9 @@ fn the_names_kept_in_memory_have_an_exact_limit() -> Test {
 
 #[test]
 fn links_through_links_are_still_followed_once_each() -> Test {
-    // A chain of 40 links is followed; 41 is a loop, as before. A link that leaves the root
-    // through a chain is still refused.
+    // A regression guard, not a check of a fix: it passes on the code before round 4 too. It
+    // holds the rules the walk of round 4 must keep: a chain of 40 links is followed, 41 is a
+    // loop, a link that leaves the root through a chain is refused.
     for (count, ok) in [(40_usize, true), (41, false)] {
         let mut entries = vec![T::file("f", b"x")];
         entries.push(T::symlink("l0", "f"));
@@ -1697,6 +1747,145 @@ fn zip_entries_that_share_their_bytes_are_refused() -> Test {
         &Limits::default(),
     )
     .map_err(|e| e.render())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
+// Round 5: pax records counted, links named in ASCII, nested zips, gzip members.
+
+/// A pax header of `records` records `5 a=\n`, then an empty file `f`.
+fn pax_unit(records: usize) -> Vec<T> {
+    vec![
+        T {
+            name: b"pax".to_vec(),
+            flag: b'x',
+            data: "5 a=\n".repeat(records).into_bytes(),
+            ..T::file("", b"")
+        },
+        T::file("f", b""),
+    ]
+}
+
+#[test]
+fn a_pax_header_has_at_most_64_records() -> Test {
+    let run = Run::new("pax-64", "a.tar.gz", &gzip(&tar(&pax_unit(64))), false)?;
+    run.extract(Archive::TarGz, "f", &Limits::default())
+        .map_err(|e| e.render())?;
+    let run = Run::new("pax-65", "a.tar.gz", &gzip(&tar(&pax_unit(65))), false)?;
+    let error = refused(&run, Archive::TarGz, "f", &Limits::default())?;
+    assert_eq!(error.code(), codes::LIMIT_RECORD, "{error}");
+    assert!(error.to_string().contains("64 records"), "{error}");
+    run.assert_nothing_left(false, "pax records")?;
+    Ok(())
+}
+
+#[test]
+fn link_names_and_targets_are_plain_ascii_without_a_trailing_dot_or_space() -> Test {
+    for (name, target, key) in [
+        ("l\u{e9}", "f", "l\u{e9}"),
+        ("l", "\u{e9}", "l"),
+        ("l.", "f", "l."),
+        ("l ", "f", "l "),
+        ("d./l", "f", "d./l"),
+        ("l", "f.", "l"),
+        ("l", "d /f", "l"),
+        ("l", "...", "l"),
+    ] {
+        for format in Format::ALL {
+            let bytes = match format {
+                Format::TarGz => gzip(&tar(&[T::file("f", b"x"), T::symlink(name, target)])),
+                Format::Zip => zip(&[Z::file("f", b"x"), Z::symlink(name, target)]),
+            };
+            let run = Run::new("ascii-link", format.file_name(), &bytes, false)?;
+            let error = refused(&run, format.kind(), "f", &Limits::default())?;
+            assert_eq!(
+                code_and_key(&error),
+                (codes::LINK_OUTSIDE, key.to_owned()),
+                "{name} -> {target}: {error}"
+            );
+        }
+    }
+    // A file or a directory may still have such a name: only links are looked up through.
+    let bytes = gzip(&tar(&[
+        T::file("\u{e9}t\u{e9}/f.", b"x"),
+        T::symlink("l", "./f/../f"),
+    ]));
+    let run = Run::new("ascii-file", "a.tar.gz", &bytes, false)?;
+    run.extract(Archive::TarGz, "\u{e9}t\u{e9}/f.", &Limits::default())
+        .map_err(|e| e.render())?;
+    Ok(())
+}
+
+#[test]
+fn a_zip_whose_last_entry_is_a_stored_zip_extracts() -> Test {
+    // The end record of the inner zip is in the last 64 KiB of the outer one.
+    let inner = zip(&[Z::file("x", b"y")]);
+    let bytes = zip(&[Z::file("f", b"x"), Z::file("inner.zip", &inner)]);
+    let run = Run::new("nested", "a.zip", &bytes, false)?;
+    run.extract(Archive::Zip, "f", &Limits::default())
+        .map_err(|e| e.render())?;
+    assert_eq!(fs::read(run.dest.join("inner.zip"))?, inner);
+    // An end record hidden in the comment of the real one is still refused: the zip reader
+    // would look at it first.
+    let mut comment = b"PK\x05\x06".to_vec();
+    comment.extend_from_slice(&[0; 18]);
+    let mut bytes = zip(&[Z::file("f", b"x")]);
+    let len = bytes.len();
+    if let Some(field) = bytes.get_mut(len - 2..) {
+        field.copy_from_slice(&u16::try_from(comment.len())?.to_le_bytes());
+    }
+    bytes.extend_from_slice(&comment);
+    let run = Run::new("comment-end", "a.zip", &bytes, false)?;
+    let error = refused(&run, Archive::Zip, "f", &Limits::default())?;
+    assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}");
+    Ok(())
+}
+
+#[test]
+fn a_zip_made_by_info_zip_with_a_stored_zip_last_extracts() -> Test {
+    let work = Temp::new("info-zip")?;
+    let tree = work.path().join("tree");
+    fs::create_dir_all(tree.join("bin"))?;
+    fs::write(tree.join("bin/acme"), b"#!/bin/sh\necho acme\n")?;
+    let inner = zip(&[Z::file("x", b"y")]);
+    fs::write(tree.join("last.zip"), &inner)?;
+    let out = work.path().join("out.zip");
+    for args in [
+        vec!["-q", "-r", "-y", "-n", ".zip"],
+        vec!["-q", "-y", "-n", ".zip"],
+    ] {
+        let what = if args.contains(&"-r") {
+            "bin"
+        } else {
+            "last.zip"
+        };
+        let status = std::process::Command::new("zip")
+            .args(&args)
+            .arg(&out)
+            .arg(what)
+            .current_dir(&tree)
+            .status()?;
+        assert!(
+            status.success(),
+            "Info-ZIP `zip` must be installed to run this test"
+        );
+    }
+    let dest = work.path().join("dest");
+    extract(&out, Archive::Zip, "bin/acme", &dest, &Limits::default()).map_err(|e| e.render())?;
+    assert_eq!(fs::read(dest.join("last.zip"))?, inner);
+    Ok(())
+}
+
+#[test]
+fn a_second_gzip_member_is_refused() -> Test {
+    // The decoder reads the first member only: a second one would be bytes nobody checks.
+    let mut bytes = gzip(&tar(&[T::file("f", b"x")]));
+    bytes.extend_from_slice(&gzip(&tar(&[T::file("g", b"y")])));
+    let run = Run::new("members", "a.tar.gz", &bytes, false)?;
+    let error = refused(&run, Archive::TarGz, "f", &Limits::default())?;
+    assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}");
+    assert!(error.to_string().contains("gzip member"), "{error}");
+    run.assert_nothing_left(false, "gzip members")?;
     Ok(())
 }
 
@@ -2028,9 +2217,10 @@ mod memory {
 
     #[test]
     fn the_most_nodes_with_the_most_names_stay_within_the_bound() -> Test {
-        // The worst shape for the table: as many nodes as `max_entries` allows, each with as
-        // many name bytes as `max_names_bytes` leaves it (100 000 links of 335 bytes), then one
-        // entry too many. Links are written last, so nothing reaches the disk.
+        // A measured bound and a regression guard: the code before round 4 also stayed under it
+        // on this shape. The worst shape for the table: as many nodes as `max_entries` allows,
+        // each with as many name bytes as `max_names_bytes` leaves it (100 000 links of 335
+        // bytes), then one entry too many. Links are written last, so nothing reaches the disk.
         let work = Temp::new("most")?;
         let gz = work.path().join("most.tar.gz");
         archives::write_tar_gz(
@@ -2179,6 +2369,23 @@ mod memory {
         assert!(measure.result.starts_with("OK"), "{}", measure.result);
         // 0.6 s in a release build here, 5.4 s in a debug build.
         assert!(measure.millis < 30_000, "{} ms", measure.millis);
+        Ok(())
+    }
+
+    #[test]
+    fn pax_headers_full_of_tiny_records_are_refused_at_once() -> Test {
+        // Review round 4: 67 000 units of a pax header of 65 535 bytes holding 13 107 records
+        // `5 a=\n` and an empty file took 94.9 s of CPU. Here 2 000 such units.
+        let work = Temp::new("pax-time")?;
+        let gz = work.path().join("pax.tar.gz");
+        archives::write_tar_gz(&gz, &mut (0..2_000).flat_map(|_| pax_unit(13_107)))?;
+        let measure = measure_under(&gz, "gz", "f", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::LIMIT_RECORD),
+            "{}",
+            measure.result
+        );
+        assert!(measure.millis < 2_000, "{} ms", measure.millis);
         Ok(())
     }
 }

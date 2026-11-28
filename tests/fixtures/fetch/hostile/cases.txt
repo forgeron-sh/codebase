@@ -27,6 +27,10 @@ symlink-chain-escape | tar zip | `p/q -> ..` is inside, `r -> p/q/..` is not onc
 symlink-outside-before-bomb | tar zip | `evil -> ../../etc` and then 5 MB over a 1 MiB limit: the link is refused first
 symlink-then-file | tar zip | `link -> sub`, then a file `link/payload`: the classic two-step escape
 symlink-to-dot-then-file | tar zip | `a -> .`, then `a/b`
+symlink-unicode-normalisation | tar zip | `d/é` (NFC) `-> ..`, then `d/x -> é/..` and `d/y -> é/../..` with `é` in NFD: one name on macOS
+symlink-trailing-dot | tar zip | `d/a -> ..`, then `d/y -> a./../..`: `a.` is `a` on Windows
+symlink-trailing-space | tar zip | `d/a -> ..`, then `d/y -> a /../..`: `a ` is `a` on Windows
+symlink-name-trailing-dot | tar zip | a link named `d/a.`
 hard-link | tar | a hard link to a file of the archive
 device-char | tar zip | a character device
 device-block | tar | a block device

@@ -42,6 +42,10 @@ zip-lying-size CBK-0487 *
 path-too-long CBK-0466 xxxxxxxxxx...
 depth-65 CBK-0467 d/d/d/...
 duplicate-other-content CBK-0486 f
+symlink-unicode-normalisation CBK-0481 d/é
+symlink-trailing-dot CBK-0481 d/y
+symlink-trailing-space CBK-0481 d/y
+symlink-name-trailing-dot CBK-0481 d/a.
 duplicate-other-content@zip CBK-0486 *
 entry-count@zip CBK-0464 max_entries
 file-then-directory CBK-0486 x/y
