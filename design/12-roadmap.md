@@ -76,6 +76,17 @@ Only the toolchain half of the initiative is cut into missions for now (`design/
 | MIS-0022 tool and setup commands | `codebase tool add`, `tool outdated`, `setup`, `install --frozen`, the `[toolchain.tools]` of the contract wired to the lock | J1 `tool_cli`, J2 `setup`, J3 exit codes in CI mode | MIS-0021 | T1 |
 | MIS-0023 exec and doctor | `codebase exec -- cmd` with a PATH built by Codebase, rustup, uv and `GOTOOLCHAIN` identity, `doctor` | J1 `exec`, J2 `identity`, J3 `doctor` | MIS-0022 | T1 |
 
+### 3.4 INI-0003, second part: the runner
+
+The toolchain half is done (MIS-0018 to MIS-0023). The engine half is cut conservatively: a runner without a cache, one machine, no daemon (DEC-0021) and a machine-wide resource broker (DEC-0023). Workflows (`design/06` §14: matrix, `when` in CEL) are not cut: they are the most speculative part and nothing needs them before `codebase run` works. Each row is a mission file in `work/missions/`; the contracts after the first are written when the one before is done, so that they follow what was built.
+
+| Mission | Objective | Milestones → checks | Depends on | Risk tier |
+| --- | --- | --- | --- | --- |
+| MIS-0024 write safety | the lock and the contract are written with a temporary file and a rename; `codebase lock` refuses a lock it cannot read instead of erasing its `[[tool]]` entries (NB-0019, NB-0030) | J1 `atomic_write`, J2 `lock_keeps_tools`, J3 the commands of MIS-0022 use it | MIS-0023 | T1 |
+| MIS-0025 task plan | the resolved task of `design/06` §2 from the contract (inheritance by `for`, field-by-field merge, `needs` and `^` expansion, cycles reported with provenance), target selection, `codebase plan` printing the graph as JSON and text | J1 `resolve` (goldens), J2 `graph` (cycles, closure), J3 `plan` CLI | MIS-0024 | T1 |
+| MIS-0026 run | `codebase run <target>`: scheduler (concurrency, `--continue`, fail-fast), strict environment from `exec`, process groups, timeout and Ctrl-C, logs; no cache | J1 `run` (ordering, failure), J2 `signals`, J3 `strict_env` | MIS-0025 | T2 |
+| MIS-0027 resource broker | machine-wide slots by advisory file locks, the `heavy` class, declared memory, the waiting message, wired into `run` | J1 `broker`, J2 `two_processes`, J3 `run_with_slots` | MIS-0026 | T2 |
+
 ## 4. What ships open source when
 
 | Milestone | Public artefact |
