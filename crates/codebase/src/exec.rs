@@ -62,7 +62,7 @@ impl System {
     }
 
     /// Variable names have no case on Windows.
-    fn same_name(self, a: &str, b: &str) -> bool {
+    pub(crate) fn same_name(self, a: &str, b: &str) -> bool {
         match self {
             Self::Unix => a == b,
             Self::Windows => a.eq_ignore_ascii_case(b),
@@ -288,7 +288,8 @@ pub(crate) fn is_runnable(path: &Path) -> bool {
     }
 }
 
-/// True when the contract has a `go` entry: `[toolchain] go`, or a tool named `go`.
+/// True when the contract has an entry `name`: `[toolchain] <name>` (rust, go, bun, node,
+/// python), or a tool of `[toolchain.tools]` of that name.
 pub(crate) fn has_entry(contract: &Contract, name: &str) -> bool {
     contract.toolchain.as_ref().is_some_and(|toolchain| {
         let named = match name {

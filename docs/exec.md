@@ -72,12 +72,55 @@ identity sha256:<SHA-256 of the lines above>
 
 A tool pinned in `[toolchain]` with a version only (`node = "22.12.0"`) is not installed by Codebase yet and is not in the identity.
 
+## `codebase doctor`
+
+Says what in the machine would make an install or an exec fail or differ from the lock (`design/05` section 9). It runs at the root of the repository, runs no process, and changes nothing: the one write is the check of the home of the store below, which writes a small file, puts it on disk and removes it. Every variable it reads is read once, at the start, and the checks are given the environment as a value.
+
+One finding per line, `ok`, `info`, `warning` or `error`, in this order:
+
+```text
+ok: home: the tool store's home exists and is writable
+ok: tool acme: 1.0.0 is installed for linux-x64-gnu, from the archive of the lock
+warning[CBK-0497]: tool acme-b: 2.0.0 is not installed for linux-x64-gnu; fix: run `codebase setup`
+ok: lock: codebase.lock has every tool of the contract for linux-x64-gnu
+ok: rust: cargo on PATH is a rustup proxy: `/home/me/.cargo/bin/cargo`
+ok: go: GOTOOLCHAIN is not set; `codebase exec` sets it to local
+warning[CBK-0514]: go: GOSUMDB=off: Go toolchain downloads fail with it, and GOPRIVATE does not apply to toolchains; fix: ...
+ok: go: GOFLAGS is not set
+info: network: HTTPS_PROXY is set (host proxy.example)
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set
+```
+
+`ok` and `info` lines are `<severity>: <subject>: <text>`; a warning or an error is `<severity>[<code>]: <subject>: <text>; fix: <fix>`.
+
+| Subject | When | What is checked |
+| --- | --- | --- |
+| `home` | always | The home of the store (`CODEBASE_HOME`, `docs/store.md`) exists and is a directory, or does not exist yet and the nearest directory above it exists and has a write permission (`ok`: `codebase setup` creates it). An existing home has a write permission (Unix: a write bit; the read-only attribute of a directory is not read on Windows, where it does not stop writes), and takes a file: a small file is created, written, put on disk and removed; a file system with no free space fails there. Each failure is an error (CBK-0512), as is a home that cannot be found (CBK-0493). The path of the home is never printed. |
+| `tool <name>` | each tool of `[toolchain.tools]`, in the order of `codebase.toml` | Installed for the platform of the machine (a warning, CBK-0497, when not); the marker of its tree holds the SHA-256 of the lock entry (an error, CBK-0507, when not); the binary of the manifest's `bin_path` is there (an error, CBK-0497, when not). Installed with no lock entry to check it against is `info`. A manifest of `tools/` that cannot be read is an error with its own code. |
+| `lock` | when there are tools | `codebase.lock` has an entry of every tool at the contract's version for the platform of the machine (`frozen` of MIS-0019): one error per tool or platform missing (CBK-0455). |
+| `tools` | no tool | `ok`: nothing to check. |
+| `platform` | a machine that is not one of the platforms | An error (CBK-0504); the tools and the lock are not checked. |
+| `rust` | the contract has a `rust` entry (`[toolchain] rust`, or a tool named `rust`) | The `cargo` found first on PATH (`cargo` on Unix, `cargo.exe` on Windows, a file with an execute bit on Unix) is in a directory where rustup puts its proxies: `$CARGO_HOME/bin`, the `.cargo/bin` sibling of `$RUSTUP_HOME`, or `.cargo/bin` in the user's home (`HOME`, `USERPROFILE` on Windows); compared as written, then with links resolved. Another one (Homebrew's, a distribution's) is an error (CBK-0513): it ignores `rust-toolchain.toml`. No `cargo` on PATH, or none of the variables set, is a warning. `cargo` is not run, so the toolchain rustup would choose is not said. |
+| `go` | the contract has a `go` entry | `GOTOOLCHAIN`, `GOSUMDB` and `GOFLAGS` as seen: `ok` when not set (or `GOTOOLCHAIN=local`), `info` with the value otherwise, a URL's userinfo taken out. `GOSUMDB=off` is a warning (CBK-0514) that explains it: Go toolchain downloads fail with it, and `GOPRIVATE` does not apply to toolchains; in an air-gapped company Go toolchains come through `GOPROXY`. Codebase does not work around it. |
+| `bun` | the contract has a `bun` entry, on an x86-64 machine | The CPU has SSE4.2, which Bun needs, read from the CPU's feature flags (`is_x86_feature_detected!`), not from a process: a warning when it has not (CBK-0515). On other machines, no line. |
+| `network` | always | `HTTPS_PROXY` (or `https_proxy`), `NO_PROXY` (or `no_proxy`) and `CODEBASE_OFFLINE`: `ok` when not set, `info` when set. No value is shown: only the host of the proxy URL, without its userinfo, port or path. A proxy whose host cannot be read is a warning (CBK-0516). |
+
+Exit codes, those of `codebase check`: 0 no error (warnings and `info` included), 1 an error, 2 `codebase.toml` or `codebase.lock` is invalid or cannot be read.
+
+Not checked here: the network itself (`doctor --network`), certificate bundles, the version of `git` or of Codebase.
+
 ## Error codes
 
-Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are in `codebase_store::exec_codes`.
+Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0507` to `CBK-0516`, in `codebase_store::exec_codes`, after those of the store (`docs/store.md`).
 
 - CBK-0507: the tree installed for a tool is not the archive of its lock entry (its marker holds another SHA-256), or the lock has no entry of the tool at the contract's version for the platform. Run `codebase setup`.
 - CBK-0508: a file a toolchain entry is read `from` cannot be read, is not a relative path inside the repository, or holds no pin that the identity can read (one word, no space). Write the pin in the file, or change `from`.
 - CBK-0509: the command is not on the PATH `codebase exec` built; the error names that PATH. Add the tool to `[toolchain.tools]` and run `codebase setup`, or install the command on the machine.
 - CBK-0510: the command was found and could not be started (not a program of this system, no permission), or a directory of the PATH holds the separator of PATH (`:` on Unix, `;` on Windows) and the PATH cannot be built.
 - CBK-0511: the command was stopped by a signal, and has no exit code.
+- CBK-0512: (`doctor`) the home of the tool store cannot be used: it is not a directory, it has no write permission or does not take a file, its file system has no free space, or it does not exist and the directory it would be made in is not writable. Set `CODEBASE_HOME` to a writable directory, or fix the permission or the space.
+- CBK-0513: (`doctor`) the `cargo` found on PATH is not in a directory of rustup's proxies, or no `cargo` is on PATH, or the directories of rustup cannot be found from the environment. Put rustup's directory first on PATH, or install Rust with rustup.
+- CBK-0514: (`doctor`) `GOSUMDB=off`: Go toolchain downloads fail, and `GOPRIVATE` does not apply to toolchains. Let Go toolchains come through `GOPROXY` and leave `GOSUMDB` on.
+- CBK-0515: (`doctor`) the CPU has no SSE4.2, which Bun needs on x86-64. Run Bun on another machine.
+- CBK-0516: (`doctor`) `HTTPS_PROXY` is set to a value whose host cannot be read. Write it as `http://host:port`.

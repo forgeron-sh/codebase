@@ -2,6 +2,7 @@
 
 mod check;
 mod check_update;
+mod doctor;
 mod exec;
 mod extends;
 mod identity;
@@ -277,6 +278,11 @@ fn command() -> Command {
         )
         .subcommand(setup_command("setup").visible_alias("install"))
         .subcommand(exec_command())
+        .subcommand(
+            Command::new("doctor")
+                .about("Say what in the machine would make an install or an exec fail or differ from the lock; change nothing")
+                .after_help("Exit codes: 0 no error (warnings included); 1 an error; 2 codebase.toml or codebase.lock is invalid."),
+        )
         .subcommand(
             Command::new("tool")
                 .about("The tools of the contract: pin, lock and compare versions")
@@ -564,6 +570,7 @@ fn main() -> ExitCode {
                 .map(|values| values.cloned().collect())
                 .unwrap_or_default(),
         }),
+        Some(("doctor", _)) => doctor::run(),
         Some(("tool", tool_matches)) => match tool_matches.subcommand() {
             Some(("add", add_matches)) => tool_add::run(&tool_add::Options {
                 tool: add_matches
