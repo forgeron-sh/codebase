@@ -518,6 +518,8 @@ fn a_bin_reached_through_a_link_of_the_tree_is_not_installed_and_is_replaced() -
     let tree = home.path().join(tool.tree());
     let top = tree.join("acme-hello");
     fs::set_permissions(&top, fs::Permissions::from_mode(0o755))?;
+    // macOS asks for write permission on the directory being renamed, even within its parent.
+    fs::set_permissions(top.join("bin"), fs::Permissions::from_mode(0o755))?;
     fs::rename(top.join("bin"), top.join("real"))?;
     symlink("real", top.join("bin"))?;
     assert!(tree.join("acme-hello/bin/acme-hello").is_file());
