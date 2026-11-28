@@ -1,13 +1,13 @@
 //! The graph of the tasks: `needs` resolved to ids, cycles refused, the closure of targets
 //! in a stable topological order.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use codebase_model::Workspace;
 
 use crate::Repository;
 use crate::codes;
-use crate::reference::{Parsed, Selected, parse, select};
+use crate::reference::{Parsed, Selected, names as project_names, parse, select};
 use crate::resolve::Resolved;
 use crate::types::{CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task};
 
@@ -30,14 +30,41 @@ struct Graph {
     needs: BTreeMap<Key, BTreeMap<Key, Entry>>,
 }
 
-/// The ids of the direct dependency projects of `project`, by the project edges of the model.
-fn dependencies<'w>(workspace: &'w Workspace, project: &str) -> BTreeSet<&'w str> {
-    workspace
-        .edges
-        .iter()
-        .filter(|e| e.from == project)
-        .map(|e| e.to.as_str())
-        .collect()
+/// The projects of the model, indexed once: by id and alias, and the direct dependency
+/// projects of each by the project edges.
+struct Projects<'w> {
+    workspace: &'w Workspace,
+    names: HashMap<&'w str, &'w str>,
+    dependencies: HashMap<&'w str, BTreeSet<&'w str>>,
+}
+
+impl<'w> Projects<'w> {
+    fn new(workspace: &'w Workspace) -> Self {
+        let mut dependencies: HashMap<&str, BTreeSet<&str>> = HashMap::new();
+        for edge in &workspace.edges {
+            dependencies
+                .entry(edge.from.as_str())
+                .or_default()
+                .insert(edge.to.as_str());
+        }
+        Self {
+            workspace,
+            names: project_names(&workspace.projects),
+            dependencies,
+        }
+    }
+
+    fn select(&self, left: &str) -> Selected {
+        select(left, &self.workspace.projects, &self.names)
+    }
+
+    fn dependencies(&self, project: &str) -> impl Iterator<Item = &'w str> + '_ {
+        self.dependencies
+            .get(project)
+            .into_iter()
+            .flatten()
+            .copied()
+    }
 }
 
 /// Resolves the `needs` entry `raw` of the task `from`.
@@ -47,7 +74,7 @@ fn dependencies<'w>(workspace: &'w Workspace, project: &str) -> BTreeSet<&'w str
 )]
 fn need(
     resolved: &Resolved<'_>,
-    workspace: &Workspace,
+    projects: &Projects<'_>,
     from: &Key,
     raw: &str,
     origin: Option<&Origin>,
@@ -84,12 +111,12 @@ fn need(
                 Err(unknown_task(&from.0, name))
             }
         }
-        Ok(Parsed::Up(name)) => Ok(dependencies(workspace, &from.0)
-            .into_iter()
+        Ok(Parsed::Up(name)) => Ok(projects
+            .dependencies(&from.0)
             .filter(|project| has(project, name))
             .map(|project| (project.to_owned(), name.to_owned()))
             .collect()),
-        Ok(Parsed::Qualified(left, name)) => match select(left, &workspace.projects) {
+        Ok(Parsed::Qualified(left, name)) => match projects.select(left) {
             Selected::Project(project) => {
                 if has(&project, name) {
                     Ok(vec![(project, name.to_owned())])
@@ -119,7 +146,7 @@ fn need(
                 codes::UNKNOWN_PROJECT,
                 format!("{subject}, and `{left}` is no project"),
                 "`project#name` names a project by its path or one of its aliases",
-                "correct the project (`codebase workspace` lists them), or use a selector such as `path:{left}*`",
+                "correct the project: `codebase workspace` lists the projects and their aliases",
                 origin.cloned(),
             )),
             Selected::Nothing => Err(Error::new(
@@ -141,13 +168,13 @@ fn need(
 }
 
 /// Resolves every `needs` entry of every task.
-fn graph(resolved: &Resolved<'_>, workspace: &Workspace, errors: &mut Vec<Error>) -> Graph {
+fn graph(resolved: &Resolved<'_>, projects: &Projects<'_>, errors: &mut Vec<Error>) -> Graph {
     let mut needs: BTreeMap<Key, BTreeMap<Key, Entry>> = BTreeMap::new();
     for (key, draft) in &resolved.drafts {
         let edges = needs.entry(key.clone()).or_default();
         for raw in &draft.needs {
             let origin = resolved.sources.entry(&draft.needs_scope, "needs", raw);
-            match need(resolved, workspace, key, raw, origin.as_ref()) {
+            match need(resolved, projects, key, raw, origin.as_ref()) {
                 Ok(targets) => {
                     for target in targets {
                         edges.entry(target).or_insert_with(|| Entry {
@@ -327,7 +354,7 @@ fn cycles(graph: &Graph, nodes: &BTreeSet<Key>, errors: &mut Vec<Error>) {
     clippy::result_large_err,
     reason = "the error is moved into the list of errors at once; a box would buy nothing"
 )]
-fn target(resolved: &Resolved<'_>, workspace: &Workspace, text: &str) -> Result<Vec<Key>, Error> {
+fn target(resolved: &Resolved<'_>, projects: &Projects<'_>, text: &str) -> Result<Vec<Key>, Error> {
     let empty = |why: String| {
         Error::new(
             codes::EMPTY_TARGET,
@@ -375,7 +402,7 @@ fn target(resolved: &Resolved<'_>, workspace: &Workspace, text: &str) -> Result<
                 Ok(found)
             }
         }
-        Ok(Parsed::Qualified(left, name)) => match select(left, &workspace.projects) {
+        Ok(Parsed::Qualified(left, name)) => match projects.select(left) {
             Selected::Project(project) => {
                 let found = having(vec![project.clone()], name);
                 if found.is_empty() {
@@ -420,9 +447,9 @@ fn target(resolved: &Resolved<'_>, workspace: &Workspace, text: &str) -> Result<
 }
 
 /// The graph of the repository, checked: every `needs` entry resolved, no cycle.
-fn checked(repository: &Repository<'_>, resolved: &Resolved<'_>) -> (Graph, Vec<Error>) {
+fn checked(projects: &Projects<'_>, resolved: &Resolved<'_>) -> (Graph, Vec<Error>) {
     let mut errors = resolved.errors.clone();
-    let graph = graph(resolved, repository.workspace, &mut errors);
+    let graph = graph(resolved, projects, &mut errors);
     let nodes: BTreeSet<Key> = resolved.drafts.keys().cloned().collect();
     cycles(&graph, &nodes, &mut errors);
     (graph, errors)
@@ -432,7 +459,7 @@ pub(crate) fn check(
     repository: &Repository<'_>,
     resolved: Resolved<'_>,
 ) -> Result<Vec<Task>, Vec<Error>> {
-    let (graph, errors) = checked(repository, &resolved);
+    let (graph, errors) = checked(&Projects::new(repository.workspace), &resolved);
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -444,10 +471,11 @@ pub(crate) fn plan(
     resolved: Resolved<'_>,
     targets: &[&str],
 ) -> Result<Plan, Vec<Error>> {
-    let (graph, mut errors) = checked(repository, &resolved);
+    let projects = Projects::new(repository.workspace);
+    let (graph, mut errors) = checked(&projects, &resolved);
     let mut roots = BTreeSet::new();
     for text in targets {
-        match target(&resolved, repository.workspace, text) {
+        match target(&resolved, &projects, text) {
             Ok(found) => roots.extend(found),
             Err(error) => errors.push(error),
         }

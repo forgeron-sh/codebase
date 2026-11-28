@@ -1,9 +1,16 @@
 //! The provenance of the fields: which of the texts the contract was merged from states a
 //! key, and at which line. The merged contract carries no lines and cannot tell a list that
 //! is stated empty from one that is not stated; the texts can.
+//!
+//! Each text is parsed once and every key and array entry indexed with its line, so that a
+//! lookup does not walk the document again: a repository with thousands of tasks asks
+//! thousands of them.
 
-use codebase_model::contract::{Contract, Task, parse};
-use codebase_model::{Locator, Step};
+use std::collections::HashMap;
+
+use codebase_model::contract::{Contract, Task};
+use toml::Spanned;
+use toml::de::{DeTable, DeValue};
 
 use crate::Source;
 use crate::types::Origin;
@@ -17,19 +24,24 @@ pub(crate) enum Scope {
     Project(String, String),
 }
 
+/// One step of a path through a document.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum Seg {
+    Key(String),
+    Index(usize),
+}
+
 impl Scope {
-    fn steps<'s>(&'s self, field: Option<&'s str>) -> Vec<Step<'s>> {
-        let mut steps = match self {
-            Self::Inherited(name) => vec![Step::Key("tasks"), Step::Key(name)],
-            Self::Project(key, name) => vec![
-                Step::Key("project"),
-                Step::Key(key),
-                Step::Key("tasks"),
-                Step::Key(name),
-            ],
+    fn path(&self, field: Option<&str>) -> Vec<Seg> {
+        let key = |s: &str| Seg::Key(s.to_owned());
+        let mut path = match self {
+            Self::Inherited(name) => vec![key("tasks"), key(name)],
+            Self::Project(project, name) => {
+                vec![key("project"), key(project), key("tasks"), key(name)]
+            }
         };
-        steps.extend(field.map(Step::Key));
-        steps
+        path.extend(field.map(key));
+        path
     }
 
     /// The task of this scope in a contract.
@@ -52,14 +64,73 @@ pub(crate) fn list<'t>(task: &'t Task, field: &str) -> &'t [String] {
     }
 }
 
+/// The line of every key and array entry of a text, by path.
+fn index(text: &str) -> HashMap<Vec<Seg>, u32> {
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.match_indices('\n').map(|(i, _)| i + 1))
+        .collect();
+    let line = |offset: usize| -> u32 {
+        let count = starts.partition_point(|start| *start <= offset);
+        u32::try_from(count.max(1)).unwrap_or(u32::MAX)
+    };
+    let mut out = HashMap::new();
+    if let Ok(root) = DeTable::parse(text) {
+        let mut path = Vec::new();
+        walk_table(root.get_ref(), &mut path, &line, &mut out);
+    }
+    out
+}
+
+fn walk_table(
+    table: &DeTable<'_>,
+    path: &mut Vec<Seg>,
+    line: &dyn Fn(usize) -> u32,
+    out: &mut HashMap<Vec<Seg>, u32>,
+) {
+    for (key, value) in table {
+        path.push(Seg::Key(key.get_ref().to_string()));
+        out.insert(path.clone(), line(key.span().start));
+        walk_value(value, path, line, out);
+        path.pop();
+    }
+}
+
+fn walk_value(
+    value: &Spanned<DeValue<'_>>,
+    path: &mut Vec<Seg>,
+    line: &dyn Fn(usize) -> u32,
+    out: &mut HashMap<Vec<Seg>, u32>,
+) {
+    if let Some(table) = value.get_ref().as_table() {
+        walk_table(table, path, line, out);
+    } else if let Some(array) = value.get_ref().as_array() {
+        for (i, item) in array.iter().enumerate() {
+            path.push(Seg::Index(i));
+            out.insert(path.clone(), line(item.span().start));
+            walk_value(item, path, line, out);
+            path.pop();
+        }
+    }
+}
+
 struct Item<'a> {
     layer: Option<&'a str>,
     file: &'a str,
-    locator: Locator<'a>,
+    lines: HashMap<Vec<Seg>, u32>,
     contract: Option<Contract>,
 }
 
-/// The texts of the merge, parsed once.
+impl Item<'_> {
+    fn origin(&self, line: u32) -> Origin {
+        Origin {
+            file: self.file.to_owned(),
+            layer: self.layer.map(str::to_owned),
+            line,
+        }
+    }
+}
+
+/// The texts of the merge, parsed and indexed once.
 pub(crate) struct Sources<'a> {
     items: Vec<Item<'a>>,
 }
@@ -72,32 +143,31 @@ impl<'a> Sources<'a> {
                 .map(|source| Item {
                     layer: source.layer,
                     file: source.file,
-                    locator: Locator::new(Some(source.text)),
-                    contract: parse(source.text).ok(),
+                    lines: index(source.text),
+                    // The texts were validated by the caller; deserialising is enough here, and
+                    // the checks of `parse` cost as much again on a large contract.
+                    contract: toml::from_str(source.text).ok(),
                 })
                 .collect(),
         }
     }
 
-    fn origin(item: &Item<'a>, line: u32) -> Origin {
-        Origin {
-            file: item.file.to_owned(),
-            layer: item.layer.map(str::to_owned),
-            line,
-        }
-    }
-
     /// Every text that states the table of `scope` (no `field`) or its key `field`, in the
-    /// order of the merge.
-    pub(crate) fn origins(&self, scope: &Scope, field: Option<&str>) -> Vec<Origin> {
-        let steps = scope.steps(field);
+    /// order of the merge, each with its position in that order.
+    pub(crate) fn stated(&self, scope: &Scope, field: Option<&str>) -> Vec<(usize, Origin)> {
+        let path = scope.path(field);
         self.items
             .iter()
-            .filter_map(|item| {
-                item.locator
-                    .line(&steps)
-                    .map(|line| Self::origin(item, line))
-            })
+            .enumerate()
+            .filter_map(|(i, item)| item.lines.get(&path).map(|line| (i, item.origin(*line))))
+            .collect()
+    }
+
+    /// [`Sources::stated`] without the positions.
+    pub(crate) fn origins(&self, scope: &Scope, field: Option<&str>) -> Vec<Origin> {
+        self.stated(scope, field)
+            .into_iter()
+            .map(|(_, origin)| origin)
             .collect()
     }
 
@@ -106,11 +176,9 @@ impl<'a> Sources<'a> {
         self.items.iter().rev().find_map(|item| {
             let task = scope.task_in(item.contract.as_ref()?)?;
             let index = list(task, field).iter().position(|v| v == value)?;
-            let mut steps = scope.steps(Some(field));
-            steps.push(Step::Index(index));
-            item.locator
-                .line(&steps)
-                .map(|line| Self::origin(item, line))
+            let mut path = scope.path(Some(field));
+            path.push(Seg::Index(index));
+            item.lines.get(&path).map(|line| item.origin(*line))
         })
     }
 
@@ -118,11 +186,11 @@ impl<'a> Sources<'a> {
     /// The merge of layers drops entries that start with `!`, so the merged contract may
     /// have lost the marker.
     pub(crate) fn replaces_inputs(&self, scope: &Scope) -> bool {
-        let steps = scope.steps(Some("inputs"));
+        let path = scope.path(Some("inputs"));
         self.items
             .iter()
             .rev()
-            .find(|item| item.locator.line(&steps).is_some())
+            .find(|item| item.lines.contains_key(&path))
             .and_then(|item| scope.task_in(item.contract.as_ref()?))
             .is_some_and(|task| task.inputs.first().is_some_and(|i| i == REPLACE))
     }

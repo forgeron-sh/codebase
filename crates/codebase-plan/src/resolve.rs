@@ -3,7 +3,7 @@
 //! overrides that task field by field, or defines a task of its own for a project the
 //! selector did not match. Each field keeps where it was written.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use codebase_model::contract::{Contract, Env, Network, Resources, Task as Declared};
 use codebase_model::{Project, glob_matches};
@@ -83,7 +83,32 @@ fn without_marker(inputs: &[String]) -> Vec<String> {
 impl Fields {
     /// The task of one table, as it is written there. `strip` drops the marker of `inputs`,
     /// for an override that stands alone.
+    ///
+    /// When a layer and the repository both write an override table, one with `run` and the
+    /// other with `script`, the merge keeps both: in an override, the text merged last sets
+    /// the command, as it sets any scalar, and clears the other (the repository is merged
+    /// last). In `[tasks.<name>]` both are kept, and refused with CBK-0523.
     fn of(task: &Declared, scope: &Scope, sources: &Sources<'_>, strip: bool) -> Self {
+        let mut fields = Self::as_written(task, scope, sources, strip);
+        if let (Scope::Project(..), Some(_), Some(_)) = (scope, &fields.run, &fields.script) {
+            let last = |field| sources.stated(scope, Some(field)).pop().map(|(i, _)| i);
+            match (last("run"), last("script")) {
+                (Some(run), Some(script)) if run > script => {
+                    fields.script = None;
+                    fields.provenance.remove("script");
+                }
+                (Some(run), Some(script)) if script > run => {
+                    fields.run = None;
+                    fields.provenance.remove("run");
+                }
+                // The same text sets both: the contract refuses it already (CBK-0114).
+                (Some(_) | None, Some(_) | None) => {}
+            }
+        }
+        fields
+    }
+
+    fn as_written(task: &Declared, scope: &Scope, sources: &Sources<'_>, strip: bool) -> Self {
         let mut provenance = BTreeMap::new();
         for field in SCALARS {
             let mut origins = sources.origins(scope, Some(field));
@@ -143,17 +168,12 @@ impl Fields {
     /// clears `script` and the reverse, `inputs` is added to unless it starts with
     /// `"!replace"`, the other lists and the tables are replaced whole.
     fn apply(&mut self, over: Self, replaces_inputs: bool) {
-        if over.run.is_some() {
+        // An override that still has both (one text sets both) keeps both: CBK-0523.
+        if over.run.is_some() || over.script.is_some() {
             self.run.clone_from(&over.run);
-            self.script = None;
-            self.take(&over, "run");
-            self.provenance.remove("script");
-        }
-        if over.script.is_some() {
             self.script.clone_from(&over.script);
-            self.run = None;
+            self.take(&over, "run");
             self.take(&over, "script");
-            self.provenance.remove("run");
         }
         if over.timeout.is_some() {
             self.timeout.clone_from(&over.timeout);
@@ -243,9 +263,9 @@ impl Fields {
                 errors.push(Error::new(
                     codes::COMMAND,
                     format!("task `{id}` has both `run` and `script` once its layers are merged"),
-                    "`run` and `script` are alternatives: a layer and the repository set one each",
+                    "`run` and `script` are alternatives: in `[tasks.<name>]`, a layer and the repository set one each",
                     format!(
-                        "set the one you want in `[project.\"{project}\".tasks.{name}]`: setting `run` there clears `script`, and the reverse"
+                        "set the one you want in `[project.\"{project}\".tasks.{name}]`, where the text merged last sets the command and clears the other"
                     ),
                     at,
                 ));
@@ -282,7 +302,18 @@ impl Fields {
 
 /// The projects a `[project."<key>"]` table applies to: by glob of ids, or by alias, as the
 /// model applies its tags.
-fn overridden<'p>(key: &str, projects: &'p [Project]) -> Vec<&'p Project> {
+fn overridden<'p>(
+    key: &str,
+    projects: &'p [Project],
+    by_name: &HashMap<&str, &'p Project>,
+) -> Vec<&'p Project> {
+    // A key without a glob character names one project: found without a scan. A key the
+    // index does not hold (`./packages/a`, a glob) is matched against every project.
+    if !key.contains(['*', '?', '[', '{'])
+        && let Some(project) = by_name.get(key)
+    {
+        return vec![*project];
+    }
     projects
         .iter()
         .filter(|p| glob_matches(key, &p.id) || p.aliases.iter().any(|a| a == key))
@@ -332,6 +363,15 @@ fn overrides<'c>(
     errors: &mut Vec<Error>,
 ) -> BTreeMap<(String, String), Vec<(Scope, &'c Declared)>> {
     let mut out: BTreeMap<(String, String), Vec<(Scope, &Declared)>> = BTreeMap::new();
+    let mut by_name: HashMap<&str, &Project> = HashMap::new();
+    for project in projects {
+        for alias in &project.aliases {
+            by_name.entry(alias.as_str()).or_insert(project);
+        }
+    }
+    for project in projects {
+        by_name.insert(project.id.as_str(), project);
+    }
     for (key, over) in &contract.project {
         for (name, task) in &over.tasks {
             let scope = Scope::Project(key.clone(), name.clone());
@@ -344,7 +384,7 @@ fn overrides<'c>(
                     sources.origins(&scope, Some("for")).pop(),
                 ));
             }
-            let matched = overridden(key, projects);
+            let matched = overridden(key, projects, &by_name);
             if matched.is_empty() {
                 errors.push(Error::new(
                     codes::ORPHAN_OVERRIDE,

@@ -18,6 +18,8 @@ A `[project."x".tasks.<name>]` applies to the projects its key names (a project 
 
 For a project the selector did not match, the table defines a task for that project alone.
 
+When a layer and the repository both write the same `[project."x".tasks.<name>]`, one with `run` and the other with `script`, the text merged last (the repository, after the layers in the order of `extends`) sets the command and clears the other, as it sets any scalar. In `[tasks.<name>]` itself the two are not resolved: a `run` from one text and a `script` from another is CBK-0523.
+
 A resolved task has: its id `<project>#<name>`, its command (`run` or `script`, the text as written: it is not parsed, and `{{ ... }}` is not evaluated), `cwd` (the project's directory), `inputs` and `outputs` (as written, not expanded), `needs` (as task ids), `env` (the task's additions over `[env]`), `timeout`, `retries`, `network`, `protected`, `resources`, `persistent`, `ready_when` and `cache` as the contract states them (no default is filled in), `defined` (the tables that define it) and `provenance`: for each field a contract states, the file, the layer when it comes from one, and the line. A scalar has the one place that set it; a list or a table has every place that added to it.
 
 ## `needs` and targets
@@ -62,7 +64,7 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 - CBK-0520: a `needs` entry, a target or a `for` selector cannot be read: an empty name, a `#` with nothing on one side, `^` in a target, a selector that does not parse.
 - CBK-0521: tasks need each other in a cycle, or a task needs itself; the path of the cycle is printed with the place of each entry.
 - CBK-0522: a target selects no task; the message lists the task names of the repository.
-- CBK-0523: a resolved task has neither `run` nor `script`, or has both because a layer sets one and the repository the other.
+- CBK-0523: a resolved task has neither `run` nor `script`, or has both because, in `[tasks.<name>]` (not in an override), a layer sets one and the repository or another layer the other.
 - CBK-0524: a `[project."x".tasks.<name>]` whose key names no project.
 - CBK-0525: two `[project."x".tasks.<name>]` tables (a glob and a path, say) apply to the same task of one project.
 - CBK-0526: a `[project."x".tasks.<name>]` has a `for`, which belongs to `[tasks.<name>]`.
@@ -72,3 +74,7 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` and workflows are not part of it.
 
 When a layer and the repository state the same list, the merge of the layers (`design/02` section 6) drops the entries of both that start with `!`: an exclusion such as `"!src/gen/**"` in `inputs` is then lost. The `"!replace"` of an override is read from the text where it is written, so it applies all the same.
+
+`"!replace"` is a marker only as the first entry of an override's `inputs`. Anywhere else (a later entry, a second `"!replace"` after the first, the `inputs` of `[tasks.<name>]`) it is kept as a literal input, carried as text like any other.
+
+In the text output and in the errors, every control character of a name, an id or an entry (ESC, BEL, a newline...) is written `\u{..}`; the JSON escapes them as JSON does.

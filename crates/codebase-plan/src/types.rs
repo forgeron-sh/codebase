@@ -29,11 +29,27 @@ pub struct Origin {
     pub line: u32,
 }
 
+/// `text` for a terminal: every control character (ESC, BEL, a newline...) written `\u{..}`,
+/// so that a name or an entry of the repository can neither move the cursor, change colours
+/// nor start a line of its own.
+#[must_use]
+pub(crate) fn escape(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() {
+            out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}", self.file, self.line)?;
+        write!(f, "{}:{}", escape(&self.file), self.line)?;
         if let Some(layer) = &self.layer {
-            write!(f, " (layer {layer})")?;
+            write!(f, " (layer {})", escape(layer))?;
         }
         Ok(())
     }
@@ -134,10 +150,11 @@ impl Plan {
     pub fn to_text(&self) -> String {
         let mut out = String::new();
         for task in &self.tasks {
-            out.push_str(&task.id);
+            out.push_str(&escape(&task.id));
             if !task.needs.is_empty() {
+                let needs: Vec<String> = task.needs.iter().map(|n| escape(n)).collect();
                 out.push_str("  needs ");
-                out.push_str(&task.needs.join(", "));
+                out.push_str(&needs.join(", "));
             }
             out.push('\n');
         }
@@ -210,7 +227,7 @@ impl Error {
     /// ```
     #[must_use]
     pub fn render(&self) -> String {
-        let mut out = format!("error[{}]: {}\n", self.code, self.what);
+        let mut out = format!("error[{}]: {}\n", self.code, escape(&self.what));
         if let Some(origin) = &self.origin {
             out.push_str(&format!("  --> {origin}\n"));
         }
@@ -221,11 +238,13 @@ impl Error {
                 .map_or_else(String::new, |origin| format!(", {origin}"));
             out.push_str(&format!(
                 "   = cycle: {} needs {} (`{}`{at})\n",
-                step.task, step.needs, step.entry
+                escape(&step.task),
+                escape(&step.needs),
+                escape(&step.entry)
             ));
         }
-        out.push_str(&format!("   = why: {}\n", self.why));
-        out.push_str(&format!("   = fix: {}\n", self.fix));
+        out.push_str(&format!("   = why: {}\n", escape(&self.why)));
+        out.push_str(&format!("   = fix: {}\n", escape(&self.fix)));
         out.push_str(&format!("   = docs: {}\n", self.docs));
         out
     }

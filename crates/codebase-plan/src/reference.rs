@@ -1,5 +1,7 @@
 //! `needs` entries and targets: `name`, `project#name`, `selector#name`, `^name`.
 
+use std::collections::HashMap;
+
 use codebase_model::Project;
 use codebase_rules::Selector;
 
@@ -66,12 +68,25 @@ fn is_plain_path(text: &str) -> bool {
         .any(|c| c.is_whitespace() || ":*?()&|![]{}".contains(c))
 }
 
-pub(crate) fn select(left: &str, projects: &[Project]) -> Selected {
-    if let Some(project) = projects
-        .iter()
-        .find(|p| p.id == left || p.aliases.iter().any(|a| a == left))
-    {
-        return Selected::Project(project.id.clone());
+/// The id of every project by its id and by each of its aliases.
+pub(crate) fn names(projects: &[Project]) -> HashMap<&str, &str> {
+    let mut out = HashMap::new();
+    for project in projects {
+        for alias in &project.aliases {
+            out.entry(alias.as_str()).or_insert(project.id.as_str());
+        }
+    }
+    // An id wins over an alias that is spelled the same.
+    for project in projects {
+        out.insert(project.id.as_str(), project.id.as_str());
+    }
+    out
+}
+
+/// `names` is [`names`] of `projects`.
+pub(crate) fn select(left: &str, projects: &[Project], names: &HashMap<&str, &str>) -> Selected {
+    if let Some(id) = names.get(left) {
+        return Selected::Project((*id).to_owned());
     }
     if is_plain_path(left) {
         return Selected::UnknownProject;
