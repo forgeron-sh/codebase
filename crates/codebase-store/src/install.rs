@@ -1,6 +1,6 @@
 //! Install a tool into the store, locate its binaries, collect the kept downloads.
 
-use std::fs::{self, File};
+use std::fs::{self, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -307,7 +307,11 @@ fn download(
             hook(options, Stage::AfterDownload);
             verify_against_lock(&got.path, name, entry)
                 .map_err(|e| StoreError::from_fetch(&e, home))?;
-            File::open(&got.path)
+            // Flushing a file to disk needs a handle that may write it: on Windows,
+            // `FlushFileBuffers` on a handle opened for reading is refused.
+            OpenOptions::new()
+                .write(true)
+                .open(&got.path)
                 .and_then(|file| file.sync_all())
                 .map_err(|e| io_error(home, "write", &got.path, &e))?;
             fs::rename(&got.path, &kept).map_err(|e| io_error(home, "rename", &got.path, &e))
