@@ -1,0 +1,272 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "test"
+  ],
+  "tasks": [
+    {
+      "id": "packages/core#build",
+      "project": "packages/core",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "packages/core",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/core#codegen",
+      "project": "packages/core",
+      "name": "codegen",
+      "command": {
+        "run": "codegen"
+      },
+      "cwd": "packages/core",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 15
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 17
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/lib#codegen",
+      "project": "packages/lib",
+      "name": "codegen",
+      "command": {
+        "run": "codegen"
+      },
+      "cwd": "packages/lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 15
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 17
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/lib#build",
+      "project": "packages/lib",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "packages/lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "packages/core#build",
+        "packages/lib#codegen"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        },
+        {
+          "file": "codebase.toml",
+          "line": 30
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 31
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "apps/app#build",
+      "project": "apps/app",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "apps/app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "packages/lib#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      }
+    },
+    {
+      "id": "apps/app#test",
+      "project": "apps/app",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "apps/app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "apps/app#build",
+        "packages/core#codegen"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 19
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 21
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/lib#test",
+      "project": "packages/lib",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "packages/lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "packages/core#codegen",
+        "packages/lib#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 19
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 21
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [
+    {
+      "from": "packages/lib#build",
+      "to": "packages/core#build"
+    },
+    {
+      "from": "packages/lib#build",
+      "to": "packages/lib#codegen"
+    },
+    {
+      "from": "apps/app#build",
+      "to": "packages/lib#build"
+    },
+    {
+      "from": "apps/app#test",
+      "to": "packages/core#codegen"
+    },
+    {
+      "from": "apps/app#test",
+      "to": "apps/app#build"
+    },
+    {
+      "from": "packages/lib#test",
+      "to": "packages/core#codegen"
+    },
+    {
+      "from": "packages/lib#test",
+      "to": "packages/lib#build"
+    }
+  ]
+}
