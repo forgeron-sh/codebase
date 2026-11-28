@@ -1,0 +1,19 @@
+# A made-up tool of the command tests (MIS-0022): one zip of its own (acme-b.zip, beside this
+# file) for every platform, no checksum file (its entries are trusted on first use), versions
+# listed by a JSON index.
+schema = 1
+name = "acme-b"
+homepage = "https://acme.example/b/"
+licence = "Apache-2.0"
+bins = ["acme-b"]
+
+[versions]
+source = "json-index"
+url = "https://acme.example/b/index.json"
+path = "version"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl", "windows-x64", "windows-arm64"]
+url = "https://downloads.acme.example/acme-b/{version}/acme-b.zip"
+archive = "zip"
+bin_path = "acme-b/acme-b.exe"

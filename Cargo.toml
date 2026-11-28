@@ -52,6 +52,7 @@ codebase-update = { path = "crates/codebase-update" }
 codebase-report = { path = "crates/codebase-report" }
 codebase-tools = { path = "crates/codebase-tools" }
 codebase-fetch = { path = "crates/codebase-fetch" }
+codebase-store = { path = "crates/codebase-store" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

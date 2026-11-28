@@ -22,7 +22,7 @@ use codebase_tools::{
 const RULE: &str = "tool-lock";
 
 /// Where the manifests of the tools of the repository are, as `tools/<name>.toml`.
-const MANIFESTS: &str = "tools";
+pub(crate) const MANIFESTS: &str = "tools";
 
 fn finding(diagnostic: &Diagnostic, severity: Severity) -> Finding {
     Finding::new(
@@ -39,7 +39,7 @@ fn finding(diagnostic: &Diagnostic, severity: Severity) -> Finding {
 /// The tools of `[toolchain.tools]` that a manifest and the lock describe, by exact version.
 /// A tool read `from` a native file, or installed by another `source` or `manager`, is not one:
 /// it has no entry in the lock.
-fn contract_tools(contract: &Contract) -> BTreeMap<String, String> {
+pub(crate) fn contract_tools(contract: &Contract) -> BTreeMap<String, String> {
     let mut tools = BTreeMap::new();
     let Some(toolchain) = &contract.toolchain else {
         return tools;
@@ -63,8 +63,20 @@ fn contract_tools(contract: &Contract) -> BTreeMap<String, String> {
     tools
 }
 
+/// The platforms the lock records for the tools: `[toolchain] platforms`, or the default ones.
+pub(crate) fn contract_platforms(contract: &Contract) -> Vec<Platform> {
+    match &contract.toolchain {
+        Some(toolchain) if !toolchain.platforms.is_empty() => toolchain
+            .platforms
+            .iter()
+            .filter_map(|id| Platform::from_id(id))
+            .collect(),
+        Some(_) | None => DEFAULT_PLATFORMS.to_vec(),
+    }
+}
+
 /// A name that is a plain file name: it is put in a path, so nothing else is read.
-fn is_plain(name: &str) -> bool {
+pub(crate) fn is_plain(name: &str) -> bool {
     !name.is_empty()
         && !name.starts_with('.')
         && name
@@ -165,14 +177,7 @@ pub(crate) fn findings(root: &Path, contract: &Contract) -> Option<Vec<Finding>>
             )
         })
         .collect();
-    let platforms: Vec<Platform> = match &contract.toolchain {
-        Some(toolchain) if !toolchain.platforms.is_empty() => toolchain
-            .platforms
-            .iter()
-            .filter_map(|id| Platform::from_id(id))
-            .collect(),
-        Some(_) | None => DEFAULT_PLATFORMS.to_vec(),
-    };
+    let platforms = contract_platforms(contract);
 
     let errors = check_lock(&tools)
         .into_iter()

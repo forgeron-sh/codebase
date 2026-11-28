@@ -6,6 +6,7 @@
 pub mod pending;
 pub mod shop;
 pub mod shop_update;
+pub mod toolcli;
 pub mod update;
 
 use std::collections::BTreeMap;

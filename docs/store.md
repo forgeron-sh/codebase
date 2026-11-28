@@ -1,6 +1,6 @@
 # The tool store
 
-`crates/codebase-store` installs a tool that the lock describes into the store of the machine and says where its binaries are (`design/05` section 7). It builds on `codebase-fetch` (download, verify, extract: `docs/fetch.md`) and `codebase-tools` (manifests and the lock: `docs/tools.md`). It adds no command, runs no process and reads no repository: the commands come with MIS-0022, `codebase exec` and the PATH with MIS-0023.
+`crates/codebase-store` installs a tool that the lock describes into the store of the machine and says where its binaries are (`design/05` section 7). It builds on `codebase-fetch` (download, verify, extract: `docs/fetch.md`) and `codebase-tools` (manifests and the lock: `docs/tools.md`). It adds no command, runs no process and reads no repository: the commands are in `crates/codebase` (`docs/cli.md`), `codebase exec` and the PATH come with MIS-0023. It also says which version is the latest release of a tool, for those commands.
 
 ## Layout
 
@@ -13,6 +13,8 @@ $CODEBASE_HOME
     .downloads/tmp-*                 a download in progress
     .locks/<name>.lock               the per-tool lock
     .locks/.downloads.lock           shared by every install, exclusive to `gc_downloads`
+  cache/
+    releases/<sha256>                the latest release of a repository, kept 24 hours
 ```
 
 The home is `~/.local/share/codebase` (`%LOCALAPPDATA%\codebase` on Windows), moved by `CODEBASE_HOME`, and by an argument of the command over both. `home_from_env(argument)` is the one function that reads them, and `offline_from_env()` the one that reads `CODEBASE_OFFLINE`; everything else takes the home and the options as values. A home that is not an absolute path is refused (CBK-0493), by `home_from_env` and by every function given one (`install`, `locate`, `clean_temporary`, `gc_downloads`) before it reads or writes anything: a relative one would move with the current directory. `XDG_DATA_HOME` is not read.
@@ -32,6 +34,12 @@ let collected = gc_downloads(&home, &keep)?;
 ```
 
 `Options` holds `offline`, the `Limits` of `codebase-fetch`, `stale_after` (default 1 hour) and `lock_wait` (default 10 minutes). Its hidden `test_hook` is called at three stages of an install (after the download, after the extraction, before the final rename) so that the tests can hold the lock there or exit as a crash would; it is `None` in every production path.
+
+## The latest release
+
+`latest_release(home, api, repo, tag, transport, options)` asks `<api>/repos/<repo>/releases/latest` (`api` from `github_api_from_env`: the argument, else `CODEBASE_GITHUB_API`, else `https://api.github.com`) and reads three fields of the answer: `tag_name`, `prerelease` and `draft`. A draft or a prerelease is refused, and the version is what the manifest's `tag` (`v{version}`) leaves of the tag, when it is an exact version. The answer is downloaded by `codebase-fetch` into a temporary name of `tools/.downloads/`, at most `max_checksums_bytes`, with no token and no credential, and removed. A `404` is CBK-0502, a `403` or `429` CBK-0503.
+
+`latest_release_cached(..., max_age)` keeps the tag of the answer in `cache/releases/<sha256 of the base URL and the repository>` (the time and the tag, two lines, written under a temporary name and renamed) and uses it while it is younger than `max_age` (`RELEASE_CACHE_AGE`, 24 hours, `design/05` section 4). A kept answer that cannot be read or is dated in the future is asked for again; one that cannot be kept is not an error. `codebase tool outdated` uses it; `codebase tool add` asks every time.
 
 ## Install
 
@@ -74,7 +82,7 @@ A path in an error is relative to the home (`tools/.locks/acme-scan.lock`), or n
 
 ## Error codes
 
-Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0499`.
+Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0506`; those from `CBK-0500` are given by the commands of the tools (`docs/cli.md`) and by `latest_release`.
 
 - CBK-0493: the home of the store cannot be found (neither `CODEBASE_HOME` nor the base of the default home is set), or is not an absolute path. Set `CODEBASE_HOME` to an absolute path.
 - CBK-0494: a file or directory of the store could not be created, read, written, renamed, removed or locked. Check the permissions and the free space of the home.
@@ -83,6 +91,13 @@ Each error has a code, what, why, fix, a docs link and a location. The codes are
 - CBK-0497: the tool is not installed for the platform, or its tree is incomplete. Run `codebase install`.
 - CBK-0498: a tool name, a version or a lock entry that cannot name a place in the store: a name that is not plain (also a name Windows reserves, `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9` in any case and with any extension, or a name ending in `.`, refused on every system), a `bin_path` that is not a path inside the tree, the entry of another platform, a `sha256` that is not 64 lowercase hex digits, a name that is not the manifest's.
 - CBK-0499: the archive holds `.codebase-installed` at its root, the name of the marker of a complete install. It cannot be installed into the store.
+- CBK-0500: a version that is not exact and that this version does not resolve: an alias such as `lts`, a range such as `^1.2`, or `latest` for a tool whose versions come from `json-index` or `git-tags`. Pin an exact version; `latest` is resolved for `github-releases` only.
+- CBK-0501: the answer of the releases API cannot be read (not JSON, or without a string `tag_name`, a boolean `prerelease` or a boolean `draft`), the repository is not `owner/name`, or the tag of the release is not one the `tag` of the manifest makes (`v{version}`) with an exact version. Check `versions` in the manifest, or pin an exact version.
+- CBK-0502: the repository has no release that is neither a draft nor a prerelease (the API answered `404`, or named a draft or a prerelease). Pin an exact version.
+- CBK-0503: the releases API refused the request with `403` or `429`: its rate limit of anonymous requests is reached. Wait until it resets, or pin an exact version.
+- CBK-0504: this machine is not one of the eight platforms of the tools, so nothing says which artifact it installs. Pass `--platform`.
+- CBK-0505: the manifest of a tool is not in `tools/<name>.toml` of the repository, or the name is not a plain name. Write the manifest there.
+- CBK-0506: `codebase.toml` cannot take the pin without being rewritten: the tool is read `from` a native file or installed by a `source` or a `manager`, `[toolchain]` or `[toolchain.tools]` is an inline table, or the name has a `.`. Write the pin by hand.
 
 ## Known limits
 

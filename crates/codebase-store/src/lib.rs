@@ -11,6 +11,7 @@ mod home;
 mod install;
 mod layout;
 mod lock;
+mod releases;
 mod tree;
 
 pub use clean::clean_temporary;
@@ -20,3 +21,7 @@ pub use install::{
     BinPath, Installed, Options, Outcome, Sha256, Stage, gc_downloads, install, locate,
 };
 pub use layout::MARKER;
+pub use releases::{
+    DEFAULT_GITHUB_API, GITHUB_API_VARIABLE, RELEASE_CACHE_AGE, Release, escape_control,
+    github_api_from_env, is_plain_version, latest_release, latest_release_cached,
+};

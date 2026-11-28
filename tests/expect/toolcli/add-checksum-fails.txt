@@ -1,0 +1,1 @@
+error[CBK-0472]: the download of https://downloads.acme.example/acme/v1.2.0/acme-1.2.0.tar.gz has the SHA-256 e31495286e0b325dd2312ab479926bae66f90bdbc92fdc8dbff4c877c9f889ae, the checksum file https://downloads.acme.example/acme/v1.2.0/checksums.txt says 0000000000000000000000000000000000000000000000000000000000000000

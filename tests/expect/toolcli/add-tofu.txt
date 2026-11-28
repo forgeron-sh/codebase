@@ -1,0 +1,3 @@
+acme-b 2.0.0: pinned in codebase.toml
+acme-b 2.0.0: locked in codebase.lock for darwin-arm64, linux-x64-gnu, linux-x64-musl, windows-x64 (tofu)
+acme-b 2.0.0: info[CBK-0452]: no checksum file or signature: the downloads were trusted on first use

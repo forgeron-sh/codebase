@@ -1,0 +1,18 @@
+# A made-up tool of the command tests (MIS-0022), whose versions come from GitHub releases:
+# `codebase tool outdated` compares its pin with the latest release.
+schema = 1
+name = "acme-c"
+homepage = "https://acme.example/c/"
+licence = "MIT"
+bins = ["acme-c"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme-c"
+tag = "acme-c-{version}"
+
+[[artifact]]
+platforms = ["linux-x64-gnu"]
+url = "https://downloads.acme.example/acme-c/{version}/acme-c"
+archive = "none"
+bin_path = "acme-c"

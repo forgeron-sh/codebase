@@ -1,0 +1,9 @@
+schema = 1
+
+# The toolchain of the repository: comments stay where they are.
+[toolchain]
+platforms = ["darwin-arm64", "linux-x64-gnu", "linux-x64-musl", "windows-x64"] # where it runs
+
+[policy.tools]
+# Trust on first use is allowed here.
+allow_tofu = true

@@ -133,7 +133,11 @@ pub mod codes {
 /// For a download or a verification, `location` is the URL or the file; for an extraction it
 /// is the archive file name and `key` is the path of the entry as the archive spells it.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FetchError(Box<Diagnostic>);
+pub struct FetchError {
+    diagnostic: Box<Diagnostic>,
+    /// The status of an answer that was not a success, for [`codes::HTTP_STATUS`].
+    status: Option<u16>,
+}
 
 impl FetchError {
     pub(crate) fn new(
@@ -144,45 +148,64 @@ impl FetchError {
         location: impl Into<String>,
         key: impl Into<String>,
     ) -> Self {
-        Self(Box::new(Diagnostic::new(
-            code, what, why, fix, location, key, None,
-        )))
+        Self {
+            diagnostic: Box::new(Diagnostic::new(code, what, why, fix, location, key, None)),
+            status: None,
+        }
+    }
+
+    /// The same error, for an answer with `status`.
+    pub(crate) fn with_status(self, status: u16) -> Self {
+        Self {
+            status: Some(status),
+            ..self
+        }
+    }
+
+    /// The HTTP status of an answer that was not a success ([`codes::HTTP_STATUS`]), so that a
+    /// caller can tell a missing release (`404`) from a rate limit (`403`, `429`).
+    #[must_use]
+    pub fn http_status(&self) -> Option<u16> {
+        self.status
     }
 
     /// `CBK-04xx`.
     #[must_use]
     pub fn code(&self) -> &'static str {
-        self.0.code
+        self.diagnostic.code
     }
 
     /// The entry path of an extraction error, or the key of another one (a limit name).
     #[must_use]
     pub fn key(&self) -> &str {
-        &self.0.key
+        &self.diagnostic.key
     }
 
     /// The full diagnostic.
     #[must_use]
     pub fn diagnostic(&self) -> &Diagnostic {
-        &self.0
+        &self.diagnostic
     }
 
     /// The text for a terminal (see [`Diagnostic::render`]).
     #[must_use]
     pub fn render(&self) -> String {
-        self.0.render()
+        self.diagnostic.render()
     }
 }
 
 impl From<Box<Diagnostic>> for FetchError {
     fn from(diagnostic: Box<Diagnostic>) -> Self {
-        Self(diagnostic)
+        Self {
+            diagnostic,
+            status: None,
+        }
     }
 }
 
 impl fmt::Display for FetchError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.0.render())
+        f.write_str(&self.diagnostic.render())
     }
 }
 

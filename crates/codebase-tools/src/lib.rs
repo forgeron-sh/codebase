@@ -17,7 +17,7 @@ pub use lock::{
 };
 pub use lock_check::{
     DEFAULT_PLATFORMS, ManifestRef, check_contract, check_lock, check_manifests, frozen,
-    tofu_entries,
+    is_exact_version, tofu_entries,
 };
 pub use model::{
     Archive, Artifact, ChecksumFormat, Checksums, Manifest, Platform, Provenance, ResolvedArtifact,

@@ -1,0 +1,1 @@
+error[CBK-0473]: the manifest of `acme` has no artifact for any platform of the contract (linux-x64-musl)

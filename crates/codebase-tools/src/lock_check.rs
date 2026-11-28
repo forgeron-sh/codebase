@@ -102,8 +102,10 @@ fn is_hex64(text: &str) -> bool {
             .all(|c| c.is_ascii_digit() || ('a'..='f').contains(&c))
 }
 
-/// An exact version: starts with a digit, no range operator, no wildcard, no alias.
-fn is_exact_version(text: &str) -> bool {
+/// An exact version: starts with a digit, no range operator, no wildcard, no alias. The test
+/// the lock applies to its versions, and `codebase tool add` to the version it is given.
+#[must_use]
+pub fn is_exact_version(text: &str) -> bool {
     text.chars().next().is_some_and(|c| c.is_ascii_digit())
         && text
             .chars()

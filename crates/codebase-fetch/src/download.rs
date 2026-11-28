@@ -44,6 +44,27 @@ pub fn fetch(
     fetch_capped(url, dir, options, transport, cap)
 }
 
+/// [`fetch`] with a smaller cap than `max_download_bytes`, named `limit` in the error: for a
+/// small document such as an answer of an API, which is read whole once downloaded.
+///
+/// # Errors
+///
+/// Those of [`fetch`]; over `max_bytes`, [`codes::LIMIT_DOWNLOAD`] naming `limit`.
+pub fn fetch_limited(
+    url: &str,
+    dir: &Path,
+    options: &Options,
+    transport: &dyn Transport,
+    max_bytes: u64,
+    limit: &'static str,
+) -> Result<Downloaded, FetchError> {
+    let cap = Cap {
+        bytes: max_bytes.min(options.limits.max_download_bytes),
+        name: limit,
+    };
+    fetch_capped(url, dir, options, transport, cap)
+}
+
 /// The size a download may have, and the name of the limit it comes from.
 #[derive(Clone, Copy)]
 pub(crate) struct Cap {
@@ -238,6 +259,7 @@ fn http_status(url: &str, status: u16) -> FetchError {
         url,
         "status",
     )
+    .with_status(status)
 }
 
 fn too_big(url: &str, cap: Cap) -> FetchError {
