@@ -1,20 +1,517 @@
-//! The scheduler: a loop over the executor. Stub of the tests commit.
+//! The scheduler (design/06 sections 3 and 11): a loop that starts the ready tasks while slots
+//! are free, waits, then handles the Ctrl-C, the timeouts, the kills and the attempts that
+//! ended, in that order and each in the order of the plan, so that the same input always gives
+//! the same events.
 
-use crate::types::{Executor, Options, Outcome, PlanError, Task};
+use std::cmp::Ordering;
+
+use crate::types::{
+    AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError, Report,
+    Skip, State, Stop, Task,
+};
+
+/// A task that has started and not finished.
+struct Running<H> {
+    task: usize,
+    handle: H,
+    attempt: u32,
+    /// The slots it holds, across its attempts.
+    slots: u32,
+    /// When the current attempt's timeout elapses.
+    deadline: Option<Millis>,
+    /// Why it was asked to stop, if it was.
+    stop: Option<Stop>,
+    /// When it is killed if it is still running.
+    kill_at: Option<Millis>,
+    killed: bool,
+}
+
+/// Where a task is.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Waiting,
+    Running,
+    Done,
+}
+
+struct Scheduler<'a, E: Executor> {
+    tasks: &'a [Task],
+    options: &'a Options,
+    executor: &'a mut E,
+    jobs: u32,
+    /// For each task, the tasks that need it.
+    dependants: Vec<Vec<usize>>,
+    /// The position of each task in the order ready tasks are taken.
+    rank: Vec<usize>,
+    places: Vec<Place>,
+    reports: Vec<Report>,
+    first_start: Vec<Option<Millis>>,
+    /// Sorted by task.
+    running: Vec<Running<E::Handle>>,
+    used: u32,
+    now: Millis,
+    first_failure: Option<usize>,
+    fail_fast: bool,
+    interrupts: u32,
+    events: Vec<Event>,
+}
 
 /// Runs `tasks`, in the order of the plan, through `executor`.
 ///
 /// # Errors
 ///
-/// A task that needs a task that does not come before it in the plan.
+/// A task that needs a task that does not come before it in the plan: nothing is started.
 pub fn run<E: Executor>(
-    _tasks: &[Task],
-    _options: &Options,
-    _executor: &mut E,
+    tasks: &[Task],
+    options: &Options,
+    executor: &mut E,
 ) -> Result<Outcome, PlanError> {
-    Ok(Outcome {
-        reports: Vec::new(),
-        interrupted: false,
+    let mut dependants = vec![Vec::new(); tasks.len()];
+    for (index, task) in tasks.iter().enumerate() {
+        for &need in &task.needs {
+            match dependants.get_mut(need) {
+                Some(list) if need < index => list.push(index),
+                Some(_) | None => return Err(PlanError { task: index, need }),
+            }
+        }
+    }
+    let rank = ranks(tasks, &dependants);
+    let now = executor.now();
+    let mut scheduler = Scheduler {
+        tasks,
+        options,
+        executor,
+        jobs: options.jobs.max(1),
+        dependants,
+        rank,
+        places: vec![Place::Waiting; tasks.len()],
+        reports: vec![
+            Report {
+                state: State::Skipped(Skip::AfterInterrupt),
+                attempts: 0,
+                duration: 0,
+                failure: None,
+            };
+            tasks.len()
+        ],
+        first_start: vec![None; tasks.len()],
+        running: Vec::new(),
+        used: 0,
+        now,
+        first_failure: None,
+        fail_fast: false,
+        interrupts: 0,
         events: Vec::new(),
+    };
+    scheduler.run();
+    Ok(Outcome {
+        reports: scheduler.reports,
+        interrupted: scheduler.interrupts > 0,
+        events: scheduler.events,
     })
+}
+
+/// The position of each task in the order ready tasks are taken: the longest chain of
+/// dependants below it first (counted in tasks: there is no history of durations yet), then
+/// project, then name.
+fn ranks(tasks: &[Task], dependants: &[Vec<usize>]) -> Vec<usize> {
+    // Dependants come later in the plan, so a walk from the end sees them first.
+    let mut chain = vec![1_usize; tasks.len()];
+    for index in (0..tasks.len()).rev() {
+        let below = dependants
+            .get(index)
+            .into_iter()
+            .flatten()
+            .filter_map(|d| chain.get(*d).copied())
+            .max()
+            .unwrap_or(0);
+        if let Some(slot) = chain.get_mut(index) {
+            *slot = below + 1;
+        }
+    }
+    let key = |i: usize| {
+        (
+            chain.get(i).copied().unwrap_or(0),
+            tasks.get(i).map(|t| (t.project.as_str(), t.name.as_str())),
+        )
+    };
+    let mut order: Vec<usize> = (0..tasks.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (chain_a, name_a) = key(a);
+        let (chain_b, name_b) = key(b);
+        chain_b
+            .cmp(&chain_a)
+            .then_with(|| name_a.cmp(&name_b))
+            .then_with(|| a.cmp(&b))
+    });
+    let mut rank = vec![0; tasks.len()];
+    for (position, task) in order.into_iter().enumerate() {
+        if let Some(slot) = rank.get_mut(task) {
+            *slot = position;
+        }
+    }
+    rank
+}
+
+impl<E: Executor> Scheduler<'_, E> {
+    fn emit(&mut self, event: Event) {
+        self.executor.event(&event);
+        self.events.push(event);
+    }
+
+    fn run(&mut self) {
+        loop {
+            self.start_ready();
+            if self.running.is_empty() {
+                break;
+            }
+            let wake = self.executor.wait(self.next_deadline());
+            self.now = self.now.max(wake.now);
+            for _ in 0..wake.interrupts {
+                self.interrupt();
+            }
+            self.timeouts_and_kills();
+            self.collect();
+        }
+        self.finish_waiting();
+    }
+
+    /// New tasks may start: no Ctrl-C, and no failure unless `--continue`.
+    fn may_start(&self) -> bool {
+        self.interrupts == 0
+            && (self.first_failure.is_none() || self.options.on_failure == OnFailure::Continue)
+    }
+
+    /// The slots of a task: `resources.cpus`, at least 1, at most `jobs`.
+    fn slots(&self, task: usize) -> u32 {
+        self.tasks
+            .get(task)
+            .map_or(1, |t| t.cpus.max(1))
+            .min(self.jobs)
+    }
+
+    fn is_ready(&self, task: usize) -> bool {
+        self.places.get(task) == Some(&Place::Waiting)
+            && self.tasks.get(task).is_some_and(|t| {
+                t.needs.iter().all(|need| {
+                    self.places.get(*need) == Some(&Place::Done)
+                        && self
+                            .reports
+                            .get(*need)
+                            .is_some_and(|r| matches!(r.state, State::Ok | State::Flaky))
+                })
+            })
+    }
+
+    /// Starts the ready tasks in their order while their slots are free. The first one that
+    /// does not fit waits for its slots, and no task behind it passes it: a task that needs
+    /// every slot is not starved by smaller ones.
+    fn start_ready(&mut self) {
+        while self.may_start() {
+            let next = (0..self.tasks.len())
+                .filter(|task| self.is_ready(*task))
+                .min_by(|a, b| self.compare(*a, *b));
+            let Some(task) = next else {
+                break;
+            };
+            let slots = self.slots(task);
+            if self.used + slots > self.jobs {
+                break;
+            }
+            self.used += slots;
+            if let Some(place) = self.places.get_mut(task) {
+                *place = Place::Running;
+            }
+            self.attempt(task, 1, slots);
+        }
+    }
+
+    fn compare(&self, a: usize, b: usize) -> Ordering {
+        self.rank.get(a).cmp(&self.rank.get(b))
+    }
+
+    /// Starts attempt `attempt` of `task`, which holds `slots`. An attempt that cannot be
+    /// started has failed: it is retried, or the task has failed.
+    fn attempt(&mut self, task: usize, attempt: u32, slots: u32) {
+        let mut attempt = attempt;
+        loop {
+            let at = self.now;
+            if let Some(first) = self.first_start.get_mut(task) {
+                first.get_or_insert(at);
+            }
+            if let Some(report) = self.reports.get_mut(task) {
+                report.attempts = attempt;
+            }
+            match self.executor.start(task, attempt) {
+                Ok(handle) => {
+                    self.emit(Event::Started { task, attempt, at });
+                    let timeout = self.tasks.get(task).and_then(|t| t.timeout);
+                    let position = self
+                        .running
+                        .iter()
+                        .position(|r| r.task > task)
+                        .unwrap_or(self.running.len());
+                    self.running.insert(
+                        position,
+                        Running {
+                            task,
+                            handle,
+                            attempt,
+                            slots,
+                            deadline: timeout.map(|t| at.saturating_add(t)),
+                            stop: None,
+                            kill_at: None,
+                            killed: false,
+                        },
+                    );
+                    return;
+                }
+                Err(why) => {
+                    let end = AttemptEnd::NotStarted(why);
+                    self.emit(Event::Ended {
+                        task,
+                        attempt,
+                        end: end.clone(),
+                        at,
+                    });
+                    if let Some(report) = self.reports.get_mut(task) {
+                        report.failure = Some(end.clone());
+                    }
+                    match self.retry(task, attempt) {
+                        Some(next) => attempt = next,
+                        None => {
+                            self.used = self.used.saturating_sub(slots);
+                            self.fail(task, State::Failed);
+                            return;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The next attempt of a task whose attempt `attempt` failed, when it has one left and the
+    /// run still retries (no Ctrl-C, no `--fail-fast` stop). The retry is announced.
+    fn retry(&mut self, task: usize, attempt: u32) -> Option<u32> {
+        let retries = self.tasks.get(task).map_or(0, |t| t.retries);
+        let of = retries.saturating_add(1);
+        if attempt >= of || self.interrupts > 0 || self.fail_fast {
+            return None;
+        }
+        let next = attempt + 1;
+        self.emit(Event::Retry {
+            task,
+            next,
+            of,
+            at: self.now,
+        });
+        Some(next)
+    }
+
+    /// When the scheduler must look again without an attempt ending: a timeout or a kill.
+    fn next_deadline(&self) -> Option<Millis> {
+        self.running
+            .iter()
+            .filter_map(|r| {
+                if r.stop.is_none() {
+                    r.deadline
+                } else if r.killed {
+                    None
+                } else {
+                    r.kill_at
+                }
+            })
+            .min()
+    }
+
+    /// The first Ctrl-C asks every running task to stop and waits for them; the second kills
+    /// them.
+    fn interrupt(&mut self) {
+        self.interrupts += 1;
+        let count = self.interrupts;
+        let at = self.now;
+        self.emit(Event::Interrupt { count, at });
+        let mut events = Vec::new();
+        for running in &mut self.running {
+            if count == 1 {
+                running.stop = Some(Stop::Interrupt);
+                self.executor
+                    .terminate(&mut running.handle, Stop::Interrupt);
+                events.push(Event::Terminate {
+                    task: running.task,
+                    why: Stop::Interrupt,
+                    at,
+                });
+            } else if !running.killed {
+                running.killed = true;
+                self.executor.kill(&mut running.handle);
+                events.push(Event::Kill {
+                    task: running.task,
+                    at,
+                });
+            }
+        }
+        for event in events {
+            self.emit(event);
+        }
+    }
+
+    fn timeouts_and_kills(&mut self) {
+        let now = self.now;
+        let grace = self.options.kill_grace;
+        let mut events = Vec::new();
+        for running in &mut self.running {
+            if running.stop.is_none() && running.deadline.is_some_and(|d| d <= now) {
+                running.stop = Some(Stop::Timeout);
+                running.kill_at = Some(now.saturating_add(grace));
+                self.executor.terminate(&mut running.handle, Stop::Timeout);
+                events.push(Event::Terminate {
+                    task: running.task,
+                    why: Stop::Timeout,
+                    at: now,
+                });
+            }
+            if !running.killed && running.kill_at.is_some_and(|k| k <= now) {
+                running.killed = true;
+                self.executor.kill(&mut running.handle);
+                events.push(Event::Kill {
+                    task: running.task,
+                    at: now,
+                });
+            }
+        }
+        for event in events {
+            self.emit(event);
+        }
+    }
+
+    /// Handles every attempt that ended, in the order of the plan. A retry started here is
+    /// polled after the next wait.
+    fn collect(&mut self) {
+        let mut ended = Vec::new();
+        let mut index = 0;
+        while let Some(running) = self.running.get_mut(index) {
+            match self.executor.poll(&mut running.handle) {
+                Some(exit) => ended.push((self.running.remove(index), exit)),
+                None => index += 1,
+            }
+        }
+        for (running, exit) in ended {
+            self.ended(running, exit);
+        }
+    }
+
+    fn ended(&mut self, running: Running<E::Handle>, exit: Exit) {
+        let task = running.task;
+        let end = match (running.stop, exit) {
+            (Some(Stop::Interrupt | Stop::FailFast), _) => AttemptEnd::Stopped,
+            (Some(Stop::Timeout), _) => AttemptEnd::TimedOut,
+            (None, Exit::Success) => AttemptEnd::Succeeded,
+            (None, Exit::Failure(text)) => AttemptEnd::Failed(text),
+        };
+        self.emit(Event::Ended {
+            task,
+            attempt: running.attempt,
+            end: end.clone(),
+            at: self.now,
+        });
+        let state = match end {
+            AttemptEnd::Succeeded if running.attempt > 1 => State::Flaky,
+            AttemptEnd::Succeeded => State::Ok,
+            AttemptEnd::Stopped => State::Interrupted,
+            AttemptEnd::Failed(_) | AttemptEnd::TimedOut | AttemptEnd::NotStarted(_) => {
+                let state = if end == AttemptEnd::TimedOut {
+                    State::TimedOut
+                } else {
+                    State::Failed
+                };
+                if let Some(report) = self.reports.get_mut(task) {
+                    report.failure = Some(end);
+                }
+                if let Some(next) = self.retry(task, running.attempt) {
+                    self.attempt(task, next, running.slots);
+                    return;
+                }
+                self.used = self.used.saturating_sub(running.slots);
+                self.fail(task, state);
+                return;
+            }
+        };
+        self.used = self.used.saturating_sub(running.slots);
+        self.finish(task, state);
+    }
+
+    fn finish(&mut self, task: usize, state: State) {
+        let at = self.now;
+        let start = self.first_start.get(task).copied().flatten();
+        if let Some(place) = self.places.get_mut(task) {
+            *place = Place::Done;
+        }
+        if let Some(report) = self.reports.get_mut(task) {
+            report.state = state;
+            report.duration = start.map_or(0, |start| at.saturating_sub(start));
+            if matches!(state, State::Ok | State::Interrupted | State::Skipped(_)) {
+                report.failure = None;
+            }
+        }
+        self.emit(Event::Finished { task, state, at });
+    }
+
+    /// A task failed for good: its dependants are skipped, naming it, and the run does what
+    /// the failure mode says.
+    fn fail(&mut self, task: usize, state: State) {
+        self.finish(task, state);
+        self.first_failure.get_or_insert(task);
+        let mut blocked = Vec::new();
+        let mut stack: Vec<usize> = self.dependants.get(task).cloned().unwrap_or_default();
+        while let Some(next) = stack.pop() {
+            if self.places.get(next) == Some(&Place::Waiting) && !blocked.contains(&next) {
+                blocked.push(next);
+                stack.extend(self.dependants.get(next).into_iter().flatten());
+            }
+        }
+        blocked.sort_unstable();
+        for next in blocked {
+            self.finish(next, State::Skipped(Skip::Blocked { by: task }));
+        }
+        if self.options.on_failure == OnFailure::FailFast && !self.fail_fast {
+            self.fail_fast = true;
+            self.stop_all_for_fail_fast();
+        }
+    }
+
+    /// `--fail-fast`: every running task is asked to stop, and killed after the grace.
+    fn stop_all_for_fail_fast(&mut self) {
+        let now = self.now;
+        let kill_at = now.saturating_add(self.options.kill_grace);
+        let mut events = Vec::new();
+        for running in &mut self.running {
+            if matches!(running.stop, None | Some(Stop::Timeout)) {
+                running.stop = Some(Stop::FailFast);
+                running.kill_at = Some(running.kill_at.map_or(kill_at, |k| k.min(kill_at)));
+                self.executor.terminate(&mut running.handle, Stop::FailFast);
+                events.push(Event::Terminate {
+                    task: running.task,
+                    why: Stop::FailFast,
+                    at: now,
+                });
+            }
+        }
+        for event in events {
+            self.emit(event);
+        }
+    }
+
+    /// The tasks that never started, once nothing runs.
+    fn finish_waiting(&mut self) {
+        let skip = match self.first_failure {
+            Some(by) if self.interrupts == 0 => Skip::AfterFailure { by },
+            Some(_) | None => Skip::AfterInterrupt,
+        };
+        for task in 0..self.tasks.len() {
+            if self.places.get(task) == Some(&Place::Waiting) {
+                self.finish(task, State::Skipped(skip));
+            }
+        }
+    }
 }
