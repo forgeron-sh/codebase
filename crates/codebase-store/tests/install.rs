@@ -103,7 +103,7 @@ fn assert_installed(home: &Scratch, tool: &Tool, bin_path: &str) -> Test {
     );
     assert_eq!(
         home.listing("tools/.locks")?,
-        vec!["acme-hello.lock".to_owned()]
+        vec![".downloads.lock".to_owned(), "acme-hello.lock".to_owned()]
     );
     // Nothing else beside the tree: no temporary name is left.
     assert_eq!(
@@ -424,5 +424,188 @@ fn a_file_error_of_the_store_names_the_path_relative_to_the_home() -> Test {
     let shown = home.path().display().to_string();
     assert!(!error.render().contains(&shown), "{}", error.render());
     assert!(!home.path().join(tool.tree()).exists());
+    Ok(())
+}
+
+/// Installs the fixture, then asks again with the same archive and another `bin_path`.
+fn installed_with(home: &Scratch, server: &Server) -> Result<Tool, Box<dyn Error>> {
+    let tool = hello(
+        server,
+        "acme-hello.tar.gz",
+        Archive::TarGz,
+        "acme-hello/bin/acme-hello",
+    )?;
+    assert_eq!(
+        run(home.path(), &tool, &Options::default())?.outcome,
+        Outcome::Downloaded
+    );
+    Ok(tool)
+}
+
+#[test]
+fn a_bin_path_that_leaves_the_tree_is_refused_by_locate_and_install() -> Test {
+    let home = Scratch::new("b1-dots")?;
+    let server = serve("acme-hello.tar.gz")?;
+    let mut tool = installed_with(&home, &server)?;
+    for bin_path in [
+        "../../../../etc/passwd",
+        "acme-hello/../../x",
+        "/etc/passwd",
+        "acme-hello//bin",
+        "C:/x",
+        "acme-hello\\bin\\acme-hello",
+        "./acme-hello/bin/acme-hello",
+        "",
+    ] {
+        if let Some(artifact) = tool.manifest.artifact.first_mut() {
+            artifact.bin_path = bin_path.to_owned();
+        }
+        let error = locate(home.path(), "acme-hello", VERSION, PLATFORM, &tool.manifest)
+            .err()
+            .ok_or(format!("located {bin_path:?}"))?;
+        assert_eq!(
+            error.code(),
+            codes::INVALID_INPUT,
+            "{bin_path:?}: {}",
+            error.render()
+        );
+        let error = run(home.path(), &tool, &Options::default())
+            .err()
+            .ok_or(format!("installed {bin_path:?}"))?;
+        assert_eq!(
+            error.code(),
+            codes::INVALID_INPUT,
+            "{bin_path:?}: {}",
+            error.render()
+        );
+    }
+    assert_eq!(server.count("/acme-hello.tar.gz"), 1);
+    Ok(())
+}
+
+#[test]
+fn a_bin_missing_from_an_installed_tree_is_not_installed() -> Test {
+    let home = Scratch::new("b1-nope")?;
+    let server = serve("acme-hello.tar.gz")?;
+    let mut tool = installed_with(&home, &server)?;
+    if let Some(artifact) = tool.manifest.artifact.first_mut() {
+        artifact.bin_path = "acme-hello/bin/nope".to_owned();
+    }
+    let error = locate(home.path(), "acme-hello", VERSION, PLATFORM, &tool.manifest)
+        .err()
+        .ok_or("located a missing binary")?;
+    assert_eq!(error.code(), codes::NOT_INSTALLED);
+    // The tree is not complete for this manifest: it is extracted again, and refused.
+    let error = run(home.path(), &tool, &Options::default())
+        .err()
+        .ok_or("a missing binary was installed")?;
+    assert_eq!(
+        error.code(),
+        codebase_fetch::codes::BIN_MISSING,
+        "{}",
+        error.render()
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_bin_reached_through_a_link_of_the_tree_is_not_installed_and_is_replaced() -> Test {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let home = Scratch::new("b1-link")?;
+    let server = serve("acme-hello.tar.gz")?;
+    let tool = installed_with(&home, &server)?;
+    let tree = home.path().join(tool.tree());
+    let top = tree.join("acme-hello");
+    fs::set_permissions(&top, fs::Permissions::from_mode(0o755))?;
+    fs::rename(top.join("bin"), top.join("real"))?;
+    symlink("real", top.join("bin"))?;
+    assert!(tree.join("acme-hello/bin/acme-hello").is_file());
+
+    let error = locate(home.path(), "acme-hello", VERSION, PLATFORM, &tool.manifest)
+        .err()
+        .ok_or("located a binary through a link")?;
+    assert_eq!(error.code(), codes::NOT_INSTALLED);
+    let installed = run(home.path(), &tool, &Options::default())?;
+    assert_eq!(installed.outcome, Outcome::FromDownloads);
+    assert!(fs::symlink_metadata(top.join("bin"))?.is_dir());
+    assert_installed(&home, &tool, "acme-hello/bin/acme-hello")?;
+    Ok(())
+}
+
+#[test]
+fn reserved_and_trailing_dot_names_are_refused_on_every_system() -> Test {
+    let home = Scratch::new("n4")?;
+    let mut tool = Tool::new(
+        "acme-hello",
+        "acme-hello.tar.gz",
+        Archive::TarGz,
+        "acme-hello/bin/acme-hello",
+        "http://127.0.0.1:9/acme-hello.tar.gz",
+    )?;
+    let mut names: Vec<String> = [
+        "con",
+        "PRN",
+        "Aux",
+        "nul",
+        "NUL.txt",
+        "con.tar.gz",
+        "acme.",
+        "acme..",
+    ]
+    .iter()
+    .map(|name| (*name).to_owned())
+    .collect();
+    for digit in 1..=9 {
+        names.push(format!("com{digit}"));
+        names.push(format!("LPT{digit}.exe"));
+    }
+    for name in &names {
+        tool.manifest.name.clone_from(name);
+        let error = run(home.path(), &tool, &Options::default())
+            .err()
+            .ok_or(format!("installed {name:?}"))?;
+        assert_eq!(error.code(), codes::INVALID_INPUT, "{name:?}");
+        let error = locate(home.path(), name, VERSION, PLATFORM, &tool.manifest)
+            .err()
+            .ok_or(format!("located {name:?}"))?;
+        assert_eq!(error.code(), codes::INVALID_INPUT, "{name:?}");
+    }
+    // Names that only start like a reserved one are plain names.
+    for name in ["console", "com10", "nullify", "auxiliary.tool"] {
+        tool.manifest.name = name.to_owned();
+        let error = locate(home.path(), name, VERSION, PLATFORM, &tool.manifest)
+            .err()
+            .ok_or(format!("located {name:?}"))?;
+        assert_eq!(error.code(), codes::NOT_INSTALLED, "{name:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_relative_home_is_refused_by_every_function() -> Test {
+    let tool = Tool::new(
+        "acme-hello",
+        "acme-hello.tar.gz",
+        Archive::TarGz,
+        "acme-hello/bin/acme-hello",
+        "http://127.0.0.1:9/acme-hello.tar.gz",
+    )?;
+    let home = Path::new("relative-home");
+    let error = run(home, &tool, &Options::default())
+        .err()
+        .ok_or("installed")?;
+    assert_eq!(error.code(), codes::HOME);
+    let error = locate(home, "acme-hello", VERSION, PLATFORM, &tool.manifest)
+        .err()
+        .ok_or("located")?;
+    assert_eq!(error.code(), codes::HOME);
+    let error = gc_downloads(home, &[]).err().ok_or("collected")?;
+    assert_eq!(error.code(), codes::HOME);
+    let error = codebase_store::clean_temporary(home, &Options::default())
+        .err()
+        .ok_or("cleaned")?;
+    assert_eq!(error.code(), codes::HOME);
+    assert!(!home.exists());
     Ok(())
 }

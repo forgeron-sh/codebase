@@ -20,7 +20,8 @@ use std::time::Duration;
 
 use codebase_fetch::{HttpTransport, Limits, Response, Transport, TransportError, UrlPolicy};
 use codebase_store::{
-    Installed, MARKER, Options, Outcome, Stage, StoreError, clean_temporary, install,
+    Installed, MARKER, Options, Outcome, Stage, StoreError, clean_temporary, codes, gc_downloads,
+    install,
 };
 use codebase_tools::Archive;
 
@@ -318,5 +319,76 @@ fn a_download_broken_midway_leaves_nothing_and_the_next_install_succeeds() -> Te
     assert_eq!(installed.outcome, Outcome::Downloaded);
     assert_eq!(server.count(ARCHIVE), 1);
     assert_complete(&home, &tool)?;
+    Ok(())
+}
+
+#[test]
+fn a_download_still_written_is_not_stale_though_its_directory_is_old() -> Test {
+    use std::io::Write;
+    let home = Scratch::new("n1")?;
+    let live = home.path().join("tools/.downloads/tmp-live");
+    fs::create_dir_all(&live)?;
+    let part = live.join("acme-hello.tar.gz.part");
+    fs::write(&part, "first bytes")?;
+    std::thread::sleep(Duration::from_secs(3));
+    // Appending changes the file's time, not its directory's.
+    fs::OpenOptions::new()
+        .append(true)
+        .open(&part)?
+        .write_all(b" and more")?;
+    let options = Options {
+        stale_after: Duration::from_secs(2),
+        ..Options::default()
+    };
+    assert_eq!(
+        clean_temporary(home.path(), &options)?,
+        Vec::<String>::new()
+    );
+    assert!(part.exists());
+    Ok(())
+}
+
+#[test]
+fn gc_never_removes_an_archive_while_an_install_runs() -> Test {
+    let home = Scratch::new("n2")?;
+    let (server, tool) = serve()?;
+    let url = server.url(ARCHIVE);
+    let signal = home.path().join("holding");
+    // The install holds at the point where the kept archive is being read.
+    let live = Job {
+        home: home.path(),
+        url: &url,
+        hook: Some((Stage::AfterExtraction, "hold:3000")),
+        signal: Some(&signal),
+        lock_wait: Duration::from_secs(60),
+    }
+    .spawn()?;
+    wait_for(&signal)?;
+    let kept = home.path().join("tools/.downloads").join(tool.sha256());
+    assert!(kept.exists());
+    let error = gc_downloads(home.path(), &[])
+        .err()
+        .ok_or("collected while an install runs")?;
+    assert_eq!(error.code(), codes::LOCK_TIMEOUT, "{}", error.render());
+    assert!(
+        error.render().contains("tools/.locks/.downloads.lock"),
+        "{}",
+        error.render()
+    );
+    assert!(kept.exists());
+    let (status, output) = finish(live)?;
+    assert_eq!(status, Some(0), "{output}");
+    assert_eq!(printed(&output, "OUTCOME"), Some("Downloaded"), "{output}");
+    // Once it is over, the archive can be collected.
+    let removed = gc_downloads(home.path(), &[])?;
+    assert_eq!(removed.len(), 1);
+    assert!(!kept.exists());
+    assert_complete_tree(&home, &tool)?;
+    Ok(())
+}
+
+fn assert_complete_tree(home: &Scratch, tool: &Tool) -> Test {
+    let tree = home.path().join(tool.tree());
+    assert_eq!(fs::read_to_string(tree.join(MARKER))?.trim(), tool.sha256());
     Ok(())
 }
