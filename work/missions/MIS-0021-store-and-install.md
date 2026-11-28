@@ -2,7 +2,7 @@
 id = "MIS-0021"
 title = "The tool store: atomic install, per-tool lock, kept downloads, offline"
 initiative = "INI-0003"
-status = "ready"
+status = "done"
 depends_on = ["MIS-0020"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]
 touches = ["crates/codebase-store/", "Cargo.toml", "Cargo.lock", "xtask/", "design/11-architecture-and-codebase.md", "tests/fixtures/store/", "tests/expect/store/", "docs/store.md"]
@@ -58,3 +58,8 @@ Commands (MIS-0022), PATH, `exec`, shims (MIS-0023 and later). Mirrors, proxies 
 `File::lock` cannot give the behaviour of J2 on one of the three systems. A rename of a directory cannot be made atomic on Windows for the layout above (record what was measured and ask). A change of `codebase-fetch`'s public API is needed beyond a new constructor or an option (record it and ask).
 
 ## Log
+- 2026-11-28, coder (Opus), `claude/mis-0021-store-and-install`: J1 to J4 tests first then code, 13 commits; error codes CBK-0493 to CBK-0499 (HOME, IO, lock timeout, offline missing, not installed, invalid input, reserved name), `codebase-fetch` codes reused for the same meaning. fmt, clippy, nextest (822 passed, 9 skipped), deny, lint-selftest and `xtask shop --check` pass on Linux. Outside `touches`, accepted by the orchestrator: `deny.toml` (`codebase-store` added to the wrappers of `codebase-fetch`) and its `fetch-in-store` case in `xtask/src/selftest.rs`, because `cargo deny check` fails without it. Not run: macOS, Windows.
+- Where the contract left room, the coder chose (confirmed by the orchestrator, most conservative): a tree is complete when its marker holds the lock entry's sha256 (and, after round 1, its binary is a regular file reached without a link); an archive holding `.codebase-installed` at its root is refused; `locate` returns the platform artifact's single `bin_path` (manifest `bins` are names, not resolved); online, a corrupted kept download is downloaded again, offline it is an error; install does not read `CODEBASE_OFFLINE` itself (fetch's refusal becomes CBK-0496); home is the argument, then `CODEBASE_HOME`, then `$HOME/.local/share/codebase` or `%LOCALAPPDATA%\codebase` (`XDG_DATA_HOME` ignored, a relative home refused); directories are not fsynced (documented).
+- 2026-11-28, reviewer (fresh, Opus, full lane, `work/runs/MIS-0021/review.md`): one blocking finding, B1: `locate` and `install` on an already installed tree returned a path outside the home for a manifest built in code with `..` in `bin_path` (reproduced from a scratch crate). Also: 210 of 210 `kill -9` runs left no incomplete final directory; a live download of another tool could be removed by `clean_temporary` (N1); `gc_downloads` could race an install (N2); extracted files and directories are not fsynced (N3); Windows reserved names and trailing dots in tool names (N4), by reading only.
+- 2026-11-28, coder, fix round 1 (bf819af tests, 518adce code, 829 passed): B1 `bin_path` validated in one place for `install`, `locate` and `bins_of`, a tree whose binary is missing or reached through a link is not complete and is replaced; N1 age of a temporary name is the newest change of it and of its entries; N2 `gc_downloads` takes `.downloads.lock` exclusive without waiting and every install holds it shared (CBK-0495 when an install runs); N4 reserved names and trailing dot or space refused on every platform; N6 a relative home refused by every function; N3 documented only. Not re-reviewed by a fresh session: the fix tests fail on the previous head, and the residual risks are the notebook items NB-0027 to NB-0029.
+
