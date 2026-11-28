@@ -402,3 +402,20 @@ fn a_diagnostic_names_paths_relative_to_the_home() -> Test {
     assert!(!error.render().contains(&shown), "{}", error.render());
     Ok(())
 }
+
+#[test]
+fn a_file_error_of_the_store_names_the_path_relative_to_the_home() -> Test {
+    let home = Scratch::new("j1-io")?;
+    let server = serve("acme-hello.tar.gz")?;
+    let tool = hello(&server, "acme-hello.tar.gz", Archive::TarGz, "acme-hello/bin/acme-hello")?;
+    fs::create_dir_all(home.path().join("tools"))?;
+    // The directory of the kept downloads cannot be created: a file has its name.
+    fs::write(home.path().join("tools/.downloads"), "not a directory")?;
+    let error = run(home.path(), &tool, &Options::default()).err().ok_or("installed")?;
+    assert_eq!(error.code(), codes::IO, "{}", error.render());
+    assert_eq!(error.diagnostic().manifest, "tools/.downloads");
+    let shown = home.path().display().to_string();
+    assert!(!error.render().contains(&shown), "{}", error.render());
+    assert!(!home.path().join(tool.tree()).exists());
+    Ok(())
+}
