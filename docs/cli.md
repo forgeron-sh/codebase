@@ -57,6 +57,10 @@ acme-c 3.1.0: latest release 3.1.0, same as the pin (cached answer)
 - A tool that cannot be checked (no manifest, a rate limit, no network) is said on its line, its error on stderr, and the others are still checked.
 - Exit: 0 when every pin checked is its latest release, 10 when one differs (as `codebase check-update`), and the exit status of the first tool that could not be checked otherwise.
 
+## `codebase lock`
+
+Pins the layers of `extends` in `codebase.lock` (`docs/tools.md` says what else the lock holds). The `[[tool]]` entries of a lock that is already there are kept as they are. A `codebase.lock` that exists and cannot be read as a lock (not TOML, not UTF-8, another `version`, an unknown key, a `[[tool]]` entry that cannot be read, not a file) is refused with exit 2 and CBK-0411, naming the file and the reason, and nothing is written: fix or remove the file by hand, then run the command again. A lock whose entries parse but fail the checks of `codebase check` is not refused here; `codebase check` reports them. With no lock, one is created.
+
 ## `codebase exec`, `codebase doctor`
 
 Run a command with the tools of the contract first on its PATH, and say what in the machine would make an install or an exec fail: `docs/exec.md`.
