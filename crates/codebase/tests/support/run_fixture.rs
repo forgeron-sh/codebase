@@ -105,10 +105,10 @@ pub fn fixture_name() -> &'static str {
 /// Where the contract of [`RunRepo::new`] names the fixture binary; replaced by its path.
 pub const FX: &str = "@FX@";
 
-/// The command of a fixture task: `CODEBASE_RUN_FX=<actions> '@FX@' <args>`, for a `run`
-/// written as a TOML literal string.
+/// The command of a fixture task: `CODEBASE_RUN_FX='<actions>' '@FX@' <args>`, for a `run`
+/// written as a TOML literal string. The actions are quoted: they may hold spaces.
 pub fn fx(actions: &str) -> String {
-    format!("{ACTIONS}={actions} '{FX}' {TOOL_ARGS}")
+    format!("{ACTIONS}='{actions}' '{FX}' {TOOL_ARGS}")
 }
 
 static NEXT: AtomicU32 = AtomicU32::new(0);
