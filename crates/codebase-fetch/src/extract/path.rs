@@ -11,13 +11,6 @@ pub(super) struct Parsed {
     pub shown: String,
 }
 
-impl Parsed {
-    /// The path with `/` between the components.
-    pub fn joined(&self) -> String {
-        self.comps.join("/")
-    }
-}
-
 /// The path as the archive spells it, for a message: control characters are escaped, a very
 /// long path is cut.
 pub(super) fn show(raw: &[u8]) -> String {
@@ -161,13 +154,4 @@ pub(super) fn fold(comp: &str) -> String {
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
         .collect()
-}
-
-/// The folded key of a list of components.
-pub(super) fn key(comps: &[String]) -> String {
-    comps
-        .iter()
-        .map(|comp| fold(comp))
-        .collect::<Vec<_>>()
-        .join("/")
 }

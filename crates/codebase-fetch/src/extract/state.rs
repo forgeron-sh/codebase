@@ -2,7 +2,7 @@
 //! create at the end, the counts. Every entry goes through here, whatever the archive format.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, VecDeque};
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use std::rc::Rc;
 
 use sha2::{Digest, Sha256};
 
-use super::path::{Parsed, key};
+use super::path::{Parsed, fold};
 use crate::error::{FetchError, codes, io_error};
 use crate::limits::Limits;
 
@@ -35,20 +35,46 @@ impl Failure {
 enum Kind {
     Dir,
     /// The SHA-256 of the content, to tell a repeated entry from a different one.
-    File(String),
+    File([u8; 32]),
     Link(String),
 }
 
+/// An index into [`Extractor::nodes`].
+type Id = usize;
+
+/// The root of the archive, the first node.
+const ROOT: Id = 0;
+
+/// A file, directory or link of the archive. A node keeps its own component and the index of
+/// its parent, never its whole path, so that the memory a path costs grows with its length and
+/// not with the square of its depth.
 struct Node {
-    /// The path as the archive spelled it, to tell `A` from `a`.
-    spelling: String,
+    parent: Id,
+    /// The component as the archive spelled it, to tell `A` from `a`.
+    name: String,
     kind: Kind,
 }
 
-struct PendingLink {
-    comps: Vec<String>,
-    target: String,
-    shown: String,
+/// Where a walk through the links of the archive stands: a node, and how many components below
+/// it the walk has gone through paths the archive does not have (no link can be there).
+#[derive(Clone, Copy)]
+struct Position {
+    node: Id,
+    below: u64,
+}
+
+/// Why a link cannot be created.
+enum Escape {
+    Outside,
+    Loop,
+}
+
+/// What is known of a link while the links are checked.
+#[derive(Clone, Copy)]
+enum Resolution {
+    Walking,
+    /// Where its target lands, and how many links were followed to get there.
+    Done(Position, u32),
 }
 
 /// The entries of one archive, checked one by one.
@@ -57,9 +83,15 @@ pub(super) struct Extractor<'a> {
     limits: &'a Limits,
     archive: &'a str,
     failure: Failure,
-    seen: HashMap<String, Node>,
-    links: Vec<PendingLink>,
+    nodes: Vec<Node>,
+    /// The child of a node by its folded component.
+    children: HashMap<(Id, String), Id>,
+    /// The links, in the order of the archive.
+    links: Vec<Id>,
+    /// Entries read and directories created for them.
     entries: u64,
+    /// Bytes of names and link targets kept, counted against `max_names_bytes`.
+    kept: u64,
     bytes: u64,
 }
 
@@ -80,9 +112,15 @@ impl<'a> Extractor<'a> {
             limits,
             archive,
             failure,
-            seen: HashMap::new(),
+            nodes: vec![Node {
+                parent: ROOT,
+                name: String::new(),
+                kind: Kind::Dir,
+            }],
+            children: HashMap::new(),
             links: Vec::new(),
             entries: 0,
+            kept: 0,
             bytes: 0,
         }
     }
@@ -124,7 +162,7 @@ impl<'a> Extractor<'a> {
         )
     }
 
-    /// Counts an entry against `max_entries`.
+    /// Counts an entry, or a directory an entry implies, against `max_entries`.
     pub fn count(&mut self, shown: &str) -> Result<(), FetchError> {
         self.entries += 1;
         if self.entries > self.limits.max_entries {
@@ -132,11 +170,31 @@ impl<'a> Extractor<'a> {
                 codes::LIMIT_ENTRIES,
                 shown,
                 &format!(
-                    "the archive has more than {} entries (limit `max_entries`)",
+                    "the archive has more than {} entries, the directories its paths imply included (limit `max_entries`)",
                     self.limits.max_entries
                 ),
-                "an archive has an entry limit so that a hostile one cannot exhaust the file system",
+                "an archive has an entry limit so that a hostile one cannot exhaust the file system or the memory of the extraction",
                 "raise `Limits::max_entries` if the archive is trusted",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Counts bytes of names or link targets kept in memory against `max_names_bytes`.
+    fn keep(&mut self, bytes: usize, shown: &str) -> Result<(), FetchError> {
+        self.kept = self
+            .kept
+            .saturating_add(u64::try_from(bytes).unwrap_or(u64::MAX));
+        if self.kept > self.limits.max_names_bytes {
+            return Err(self.refuse(
+                codes::LIMIT_INDEX,
+                shown,
+                &format!(
+                    "the names and link targets of the archive are more than {} bytes (limit `max_names_bytes`)",
+                    self.limits.max_names_bytes
+                ),
+                "the extraction keeps every name to compare entries and check links, so their total has a limit that bounds its memory",
+                "raise `Limits::max_names_bytes` if the archive is trusted",
             ));
         }
         Ok(())
@@ -172,24 +230,83 @@ impl<'a> Extractor<'a> {
         Ok(())
     }
 
-    /// The directories above `comps`, created as they are met.
-    fn parents(&mut self, comps: &[String], shown: &str) -> Result<(), FetchError> {
-        for end in 1..comps.len() {
-            let prefix = comps.get(..end).unwrap_or_default();
-            let folded = key(prefix);
-            let spelling = prefix.join("/");
-            match self.seen.get(&folded) {
-                Some(node) => {
-                    if node.spelling != spelling {
-                        return Err(self.case_collision(shown, &node.spelling));
+    fn node(&self, id: Id) -> Option<&Node> {
+        self.nodes.get(id)
+    }
+
+    /// The path of a node as the archive spelled it.
+    fn spelling(&self, id: Id) -> String {
+        let mut names = Vec::new();
+        let mut at = id;
+        while at != ROOT {
+            let Some(node) = self.node(at) else { break };
+            names.push(node.name.as_str());
+            at = node.parent;
+        }
+        names.reverse();
+        names.join("/")
+    }
+
+    /// The child of `parent` whose folded name is `folded`.
+    fn child(&self, parent: Id, folded: String) -> Option<Id> {
+        self.children.get(&(parent, folded)).copied()
+    }
+
+    /// Adds a node under `parent`, its names counted against `max_names_bytes` first.
+    fn insert(
+        &mut self,
+        parent: Id,
+        name: &str,
+        folded: String,
+        kind: Kind,
+        shown: &str,
+    ) -> Result<Id, FetchError> {
+        let target = match &kind {
+            Kind::Link(target) => target.len(),
+            Kind::Dir | Kind::File(_) => 0,
+        };
+        self.keep(
+            name.len()
+                .saturating_add(folded.len())
+                .saturating_add(target),
+            shown,
+        )?;
+        let id = self.nodes.len();
+        self.nodes.push(Node {
+            parent,
+            name: name.to_owned(),
+            kind,
+        });
+        self.children.insert((parent, folded), id);
+        Ok(id)
+    }
+
+    /// The directories above `comps`, created as they are met; returns the node of the last
+    /// one. A directory created here counts as an entry.
+    fn parents(&mut self, comps: &[String], shown: &str) -> Result<Id, FetchError> {
+        let mut at = ROOT;
+        let above = comps.len().saturating_sub(1);
+        for (index, name) in comps.iter().take(above).enumerate() {
+            let folded = fold(name);
+            match self.child(at, folded.clone()) {
+                Some(id) => {
+                    let (spelled, kind) = match self.node(id) {
+                        Some(node) => (node.name == *name, &node.kind),
+                        None => return Err(self.unreadable("a node of the archive is missing")),
+                    };
+                    if !spelled {
+                        return Err(self.case_collision(shown, &self.spelling(id)));
                     }
-                    match node.kind {
+                    match kind {
                         Kind::Dir => {}
                         Kind::Link(_) => {
                             return Err(self.refuse(
                                 codes::THROUGH_LINK,
                                 shown,
-                                &format!("it is written through the link `{spelling}` that the archive created"),
+                                &format!(
+                                    "it is written through the link `{}` that the archive created",
+                                    self.spelling(id)
+                                ),
                                 "a file written through a link of the same archive can land anywhere the link points (design/07 section 6)",
                                 "do not install this archive",
                             ));
@@ -197,24 +314,36 @@ impl<'a> Extractor<'a> {
                         Kind::File(_) => {
                             return Err(self.duplicate(
                                 shown,
-                                &format!("`{spelling}` is a file, and a directory here"),
+                                &format!("`{}` is a file, and a directory here", self.spelling(id)),
                             ));
                         }
                     }
+                    at = id;
                 }
                 None => {
-                    self.make_dir(prefix)?;
-                    self.seen.insert(
-                        folded,
-                        Node {
-                            spelling,
-                            kind: Kind::Dir,
-                        },
-                    );
+                    self.count(shown)?;
+                    let id = self.insert(at, name, folded, Kind::Dir, shown)?;
+                    self.make_dir(comps.get(..=index).unwrap_or_default())?;
+                    at = id;
                 }
             }
         }
-        Ok(())
+        Ok(at)
+    }
+
+    /// The parent of an entry, its last component folded, and the node already there.
+    fn place(&mut self, path: &Parsed) -> Result<(Id, String, String, Option<Id>), FetchError> {
+        let parent = self.parents(&path.comps, &path.shown)?;
+        let name = path.comps.last().cloned().unwrap_or_default();
+        let folded = fold(&name);
+        let existing = self.child(parent, folded.clone());
+        if let Some(id) = existing {
+            let earlier = self.node(id).map(|node| node.name != name);
+            if earlier != Some(false) {
+                return Err(self.case_collision(&path.shown, &self.spelling(id)));
+            }
+        }
+        Ok((parent, name, folded, existing))
     }
 
     fn make_dir(&self, comps: &[String]) -> Result<(), FetchError> {
@@ -222,10 +351,10 @@ impl<'a> Extractor<'a> {
         fs::create_dir(&path).map_err(|e| io_error("create", &path.display().to_string(), &e))
     }
 
-    fn on_disk(&self, comps: &[String]) -> PathBuf {
+    fn on_disk<S: AsRef<str>>(&self, comps: &[S]) -> PathBuf {
         let mut path = self.destination.to_path_buf();
         for comp in comps {
-            path.push(comp);
+            path.push(comp.as_ref());
         }
         path
     }
@@ -266,27 +395,15 @@ impl<'a> Extractor<'a> {
     }
 
     pub fn dir(&mut self, path: &Parsed) -> Result<(), FetchError> {
-        self.parents(&path.comps, &path.shown)?;
-        let folded = key(&path.comps);
-        let spelling = path.joined();
-        match self.seen.get(&folded) {
-            Some(node) if node.spelling != spelling => {
-                Err(self.case_collision(&path.shown, &node.spelling))
+        let (parent, name, folded, existing) = self.place(path)?;
+        match existing.and_then(|id| self.node(id)).map(|node| &node.kind) {
+            Some(Kind::Dir) => Ok(()),
+            Some(Kind::File(_) | Kind::Link(_)) => {
+                Err(self.duplicate(&path.shown, "it is a directory here, and not earlier"))
             }
-            Some(Node {
-                kind: Kind::Dir, ..
-            }) => Ok(()),
-            Some(_) => Err(self.duplicate(&path.shown, "it is a directory here, and not earlier")),
             None => {
-                self.make_dir(&path.comps)?;
-                self.seen.insert(
-                    folded,
-                    Node {
-                        spelling,
-                        kind: Kind::Dir,
-                    },
-                );
-                Ok(())
+                self.insert(parent, &name, folded, Kind::Dir, &path.shown)?;
+                self.make_dir(&path.comps)
             }
         }
     }
@@ -300,50 +417,42 @@ impl<'a> Extractor<'a> {
         content: &mut dyn Read,
     ) -> Result<(), FetchError> {
         self.check_mode(&path.shown, mode)?;
-        self.parents(&path.comps, &path.shown)?;
-        let folded = key(&path.comps);
-        let spelling = path.joined();
-        match self.seen.get(&folded) {
-            Some(node) if node.spelling != spelling => {
-                Err(self.case_collision(&path.shown, &node.spelling))
+        let (parent, name, folded, existing) = self.place(path)?;
+        let earlier = match existing.and_then(|id| self.node(id)).map(|node| &node.kind) {
+            Some(Kind::File(earlier)) => Some(*earlier),
+            Some(Kind::Dir | Kind::Link(_)) => {
+                return Err(self.duplicate(&path.shown, "it is a file here, and not earlier"));
             }
-            Some(Node {
-                kind: Kind::File(earlier),
-                ..
-            }) => {
-                let earlier = earlier.clone();
-                let (hash, _) = self.copy(content, None, &path.shown)?;
-                if hash == earlier {
-                    Ok(())
-                } else {
-                    Err(self.duplicate(&path.shown, "the content differs from the earlier entry"))
-                }
-            }
-            Some(_) => Err(self.duplicate(&path.shown, "it is a file here, and not earlier")),
-            None => {
-                let target = self.on_disk(&path.comps);
-                let shown_path = target.display().to_string();
-                let mut file = OpenOptions::new()
-                    .write(true)
-                    .create_new(true)
-                    .open(&target)
-                    .map_err(|e| io_error("create", &shown_path, &e))?;
-                let (hash, _) = self.copy(content, Some(&mut file), &path.shown)?;
-                file.flush()
-                    .map_err(|e| io_error("write", &shown_path, &e))?;
-                drop(file);
-                set_mode(&target, mode.unwrap_or(0o644) & 0o1777)
-                    .map_err(|e| io_error("set the mode of", &shown_path, &e))?;
-                self.seen.insert(
-                    folded,
-                    Node {
-                        spelling,
-                        kind: Kind::File(hash),
-                    },
-                );
+            None => None,
+        };
+        if let Some(earlier) = earlier {
+            let hash = self.copy(content, None, &path.shown)?;
+            return if hash == earlier {
                 Ok(())
-            }
+            } else {
+                Err(self.duplicate(&path.shown, "the content differs from the earlier entry"))
+            };
         }
+        // The node is made before the file, so that the names it keeps are counted before
+        // anything is written; its hash is filled in once the content is read.
+        let id = self.insert(parent, &name, folded, Kind::File([0; 32]), &path.shown)?;
+        let target = self.on_disk(&path.comps);
+        let shown_path = target.display().to_string();
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&target)
+            .map_err(|e| io_error("create", &shown_path, &e))?;
+        let hash = self.copy(content, Some(&mut file), &path.shown)?;
+        file.flush()
+            .map_err(|e| io_error("write", &shown_path, &e))?;
+        drop(file);
+        set_mode(&target, mode.unwrap_or(0o644) & 0o1777)
+            .map_err(|e| io_error("set the mode of", &shown_path, &e))?;
+        if let Some(node) = self.nodes.get_mut(id) {
+            node.kind = Kind::File(hash);
+        }
+        Ok(())
     }
 
     /// Reads `content` to its end, writes it to `sink` when there is one, hashes it and counts
@@ -353,10 +462,9 @@ impl<'a> Extractor<'a> {
         content: &mut dyn Read,
         mut sink: Option<&mut File>,
         shown: &str,
-    ) -> Result<(String, u64), FetchError> {
+    ) -> Result<[u8; 32], FetchError> {
         let mut hasher = Sha256::new();
         let mut buffer = vec![0_u8; BUFFER];
-        let mut produced = 0_u64;
         loop {
             let read = match content.read(&mut buffer) {
                 Ok(0) => break,
@@ -366,7 +474,6 @@ impl<'a> Extractor<'a> {
             };
             let chunk = buffer.get(..read).unwrap_or_default();
             let step = u64::try_from(read).unwrap_or(u64::MAX);
-            produced += step;
             self.bytes = self.bytes.saturating_add(step);
             if self.bytes > self.limits.max_extracted_bytes {
                 return Err(self.over_the_bytes(shown));
@@ -377,11 +484,7 @@ impl<'a> Extractor<'a> {
                     .map_err(|e| io_error("write", shown, &e))?;
             }
         }
-        let mut hash = String::with_capacity(64);
-        for byte in hasher.finalize().iter() {
-            hash.push_str(&format!("{byte:02x}"));
-        }
-        Ok((hash, produced))
+        Ok(hasher.finalize().into())
     }
 
     fn over_the_bytes(&self, shown: &str) -> FetchError {
@@ -400,34 +503,16 @@ impl<'a> Extractor<'a> {
     /// A symlink: checked now as far as its text goes, created when every file is written.
     pub fn link(&mut self, path: &Parsed, target: &[u8]) -> Result<(), FetchError> {
         let target = self.check_target(path, target)?;
-        self.parents(&path.comps, &path.shown)?;
-        let folded = key(&path.comps);
-        let spelling = path.joined();
-        match self.seen.get(&folded) {
-            Some(node) if node.spelling != spelling => {
-                Err(self.case_collision(&path.shown, &node.spelling))
-            }
-            Some(Node {
-                kind: Kind::Link(earlier),
-                ..
-            }) if *earlier == target => Ok(()),
+        let (parent, name, folded, existing) = self.place(path)?;
+        match existing.and_then(|id| self.node(id)).map(|node| &node.kind) {
+            Some(Kind::Link(earlier)) if *earlier == target => Ok(()),
             Some(_) => Err(self.duplicate(
                 &path.shown,
                 "it is a link here, and not earlier, or points elsewhere",
             )),
             None => {
-                self.seen.insert(
-                    folded,
-                    Node {
-                        spelling,
-                        kind: Kind::Link(target.clone()),
-                    },
-                );
-                self.links.push(PendingLink {
-                    comps: path.comps.clone(),
-                    target,
-                    shown: path.shown.clone(),
-                });
+                let id = self.insert(parent, &name, folded, Kind::Link(target), &path.shown)?;
+                self.links.push(id);
                 Ok(())
             }
         }
@@ -497,68 +582,129 @@ impl<'a> Extractor<'a> {
         Ok(target.to_owned())
     }
 
-    /// Follows every link through the other links of the archive, the way the file system
-    /// will, and refuses one that ends outside the root or never ends.
-    fn check_chains(&self) -> Result<(), FetchError> {
-        let table: HashMap<String, &str> = self
-            .links
-            .iter()
-            .map(|link| (key(&link.comps), link.target.as_str()))
-            .collect();
-        for link in &self.links {
-            let mut stack: Vec<String> = link
-                .comps
-                .get(..link.comps.len().saturating_sub(1))
-                .unwrap_or_default()
-                .to_vec();
-            let mut work: VecDeque<String> = link.target.split('/').map(str::to_owned).collect();
-            let mut hops = 0_u32;
-            while let Some(comp) = work.pop_front() {
-                match comp.as_str() {
-                    "" | "." => {}
-                    ".." => {
-                        if stack.pop().is_none() {
-                            return Err(self.outside(
-                                &link.shown,
-                                &format!(
-                                    "the target `{}` leaves the destination once the links on the way are followed",
-                                    link.target
-                                ),
-                            ));
-                        }
+    /// Where the target of the link `id` lands once the links on the way are followed, the way
+    /// the file system will. Each link is walked once: what a link resolves to is kept, so the
+    /// work is the length of the targets, whatever the links point to.
+    fn resolve(
+        &self,
+        id: Id,
+        known: &mut HashMap<Id, Resolution>,
+        depth: u32,
+    ) -> Result<(Position, u32), Escape> {
+        match known.get(&id) {
+            Some(Resolution::Done(position, hops)) => return Ok((*position, *hops)),
+            Some(Resolution::Walking) => return Err(Escape::Loop),
+            None => {}
+        }
+        if depth > MAX_HOPS {
+            return Err(Escape::Loop);
+        }
+        let Some(Node {
+            parent,
+            kind: Kind::Link(target),
+            ..
+        }) = self.node(id)
+        else {
+            return Err(Escape::Outside);
+        };
+        known.insert(id, Resolution::Walking);
+        let mut at = Position {
+            node: *parent,
+            below: 0,
+        };
+        let mut hops = 0_u32;
+        for comp in target.split('/') {
+            match comp {
+                "" | "." => {}
+                ".." => {
+                    if at.below > 0 {
+                        at.below -= 1;
+                    } else if at.node == ROOT {
+                        return Err(Escape::Outside);
+                    } else {
+                        at.node = self.node(at.node).map_or(ROOT, |node| node.parent);
                     }
-                    _ => {
-                        stack.push(comp);
-                        if let Some(next) = table.get(&key(&stack)) {
-                            hops += 1;
-                            if hops > MAX_HOPS {
-                                return Err(self.outside(
-                                    &link.shown,
-                                    &format!(
-                                        "the target `{}` goes through links in a loop",
-                                        link.target
-                                    ),
-                                ));
+                }
+                name => {
+                    if at.below > 0 {
+                        at.below += 1;
+                        continue;
+                    }
+                    match self.child(at.node, fold(name)) {
+                        None => at.below = 1,
+                        Some(next) => match self.node(next).map(|node| &node.kind) {
+                            Some(Kind::Link(_)) => {
+                                let (landed, more) = self.resolve(next, known, depth + 1)?;
+                                hops = hops.saturating_add(1).saturating_add(more);
+                                if hops > MAX_HOPS {
+                                    return Err(Escape::Loop);
+                                }
+                                at = landed;
                             }
-                            stack.pop();
-                            for part in next.split('/').rev() {
-                                work.push_front(part.to_owned());
-                            }
-                        }
+                            Some(Kind::Dir | Kind::File(_)) | None => at.node = next,
+                        },
                     }
                 }
             }
         }
+        known.insert(id, Resolution::Done(at, hops));
+        Ok((at, hops))
+    }
+
+    /// Follows every link through the other links of the archive, and refuses one that ends
+    /// outside the root or never ends.
+    fn check_chains(&self) -> Result<(), FetchError> {
+        let mut known = HashMap::new();
+        for &id in &self.links {
+            if let Err(escape) = self.resolve(id, &mut known, 0) {
+                let shown = self.spelling(id);
+                let target = match self.node(id).map(|node| &node.kind) {
+                    Some(Kind::Link(target)) => target.as_str(),
+                    Some(Kind::Dir | Kind::File(_)) | None => "",
+                };
+                return Err(self.outside(
+                    &shown,
+                    &match escape {
+                        Escape::Outside => format!(
+                            "the target `{target}` leaves the destination once the links on the way are followed"
+                        ),
+                        Escape::Loop => {
+                            format!("the target `{target}` goes through links in a loop")
+                        }
+                    },
+                ));
+            }
+        }
         Ok(())
+    }
+
+    /// The components of a node, from the root.
+    fn comps(&self, id: Id) -> Vec<&str> {
+        let mut names = Vec::new();
+        let mut at = id;
+        while at != ROOT {
+            let Some(node) = self.node(at) else { break };
+            names.push(node.name.as_str());
+            at = node.parent;
+        }
+        names.reverse();
+        names
     }
 
     /// Creates the links, after every regular file, once their targets are known to stay
     /// inside the root.
     pub fn finish(self) -> Result<(), FetchError> {
         self.check_chains()?;
-        for link in &self.links {
-            let at = self.on_disk(&link.comps);
-            make_link(&link.target, &at)
+        for &id in &self.links {
+            let Some(Node {
+                kind: Kind::Link(target),
+                ..
+            }) = self.node(id)
+            else {
+                continue;
+            };
+            let at = self.on_disk(&self.comps(id));
+            make_link(target, &at)
                 .map_err(|e| io_error("create the link", &at.display().to_string(), &e))?;
         }
         Ok(())

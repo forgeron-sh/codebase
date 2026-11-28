@@ -6,7 +6,7 @@ use std::io::{self, BufReader, Read};
 
 use flate2::read::GzDecoder;
 
-use super::path::{Parsed, parse};
+use super::path::{Parsed, parse, show};
 use super::records::Records;
 use super::state::{Extractor, Failure};
 use crate::error::{FetchError, codes};
@@ -91,11 +91,15 @@ fn tar_entries<R: Read>(
     for entry in entries {
         let mut entry = entry.map_err(|e| extractor.read_error(&e))?;
         let kind = entry.header().entry_type();
+        let raw = entry.path_bytes().into_owned();
+        // A pax global record, or the root of the archive, writes nothing, and costs a header
+        // all the same: it counts as an entry.
         if kind.is_pax_global_extensions() {
+            extractor.count(&show(&raw))?;
             continue;
         }
-        let raw = entry.path_bytes().into_owned();
         let Some(path) = parse(&raw, kind.is_dir(), limits, archive)? else {
+            extractor.count(&show(&raw))?;
             continue;
         };
         extractor.count(&path.shown)?;
@@ -188,6 +192,7 @@ pub(super) fn zip(
         let type_bits = mode.map_or(0, |mode| mode & 0o170_000);
         let is_dir = entry.is_dir() || type_bits == 0o040_000;
         let Some(path) = parse(&raw, is_dir, limits, archive)? else {
+            extractor.count(&show(&raw))?;
             continue;
         };
         extractor.count(&path.shown)?;
