@@ -503,6 +503,7 @@ impl<'a> Extractor<'a> {
     /// A symlink: checked now as far as its text goes, created when every file is written.
     pub fn link(&mut self, path: &Parsed, target: &[u8]) -> Result<(), FetchError> {
         let target = self.check_target(path, target)?;
+        self.check_plain(path, &target)?;
         let (parent, name, folded, existing) = self.place(path)?;
         match existing.and_then(|id| self.node(id)).map(|node| &node.kind) {
             Some(Kind::Link(earlier)) if *earlier == target => Ok(()),
@@ -526,6 +527,33 @@ impl<'a> Extractor<'a> {
             "a link that leaves the destination, or goes through links that do, lets a later read or write land anywhere (design/07 section 6)",
             "do not install this archive",
         )
+    }
+
+    /// The name and the target of a link are plain ASCII, and none of their components ends in
+    /// a dot or a space. The links are checked by comparing names; a file system that treats two
+    /// different names as one would follow a link elsewhere: macOS normalises Unicode (`é` as one
+    /// code point and as `e` and an accent are one name there), Windows drops a trailing dot or
+    /// space. With plain names there is nothing for it to treat as equal but the case, which the
+    /// check already folds.
+    fn check_plain(&self, path: &Parsed, target: &str) -> Result<(), FetchError> {
+        let odd = |comp: &str| {
+            !comp.is_ascii()
+                || (comp != "." && comp != ".." && (comp.ends_with('.') || comp.ends_with(' ')))
+        };
+        let what = if path.comps.iter().any(|comp| odd(comp)) {
+            "the name of the link"
+        } else if target.split('/').any(odd) {
+            "the target of the link"
+        } else {
+            return Ok(());
+        };
+        Err(self.refuse(
+            codes::LINK_OUTSIDE,
+            &path.shown,
+            &format!("{what} has a character that is not plain ASCII, or a component that ends in a dot or a space"),
+            "links are checked by comparing names, and macOS (Unicode normalisation) and Windows (trailing dots and spaces) take some different names for one, so such a link could lead outside the destination there",
+            "do not install this archive: a tool archive names its links in plain ASCII",
+        ))
     }
 
     /// The text of a target: not empty, no NUL, no backslash, not absolute, no drive letter,
