@@ -1,0 +1,7 @@
+packages/core#build
+packages/core#codegen
+packages/lib#codegen
+packages/lib#build  needs packages/core#build, packages/lib#codegen
+apps/app#build  needs packages/lib#build
+apps/app#test  needs apps/app#build, packages/core#codegen
+apps/app#deploy  needs apps/app#test, packages/core#codegen, packages/lib#codegen

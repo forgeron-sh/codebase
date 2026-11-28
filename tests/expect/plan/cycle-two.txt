@@ -1,0 +1,7 @@
+error[CBK-0521]: tasks need each other in a cycle: packages/a#build -> packages/b#build -> packages/a#build
+  --> codebase.toml:5
+   = cycle: packages/a#build needs packages/b#build (`packages/b#build`, codebase.toml:5)
+   = cycle: packages/b#build needs packages/a#build (`packages/a#build`, codebase.toml:9)
+   = why: a task runs after every task it needs, so tasks that need each other in a cycle can never run
+   = fix: remove one of these `needs` entries, or move the work they share into a task that none of them needs
+   = docs: https://docs.codebase.invalid/e/CBK-0521

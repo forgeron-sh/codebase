@@ -1,0 +1,31 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+tags = ["deployable"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[tasks.build]
+for = "*"
+run = "build"
+needs = ["^build"]
+
+[tasks.codegen]
+for = "kind:package"
+run = "codegen"
+
+[tasks.test]
+for = "lang:typescript"
+run = "test"
+needs = ["build", "packages/core#codegen"]
+
+# The selector matches the apps too, which have no `codegen`: they are skipped.
+[tasks.deploy]
+for = "kind:app & lang:typescript"
+run = "deploy"
+needs = ["test", "kind:*#codegen"]
+
+[project."packages/lib".tasks.build]
+needs = ["^build", "codegen"]

@@ -1,0 +1,5 @@
+{
+  "name": "cycle-self",
+  "private": true,
+  "workspaces": ["packages/*"]
+}

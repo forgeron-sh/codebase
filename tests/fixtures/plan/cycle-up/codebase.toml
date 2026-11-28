@@ -1,0 +1,10 @@
+schema = 1
+
+[tasks.build]
+for = "*"
+run = "build"
+needs = ["^build"]
+
+# packages/a depends on packages/b: a#build needs b#build through `^build`.
+[project."packages/b".tasks.build]
+needs = ["packages/a#build"]

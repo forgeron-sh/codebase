@@ -1,0 +1,3 @@
+packages/core#build
+packages/lib#codegen
+packages/lib#build  needs packages/core#build, packages/lib#codegen
