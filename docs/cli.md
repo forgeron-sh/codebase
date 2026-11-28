@@ -27,6 +27,7 @@ Pins the exact version in `[toolchain.tools]` of `codebase.toml` and writes the 
 - `codebase.toml` is edited in place: one key changes, its comments, order and layout stay. A tool already pinned as a table `[toolchain.tools.<name>]` gets its `version` changed. A tool read `from` a native file or installed by a `source` or a `manager`, an inline table (`[toolchain]`, `[toolchain.tools]`, or the tool's own `{ version = ... }`), or a name with a `.` is refused with nothing written (CBK-0506).
 - A tool already pinned at that version, whose entry was made from the same manifest and has every platform, is left as it is, and the command says so. At another version, the pin and the entry are replaced. At the same version with a platform missing (one added to `[toolchain] platforms`), the entries already there are kept and only the missing ones are made.
 - A lock that cannot be read is an error (exit 2), never rewritten.
+- Both files are written whole or not at all (`write_atomic`, `docs/store.md`): the new lock and the new contract are first written and synced under temporary names, then the lock is renamed onto `codebase.lock`, then the contract onto `codebase.toml`. A failure before the first rename (a read-only directory, a full disk) leaves both files as they were, with exit 4. A failure between the two renames leaves a lock entry that the contract does not pin: the one state `codebase check` already reports (CBK-0453 when the contract pins another version of the tool, CBK-0454 when it does not list the tool), and the command says so; running the same `tool add` again repairs it.
 
 ## `codebase setup`, `codebase install`
 
@@ -60,6 +61,10 @@ acme-c 3.1.0: latest release 3.1.0, same as the pin (cached answer)
 ## `codebase lock`
 
 Pins the layers of `extends` in `codebase.lock` (`docs/tools.md` says what else the lock holds). The `[[tool]]` entries of a lock that is already there are kept as they are. A `codebase.lock` that exists and cannot be read as a lock (not TOML, not UTF-8, another `version`, an unknown key, a `[[tool]]` entry that cannot be read, not a file) is refused with exit 2 and CBK-0411, naming the file and the reason, and nothing is written: fix or remove the file by hand, then run the command again. A lock whose entries parse but fail the checks of `codebase check` is not refused here; `codebase check` reports them. With no lock, one is created.
+
+## Writes of `codebase.toml` and `codebase.lock`
+
+Every command but `codebase update` and its migrations (which have their own transaction) writes these two files through `write_atomic`: `tool add`, `setup`, `lock`, and `new` and `add` for the lock and the contract they write. A file is written to `<name>.tmp-<pid>-<n>` next to it, synced, and renamed onto it, so a crash leaves the old file or the new one, never a part of one. A crash at the wrong moment can leave such a temporary file next to `codebase.toml` or `codebase.lock`; nothing reads it, nothing removes it, and it can be deleted.
 
 ## `codebase exec`, `codebase doctor`
 

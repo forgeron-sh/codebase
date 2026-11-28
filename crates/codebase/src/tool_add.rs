@@ -8,7 +8,7 @@
 //! order kept (DEC-0048, the edit `codebase update` makes to a contract).
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use codebase_contract::ToolchainEntry;
@@ -17,7 +17,7 @@ use codebase_model::CONTRACT_FILE;
 use codebase_store::{
     codes as store_codes, github_api_from_env, home_from_env, is_plain_version, latest_release,
 };
-use codebase_template::{Lock, set_toml_key};
+use codebase_template::{Lock, set_toml_key, stage};
 use codebase_tools::{
     LOCK_FILE, LockedPlatform, LockedTool, Platform, Versions, codes as tool_codes,
 };
@@ -211,15 +211,30 @@ fn add(options: &Options) -> Result<ExitCode, Stop> {
     lock.tools.retain(|tool| tool.name != name);
     lock.tools.push(made.tool.clone());
     lock.tools.sort_by(|a, b| a.name.cmp(&b.name));
-    if let Err(error) = fs::write(LOCK_FILE, lock.to_toml()) {
-        eprintln!("error: cannot write `{LOCK_FILE}`: {error}; nothing was written");
-        return Err(Stop::Written(ExitCode::from(EXIT_ENVIRONMENT)));
-    }
-    if let Some(text) = &new_contract
-        && let Err(error) = fs::write(CONTRACT_FILE, text)
+    // Both files are prepared under temporary names first: a failure before the first rename
+    // leaves both as they were. Between the two renames, the lock has an entry the contract
+    // does not pin, which `codebase check` reports and a second `tool add` repairs.
+    let cannot_write = |file: &str, error: std::io::Error| {
+        eprintln!("error: cannot write `{file}`: {error}");
+        Stop::Before(ExitCode::from(EXIT_ENVIRONMENT))
+    };
+    let staged_lock = stage(Path::new(LOCK_FILE), lock.to_toml().as_bytes())
+        .map_err(|error| cannot_write(LOCK_FILE, error))?;
+    let staged_contract = match &new_contract {
+        Some(text) => Some(
+            stage(Path::new(CONTRACT_FILE), text.as_bytes())
+                .map_err(|error| cannot_write(CONTRACT_FILE, error))?,
+        ),
+        None => None,
+    };
+    staged_lock
+        .commit()
+        .map_err(|error| cannot_write(LOCK_FILE, error))?;
+    if let Some(staged) = staged_contract
+        && let Err(error) = staged.commit()
     {
         eprintln!(
-            "error: cannot write `{CONTRACT_FILE}`: {error}; `{LOCK_FILE}` was written, `{CONTRACT_FILE}` was not: pin `{name} = \"{version}\"` in `[toolchain.tools]` by hand"
+            "error: cannot write `{CONTRACT_FILE}`: {error}; `{LOCK_FILE}` was written, `{CONTRACT_FILE}` was not: run the command again, or pin `{name} = \"{version}\"` in `[toolchain.tools]` by hand"
         );
         return Err(Stop::Written(ExitCode::from(EXIT_ENVIRONMENT)));
     }

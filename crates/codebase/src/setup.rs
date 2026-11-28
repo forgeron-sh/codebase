@@ -7,11 +7,11 @@
 //! lock is written; with `--frozen` it is an error instead, and the lock is never written: the
 //! only requests are the downloads of the URLs of the lock. Nothing asks a question.
 
-use std::fs;
+use std::path::Path;
 use std::process::ExitCode;
 
 use codebase_store::{Outcome, codes as store_codes, home_from_env, install};
-use codebase_template::Lock;
+use codebase_template::{Lock, write_atomic};
 use codebase_tools::{LOCK_FILE, LockedTool, Platform, codes as tool_codes, frozen};
 
 use crate::tool_add::{lock_platforms, print_locked};
@@ -151,7 +151,7 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
             );
             tools.sort_by(|a, b| a.name.cmp(&b.name));
             lock.tools = tools.clone();
-            if let Err(error) = fs::write(LOCK_FILE, lock.to_toml()) {
+            if let Err(error) = write_atomic(Path::new(LOCK_FILE), lock.to_toml().as_bytes()) {
                 eprintln!(
                     "error: cannot write `{LOCK_FILE}`: {error}; nothing was installed, and {LOCK_FILE} is as it was"
                 );
