@@ -1,0 +1,271 @@
+//! Milestone J1 acceptance check (MIS-0022): `codebase tool add` pins a tool in
+//! `codebase.toml`, keeping its comments, and writes its lock entry for every platform of the
+//! contract that the manifest lists, against a loopback server that stands in for the releases
+//! API, the artifacts and the checksum file. What it refuses, it refuses with nothing written.
+//!
+//! The contract is `tests/fixtures/toolcli/contract.toml`: four platforms, one of them
+//! (`linux-x64-musl`) not listed by the manifest of `acme`. The expected outputs are in
+//! `tests/expect/toolcli/add-*`.
+
+mod support;
+
+use std::error::Error;
+use std::process::Output;
+
+use support::toolcli::{
+    ACME_LATEST_PATH, Server, ToolRepo, acme_lock, acme_routes, all_routes, expected, fixture,
+    no_loopback, release_json,
+};
+use support::{Test, code, err, init_repository, out};
+
+const LOCKED: [&str; 3] = ["darwin-arm64", "linux-x64-gnu", "windows-x64"];
+
+fn contract() -> Result<String, Box<dyn Error>> {
+    Ok(String::from_utf8(fixture("contract.toml")?)?.replace("\r\n", "\n"))
+}
+
+/// A git repository with the contract and both manifests.
+fn repo(label: &str, contract: &str) -> Result<ToolRepo, Box<dyn Error>> {
+    let repo = ToolRepo::new(label, contract, &["acme", "acme-b"])?;
+    init_repository(&repo.dir)?;
+    Ok(repo)
+}
+
+fn add(repo: &ToolRepo, server: Option<&Server>, tool: &str) -> Result<Output, Box<dyn Error>> {
+    repo.run(server, &["tool", "add", tool], &[])
+}
+
+/// The first line of what the command printed on stderr.
+fn first_error_line(output: &Output) -> String {
+    err(output).lines().next().unwrap_or_default().to_owned() + "\n"
+}
+
+/// `codebase check` on the repository passes.
+fn check_is_clean(repo: &ToolRepo) -> Test {
+    let output = repo.run(None, &["check", "--today", "2026-11-28"], &[])?;
+    assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
+    Ok(())
+}
+
+fn lock_of(version: &str) -> Result<String, Box<dyn Error>> {
+    Ok(format!("version = 1\n\n{}", acme_lock(version, &LOCKED)?))
+}
+
+#[test]
+fn an_exact_version_is_pinned_and_locked_for_the_platforms_the_manifest_lists() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = repo("exact", &contract()?)?;
+    let output = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), expected("add-exact.txt")?);
+    // The comments and the order of the contract are kept; the table is added after
+    // `[toolchain]`.
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(expected("add-exact.toml")?)
+    );
+    assert_eq!(repo.read("codebase.lock"), Some(lock_of("1.2.0")?));
+    // No request to the releases API for an exact version.
+    assert_eq!(server.count(ACME_LATEST_PATH), 0);
+    check_is_clean(&repo)
+}
+
+#[test]
+fn latest_is_resolved_by_the_releases_api_and_written_as_the_exact_version() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = repo("latest", &contract()?)?;
+    let output = add(&repo, Some(&server), "acme@latest")?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), expected("add-latest.txt")?);
+    assert_eq!(server.count(ACME_LATEST_PATH), 1);
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(expected("add-exact.toml")?.replace("1.2.0", "1.3.0"))
+    );
+    assert_eq!(repo.read("codebase.lock"), Some(lock_of("1.3.0")?));
+    check_is_clean(&repo)
+}
+
+#[test]
+fn the_api_base_comes_from_the_option_or_the_environment() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let mut routes = acme_routes(&["1.2.0"], &[])?;
+    routes.push((
+        "/ghe.acme.example/api/v3/repos/acme/acme/releases/latest".to_owned(),
+        release_json("v1.2.0"),
+    ));
+    routes.push((
+        "/api.acme.example/repos/acme/acme/releases/latest".to_owned(),
+        release_json("v1.2.0"),
+    ));
+    let server = Server::start(routes)?;
+
+    let repo_env = repo("api-env", &contract()?)?;
+    let output = repo_env.run(
+        Some(&server),
+        &["tool", "add", "acme@latest"],
+        &[("CODEBASE_GITHUB_API", "https://ghe.acme.example/api/v3/")],
+    )?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        server.count("/ghe.acme.example/api/v3/repos/acme/acme/releases/latest"),
+        1
+    );
+    assert_eq!(repo_env.read("codebase.lock"), Some(lock_of("1.2.0")?));
+
+    // The option wins over the environment.
+    let repo_option = repo("api-option", &contract()?)?;
+    let output = repo_option.run(
+        Some(&server),
+        &[
+            "tool",
+            "add",
+            "acme@latest",
+            "--github-api",
+            "https://api.acme.example",
+        ],
+        &[("CODEBASE_GITHUB_API", "https://ghe.acme.example/api/v3")],
+    )?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        server.count("/api.acme.example/repos/acme/acme/releases/latest"),
+        1
+    );
+    assert_eq!(
+        server.count("/ghe.acme.example/api/v3/repos/acme/acme/releases/latest"),
+        1
+    );
+    assert_eq!(server.count(ACME_LATEST_PATH), 0);
+    Ok(())
+}
+
+#[test]
+fn adding_the_same_version_twice_is_a_no_op() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = repo("twice", &contract()?)?;
+    let first = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&first), 0, "{}", err(&first));
+    let contract_after = repo.read("codebase.toml");
+    let lock_after = repo.read("codebase.lock");
+    let requests = server.total();
+
+    let second = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&second), 0, "{}", err(&second));
+    assert_eq!(out(&second), expected("add-again.txt")?);
+    assert_eq!(repo.read("codebase.toml"), contract_after);
+    assert_eq!(repo.read("codebase.lock"), lock_after);
+    assert_eq!(server.total(), requests, "a no-op downloads nothing");
+    Ok(())
+}
+
+#[test]
+fn another_version_replaces_the_pin_and_the_entry() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = repo("replace", &contract()?)?;
+    let first = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&first), 0, "{}", err(&first));
+    let second = add(&repo, Some(&server), "acme@1.3.0")?;
+    assert_eq!(code(&second), 0, "{}", err(&second));
+    assert_eq!(out(&second), expected("add-replace.txt")?);
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(expected("add-exact.toml")?.replace("1.2.0", "1.3.0"))
+    );
+    assert_eq!(repo.read("codebase.lock"), Some(lock_of("1.3.0")?));
+    check_is_clean(&repo)
+}
+
+#[test]
+fn a_failing_checksum_stops_the_command_with_nothing_written() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(acme_routes(&["1.2.0"], &["1.2.0"])?)?;
+    let repo = repo("bad-sum", &contract()?)?;
+    let output = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert_eq!(
+        first_error_line(&output),
+        expected("add-checksum-fails.txt")?
+    );
+    assert!(
+        err(&output).contains("nothing was written"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(repo.read("codebase.toml"), Some(contract()?));
+    assert_eq!(repo.read("codebase.lock"), None);
+    Ok(())
+}
+
+#[test]
+fn an_alias_other_than_latest_of_github_releases_is_refused_with_nothing_written() -> Test {
+    // No server: a refused alias reaches no network.
+    let repo = repo("alias", &contract()?)?;
+    for (tool, file) in [
+        ("acme@lts", "add-alias-lts.txt"),
+        ("acme@^1.2", "add-alias-range.txt"),
+        ("acme-b@latest", "add-alias-json-index.txt"),
+    ] {
+        let output = add(&repo, None, tool)?;
+        assert_eq!(code(&output), 1, "{tool}: {}", err(&output));
+        assert_eq!(first_error_line(&output), expected(file)?, "{tool}");
+        assert_eq!(repo.read("codebase.toml"), Some(contract()?), "{tool}");
+        assert_eq!(repo.read("codebase.lock"), None, "{tool}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_contract_whose_platforms_the_manifest_lacks_gets_nothing_written() -> Test {
+    let only_musl = contract()?.replace(
+        "[\"darwin-arm64\", \"linux-x64-gnu\", \"linux-x64-musl\", \"windows-x64\"]",
+        "[\"linux-x64-musl\"]",
+    );
+    let repo = repo("musl", &only_musl)?;
+    let output = add(&repo, None, "acme@1.2.0")?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert_eq!(first_error_line(&output), expected("add-no-platform.txt")?);
+    assert_eq!(repo.read("codebase.toml"), Some(only_musl));
+    assert_eq!(repo.read("codebase.lock"), None);
+    Ok(())
+}
+
+#[test]
+fn trust_on_first_use_is_said_and_refused_when_the_policy_forbids_it() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = repo("tofu", &contract()?)?;
+    let output = add(&repo, Some(&server), "acme-b@2.0.0")?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), expected("add-tofu.txt")?);
+    // Trust on first use is an `info` of `codebase check`, which passes.
+    check_is_clean(&repo)?;
+
+    let forbidden = contract()?.replace("allow_tofu = true", "allow_tofu = false");
+    let strict = self::repo("tofu-refused", &forbidden)?;
+    let requests = server.total();
+    let output = add(&strict, Some(&server), "acme-b@2.0.0")?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert_eq!(first_error_line(&output), expected("add-tofu-refused.txt")?);
+    assert_eq!(strict.read("codebase.toml"), Some(forbidden));
+    assert_eq!(strict.read("codebase.lock"), None);
+    assert_eq!(server.total(), requests, "refused before any download");
+    Ok(())
+}

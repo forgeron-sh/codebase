@@ -1,0 +1,1 @@
+error[CBK-0452]: `acme-b` has no checksum file or signature, and `[policy.tools] allow_tofu = false` forbids trust on first use

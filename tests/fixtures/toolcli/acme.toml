@@ -1,0 +1,27 @@
+# A made-up tool of the command tests (MIS-0022). Its archives are the ones of
+# tests/fixtures/store; a loopback server stands in for downloads.acme.example and the API.
+schema = 1
+name = "acme"
+homepage = "https://acme.example/"
+licence = "MIT"
+bins = ["acme"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-arm64-gnu"]
+url = "https://downloads.acme.example/acme/v{version}/acme-{version}.tar.gz"
+archive = "tar.gz"
+bin_path = "acme-hello/bin/acme-hello"
+
+[[artifact]]
+platforms = ["windows-x64"]
+url = "https://downloads.acme.example/acme/v{version}/acme-{version}-windows.zip"
+archive = "zip"
+bin_path = "acme-hello/bin/acme-hello.exe"
+
+[verify]
+checksums = { url = "https://downloads.acme.example/acme/v{version}/checksums.txt", format = "sha256sum" }
