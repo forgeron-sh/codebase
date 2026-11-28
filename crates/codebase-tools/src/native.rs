@@ -49,15 +49,24 @@ fn channel(text: &str) -> Option<String> {
 }
 
 fn go_mod(text: &str) -> Option<(&'static str, String)> {
+    // `go 1.22`, `toolchain\tgo1.23.4 // comment`: words separated by spaces or tabs.
     let directive = |name: &str| {
         text.lines().find_map(|line| {
-            let rest = line.trim().strip_prefix(name)?.trim();
-            (!rest.is_empty()).then(|| rest.trim_start_matches("go").to_owned())
+            let code = line.split("//").next().unwrap_or_default();
+            let mut words = code.split_whitespace();
+            if words.next()? != name {
+                return None;
+            }
+            let value = words.next()?;
+            words
+                .next()
+                .is_none()
+                .then(|| value.trim_start_matches("go").to_owned())
         })
     };
-    directive("toolchain ")
+    directive("toolchain")
         .map(|value| ("toolchain", value))
-        .or_else(|| directive("go ").map(|value| ("go", value)))
+        .or_else(|| directive("go").map(|value| ("go", value)))
 }
 
 fn locked(text: &str, package: &str) -> Option<String> {

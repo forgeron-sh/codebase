@@ -157,8 +157,12 @@ fn native_line(file: &NativeFile<'_>) -> Result<String, StoreError> {
             file.entry
         ))
     })?;
-    let text = String::from_utf8_lossy(bytes);
-    let pin = native_pin(file.from, &text).ok_or_else(|| {
+    // A checkout with `core.autocrlf=true` writes CRLF: the identity of a commit is the same
+    // on every system.
+    let bytes = crlf_to_lf(bytes);
+    let text = std::str::from_utf8(&bytes)
+        .map_err(|_| refused(format!("`{shown}` is not valid UTF-8")))?;
+    let pin = native_pin(file.from, text).ok_or_else(|| {
         refused(format!(
             "`{shown}` holds no pin of `{}` that can be read",
             file.entry
@@ -184,6 +188,19 @@ fn native_line(file: &NativeFile<'_>) -> Result<String, StoreError> {
         file.from,
         pin.key,
         pin.value,
-        manifest_digest(bytes)
+        manifest_digest(&bytes)
     ))
+}
+
+/// The bytes with every CRLF made LF.
+fn crlf_to_lf(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut iter = bytes.iter().peekable();
+    while let Some(&byte) = iter.next() {
+        if byte == b'\r' && iter.peek() == Some(&&b'\n') {
+            continue;
+        }
+        out.push(byte);
+    }
+    out
 }

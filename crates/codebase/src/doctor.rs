@@ -478,28 +478,55 @@ fn rust_line(environment: &Environment, system: System) -> Line {
     }
 }
 
-/// `scheme://user:password@host` written without its userinfo, wherever it is in `text`.
-pub(crate) fn without_userinfo(text: &str) -> String {
-    let mut out = String::new();
-    let mut rest = text;
-    while let Some(at) = rest.find("://") {
-        let (head, tail) = rest.split_at(at + 3);
-        out.push_str(head);
-        let end = tail.find(['/', ' ', ',', '?', '#']).unwrap_or(tail.len());
-        let (authority, after) = tail.split_at(end);
-        out.push_str(
-            authority
-                .rsplit_once('@')
-                .map_or(authority, |(_, host)| host),
-        );
-        rest = after;
-    }
-    out.push_str(rest);
-    out
+/// What replaces a word that may hold a credential.
+const REDACTED: &str = "<redacted>";
+
+/// A word that may hold a credential: a URL, or anything with an `@` (a userinfo, whatever
+/// characters its password has).
+fn may_hold_a_secret(word: &str) -> bool {
+    word.contains('@') || word.contains("://")
 }
 
-fn shown_value(value: &str) -> String {
-    escape_control(&without_userinfo(value))
+/// `value` as it is seen, each word (between spaces and commas) that may hold a credential
+/// replaced as a whole by `<redacted>`, and control characters escaped.
+pub(crate) fn shown_value(value: &str) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+    let flush = |word: &mut String, out: &mut String| {
+        if may_hold_a_secret(word) {
+            out.push_str(REDACTED);
+        } else {
+            out.push_str(word);
+        }
+        word.clear();
+    };
+    for c in value.chars() {
+        if c.is_whitespace() || c == ',' {
+            flush(&mut word, &mut out);
+            out.push(c);
+        } else {
+            word.push(c);
+        }
+    }
+    flush(&mut word, &mut out);
+    escape_control(&out)
+}
+
+/// The names of the flags of `GOFLAGS`, never their values: `-ldflags=-X=...` is `-ldflags`.
+/// A word that is not a flag is `<redacted>`.
+pub(crate) fn flag_names(value: &str) -> String {
+    let names: Vec<&str> = value
+        .split_whitespace()
+        .map(|word| {
+            let name = word.split('=').next().unwrap_or_default();
+            let flag = name.starts_with('-')
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'));
+            if flag { name } else { REDACTED }
+        })
+        .collect();
+    names.join(" ")
 }
 
 /// `GOTOOLCHAIN`, `GOSUMDB` and `GOFLAGS` as they are seen, and what `GOSUMDB=off` breaks
@@ -532,7 +559,10 @@ fn go_lines(environment: &Environment, system: System) -> Vec<Line> {
     });
     lines.push(match variable(environment, "GOFLAGS", system) {
         None => Line::ok("go", "GOFLAGS is not set"),
-        Some(value) => Line::info("go", format!("GOFLAGS={}", shown_value(&value))),
+        Some(value) => Line::info(
+            "go",
+            format!("GOFLAGS is set, flags: {}", flag_names(&value)),
+        ),
     });
     lines
 }
@@ -567,27 +597,26 @@ fn bun_line(sse42: Option<bool>) -> Option<Line> {
 }
 
 /// The host of a proxy URL (`http://user:password@host:port/`, or `host:port`), without its
-/// userinfo, port or path; `None` when there is none to read.
+/// userinfo, port or path; `None` when there is none to read. The host is what follows the
+/// last `@` of the whole value, whatever characters the password before it has.
 pub(crate) fn proxy_host(value: &str) -> Option<String> {
-    let rest = value.split_once("://").map_or(value, |(_, rest)| rest);
-    let authority = rest.split(['/', '?', '#']).next()?;
-    let host_port = authority
-        .rsplit_once('@')
-        .map_or(authority, |(_, host)| host);
-    let host = if let Some(bracketed) = host_port.strip_prefix('[') {
+    let rest = match value.rsplit_once('@') {
+        Some((_, after)) => after,
+        None => value.split_once("://").map_or(value, |(_, rest)| rest),
+    };
+    let host = if let Some(bracketed) = rest.strip_prefix('[') {
         format!("[{}]", bracketed.split_once(']')?.0)
     } else {
-        host_port.split(':').next()?.to_owned()
+        rest.split(['/', '?', '#', ':']).next()?.to_owned()
     };
-    let plain = host.len() > 2
-        || host
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphanumeric());
     let allowed = host
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '[' | ']' | ':'));
-    (!host.is_empty() && plain && allowed).then_some(host)
+    let starts = host
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '[');
+    (starts && allowed).then_some(host)
 }
 
 /// The variable of `names` that is set: the first, or on Unix the lower-case one.
@@ -621,7 +650,7 @@ fn network_lines(environment: &Environment, system: System) -> Vec<Line> {
                 None => Line::warning(
                     exec_codes::PROXY_UNREADABLE,
                     "network",
-                    format!("{name} is set, but its host cannot be read"),
+                    format!("{name} is set (not readable)"),
                     "write it as http://host:port",
                 ),
             },
