@@ -70,6 +70,10 @@ Every command but `codebase update` and its migrations (which have their own tra
 
 Run a command with the tools of the contract first on its PATH, and say what in the machine would make an install or an exec fail: `docs/exec.md`.
 
+## `codebase plan`
+
+The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`.
+
 ## Tests
 
 The tests of these commands (`crates/codebase/tests/tool_cli.rs`, `setup.rs`, `frozen_ci.rs`) serve the releases API, the artifacts and the checksum files from a loopback server. A debug build of `codebase` reads `CODEBASE_TEST_LOOPBACK=<port>` and sends every `https://<host>/<path>` request, after the URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it, and those tests pass there without running.

@@ -184,13 +184,10 @@ fn finish(resolved: Resolved<'_>, graph: &Graph) -> BTreeMap<Key, Task> {
 fn names(resolved: &Resolved<'_>) -> String {
     let names: BTreeSet<&str> = resolved.drafts.keys().map(|(_, n)| n.as_str()).collect();
     if names.is_empty() {
-        "none".to_owned()
+        "the repository has no task".to_owned()
     } else {
-        names
-            .iter()
-            .map(|n| format!("`{n}`"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        let listed: Vec<String> = names.iter().map(|n| format!("`{n}`")).collect();
+        format!("the tasks are {}", listed.join(", "))
     }
 }
 
@@ -335,7 +332,7 @@ fn target(resolved: &Resolved<'_>, workspace: &Workspace, text: &str) -> Result<
         Error::new(
             codes::EMPTY_TARGET,
             format!(
-                "target `{text}` selects no task: {why}; the tasks are {}",
+                "target `{text}` selects no task: {why}; {}",
                 names(resolved)
             ),
             "a target is `name` (every project that has the task), `project#name` or `selector#name`",
