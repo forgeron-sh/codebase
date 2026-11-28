@@ -6,9 +6,11 @@
 
 pub mod codes;
 mod schedule;
+mod text;
 mod types;
 
 pub use schedule::run;
+pub use text::parse_duration;
 pub use types::{
     AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError, Report,
     Skip, State, Stop, Task, Wake,

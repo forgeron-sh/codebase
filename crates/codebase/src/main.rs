@@ -10,6 +10,7 @@ mod layers;
 mod pending;
 mod plan;
 mod rules_test;
+mod run;
 mod scaffold;
 mod setup;
 mod tool_add;
@@ -327,6 +328,7 @@ fn command() -> Command {
                         .help("text (one line per task with what it needs) or json (codebase-plan/1)"),
                 ),
         )
+        .subcommand(run_command())
         .subcommand(
             Command::new("workspace")
                 .about("Print the workspace model: projects, kinds and edges")
@@ -399,6 +401,60 @@ fn exec_command() -> Command {
                 .value_parser(clap::value_parser!(std::ffi::OsString))
                 .help("The command and its arguments, after `--`"),
         )
+}
+
+/// `codebase run`.
+fn run_command() -> Command {
+    Command::new("run")
+        .about("Run the tasks the targets need, in the order of the plan, in parallel, with a strict environment")
+        .after_help("Targets: as `codebase plan` reads them.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error; 4 the environment (a tool not installed, a command not found); 130 interrupted.")
+        .arg(
+            Arg::new("targets")
+                .value_name("TARGET")
+                .required(true)
+                .num_args(1..)
+                .help("`name`, `project#name` or `selector#name`"),
+        )
+        .arg(
+            Arg::new("jobs")
+                .long("jobs")
+                .value_name("N")
+                .value_parser(clap::value_parser!(u32).range(1..))
+                .help("How many slots tasks share (default: the number of CPUs)"),
+        )
+        .arg(
+            Arg::new("continue")
+                .long("continue")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("fail-fast")
+                .help("After a failure, still run every task that does not depend on it"),
+        )
+        .arg(
+            Arg::new("fail-fast")
+                .long("fail-fast")
+                .action(ArgAction::SetTrue)
+                .help("After a failure, terminate the running tasks"),
+        )
+        .arg(
+            Arg::new("kill-grace")
+                .long("kill-grace")
+                .value_name("DURATION")
+                .default_value("10s")
+                .value_parser(parse_duration)
+                .help("The time between a termination request and the kill (500ms, 10s, 1m)"),
+        )
+        .arg(
+            Arg::new("platform")
+                .long("platform")
+                .value_name("ID")
+                .value_parser(setup::platform_ids())
+                .help("Use the tools installed for this platform instead of the machine's"),
+        )
+}
+
+fn parse_duration(text: &str) -> Result<u64, String> {
+    codebase_run::parse_duration(text)
+        .ok_or_else(|| format!("`{text}` is not a duration, write it as 500ms, 10s, 5m or 1h"))
 }
 
 /// `--github-api URL`: the base URL of the releases API, over `CODEBASE_GITHUB_API`.
@@ -618,6 +674,29 @@ fn main() -> ExitCode {
             };
             plan::run(&targets, format)
         }
+        Some(("run", run_matches)) => run::run(&run::Options {
+            targets: run_matches
+                .get_many::<String>("targets")
+                .into_iter()
+                .flatten()
+                .cloned()
+                .collect(),
+            jobs: run_matches.get_one::<u32>("jobs").copied(),
+            on_failure: if run_matches.get_flag("continue") {
+                codebase_run::OnFailure::Continue
+            } else if run_matches.get_flag("fail-fast") {
+                codebase_run::OnFailure::FailFast
+            } else {
+                codebase_run::OnFailure::Stop
+            },
+            kill_grace: run_matches
+                .get_one::<u64>("kill-grace")
+                .copied()
+                .unwrap_or(10_000),
+            platform: run_matches
+                .get_one::<String>("platform")
+                .and_then(|id| codebase_tools::Platform::from_id(id)),
+        }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }

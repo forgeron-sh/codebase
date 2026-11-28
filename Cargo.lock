@@ -257,6 +257,7 @@ dependencies = [
  "codebase-plan",
  "codebase-report",
  "codebase-rules",
+ "codebase-run",
  "codebase-store",
  "codebase-template",
  "codebase-tools",
