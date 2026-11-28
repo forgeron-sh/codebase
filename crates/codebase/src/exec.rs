@@ -165,6 +165,32 @@ pub(crate) fn child_path(
     dirs
 }
 
+/// The PATH value of the child: the `bin` directories of the tools, then the inherited PATH
+/// as it is written (empty entries included), or with `strict` the system directories. A
+/// directory of the store or of the system that holds the separator is returned as the error.
+pub(crate) fn path_value(
+    bins: &[PathBuf],
+    environment: &Environment,
+    strict: bool,
+    system: System,
+) -> Result<OsString, PathBuf> {
+    let mut own = bins.to_vec();
+    if strict {
+        own.extend(system_dirs(environment, system));
+    }
+    let mut value = join_path(&own, system)?;
+    if !strict
+        && let Some(inherited) = lookup(environment, "PATH", system)
+        && !inherited.is_empty()
+    {
+        if !value.is_empty() {
+            value.push(system.separator().to_string());
+        }
+        value.push(inherited);
+    }
+    Ok(value)
+}
+
 /// The PATH value of `dirs`, or the first directory that holds the separator and cannot be in
 /// one.
 pub(crate) fn join_path(dirs: &[PathBuf], system: System) -> Result<OsString, PathBuf> {
@@ -564,7 +590,7 @@ fn exec(options: &Options) -> Result<ExitCode, ExitCode> {
     let system = System::host();
     let environment: Environment = std::env::vars_os().collect();
     let dirs = child_path(&bins, &environment, options.strict, system);
-    let path = join_path(&dirs, system).map_err(|dir| {
+    let path = path_value(&bins, &environment, options.strict, system).map_err(|dir| {
         fail(&[problem(
             exec_codes::COMMAND_NOT_STARTED,
             format!(
@@ -763,9 +789,18 @@ mod tests {
             false,
             System::Windows,
         );
+        assert_eq!(loose, [PathBuf::from("C:\\b"), PathBuf::from("C:\\x")]);
+        // The inherited PATH is kept as it is written, its empty entries too.
+        let mut trailing = inherited.clone();
+        trailing.retain(|(key, _)| key != "Path");
+        trailing.push(("Path".into(), "C:\\x;;C:\\y;".into()));
         assert_eq!(
-            join_path(&loose, System::Windows),
-            Ok(OsString::from("C:\\b;C:\\x"))
+            path_value(&[PathBuf::from("C:\\b")], &trailing, false, System::Windows),
+            Ok(OsString::from("C:\\b;C:\\x;;C:\\y;"))
+        );
+        assert_eq!(
+            path_value(&[PathBuf::from("C:\\b")], &trailing, true, System::Windows),
+            Ok(OsString::from("C:\\b;D:\\Win\\System32"))
         );
     }
 

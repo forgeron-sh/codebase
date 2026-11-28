@@ -8,7 +8,7 @@ It runs at the root of the repository, where `codebase.toml` is.
 
 1. Each tool of `[toolchain.tools]` (a tool read `from` a native file, or installed by a `source` or a `manager`, is not one) is found in the store with `codebase_store::locate`, for the platform of the machine or the one `--platform` names. A tool that is not installed is an error naming it and saying to run `codebase setup` (CBK-0497). The marker of its tree must hold the SHA-256 of its entry in `codebase.lock` for that platform: a tree from another archive, or a tool the lock has no entry of, is an error (CBK-0507). Every tool is checked, each problem is said, and nothing runs.
 2. The PATH of the command is the directory of each tool's binary (the directory of the manifest's `bin_path` in the tree), in the order `codebase.toml` writes `[toolchain.tools]` (the tools only a layer pins come after, by name), each directory once, then:
-   - the inherited PATH, as it is;
+   - the inherited PATH, as it is written (its empty entries too);
    - with `--strict`, only the system directories of the list below.
 3. The environment of the command is the inherited one, or with `--strict` only the variables of the allowlist below. Then `PATH` is the one built, and `GOTOOLCHAIN=local` is set when the contract has a `go` entry (`[toolchain] go`, or a tool named `go`: Go must not download another toolchain, `design/05` section 9). `RUSTUP_TOOLCHAIN` is not set: rustup reads `rust-toolchain.toml`. No other variable is added; without `--strict`, nothing inherited is removed.
 4. The command is looked up in the directories of the PATH built (below), then run directly, with no shell, in the current directory, with the standard input, output and error of `codebase`.
@@ -35,7 +35,7 @@ A variable of the allowlist that is not set in Codebase's environment is not set
 ### How the command is found
 
 - A command that holds a path separator (`/`, and also `\` on Windows) is a path: it is run as it is, relative to the current directory, and not looked up.
-- Otherwise each directory of the PATH built is tried in order.
+- Otherwise each directory of the PATH built is tried in order (an empty entry of the inherited PATH is skipped: the command is never looked for in the current directory).
   - Unix: the file `<dir>/<command>`, when it is a regular file with an execute permission bit.
   - Windows: the extensions of `PATHEXT` (from Codebase's own environment; `.COM;.EXE;.BAT;.CMD` when it is not set) are tried in their order, as `<dir>/<command><ext>`; the bare name is tried first only when it already ends with one of them. A regular file matches.
 - A command found nowhere is an error that names the PATH searched (CBK-0509). A file found that the system refuses to start is CBK-0510.
