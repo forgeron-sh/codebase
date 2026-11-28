@@ -57,7 +57,7 @@ fn assert_complete(home: &Scratch, tool: &Tool) -> Test {
     let left: Vec<String> = home
         .listing("tools/acme-hello/1.0.0")?
         .into_iter()
-        .filter(|name| !name.starts_with(&format!("{}/", PLATFORM.id())))
+        .filter(|name| !name.trim_end_matches('/').contains('/'))
         .collect();
     assert_eq!(left, vec![format!("{}/", PLATFORM.id())]);
     let kept = home.path().join("tools/.downloads").join(tool.sha256());
