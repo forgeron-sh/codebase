@@ -32,6 +32,13 @@ pub struct Limits {
     /// Bytes of one GNU long-name, long-link or pax record of a tar: the `tar` crate holds a
     /// record whole in memory. Default 64 KiB.
     pub max_record_bytes: u64,
+    /// Bytes of the names and link targets an extraction keeps in memory to compare the entries
+    /// of one archive: each component of a path once as spelled and once folded, and each link
+    /// target. Default 32 MiB.
+    pub max_names_bytes: u64,
+    /// Bytes of the central directory of a zip, which the zip reader holds in memory, checked
+    /// before it is read. Default 32 MiB.
+    pub max_central_directory_bytes: u64,
 }
 
 impl Default for Limits {
@@ -47,6 +54,8 @@ impl Default for Limits {
             max_checksums_bytes: MIB,
             max_redirects: 5,
             max_record_bytes: 64 * KIB,
+            max_names_bytes: 32 * MIB,
+            max_central_directory_bytes: 32 * MIB,
         }
     }
 }

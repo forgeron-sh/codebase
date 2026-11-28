@@ -81,9 +81,13 @@ pub mod codes {
     pub const XZ_UNSUPPORTED: &str = "CBK-0490";
     /// A tar long-name, long-link or pax record over the record limit.
     pub const LIMIT_RECORD: &str = "CBK-0491";
+    /// What an extraction keeps in memory about an archive is over its limit: the names and
+    /// link targets (`max_names_bytes`) or a zip's central directory
+    /// (`max_central_directory_bytes`).
+    pub const LIMIT_INDEX: &str = "CBK-0492";
 
     /// Every code of this crate, in order.
-    pub const ALL: [&str; 36] = [
+    pub const ALL: [&str; 37] = [
         URL_REFUSED,
         OFFLINE,
         REDIRECT_REFUSED,
@@ -120,6 +124,7 @@ pub mod codes {
         DESTINATION,
         XZ_UNSUPPORTED,
         LIMIT_RECORD,
+        LIMIT_INDEX,
     ];
 }
 

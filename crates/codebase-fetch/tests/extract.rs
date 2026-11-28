@@ -1421,6 +1421,286 @@ fn pax_keys_for_sparse_files_do_not_make_the_tar_crate_read_anything_more() -> T
 }
 
 // ---------------------------------------------------------------------------------------
+// Round 4: what an extraction keeps in memory and the time it spends, accounted.
+
+/// The error of an extraction that must fail.
+fn refused(run: &Run, kind: Archive, bin: &str, limits: &Limits) -> Result<FetchError, String> {
+    run.extract(kind, bin, limits)
+        .err()
+        .ok_or_else(|| "the archive was extracted".to_owned())
+}
+
+#[test]
+fn directories_implied_by_a_path_count_against_max_entries() -> Test {
+    // `a/b/c/f` makes four nodes: `a`, `a/b`, `a/b/c` and the file.
+    let tar_bytes = gzip(&tar(&[T::file("a/b/c/f", b"x")]));
+    let zip_bytes = zip(&[Z::file("a/b/c/f", b"x")]);
+    for (format, bytes) in [(Format::TarGz, &tar_bytes), (Format::Zip, &zip_bytes)] {
+        let at_limit = Limits {
+            max_entries: 4,
+            ..Limits::default()
+        };
+        let run = Run::new("implied", format.file_name(), bytes, false)?;
+        run.extract(format.kind(), "a/b/c/f", &at_limit)
+            .map_err(|e| e.render())?;
+        let over = Limits {
+            max_entries: 3,
+            ..Limits::default()
+        };
+        let run = Run::new("implied-over", format.file_name(), bytes, false)?;
+        let error = refused(&run, format.kind(), "a/b/c/f", &over)?;
+        assert_eq!(
+            code_and_key(&error),
+            (codes::LIMIT_ENTRIES, "a/b/c/f".to_owned()),
+            "{error}"
+        );
+        assert!(error.to_string().contains("max_entries"), "{error}");
+        run.assert_nothing_left(false, "implied directories")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn pax_global_records_count_against_max_entries() -> Test {
+    let global = T {
+        name: b"pax".to_vec(),
+        flag: b'g',
+        data: pax_record("comment", "x").into_bytes(),
+        ..T::file("", b"")
+    };
+    let entries = [global.clone(), global.clone(), global, T::file("f", b"x")];
+    let bytes = gzip(&tar(&entries));
+    let run = Run::new("global", "a.tar.gz", &bytes, false)?;
+    run.extract(
+        Archive::TarGz,
+        "f",
+        &Limits {
+            max_entries: 4,
+            ..Limits::default()
+        },
+    )
+    .map_err(|e| e.render())?;
+    let run = Run::new("global-over", "a.tar.gz", &bytes, false)?;
+    let error = refused(
+        &run,
+        Archive::TarGz,
+        "f",
+        &Limits {
+            max_entries: 3,
+            ..Limits::default()
+        },
+    )?;
+    assert_eq!(error.code(), codes::LIMIT_ENTRIES, "{error}");
+    run.assert_nothing_left(false, "pax global records")?;
+    Ok(())
+}
+
+#[test]
+fn the_names_kept_in_memory_have_an_exact_limit() -> Test {
+    // `ab/cde`: the directory `ab` keeps 2 + 2 bytes, the file `cde` 3 + 3; the link `l` keeps
+    // 1 + 1 and its target `ab/cde` 6. Total 18.
+    let tar_bytes = gzip(&tar(&[T::file("ab/cde", b"x"), T::symlink("l", "ab/cde")]));
+    let zip_bytes = zip(&[Z::file("ab/cde", b"x"), Z::symlink("l", "ab/cde")]);
+    for (format, bytes) in [(Format::TarGz, &tar_bytes), (Format::Zip, &zip_bytes)] {
+        let run = Run::new("names", format.file_name(), bytes, false)?;
+        run.extract(
+            format.kind(),
+            "ab/cde",
+            &Limits {
+                max_names_bytes: 18,
+                ..Limits::default()
+            },
+        )
+        .map_err(|e| e.render())?;
+        let run = Run::new("names-over", format.file_name(), bytes, false)?;
+        let error = refused(
+            &run,
+            format.kind(),
+            "ab/cde",
+            &Limits {
+                max_names_bytes: 17,
+                ..Limits::default()
+            },
+        )?;
+        assert_eq!(
+            code_and_key(&error),
+            (codes::LIMIT_INDEX, "l".to_owned()),
+            "{error}"
+        );
+        for part in ["max_names_bytes", "17"] {
+            assert!(error.to_string().contains(part), "{error}");
+        }
+        run.assert_nothing_left(false, "names")?;
+    }
+    Ok(())
+}
+
+#[test]
+fn links_through_links_are_still_followed_once_each() -> Test {
+    // A chain of 40 links is followed; 41 is a loop, as before. A link that leaves the root
+    // through a chain is still refused.
+    for (count, ok) in [(40_usize, true), (41, false)] {
+        let mut entries = vec![T::file("f", b"x")];
+        entries.push(T::symlink("l0", "f"));
+        for index in 1..count {
+            entries.push(T::symlink(&format!("l{index}"), &format!("l{}", index - 1)));
+        }
+        entries.push(T::symlink("top", &format!("l{}", count - 1)));
+        let run = Run::new("chain", "a.tar.gz", &gzip(&tar(&entries)), false)?;
+        let outcome = run.extract(Archive::TarGz, "f", &Limits::default());
+        if ok {
+            outcome.map_err(|e| e.render())?;
+        } else {
+            let error = outcome.err().ok_or("41 hops were accepted")?;
+            assert_eq!(error.code(), codes::LINK_OUTSIDE, "{error}");
+            assert!(error.to_string().contains("loop"), "{error}");
+        }
+    }
+    let entries = [
+        T::file("f", b"x"),
+        T::dir("p/q"),
+        T::symlink("p/q/up", ".."),
+        T::symlink("p/up2", "q/up/.."),
+        T::symlink("r", "p/up2/.."),
+    ];
+    let run = Run::new("chain-out", "a.tar.gz", &gzip(&tar(&entries)), false)?;
+    let error = refused(&run, Archive::TarGz, "f", &Limits::default())?;
+    assert_eq!(code_and_key(&error), (codes::LINK_OUTSIDE, "r".to_owned()));
+    Ok(())
+}
+
+#[test]
+fn a_zip_end_record_over_the_limits_is_refused_before_the_directory_is_read() -> Test {
+    let entries: Vec<Z> = (0..5).map(|i| Z::file(&format!("f{i}"), b"x")).collect();
+    let bytes = zip(&entries);
+    let run = Run::new("eocd-count", "a.zip", &bytes, false)?;
+    let error = refused(
+        &run,
+        Archive::Zip,
+        "f0",
+        &Limits {
+            max_entries: 4,
+            ..Limits::default()
+        },
+    )?;
+    assert_eq!(error.code(), codes::LIMIT_ENTRIES, "{error}");
+    // Each header is 46 bytes and a name of 2: the directory is 240 bytes.
+    let run = Run::new("eocd-size", "a.zip", &bytes, false)?;
+    run.extract(
+        Archive::Zip,
+        "f0",
+        &Limits {
+            max_central_directory_bytes: 240,
+            ..Limits::default()
+        },
+    )
+    .map_err(|e| e.render())?;
+    let run = Run::new("eocd-size-over", "a.zip", &bytes, false)?;
+    let error = refused(
+        &run,
+        Archive::Zip,
+        "f0",
+        &Limits {
+            max_central_directory_bytes: 239,
+            ..Limits::default()
+        },
+    )?;
+    assert_eq!(error.code(), codes::LIMIT_INDEX, "{error}");
+    for part in ["max_central_directory_bytes", "239"] {
+        assert!(error.to_string().contains(part), "{error}");
+    }
+    run.assert_nothing_left(false, "central directory")?;
+
+    // A ZIP64 end record is read the same way: the real one extracts, one that claims more
+    // entries than the limit does not.
+    let run = Run::new(
+        "eocd64",
+        "a.zip",
+        &archives::zip_with_end(
+            &entries,
+            &archives::End::Zip64 {
+                count: None,
+                size: None,
+            },
+        ),
+        false,
+    )?;
+    run.extract(Archive::Zip, "f0", &Limits::default())
+        .map_err(|e| e.render())?;
+    let run = Run::new(
+        "eocd64-count",
+        "a.zip",
+        &archives::zip_with_end(
+            &entries,
+            &archives::End::Zip64 {
+                count: Some(1 << 40),
+                size: None,
+            },
+        ),
+        false,
+    )?;
+    let error = refused(&run, Archive::Zip, "f0", &Limits::default())?;
+    assert_eq!(error.code(), codes::LIMIT_ENTRIES, "{error}");
+    Ok(())
+}
+
+#[test]
+fn a_zip_whose_end_is_ambiguous_is_refused() -> Test {
+    // The zip reader picks among end records by rules of its own; the check before it reads
+    // only one layout, so anything else is refused rather than read two ways.
+    let entries = [Z::file("f", b"x")];
+    for (label, end) in [
+        ("twice", archives::End::Twice),
+        ("trailing", archives::End::Trailing(b"junk".to_vec())),
+        ("gap", archives::End::Gap),
+    ] {
+        let run = Run::new(
+            label,
+            "a.zip",
+            &archives::zip_with_end(&entries, &end),
+            false,
+        )?;
+        let error = refused(&run, Archive::Zip, "f", &Limits::default())?;
+        assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{label}: {error}");
+        run.assert_nothing_left(false, label)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn zip_entries_that_share_their_bytes_are_refused() -> Test {
+    // Two names, one local header and one stream: each byte of the file may be read for one
+    // entry only, so that the bytes read stay bounded by the file.
+    let work = Temp::new("shared")?;
+    let path = work.path().join("a.zip");
+    archives::write_shared_header_zip(&path, 2, 50)?;
+    let error = extract(
+        &path,
+        Archive::Zip,
+        "n00000",
+        &work.path().join("dest"),
+        &Limits::default(),
+    )
+    .err()
+    .ok_or("two entries sharing one header were extracted")?;
+    assert_eq!(error.code(), codes::ARCHIVE_UNREADABLE, "{error}");
+    assert!(error.to_string().contains("overlap"), "{error}");
+    assert!(!work.path().join("dest").exists());
+    // One name over the same bytes is an ordinary entry.
+    let path = work.path().join("b.zip");
+    archives::write_shared_header_zip(&path, 1, 50)?;
+    extract(
+        &path,
+        Archive::Zip,
+        "n00000",
+        &work.path().join("dest-b"),
+        &Limits::default(),
+    )
+    .map_err(|e| e.render())?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------
 // B1 and B2 measured: the extraction runs in a child process that reports its peak memory.
 
 #[cfg(target_os = "linux")]
@@ -1447,6 +1727,7 @@ mod memory {
         let archive = PathBuf::from(std::env::var("CODEBASE_FETCH_CHILD_ARCHIVE")?);
         let kind = match std::env::var("CODEBASE_FETCH_CHILD_KIND")?.as_str() {
             "gz" => Archive::TarGz,
+            "zip" => Archive::Zip,
             other => return Err(format!("unknown kind {other}").into()),
         };
         let bin = std::env::var("CODEBASE_FETCH_CHILD_BIN")?;
@@ -1457,6 +1738,11 @@ mod memory {
                 &mut limits.max_extracted_bytes,
             ),
             ("CODEBASE_FETCH_CHILD_RECORD", &mut limits.max_record_bytes),
+            ("CODEBASE_FETCH_CHILD_NAMES", &mut limits.max_names_bytes),
+            (
+                "CODEBASE_FETCH_CHILD_CD",
+                &mut limits.max_central_directory_bytes,
+            ),
         ] {
             if let Ok(value) = std::env::var(name) {
                 *field = value.parse()?;
@@ -1466,15 +1752,26 @@ mod memory {
             limits.max_entries = value.parse()?;
         }
         let dest = archive.with_extension("out");
-        let outcome = match extract(&archive, kind, &bin, &dest, &limits) {
+        let started = std::time::Instant::now();
+        let extracted = extract(&archive, kind, &bin, &dest, &limits);
+        let millis = started.elapsed().as_millis();
+        let outcome = match extracted {
             Ok(()) => format!("OK {}", fs::metadata(dest.join(&bin))?.len()),
             Err(error) => error.code().to_owned() + " " + &error.to_string().replace('\n', " | "),
         };
         println!("RESULT {outcome}");
         println!("HWM {}", hwm_kb()?);
+        println!("TIME {millis}");
         drop(fs::remove_dir_all(&dest));
         std::io::stdout().flush()?;
         Ok(())
+    }
+
+    /// The outcome line, the peak memory in kB and the time of the extraction in milliseconds.
+    struct Measure {
+        result: String,
+        hwm: u64,
+        millis: u64,
     }
 
     /// (the outcome line, peak memory in kB)
@@ -1496,6 +1793,17 @@ mod memory {
         env: &[(&str, u64)],
         address_space_kb: Option<u64>,
     ) -> Result<(String, u64), Box<dyn Error>> {
+        let measure = measure_under(archive, kind, bin, env, address_space_kb)?;
+        Ok((measure.result, measure.hwm))
+    }
+
+    fn measure_under(
+        archive: &Path,
+        kind: &str,
+        bin: &str,
+        env: &[(&str, u64)],
+        address_space_kb: Option<u64>,
+    ) -> Result<Measure, Box<dyn Error>> {
         let exe = std::env::current_exe()?;
         let mut command = match address_space_kb {
             Some(kb) => {
@@ -1539,9 +1847,21 @@ mod memory {
             .find_map(|l| l.strip_prefix("HWM "))
             .ok_or("no HWM")?
             .parse()?;
+        let millis = text
+            .lines()
+            .find_map(|l| l.strip_prefix("TIME "))
+            .ok_or("no TIME")?
+            .parse()?;
         // Shown when a test fails, so that a bound can be read against the peak.
-        eprintln!("{} ({kind}): {result:.60} peak {hwm} kB", archive.display());
-        Ok((result, hwm))
+        eprintln!(
+            "{} ({kind}): {result:.60} peak {hwm} kB in {millis} ms",
+            archive.display()
+        );
+        Ok(Measure {
+            result,
+            hwm,
+            millis,
+        })
     }
 
     /// The peak a refused archive may reach: the process alone, a few buffers, no block.
@@ -1638,6 +1958,224 @@ mod memory {
             assert!(result.contains("max_record_bytes"), "{result}");
             assert!(hwm < SMALL_KB, "gz {}: peak {hwm} kB", char::from(flag));
         }
+        Ok(())
+    }
+
+    // Round 4. The bound of `docs/fetch.md` for what an extraction holds about an archive at
+    // the default limits, whatever the archive: the peak of the whole test process, in kB.
+    const INDEX_BOUND_KB: u64 = 150_000;
+
+    /// A path of 64 components of 62 bytes (4 031 bytes), the first one distinct for each
+    /// `index`: every entry implies 63 directories of its own.
+    fn deep_path(index: usize) -> String {
+        let mut comps = vec![format!("{index:06}{}", "d".repeat(56))];
+        comps.extend(std::iter::repeat_n("c".repeat(62), 63));
+        comps.join("/")
+    }
+
+    #[test]
+    fn deep_paths_stay_within_the_bound_of_the_path_table() -> Test {
+        // Review round 3: 2 000 such entries peaked at 531 MiB and took 18 s, 6 000 aborted
+        // the process under 1 GB.
+        let work = Temp::new("deep")?;
+        for entries in [2_000_usize, 6_000] {
+            let gz = work.path().join(format!("deep-{entries}.tar.gz"));
+            archives::write_tar_gz(
+                &gz,
+                &mut (0..entries).map(|index| T::file(&deep_path(index), b"x")),
+            )?;
+            let measure = measure_under(&gz, "gz", "f", &[], Some(1_000_000))?;
+            assert!(
+                measure.result.starts_with(codes::LIMIT_ENTRIES),
+                "{entries}: {}",
+                measure.result
+            );
+            assert!(
+                measure.hwm < INDEX_BOUND_KB,
+                "{entries}: peak {} kB",
+                measure.hwm
+            );
+            assert!(measure.millis < 20_000, "{entries}: {} ms", measure.millis);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn long_link_names_and_targets_stay_within_the_bound() -> Test {
+        // Review round 3: 10 000 links with names and targets of 4 000 bytes peaked at 244 MB.
+        let work = Temp::new("links")?;
+        let gz = work.path().join("links.tar.gz");
+        archives::write_tar_gz(
+            &gz,
+            &mut (0..10_000_usize).map(|index| {
+                T::symlink(
+                    &format!("{index:06}{}", "n".repeat(3_994)),
+                    &"t".repeat(4_000),
+                )
+            }),
+        )?;
+        let measure = measure_under(&gz, "gz", "f", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::LIMIT_INDEX),
+            "{}",
+            measure.result
+        );
+        assert!(measure.hwm < INDEX_BOUND_KB, "peak {} kB", measure.hwm);
+        Ok(())
+    }
+
+    #[test]
+    fn the_most_nodes_with_the_most_names_stay_within_the_bound() -> Test {
+        // The worst shape for the table: as many nodes as `max_entries` allows, each with as
+        // many name bytes as `max_names_bytes` leaves it (100 000 links of 335 bytes), then one
+        // entry too many. Links are written last, so nothing reaches the disk.
+        let work = Temp::new("most")?;
+        let gz = work.path().join("most.tar.gz");
+        archives::write_tar_gz(
+            &gz,
+            &mut (0..100_001_usize).map(|index| {
+                T::symlink(&format!("{index:06}{}", "n".repeat(94)), &"t".repeat(135))
+            }),
+        )?;
+        let measure = measure_under(&gz, "gz", "f", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::LIMIT_ENTRIES),
+            "{}",
+            measure.result
+        );
+        assert!(measure.hwm < INDEX_BOUND_KB, "peak {} kB", measure.hwm);
+        Ok(())
+    }
+
+    #[test]
+    fn a_zip_that_claims_millions_of_entries_is_refused_before_anything_is_allocated() -> Test {
+        // Review round 3: a 1.03 GB zip claiming 22 million entries made the zip reader try to
+        // allocate 3.5 GB. The file here is sparse.
+        let work = Temp::new("claim")?;
+        let path = work.path().join("claim.zip");
+        archives::write_claiming_zip64(&path, 22_000_000)?;
+        let measure = measure_under(&path, "zip", "f", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::LIMIT_ENTRIES),
+            "{}",
+            measure.result
+        );
+        assert!(measure.hwm < SMALL_KB, "peak {} kB", measure.hwm);
+        Ok(())
+    }
+
+    #[test]
+    fn a_zip_central_directory_over_its_limit_is_not_read() -> Test {
+        // Review round 3: 3 000 entries with extra fields of 60 000 bytes (197 MB) peaked at
+        // 2.1 GB. 600 of them make 36 MB of directory, over the 32 MiB default.
+        let work = Temp::new("extras")?;
+        let path = work.path().join("extras.zip");
+        let entries: Vec<Z> = (0..600)
+            .map(|index| Z::file(&format!("f{index}"), b"x").central_extra(60_000))
+            .collect();
+        fs::write(&path, zip(&entries))?;
+        let measure = measure_under(&path, "zip", "f0", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::LIMIT_INDEX),
+            "{}",
+            measure.result
+        );
+        assert!(measure.hwm < SMALL_KB, "peak {} kB", measure.hwm);
+        Ok(())
+    }
+
+    #[test]
+    fn a_zip_central_directory_at_its_limit_stays_within_the_bound() -> Test {
+        // The most the zip reader is allowed to hold: just under 32 MiB of directory, as
+        // entries with large extra fields and as many small entries.
+        let work = Temp::new("extras-at")?;
+        let path = work.path().join("extras-at.zip");
+        let entries: Vec<Z> = (0..550)
+            .map(|index| Z::file(&format!("f{index}"), b"x").central_extra(60_000))
+            .collect();
+        fs::write(&path, zip(&entries))?;
+        let measure = measure_under(&path, "zip", "f0", &[], Some(1_000_000))?;
+        assert!(measure.result.starts_with("OK"), "{}", measure.result);
+        assert!(measure.hwm < INDEX_BOUND_KB, "peak {} kB", measure.hwm);
+        Ok(())
+    }
+
+    #[test]
+    fn a_zip_of_the_most_entries_and_extra_fields_stays_within_the_bound() -> Test {
+        // The worst shapes for a zip, at the default limits. First the most the zip reader
+        // holds: `max_entries` headers in a directory just under its limit, each with a long
+        // name and the most extra fields allowed (the reader keeps each field as a value of its
+        // own); the first entry is refused once the directory is loaded. Then the reader and
+        // the table of names together: `max_entries` links whose names fill `max_names_bytes`,
+        // the last entry refused before any link is made.
+        let work = Temp::new("most-zip")?;
+        let mut fields = Vec::new();
+        for _ in 0..8 {
+            fields.extend_from_slice(&[0x66, 0x66, 0, 0]);
+        }
+        let with_fields = |mut entry: Z| {
+            entry.central_extra.clone_from(&fields);
+            entry
+        };
+        let mut reader_only = vec![Z::file("../x", b"")];
+        reader_only.extend(
+            (1..100_000)
+                .map(|index| with_fields(Z::file(&format!("{index:06}{}", "n".repeat(194)), b""))),
+        );
+        let target = "t".repeat(90);
+        let mut table = Vec::new();
+        table.extend((1..100_000).map(|index| {
+            with_fields(Z::symlink(
+                &format!("{index:06}{}", "n".repeat(114)),
+                &target,
+            ))
+        }));
+        table.push(Z::file("../x", b""));
+        // More than 65 535 entries: the count is in a ZIP64 end record.
+        let end = archives::End::Zip64 {
+            count: None,
+            size: None,
+        };
+        for (label, entries) in [("reader", reader_only), ("table", table)] {
+            let path = work.path().join(format!("{label}.zip"));
+            fs::write(&path, archives::zip_with_end(&entries, &end))?;
+            let measure = measure_under(&path, "zip", "f", &[], Some(1_000_000))?;
+            assert!(
+                measure.result.starts_with(codes::PATH_PARENT),
+                "{label}: {}",
+                measure.result
+            );
+            assert!(
+                measure.hwm < INDEX_BOUND_KB,
+                "{label}: peak {} kB",
+                measure.hwm
+            );
+            fs::remove_file(&path)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn zip_entries_over_one_stream_take_no_longer_than_the_file() -> Test {
+        // Review round 3: 500 names over one local header and 16.8 MB of empty deflate blocks
+        // took 24.9 s and were accepted.
+        let work = Temp::new("shared-time")?;
+        let path = work.path().join("shared.zip");
+        archives::write_shared_header_zip(&path, 500, 16_800_000)?;
+        let measure = measure_under(&path, "zip", "n00000", &[], Some(1_000_000))?;
+        assert!(
+            measure.result.starts_with(codes::ARCHIVE_UNREADABLE),
+            "{}",
+            measure.result
+        );
+        assert!(measure.millis < 2_000, "{} ms", measure.millis);
+        // One entry over the same kind of stream is read once: its time is the time of the
+        // file.
+        let path = work.path().join("one.zip");
+        archives::write_shared_header_zip(&path, 1, 256 * MB)?;
+        let measure = measure_under(&path, "zip", "n00000", &[], Some(1_000_000))?;
+        assert!(measure.result.starts_with("OK"), "{}", measure.result);
+        assert!(measure.millis < 10_000, "{} ms", measure.millis);
         Ok(())
     }
 }

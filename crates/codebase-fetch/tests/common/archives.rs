@@ -170,38 +170,70 @@ fn padded(out: &mut Vec<u8>, data: &[u8]) {
 }
 
 /// A tar archive of these entries. A name of 100 bytes or more, or with a NUL in it, is written
-/// as a GNU long name, which a reader must hand back byte for byte.
+/// as a GNU long name, which a reader must hand back byte for byte; a link target of 100 bytes or
+/// more as a GNU long link.
 pub fn tar(entries: &[T]) -> Vec<u8> {
     let mut out = Vec::new();
     for entry in entries {
-        if entry.name.len() > 99 || entry.name.contains(&0) {
-            let mut long = entry.name.clone();
+        out.extend_from_slice(&tar_entry(entry));
+    }
+    out.extend(std::iter::repeat_n(0_u8, 1024));
+    out
+}
+
+/// One entry of a tar, with its long-name and long-link records, without the end blocks.
+pub fn tar_entry(entry: &T) -> Vec<u8> {
+    let mut out = Vec::new();
+    for (flag, long, needed) in [
+        (
+            b'L',
+            &entry.name,
+            entry.name.len() > 99 || entry.name.contains(&0),
+        ),
+        (b'K', &entry.link, entry.link.len() > 99),
+    ] {
+        if needed {
+            let mut long = long.clone();
             long.push(0);
             out.extend_from_slice(&header(
                 b"././@LongLink",
-                b'L',
+                flag,
                 0,
                 u64::try_from(long.len()).unwrap_or(0),
                 b"",
             ));
             padded(&mut out, &long);
         }
-        let size = u64::try_from(entry.data.len()).unwrap_or(0);
-        let field = if entry.binary_size {
-            base256(size)
-        } else {
-            octal(size, 12)
-        };
-        let mut block = header_with_field(&entry.name, entry.flag, entry.mode, &field, &entry.link);
-        if entry.gnu {
-            put(&mut block, 257, b"ustar  \0");
-            seal(&mut block);
-        }
-        out.extend_from_slice(&block);
-        padded(&mut out, &entry.data);
     }
-    out.extend(std::iter::repeat_n(0_u8, 1024));
+    let size = u64::try_from(entry.data.len()).unwrap_or(0);
+    let field = if entry.binary_size {
+        base256(size)
+    } else {
+        octal(size, 12)
+    };
+    let mut block = header_with_field(&entry.name, entry.flag, entry.mode, &field, &entry.link);
+    if entry.gnu {
+        put(&mut block, 257, b"ustar  \0");
+        seal(&mut block);
+    }
+    out.extend_from_slice(&block);
+    padded(&mut out, &entry.data);
     out
+}
+
+/// Writes these entries as a tar.gz file, one at a time, so that a test can make an archive of
+/// many entries without holding its tar.
+pub fn write_tar_gz(
+    path: &std::path::Path,
+    entries: &mut dyn Iterator<Item = T>,
+) -> std::io::Result<()> {
+    let file = std::fs::File::create(path)?;
+    let mut encoder = GzEncoder::new(std::io::BufWriter::new(file), Compression::default());
+    for entry in entries {
+        encoder.write_all(&tar_entry(&entry))?;
+    }
+    encoder.write_all(&[0_u8; 1024])?;
+    encoder.finish()?.flush()
 }
 
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
@@ -232,6 +264,8 @@ pub struct Z {
     pub deflate: bool,
     /// The uncompressed size the headers claim, when it is not the real one.
     pub claimed: Option<u32>,
+    /// The extra field of the central directory header.
+    pub central_extra: Vec<u8>,
 }
 
 impl Z {
@@ -242,6 +276,7 @@ impl Z {
             mode: Some(0o100_644),
             deflate: false,
             claimed: None,
+            central_extra: Vec::new(),
         }
     }
 
@@ -294,6 +329,16 @@ impl Z {
         self.claimed = Some(size);
         self
     }
+
+    /// An extra field of `len` bytes in the central directory header, of an id no reader knows.
+    pub fn central_extra(mut self, len: u16) -> Self {
+        let body = len.saturating_sub(4);
+        let mut extra = vec![0x66, 0x66];
+        extra.extend_from_slice(&body.to_le_bytes());
+        extra.extend(std::iter::repeat_n(b'e', usize::from(body)));
+        self.central_extra = extra;
+        self
+    }
 }
 
 pub fn crc32(data: &[u8]) -> u32 {
@@ -320,6 +365,31 @@ fn le32(out: &mut Vec<u8>, value: u32) {
 }
 
 pub fn zip(entries: &[Z]) -> Vec<u8> {
+    zip_with_end(entries, &End::Plain)
+}
+
+/// How a zip made by [`zip_with_end`] ends.
+pub enum End {
+    /// One end-of-central-directory record, at the very end of the file.
+    Plain,
+    /// The record, then these bytes that belong to no record.
+    Trailing(Vec<u8>),
+    /// The record twice.
+    Twice,
+    /// The record and a central directory size one byte larger than the directory: the
+    /// directory does not end where the record starts.
+    Gap,
+    /// A ZIP64 end record and its locator before the plain one, which says to look there. The
+    /// count and the directory size of the ZIP64 record are the real ones unless given.
+    Zip64 {
+        count: Option<u64>,
+        size: Option<u64>,
+    },
+}
+
+/// The local headers and data, then the central directory: (bytes, directory offset, directory
+/// size, entries).
+fn zip_body(entries: &[Z]) -> (Vec<u8>, u64, u64, u64) {
     let mut out = Vec::new();
     let mut central = Vec::new();
     for entry in entries {
@@ -371,27 +441,186 @@ pub fn zip(entries: &[Z]) -> Vec<u8> {
         le32(&mut central, compressed);
         le32(&mut central, size);
         le16(&mut central, name_len);
-        le16(&mut central, 0);
+        le16(
+            &mut central,
+            u16::try_from(entry.central_extra.len()).unwrap_or(u16::MAX),
+        );
         le16(&mut central, 0);
         le16(&mut central, 0);
         le16(&mut central, 0);
         le32(&mut central, entry.mode.map_or(0, |mode| mode << 16));
         le32(&mut central, offset);
         central.extend_from_slice(&entry.name);
+        central.extend_from_slice(&entry.central_extra);
     }
-    let central_offset = u32::try_from(out.len()).unwrap_or(0);
-    let central_size = u32::try_from(central.len()).unwrap_or(0);
+    let central_offset = u64::try_from(out.len()).unwrap_or(0);
+    let central_size = u64::try_from(central.len()).unwrap_or(0);
     out.extend_from_slice(&central);
-    let count = u16::try_from(entries.len()).unwrap_or(u16::MAX);
+    (
+        out,
+        central_offset,
+        central_size,
+        u64::try_from(entries.len()).unwrap_or(0),
+    )
+}
+
+/// The end-of-central-directory record.
+pub fn end_record(count: u16, size: u32, offset: u32) -> Vec<u8> {
+    let mut out = Vec::new();
     le32(&mut out, 0x0605_4b50);
     le16(&mut out, 0);
     le16(&mut out, 0);
     le16(&mut out, count);
     le16(&mut out, count);
-    le32(&mut out, central_size);
-    le32(&mut out, central_offset);
+    le32(&mut out, size);
+    le32(&mut out, offset);
     le16(&mut out, 0);
     out
+}
+
+/// The ZIP64 end record at `at`, its locator and a plain end record that points to it.
+pub fn zip64_end(at: u64, count: u64, size: u64, offset: u64) -> Vec<u8> {
+    let mut out = Vec::new();
+    le32(&mut out, 0x0606_4b50);
+    out.extend_from_slice(&44_u64.to_le_bytes());
+    le16(&mut out, 45);
+    le16(&mut out, 45);
+    le32(&mut out, 0);
+    le32(&mut out, 0);
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&count.to_le_bytes());
+    out.extend_from_slice(&size.to_le_bytes());
+    out.extend_from_slice(&offset.to_le_bytes());
+    le32(&mut out, 0x0706_4b50);
+    le32(&mut out, 0);
+    out.extend_from_slice(&at.to_le_bytes());
+    le32(&mut out, 1);
+    out.extend_from_slice(&end_record(u16::MAX, u32::MAX, u32::MAX));
+    out
+}
+
+pub fn zip_with_end(entries: &[Z], end: &End) -> Vec<u8> {
+    let (mut out, offset, size, count) = zip_body(entries);
+    let plain = end_record(
+        u16::try_from(count).unwrap_or(u16::MAX),
+        u32::try_from(size).unwrap_or(u32::MAX),
+        u32::try_from(offset).unwrap_or(u32::MAX),
+    );
+    match end {
+        End::Plain => out.extend_from_slice(&plain),
+        End::Trailing(bytes) => {
+            out.extend_from_slice(&plain);
+            out.extend_from_slice(bytes);
+        }
+        End::Twice => {
+            out.extend_from_slice(&plain);
+            out.extend_from_slice(&plain);
+        }
+        End::Gap => out.extend_from_slice(&end_record(
+            u16::try_from(count).unwrap_or(u16::MAX),
+            u32::try_from(size + 1).unwrap_or(u32::MAX),
+            u32::try_from(offset).unwrap_or(u32::MAX),
+        )),
+        End::Zip64 {
+            count: claimed_count,
+            size: claimed_size,
+        } => {
+            let at = u64::try_from(out.len()).unwrap_or(0);
+            out.extend_from_slice(&zip64_end(
+                at,
+                claimed_count.unwrap_or(count),
+                claimed_size.unwrap_or(size),
+                offset,
+            ));
+        }
+    }
+    out
+}
+
+/// Writes a zip whose central directory claims `count` entries and a directory of `count` times
+/// 46 bytes, with a ZIP64 end record, and nothing else: the file is sparse, about `count` times
+/// 46 bytes long, so that a reader that believes the count before it reads anything allocates
+/// for all of them.
+pub fn write_claiming_zip64(path: &std::path::Path, count: u64) -> std::io::Result<()> {
+    use std::io::{Seek, SeekFrom};
+    let size = count * 46;
+    let at = size + 4096;
+    let mut file = std::fs::File::create(path)?;
+    file.set_len(at)?;
+    file.seek(SeekFrom::Start(at))?;
+    file.write_all(&zip64_end(at, count, size, at - size))?;
+    file.flush()
+}
+
+/// Writes a zip of one local header named `x` whose data is `stream_bytes` of empty stored
+/// deflate blocks (they unpack to nothing), and a central directory of `names` entries with
+/// distinct names that all point to that one header.
+pub fn write_shared_header_zip(
+    path: &std::path::Path,
+    names: usize,
+    stream_bytes: u64,
+) -> std::io::Result<()> {
+    let blocks = stream_bytes / 5;
+    let compressed = u32::try_from(blocks * 5).unwrap_or(u32::MAX);
+    let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
+    let mut local = Vec::new();
+    le32(&mut local, 0x0403_4b50);
+    le16(&mut local, 20);
+    le16(&mut local, 0);
+    le16(&mut local, 8);
+    le16(&mut local, 0);
+    le16(&mut local, 0x21);
+    le32(&mut local, 0);
+    le32(&mut local, compressed);
+    le32(&mut local, 0);
+    le16(&mut local, 1);
+    le16(&mut local, 0);
+    local.push(b'x');
+    out.write_all(&local)?;
+    let chunk: Vec<u8> = std::iter::repeat_n([0_u8, 0, 0, 0xff, 0xff], 65_536)
+        .flatten()
+        .collect();
+    let mut left = blocks.saturating_sub(1);
+    while left > 0 {
+        let step = left.min(65_536);
+        out.write_all(
+            chunk
+                .get(..usize::try_from(step * 5).unwrap_or(0))
+                .unwrap_or_default(),
+        )?;
+        left -= step;
+    }
+    out.write_all(&[1, 0, 0, 0xff, 0xff])?;
+    let central_offset = u32::try_from(local.len()).unwrap_or(0) + compressed;
+    let mut central = Vec::new();
+    for index in 0..names {
+        let name = format!("n{index:05}");
+        le32(&mut central, 0x0201_4b50);
+        le16(&mut central, 3 << 8 | 20);
+        le16(&mut central, 20);
+        le16(&mut central, 0);
+        le16(&mut central, 8);
+        le16(&mut central, 0);
+        le16(&mut central, 0x21);
+        le32(&mut central, 0);
+        le32(&mut central, compressed);
+        le32(&mut central, 0);
+        le16(&mut central, u16::try_from(name.len()).unwrap_or(0));
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le16(&mut central, 0);
+        le32(&mut central, 0o100_644 << 16);
+        le32(&mut central, 0);
+        central.extend_from_slice(name.as_bytes());
+    }
+    out.write_all(&central)?;
+    out.write_all(&end_record(
+        u16::try_from(names).unwrap_or(u16::MAX),
+        u32::try_from(central.len()).unwrap_or(u32::MAX),
+        central_offset,
+    ))?;
+    out.flush()
 }
 
 /// Writes a tar of one entry of this type, name and mode whose data is `size` bytes of zeros,
