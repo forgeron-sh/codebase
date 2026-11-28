@@ -1,4 +1,4 @@
-# MIS-0020 run summary (blocked after three review rounds)
+# MIS-0020 run summary (done after five coder rounds and four reviews)
 
 Written by the orchestrator from the coder's and the three reviewers' messages (their sessions could not write files). The code is on branch `claude/mis-0020-fetch-and-verify` at f90f94d, not merged. Nothing here was re-verified by the orchestrator.
 
@@ -26,3 +26,9 @@ New crate `crates/codebase-fetch`: download over HTTPS with URL hygiene, redirec
 3. Accept the code with the docs corrected and B4, N2 and N3 as known limits: not recommended, a hostile 8 MB archive can take 26 GiB.
 
 Also needed whichever option: a streaming xz decoder with an output limit (NB-0022), since release archives of some tools may only come as tar.xz.
+
+## Resolution (2026-11-28)
+
+Owner decision by the orchestrator under the standing delegation: option 1 (a fourth round scoped to memory and time accounting). Round 4 (5ecddb9) fixed B4, N2 and N3 of round 3. The fresh round-4 review (`review-4.md`) found the code valid and reproduced every figure of `docs/fetch.md`, and found three more real defects: 95 s of CPU for a 10 MB tar.gz through pax records, links that can escape through NFC/NFD equivalence on macOS, and a false refusal of zips holding a stored zip. Round 5 (57f5ba5) closed them: 64 pax records per header and a byte budget for pax data, link names and targets limited to plain ASCII without trailing dot or space, the last end-record of a zip is the one read, a second gzip member is refused. No fifth review: the round-5 tests fail on the previous head, and the residual risks are in the notebook (NB-0023 to NB-0026). The flow rule of three rounds was passed on the owner's explicit decision.
+
+Not run anywhere: macOS and Windows locally (CI runs them), the macOS NFC/NFD escape itself.

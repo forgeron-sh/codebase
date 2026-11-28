@@ -47,7 +47,7 @@ contract ◄── model ◄── ecosystems
    │          ├── template ◄── update
    │          ├── engine ◄── sandbox, remote
    │          └── report
-   └── tools ◄── engine
+   └── tools ◄── engine, fetch
 mcp, lsp ── rules, model, report
 codebase (bin) ── everything; nothing depends on it
 ```
