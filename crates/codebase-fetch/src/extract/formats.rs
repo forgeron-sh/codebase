@@ -2,9 +2,9 @@
 //! unpacks anything: each entry is looked at, checked and written by this crate.
 
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read};
 
-use flate2::read::GzDecoder;
+use flate2::bufread::GzDecoder;
 
 use super::path::{Parsed, parse, show};
 use super::records::Records;
@@ -63,30 +63,52 @@ pub(super) fn tar_gz(
     extractor: Extractor<'_>,
     failure: &Failure,
 ) -> Result<(), FetchError> {
-    let reader = Capped {
+    let mut reader = Capped {
         inner: GzDecoder::new(BufReader::new(file)),
         read: 0,
         cap: stream_cap(limits),
         failure: failure.clone(),
         archive: archive.to_owned(),
     };
-    tar_entries(reader, limits, archive, extractor, failure)
+    let extractor = tar_entries(&mut reader, limits, archive, extractor, failure)?;
+    // The decoder reads one gzip member, and the `tar` crate stops at the end blocks. What is
+    // left of the member is read through the cap; another member after it is bytes nobody
+    // would check, which other readers (`tar xzf`) extract.
+    io::copy(&mut reader, &mut io::sink()).map_err(|e| extractor.read_error(&e))?;
+    let rest = reader
+        .inner
+        .get_mut()
+        .fill_buf()
+        .map_err(|e| extractor.read_error(&e))?;
+    if rest.starts_with(&[0x1f, 0x8b]) {
+        return Err(extractor.unreadable(
+            "a second gzip member follows the first: only one is read, and other readers would extract the rest",
+        ));
+    }
+    extractor.finish()
 }
 
-fn tar_entries<R: Read>(
+/// Reads the entries of a tar and writes them; the links are left to [`Extractor::finish`].
+fn tar_entries<'e, R: Read>(
     reader: R,
     limits: &Limits,
     archive: &str,
-    mut extractor: Extractor<'_>,
+    mut extractor: Extractor<'e>,
     failure: &Failure,
-) -> Result<(), FetchError> {
+) -> Result<Extractor<'e>, FetchError> {
     // The `tar` crate holds a long name, a long link or a pax record whole in memory: they are
     // measured before it sees them. A legitimate one is a path or a few keys; the limit follows
     // the path limit, and is never above sixteen times it (64 KiB at least).
     let ceiling =
         u64::try_from(limits.max_path_bytes.saturating_mul(16).max(64 * 1024)).unwrap_or(u64::MAX);
     let record_limit = limits.max_record_bytes.min(ceiling);
-    let reader = Records::new(reader, record_limit, failure.clone(), archive);
+    let reader = Records::new(
+        reader,
+        record_limit,
+        limits.max_names_bytes,
+        failure.clone(),
+        archive,
+    );
     let mut tar = tar::Archive::new(reader);
     let entries = tar.entries().map_err(|e| extractor.read_error(&e))?;
     for entry in entries {
@@ -134,7 +156,7 @@ fn tar_entries<R: Read>(
             ));
         }
     }
-    extractor.finish()
+    Ok(extractor)
 }
 
 /// Writes a file entry and says how many bytes it really had.

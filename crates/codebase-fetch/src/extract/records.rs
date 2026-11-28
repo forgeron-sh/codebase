@@ -24,6 +24,9 @@ use crate::error::{FetchError, codes};
 
 const BLOCK: usize = 512;
 
+/// The records one pax header may hold.
+pub(super) const MAX_PAX_RECORDS: usize = 64;
+
 enum State {
     /// The next 512 bytes are a header.
     Header,
@@ -36,6 +39,9 @@ enum State {
 pub(super) struct Records<R> {
     inner: R,
     limit: u64,
+    /// Bytes of pax records (`x` and `g`) allowed in the whole archive, and seen so far.
+    pax_budget: u64,
+    pax_seen: u64,
     state: State,
     /// Bytes read from `inner` and not yet handed on.
     out: Vec<u8>,
@@ -45,10 +51,12 @@ pub(super) struct Records<R> {
 }
 
 impl<R: Read> Records<R> {
-    pub fn new(inner: R, limit: u64, failure: Failure, archive: &str) -> Self {
+    pub fn new(inner: R, limit: u64, pax_budget: u64, failure: Failure, archive: &str) -> Self {
         Self {
             inner,
             limit,
+            pax_budget,
+            pax_seen: 0,
             state: State::Header,
             out: Vec::new(),
             at: 0,
@@ -119,8 +127,17 @@ impl<R: Read> Records<R> {
                 if size > self.limit {
                     return Err(self.refuse(self.too_big(flag, size)));
                 }
+                if flag == b'x' || flag == b'g' {
+                    // The `tar` crate goes through pax records at about 170 MB/s: their total is
+                    // bounded, not only the size of each, or a stream of them up to its cap
+                    // takes half a minute.
+                    self.pax_seen = self.pax_seen.saturating_add(size);
+                    if self.pax_seen > self.pax_budget {
+                        return Err(self.refuse(self.pax_over()));
+                    }
+                }
                 if flag == b'x' {
-                    self.pax(padded)?;
+                    self.pax(size, padded)?;
                 } else {
                     self.state = State::Data(padded);
                 }
@@ -131,7 +148,7 @@ impl<R: Read> Records<R> {
     }
 
     /// A pax record is small: it is read here, whole, to see whether it moves the framing.
-    fn pax(&mut self, padded: u64) -> io::Result<()> {
+    fn pax(&mut self, size: u64, padded: u64) -> io::Result<()> {
         let padded = usize::try_from(padded).map_err(|_| io::Error::other("a record too long"))?;
         let have = self.fill(BLOCK + padded)?;
         if have < BLOCK + padded {
@@ -139,10 +156,33 @@ impl<R: Read> Records<R> {
             self.state = State::Pass;
             return Ok(());
         }
-        let data = self.out.get(BLOCK..).unwrap_or_default();
-        let overrides = tar::PaxExtensions::new(data)
-            .filter_map(Result::ok)
-            .any(|extension| extension.key_bytes() == b"size");
+        // The records, without the padding after them: the `tar` crate reads `size` bytes.
+        let end = usize::try_from(size).map_or(0, |size| BLOCK.saturating_add(size));
+        let data = self.out.get(BLOCK..end).unwrap_or_default();
+        // The `tar` crate goes through every record of a pax header several times for the entry
+        // that follows it: a header of thousands of tiny records costs that much time for each
+        // entry, with no byte to show for it. A tool archive has a handful.
+        let mut records = 0_usize;
+        let mut overrides = false;
+        for extension in tar::PaxExtensions::new(data) {
+            records += 1;
+            if records > MAX_PAX_RECORDS {
+                return Err(self.refuse(FetchError::new(
+                    codes::LIMIT_RECORD,
+                    format!(
+                        "cannot read {}: a pax header has more than {MAX_PAX_RECORDS} records",
+                        self.archive
+                    ),
+                    "the `tar` crate reads every record of a pax header again and again for the entry that follows it, so their number is bounded to bound the time",
+                    "do not install this archive: a tool archive has a few pax records per entry",
+                    self.archive.as_str(),
+                    "pax",
+                )));
+            }
+            if extension.is_ok_and(|extension| extension.key_bytes() == b"size") {
+                overrides = true;
+            }
+        }
         if overrides {
             return Err(self.refuse(FetchError::new(
                 codes::ARCHIVE_UNREADABLE,
@@ -158,6 +198,20 @@ impl<R: Read> Records<R> {
         }
         self.state = State::Header;
         Ok(())
+    }
+
+    fn pax_over(&self) -> FetchError {
+        FetchError::new(
+            codes::LIMIT_INDEX,
+            format!(
+                "{}: its pax records are more than {} bytes in all (limit `max_names_bytes`)",
+                self.archive, self.pax_budget
+            ),
+            "the `tar` crate parses every pax record, so their total has the limit of the names an extraction keeps, which bounds the time they take",
+            "raise `Limits::max_names_bytes` if the archive is trusted",
+            self.archive.as_str(),
+            "max_names_bytes",
+        )
     }
 
     fn sparse(&self, name: &str) -> FetchError {
