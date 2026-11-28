@@ -12,8 +12,7 @@ use std::path::Path;
 
 use codebase_tools::Platform;
 use exec_tool::{
-    ABORT_VARIABLE, EXIT_VARIABLE, Entry, ExecRepo, TOOL_ARGS, TOOL_VARIABLE, bin_path, lock_text,
-    printed,
+    EXIT_VARIABLE, Entry, ExecRepo, TOOL_ARGS, TOOL_VARIABLE, bin_path, lock_text, printed,
 };
 use support::{Test, code, err, out};
 
@@ -281,6 +280,7 @@ fn the_exit_code_is_the_commands() -> Test {
 #[cfg(unix)]
 #[test]
 fn a_command_stopped_by_a_signal_is_said_and_exits_1() -> Test {
+    use exec_tool::ABORT_VARIABLE;
     let Some(platform) = current() else {
         return Ok(());
     };
