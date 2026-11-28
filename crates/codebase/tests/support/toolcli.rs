@@ -106,6 +106,8 @@ fn answer(mut stream: TcpStream, routes: &BTreeMap<String, Vec<u8>>, counts: &Co
         *counts.entry(path.clone()).or_insert(0) += 1;
     }
     let reply = match routes.get(&path) {
+        // A whole answer, written by `status_route`.
+        Some(body) if body.starts_with(b"HTTP/1.1 ") => body.clone(),
         Some(body) => {
             let mut reply = format!(
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -164,6 +166,15 @@ pub fn acme_b_path(version: &str) -> String {
 
 /// The path of the releases API answer for `acme/acme` on `api.github.com`.
 pub const ACME_LATEST_PATH: &str = "/api.github.com/repos/acme/acme/releases/latest";
+
+/// A route that answers `status`, with no body.
+pub fn status_route(path: &str, status: u16) -> (String, Vec<u8>) {
+    (
+        path.to_owned(),
+        format!("HTTP/1.1 {status} Failed\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .into_bytes(),
+    )
+}
 
 /// The answer of the releases API for a latest release.
 pub fn release_json(tag: &str) -> Vec<u8> {

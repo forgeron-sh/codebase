@@ -1,0 +1,1 @@
+error[CBK-0506]: `acme` cannot be pinned in `[toolchain.tools]` of `codebase.toml`: its entry, `[toolchain.tools]` or `[toolchain]` is an inline table, which this command does not rewrite

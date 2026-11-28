@@ -14,7 +14,7 @@ use std::process::Output;
 
 use support::toolcli::{
     ACME_LATEST_PATH, Server, ToolRepo, acme_lock, acme_routes, all_routes, expected, fixture,
-    no_loopback, release_json,
+    no_loopback, release_json, status_route,
 };
 use support::{Test, code, err, init_repository, out};
 
@@ -267,5 +267,96 @@ fn trust_on_first_use_is_said_and_refused_when_the_policy_forbids_it() -> Test {
     assert_eq!(strict.read("codebase.toml"), Some(forbidden));
     assert_eq!(strict.read("codebase.lock"), None);
     assert_eq!(server.total(), requests, "refused before any download");
+    Ok(())
+}
+
+#[test]
+fn a_version_with_an_empty_component_is_refused_before_any_request() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = repo("empty-part", &contract()?)?;
+    for version in ["1.2.0.", "1..2", ".1"] {
+        let output = add(&repo, Some(&server), &format!("acme@{version}"))?;
+        assert_eq!(code(&output), 1, "{version}: {}", err(&output));
+        assert_eq!(
+            first_error_line(&output),
+            expected("add-alias-lts.txt")?.replace("`lts`", &format!("`{version}`")),
+            "{version}"
+        );
+        assert_eq!(repo.read("codebase.toml"), Some(contract()?), "{version}");
+        assert_eq!(repo.read("codebase.lock"), None, "{version}");
+    }
+    assert_eq!(server.total(), 0, "refused before any request");
+    Ok(())
+}
+
+#[test]
+fn control_characters_from_the_server_are_escaped_before_they_reach_the_terminal() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    // The JSON escapes decode to an ESC, a newline and a NUL in `tag_name`.
+    let mut routes = acme_routes(&["1.2.0"], &[])?;
+    routes.push((
+        ACME_LATEST_PATH.to_owned(),
+        release_json("v1.2.0\\u001b[31mRED\\nforged line\\u0000"),
+    ));
+    let server = Server::start(routes)?;
+    let repo = repo("escape", &contract()?)?;
+    for args in [
+        &["tool", "add", "acme@latest"][..],
+        &["tool", "outdated"][..],
+    ] {
+        if args.len() == 2 {
+            repo.write("codebase.toml", &expected("add-exact.toml")?)?;
+        }
+        let output = repo.run(Some(&server), args, &[])?;
+        assert_ne!(code(&output), 0, "{args:?}");
+        let text = format!("{}{}", out(&output), err(&output));
+        assert!(!text.contains('\u{1b}'), "{args:?}: {text:?}");
+        assert!(!text.contains('\u{0}'), "{args:?}: {text:?}");
+        assert!(!text.contains("RED\nforged"), "{args:?}: {text:?}");
+        assert!(
+            text.contains("v1.2.0\\u{1b}[31mRED\\u{a}forged line\\u{0}"),
+            "{args:?}: {text:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_status_error_of_the_api_or_of_a_download_is_an_environment_failure() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let mut routes = vec![status_route(ACME_LATEST_PATH, 503)];
+    routes.push(status_route(
+        "/downloads.acme.example/acme/v1.2.0/acme-1.2.0.tar.gz",
+        500,
+    ));
+    let server = Server::start(routes)?;
+    let repo = repo("status", &contract()?)?;
+    for tool in ["acme@latest", "acme@1.2.0"] {
+        let output = add(&repo, Some(&server), tool)?;
+        assert_eq!(code(&output), 4, "{tool}: {}", err(&output));
+        assert_eq!(repo.read("codebase.lock"), None, "{tool}");
+    }
+    Ok(())
+}
+
+#[test]
+fn an_inline_table_is_named_as_such_and_nothing_is_written() -> Test {
+    let inline = format!(
+        "{}\n[toolchain.tools]\nacme = {{ version = \"1.0.0\" }}\n",
+        contract()?
+    );
+    let repo = repo("inline", &inline)?;
+    let output = add(&repo, None, "acme@1.2.0")?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert_eq!(first_error_line(&output), expected("add-inline-table.txt")?);
+    assert_eq!(repo.read("codebase.toml"), Some(inline));
+    assert_eq!(repo.read("codebase.lock"), None);
     Ok(())
 }

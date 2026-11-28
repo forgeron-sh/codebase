@@ -196,3 +196,31 @@ fn a_tofu_entry_is_installed_with_the_info_and_refused_when_the_policy_forbids_i
     assert_eq!(server.total(), 1);
     Ok(())
 }
+
+#[test]
+fn without_a_lock_a_tool_without_checksums_is_refused_before_any_request_under_allow_tofu_false()
+-> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let strict = "schema = 1\n\n[toolchain.tools]\nacme-b = \"2.0.0\"\n\n[policy.tools]\nallow_tofu = false\n";
+    let repo = ToolRepo::new("tofu-no-lock", strict, &["acme-b"])?;
+    let output = repo.run(
+        Some(&server),
+        &["setup", "--platform", "linux-x64-gnu"],
+        &[],
+    )?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    let first = err(&output).lines().next().unwrap_or_default().to_owned() + "\n";
+    assert_eq!(first, expected("add-tofu-refused.txt")?);
+    assert!(
+        err(&output).contains("nothing was installed"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(server.total(), 0, "refused before any request");
+    assert_eq!(repo.read("codebase.lock"), None);
+    assert_eq!(repo.read("codebase.toml"), Some(strict.to_owned()));
+    Ok(())
+}
