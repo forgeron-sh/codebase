@@ -301,6 +301,28 @@ impl Platform {
             | Self::LinuxArm64 => None,
         }
     }
+
+    /// The platform this program was built for, when it is one of the eight concrete ones:
+    /// the one `codebase setup` installs for by default.
+    #[must_use]
+    pub fn current() -> Option<Self> {
+        let (os, arch, musl) = (
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            cfg!(target_env = "musl"),
+        );
+        match (os, arch, musl) {
+            ("macos", "aarch64", _) => Some(Self::DarwinArm64),
+            ("macos", "x86_64", _) => Some(Self::DarwinX64),
+            ("linux", "x86_64", false) => Some(Self::LinuxX64Gnu),
+            ("linux", "x86_64", true) => Some(Self::LinuxX64Musl),
+            ("linux", "aarch64", false) => Some(Self::LinuxArm64Gnu),
+            ("linux", "aarch64", true) => Some(Self::LinuxArm64Musl),
+            ("windows", "x86_64", _) => Some(Self::WindowsX64),
+            ("windows", "aarch64", _) => Some(Self::WindowsArm64),
+            _ => None,
+        }
+    }
 }
 
 /// The artifact a platform downloads for one version, every placeholder filled in.

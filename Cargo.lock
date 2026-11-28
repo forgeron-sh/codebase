@@ -243,9 +243,11 @@ dependencies = [
  "clap",
  "codebase-contract",
  "codebase-ecosystems",
+ "codebase-fetch",
  "codebase-model",
  "codebase-report",
  "codebase-rules",
+ "codebase-store",
  "codebase-template",
  "codebase-tools",
  "codebase-update",
@@ -331,6 +333,7 @@ version = "0.0.0"
 dependencies = [
  "codebase-fetch",
  "codebase-tools",
+ "serde_json",
  "sha2",
 ]
 

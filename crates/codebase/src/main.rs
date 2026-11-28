@@ -7,7 +7,9 @@ mod layers;
 mod pending;
 mod rules_test;
 mod scaffold;
+mod tool_add;
 mod tool_check;
+mod tool_common;
 mod update;
 mod workspace;
 
@@ -270,6 +272,23 @@ fn command() -> Command {
                 .about("Pin the layers that `extends` names in codebase.lock"),
         )
         .subcommand(
+            Command::new("tool")
+                .about("The tools of the contract: pin, lock and compare versions")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("add")
+                        .about("Pin a tool in codebase.toml and lock it for the platforms of the contract")
+                        .after_help("Exit codes: 0 pinned and locked, or nothing to do; 1 refused, or a download or checksum failed (nothing is written); 2 codebase.toml or codebase.lock is invalid; 4 the network or the tool store failed.")
+                        .arg(
+                            Arg::new("tool")
+                                .value_name("NAME@VERSION")
+                                .required(true)
+                                .help("The tool and an exact version, or `latest` for a tool whose versions come from GitHub releases"),
+                        )
+                        .arg(github_api_arg()),
+                ),
+        )
+        .subcommand(
             Command::new("workspace")
                 .about("Print the workspace model: projects, kinds and edges")
                 .arg(
@@ -279,6 +298,14 @@ fn command() -> Command {
                         .help("Print the model as JSON (schema codebase-workspace/1)"),
                 ),
         )
+}
+
+/// `--github-api URL`: the base URL of the releases API, over `CODEBASE_GITHUB_API`.
+fn github_api_arg() -> Arg {
+    Arg::new("github-api")
+        .long("github-api")
+        .value_name("URL")
+        .help("The base URL of the GitHub releases API (default: CODEBASE_GITHUB_API, else https://api.github.com)")
 }
 
 /// `--today YYYY-MM-DD`: the date the run uses for waivers and `becomes_error`, for tests and
@@ -445,6 +472,16 @@ fn main() -> ExitCode {
         }),
         Some(("check-update", check_matches)) => check_update::run(check_matches.get_flag("json")),
         Some(("lock", _)) => extends::lock(),
+        Some(("tool", tool_matches)) => match tool_matches.subcommand() {
+            Some(("add", add_matches)) => tool_add::run(&tool_add::Options {
+                tool: add_matches
+                    .get_one::<String>("tool")
+                    .cloned()
+                    .unwrap_or_default(),
+                github_api: add_matches.get_one::<String>("github-api").cloned(),
+            }),
+            Some(_) | None => ExitCode::from(2),
+        },
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }

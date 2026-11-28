@@ -12,7 +12,7 @@ mod transport;
 mod url;
 mod verify;
 
-pub use download::{Downloaded, fetch};
+pub use download::{Downloaded, fetch, fetch_limited};
 pub use error::{FetchError, codes};
 pub use extract::extract;
 pub use limits::{Limits, OFFLINE_VARIABLE, Options, offline_in_env};

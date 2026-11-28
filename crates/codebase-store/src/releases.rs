@@ -1,0 +1,258 @@
+//! The latest release of a tool whose versions come from GitHub releases (design/05 section 4):
+//! what `codebase tool add <name>@latest` writes and what `codebase tool outdated` compares
+//! with. The answer of the releases API is read for three fields only, `tag_name`,
+//! `prerelease` and `draft`. No token is read or sent: the requests are anonymous.
+
+use std::fs;
+use std::path::Path;
+
+use codebase_fetch::{Transport, fetch_limited};
+use serde_json::Value;
+
+use crate::error::{StoreError, codes, io_error};
+use crate::home::check_home;
+use crate::install::Options;
+use crate::layout;
+use crate::tree::unique;
+
+/// The variable that moves the base URL of the releases API.
+pub const GITHUB_API_VARIABLE: &str = "CODEBASE_GITHUB_API";
+
+/// The base URL of the releases API when nothing moves it.
+pub const DEFAULT_GITHUB_API: &str = "https://api.github.com";
+
+/// The base URL of the releases API: the argument of the command, else `CODEBASE_GITHUB_API`,
+/// else [`DEFAULT_GITHUB_API`]; without a final `/`. It is checked as any URL is, when it is
+/// used.
+#[must_use]
+pub fn github_api_from_env(argument: Option<&str>) -> String {
+    let chosen = argument.map(str::to_owned).or_else(|| {
+        std::env::var(GITHUB_API_VARIABLE)
+            .ok()
+            .filter(|value| !value.is_empty())
+    });
+    chosen
+        .as_deref()
+        .unwrap_or(DEFAULT_GITHUB_API)
+        .trim_end_matches('/')
+        .to_owned()
+}
+
+/// The latest release of a repository, as the manifest names its versions.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Release {
+    /// The tag, as the API gave it: `v1.3.0`.
+    pub tag: String,
+    /// The version the manifest's `tag` template reads in it: `1.3.0`.
+    pub version: String,
+}
+
+/// The latest release of `repo` (`owner/name`) that is neither a draft nor a prerelease,
+/// asked of `<api>/repos/<repo>/releases/latest`, with the version read from its tag by the
+/// manifest's `tag` template (`v{version}`). The answer is written in a temporary name of
+/// `tools/.downloads/` and removed before the call returns.
+///
+/// # Errors
+///
+/// The repository is not `owner/name`, or the answer cannot be read or names a tag that is not
+/// one of the template ([`codes::RELEASE_UNREADABLE`]); the repository has no such release
+/// ([`codes::NO_RELEASE`]); the rate limit of the API is reached ([`codes::RATE_LIMITED`]); the
+/// request fails (the code of `codebase-fetch`; offline, its code of the network that is off).
+pub fn latest_release(
+    home: &Path,
+    api: &str,
+    repo: &str,
+    tag_template: &str,
+    transport: &dyn Transport,
+    options: &Options,
+) -> Result<Release, StoreError> {
+    check_home(home)?;
+    if !is_repo(repo) {
+        return Err(unreadable(
+            repo,
+            format!("`{repo}` is not a GitHub repository written `owner/name`"),
+        ));
+    }
+    let url = format!("{}/repos/{repo}/releases/latest", api.trim_end_matches('/'));
+    let scratch = layout::downloads(home).join(unique("tmp-api-"));
+    let fetch_options = codebase_fetch::Options {
+        limits: options.limits.clone(),
+        offline: options.offline,
+    };
+    let fetched = fetch_limited(
+        &url,
+        &scratch,
+        &fetch_options,
+        transport,
+        options.limits.max_checksums_bytes,
+        "max_checksums_bytes",
+    );
+    let bytes = fetched
+        .map_err(|error| request_failed(&error, home, repo))
+        .and_then(|file| fs::read(&file.path).map_err(|e| io_error(home, "read", &file.path, &e)));
+    if scratch.exists() {
+        drop(fs::remove_dir_all(&scratch));
+    }
+    let tag = tag_of(&bytes?, repo)?;
+    let version = version_of(&tag, tag_template).ok_or_else(|| {
+        unreadable(
+            repo,
+            format!(
+                "the latest release of `{repo}` is tagged `{tag}`, which is not a tag `{tag_template}` of the manifest"
+            ),
+        )
+    })?;
+    Ok(Release { tag, version })
+}
+
+/// `owner/name`, each part a plain name.
+fn is_repo(repo: &str) -> bool {
+    let plain = |part: &str| {
+        !part.is_empty()
+            && !part.chars().all(|c| c == '.')
+            && part
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+    };
+    matches!(repo.split_once('/'), Some((owner, name)) if plain(owner) && plain(name))
+}
+
+fn request_failed(error: &codebase_fetch::FetchError, home: &Path, repo: &str) -> StoreError {
+    match error.http_status() {
+        Some(404) => StoreError::new(
+            codes::NO_RELEASE,
+            format!("`{repo}` has no release that is neither a draft nor a prerelease"),
+            "`latest` is the newest release that is neither a draft nor a prerelease",
+            "check `versions.repo` of the manifest, or pin an exact version",
+            repo,
+            "versions.repo",
+        ),
+        Some(status @ (403 | 429)) => StoreError::new(
+            codes::RATE_LIMITED,
+            format!(
+                "the releases API refused the request for `{repo}` (status {status}): the rate limit of anonymous requests is reached"
+            ),
+            "the releases API is asked without a token, and limits the requests of an address",
+            "wait until the limit resets, or pin an exact version",
+            repo,
+            "versions.repo",
+        ),
+        Some(_) | None => StoreError::from_fetch(error, home),
+    }
+}
+
+fn unreadable(repo: &str, what: String) -> StoreError {
+    StoreError::new(
+        codes::RELEASE_UNREADABLE,
+        what,
+        "the version of `latest` is read from the `tag_name` of the release the API names, with the `tag` of the manifest",
+        "check `versions.repo` and `versions.tag` of the manifest, or pin an exact version",
+        repo,
+        "versions",
+    )
+}
+
+/// The tag of the answer, which must be a release that is neither a draft nor a prerelease.
+fn tag_of(bytes: &[u8], repo: &str) -> Result<String, StoreError> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| {
+        unreadable(
+            repo,
+            format!("the answer of the releases API for `{repo}` is not JSON: {error}"),
+        )
+    })?;
+    let field = |name: &str| value.get(name);
+    let missing = |name: &str, kind: &str| {
+        unreadable(
+            repo,
+            format!("the answer of the releases API for `{repo}` has no {kind} `{name}`"),
+        )
+    };
+    let tag = field("tag_name")
+        .and_then(Value::as_str)
+        .ok_or_else(|| missing("tag_name", "string"))?;
+    let prerelease = field("prerelease")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| missing("prerelease", "boolean"))?;
+    let draft = field("draft")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| missing("draft", "boolean"))?;
+    if prerelease || draft {
+        let kind = if draft { "a draft" } else { "a prerelease" };
+        return Err(StoreError::new(
+            codes::NO_RELEASE,
+            format!("the latest release of `{repo}`, `{tag}`, is {kind}"),
+            "`latest` is the newest release that is neither a draft nor a prerelease",
+            "pin an exact version",
+            repo,
+            "versions.repo",
+        ));
+    }
+    Ok(tag.to_owned())
+}
+
+/// The version that the template `prefix{version}suffix` reads in `tag`, when it is an exact
+/// version.
+fn version_of(tag: &str, template: &str) -> Option<String> {
+    let (prefix, suffix) = template.split_once("{version}")?;
+    let version = tag.strip_prefix(prefix)?.strip_suffix(suffix)?;
+    codebase_tools::is_exact_version(version).then(|| version.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_repo, tag_of, version_of};
+
+    #[test]
+    fn the_version_is_what_the_template_leaves_of_the_tag() {
+        assert_eq!(version_of("v1.3.0", "v{version}").as_deref(), Some("1.3.0"));
+        assert_eq!(version_of("1.3.0", "{version}").as_deref(), Some("1.3.0"));
+        assert_eq!(
+            version_of("acme-1.3.0-final", "acme-{version}-final").as_deref(),
+            Some("1.3.0")
+        );
+        assert_eq!(version_of("1.3.0", "v{version}"), None);
+        assert_eq!(version_of("v", "v{version}"), None);
+        assert_eq!(version_of("vnext", "v{version}"), None);
+        assert_eq!(version_of("v1.3.0", "v"), None);
+    }
+
+    #[test]
+    fn a_repository_is_owner_slash_name() {
+        assert!(is_repo("acme/acme"));
+        assert!(is_repo("acme-org/acme.cli"));
+        assert!(!is_repo("acme"));
+        assert!(!is_repo("acme/acme/x"));
+        assert!(!is_repo("/acme"));
+        assert!(!is_repo("acme/../x"));
+        assert!(!is_repo("acme/.."));
+        assert!(!is_repo("./acme"));
+        assert!(!is_repo("acme/a?b"));
+    }
+
+    #[test]
+    fn only_three_fields_of_the_answer_are_read() {
+        let answer = br#"{"tag_name":"v1.3.0","prerelease":false,"draft":false}"#;
+        assert_eq!(tag_of(answer, "acme/acme").ok().as_deref(), Some("v1.3.0"));
+        for (answer, code) in [
+            (
+                &br#"{"tag_name":"v1","prerelease":true,"draft":false}"#[..],
+                "CBK-0502",
+            ),
+            (
+                &br#"{"tag_name":"v1","prerelease":false,"draft":true}"#[..],
+                "CBK-0502",
+            ),
+            (&br#"{"tag_name":"v1","draft":false}"#[..], "CBK-0501"),
+            (
+                &br#"{"tag_name":1,"prerelease":false,"draft":false}"#[..],
+                "CBK-0501",
+            ),
+            (&b"not json"[..], "CBK-0501"),
+        ] {
+            assert_eq!(
+                tag_of(answer, "acme/acme").err().map(|e| e.code()),
+                Some(code)
+            );
+        }
+    }
+}

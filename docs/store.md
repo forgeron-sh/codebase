@@ -74,7 +74,7 @@ A path in an error is relative to the home (`tools/.locks/acme-scan.lock`), or n
 
 ## Error codes
 
-Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0499`.
+Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0506`; those from `CBK-0500` are given by the commands of the tools (`docs/cli.md`) and by `latest_release`.
 
 - CBK-0493: the home of the store cannot be found (neither `CODEBASE_HOME` nor the base of the default home is set), or is not an absolute path. Set `CODEBASE_HOME` to an absolute path.
 - CBK-0494: a file or directory of the store could not be created, read, written, renamed, removed or locked. Check the permissions and the free space of the home.
@@ -83,6 +83,13 @@ Each error has a code, what, why, fix, a docs link and a location. The codes are
 - CBK-0497: the tool is not installed for the platform, or its tree is incomplete. Run `codebase install`.
 - CBK-0498: a tool name, a version or a lock entry that cannot name a place in the store: a name that is not plain (also a name Windows reserves, `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9` in any case and with any extension, or a name ending in `.`, refused on every system), a `bin_path` that is not a path inside the tree, the entry of another platform, a `sha256` that is not 64 lowercase hex digits, a name that is not the manifest's.
 - CBK-0499: the archive holds `.codebase-installed` at its root, the name of the marker of a complete install. It cannot be installed into the store.
+- CBK-0500: a version that is not exact and that this version does not resolve: an alias such as `lts`, a range such as `^1.2`, or `latest` for a tool whose versions come from `json-index` or `git-tags`. Pin an exact version; `latest` is resolved for `github-releases` only.
+- CBK-0501: the answer of the releases API cannot be read (not JSON, or without a string `tag_name`, a boolean `prerelease` or a boolean `draft`), the repository is not `owner/name`, or the tag of the release is not one the `tag` of the manifest makes (`v{version}`) with an exact version. Check `versions` in the manifest, or pin an exact version.
+- CBK-0502: the repository has no release that is neither a draft nor a prerelease (the API answered `404`, or named a draft or a prerelease). Pin an exact version.
+- CBK-0503: the releases API refused the request with `403` or `429`: its rate limit of anonymous requests is reached. Wait until it resets, or pin an exact version.
+- CBK-0504: this machine is not one of the eight platforms of the tools, so nothing says which artifact it installs. Pass `--platform`.
+- CBK-0505: the manifest of a tool is not in `tools/<name>.toml` of the repository, or the name is not a plain name. Write the manifest there.
+- CBK-0506: `codebase.toml` cannot take the pin without being rewritten: the tool is read `from` a native file or installed by a `source` or a `manager`, `[toolchain]` or `[toolchain.tools]` is an inline table, or the name has a `.`. Write the pin by hand.
 
 ## Known limits
 

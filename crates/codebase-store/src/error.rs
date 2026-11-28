@@ -25,9 +25,24 @@ pub mod codes {
     pub const INVALID_INPUT: &str = "CBK-0498";
     /// The archive holds the name of the marker of a complete install at its root.
     pub const RESERVED_NAME: &str = "CBK-0499";
+    /// A version that is not exact and cannot be resolved: an alias, a range, or `latest` for
+    /// a source this version does not resolve.
+    pub const VERSION_NOT_EXACT: &str = "CBK-0500";
+    /// The answer of the releases API cannot be read, or its tag is not one of the manifest.
+    pub const RELEASE_UNREADABLE: &str = "CBK-0501";
+    /// The repository has no release that is neither a draft nor a prerelease.
+    pub const NO_RELEASE: &str = "CBK-0502";
+    /// The releases API refused the request because of its rate limit.
+    pub const RATE_LIMITED: &str = "CBK-0503";
+    /// This system is not one of the platforms of the tools.
+    pub const UNKNOWN_PLATFORM: &str = "CBK-0504";
+    /// The manifest of a tool of the contract is not in `tools/<name>.toml`.
+    pub const NO_MANIFEST: &str = "CBK-0505";
+    /// `codebase.toml` cannot take the pin of the tool without being rewritten.
+    pub const CONTRACT_EDIT: &str = "CBK-0506";
 
     /// Every code of this crate, in order.
-    pub const ALL: [&str; 7] = [
+    pub const ALL: [&str; 14] = [
         HOME,
         IO,
         LOCK_TIMEOUT,
@@ -35,6 +50,13 @@ pub mod codes {
         NOT_INSTALLED,
         INVALID_INPUT,
         RESERVED_NAME,
+        VERSION_NOT_EXACT,
+        RELEASE_UNREADABLE,
+        NO_RELEASE,
+        RATE_LIMITED,
+        UNKNOWN_PLATFORM,
+        NO_MANIFEST,
+        CONTRACT_EDIT,
     ];
 }
 

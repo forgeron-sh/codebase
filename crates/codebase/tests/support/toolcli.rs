@@ -173,10 +173,7 @@ pub fn release_json(tag: &str) -> Vec<u8> {
 
 /// The two archives and the checksum file of `acme` at each version. `bad_sums` lists the
 /// versions whose checksum file names another hash for the tar.gz.
-pub fn acme_routes(
-    versions: &[&str],
-    bad_sums: &[&str],
-) -> Result<Routes, Box<dyn Error>> {
+pub fn acme_routes(versions: &[&str], bad_sums: &[&str]) -> Result<Routes, Box<dyn Error>> {
     let tar = store_fixture("acme-hello.tar.gz")?;
     let zip = store_fixture("acme-hello.zip")?;
     let mut routes = Vec::new();

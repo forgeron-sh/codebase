@@ -1,6 +1,6 @@
 # Tool manifests
 
-A tool manifest describes a tool as data: where its versions are listed, which file each platform downloads, where the binary is inside it, and how the download is checked. The format is `design/05` section 3 (DEC-0019); `crates/codebase-tools` reads it, checks it and says which artifact a platform downloads. It reads no network and writes no file. The lock (below), the fetch (`crates/codebase-fetch`, `docs/fetch.md`) and the commands (MIS-0022) are built on it.
+A tool manifest describes a tool as data: where its versions are listed, which file each platform downloads, where the binary is inside it, and how the download is checked. The format is `design/05` section 3 (DEC-0019); `crates/codebase-tools` reads it, checks it and says which artifact a platform downloads. It reads no network and writes no file. The lock (below), the fetch (`crates/codebase-fetch`, `docs/fetch.md`) and the commands (`docs/cli.md`) are built on it.
 
 The JSON Schema is `schema/codebase-tool-manifest-1.json`, generated from the Rust types and kept in step by a test. The schema checks the shape; the rules below (licence, URLs, paths, placeholders, duplicate platforms) are checked by `codebase_tools::parse`, which reports every problem of a manifest in one run.
 
@@ -63,7 +63,7 @@ A version is exact. `tag` is a template of `{version}`; a range in it (`v^{versi
 
 ## The lock
 
-`codebase.lock` holds the tools of a repository after its `[[layer]]` entries and before its `[files.*]` tables, as `design/05` section 5 says. It is the trust anchor: an install verifies the download against it, always, and `codebase check` says what is wrong with it. This crate reads and writes the entries and checks them; it downloads nothing (`codebase-fetch` does, and makes an entry from a download: `docs/fetch.md`) and writes no entry into the lock (MIS-0022). The JSON Schema of the whole lock is `schema/codebase-lock-1.json`, kept in step with the reader by tests. The version of the lock stays `version = 1`: a lock without tools is read and written byte for byte as before.
+`codebase.lock` holds the tools of a repository after its `[[layer]]` entries and before its `[files.*]` tables, as `design/05` section 5 says. It is the trust anchor: an install verifies the download against it, always, and `codebase check` says what is wrong with it. This crate reads and writes the entries and checks them; it downloads nothing (`codebase-fetch` does, and makes an entry from a download: `docs/fetch.md`) and writes no entry into the lock: `codebase tool add` does (`docs/cli.md`). The JSON Schema of the whole lock is `schema/codebase-lock-1.json`, kept in step with the reader by tests. The version of the lock stays `version = 1`: a lock without tools is read and written byte for byte as before.
 
 ```toml
 [[tool]]
