@@ -10,6 +10,7 @@ mod error;
 mod home;
 mod install;
 mod layout;
+mod lock;
 mod tree;
 
 pub use clean::clean_temporary;
