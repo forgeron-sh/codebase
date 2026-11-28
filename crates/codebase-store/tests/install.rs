@@ -609,3 +609,101 @@ fn a_relative_home_is_refused_by_every_function() -> Test {
     assert!(!home.exists());
     Ok(())
 }
+
+/// The version directory the hook below looks into, and what it saw.
+static WATCHED: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+static TOP_WRITABLE_AT_RENAME: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+/// At `BeforeRename`, records whether the top directory of the tree about to be renamed is
+/// writable: macOS refuses to rename a directory that is not (its `..` entry changes).
+fn watch_rename(stage: codebase_store::Stage) {
+    if stage != codebase_store::Stage::BeforeRename {
+        return;
+    }
+    let Some(dir) = WATCHED.lock().ok().and_then(|dir| dir.clone()) else {
+        return;
+    };
+    let staging = fs::read_dir(dir).ok().and_then(|entries| {
+        entries
+            .filter_map(Result::ok)
+            .find(|entry| entry.file_name().to_string_lossy().starts_with(".tmp-"))
+    });
+    let writable = staging
+        .and_then(|entry| fs::metadata(entry.path()).ok())
+        .map(|meta| !meta.permissions().readonly());
+    if let Ok(mut seen) = TOP_WRITABLE_AT_RENAME.lock() {
+        *seen = writable;
+    }
+}
+
+#[test]
+fn the_tree_is_renamed_while_its_top_directory_is_writable_then_made_read_only() -> Test {
+    let home = Scratch::new("mac-rename")?;
+    let server = serve("acme-hello.tar.gz")?;
+    let tool = hello(
+        &server,
+        "acme-hello.tar.gz",
+        Archive::TarGz,
+        "acme-hello/bin/acme-hello",
+    )?;
+    *WATCHED.lock().map_err(|_| "poisoned")? = Some(home.path().join("tools/acme-hello/1.0.0"));
+    let options = Options {
+        test_hook: Some(watch_rename),
+        ..Options::default()
+    };
+    run(home.path(), &tool, &options)?;
+    assert_eq!(
+        *TOP_WRITABLE_AT_RENAME.lock().map_err(|_| "poisoned")?,
+        Some(true)
+    );
+    // Once renamed, the whole tree is read-only, the top directory too.
+    assert_installed(&home, &tool, "acme-hello/bin/acme-hello")?;
+    Ok(())
+}
+
+#[test]
+fn a_read_only_tree_of_another_archive_is_replaced() -> Test {
+    let home = Scratch::new("ro-replace")?;
+    let server = Server::start(
+        vec![
+            (
+                "/acme-hello.tar.gz".to_owned(),
+                tool::fixture("acme-hello.tar.gz")?,
+            ),
+            (
+                "/acme-hello.zip".to_owned(),
+                tool::fixture("acme-hello.zip")?,
+            ),
+        ],
+        Duration::ZERO,
+    )?;
+    let tar = hello(
+        &server,
+        "acme-hello.tar.gz",
+        Archive::TarGz,
+        "acme-hello/bin/acme-hello",
+    )?;
+    let zip = hello(
+        &server,
+        "acme-hello.zip",
+        Archive::Zip,
+        "acme-hello/bin/acme-hello.exe",
+    )?;
+    assert_eq!(
+        run(home.path(), &tar, &Options::default())?.outcome,
+        Outcome::Downloaded
+    );
+    // The installed tree is read-only, top directory included; the lock now names another
+    // archive for the same version, so the tree is replaced.
+    let installed = run(home.path(), &zip, &Options::default())?;
+    assert_eq!(installed.outcome, Outcome::Downloaded);
+    let tree = home.path().join(zip.tree());
+    assert_eq!(fs::read_to_string(tree.join(MARKER))?.trim(), zip.sha256());
+    assert!(tree.join("acme-hello/bin/acme-hello.exe").is_file());
+    assert!(!tree.join("acme-hello/bin/acme-hello").exists());
+    assert_eq!(
+        names(&home.path().join("tools/acme-hello/1.0.0"))?,
+        vec![PLATFORM.id().to_owned()]
+    );
+    Ok(())
+}
