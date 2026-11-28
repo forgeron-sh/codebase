@@ -1894,16 +1894,22 @@ fn a_zip_made_by_info_zip_with_a_stored_zip_last_extracts() -> Test {
         } else {
             "last.zip"
         };
-        let status = std::process::Command::new("zip")
+        let status = match std::process::Command::new("zip")
             .args(&args)
             .arg(&out)
             .arg(what)
             .current_dir(&tree)
-            .status()?;
-        assert!(
-            status.success(),
-            "Info-ZIP `zip` must be installed to run this test"
-        );
+            .status()
+        {
+            Ok(status) => status,
+            // The Windows runners have no Info-ZIP; Linux and macOS ones do.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                eprintln!("skipped: no `zip` program on this machine");
+                return Ok(());
+            }
+            Err(error) => return Err(error.into()),
+        };
+        assert!(status.success(), "`zip` failed: {status}");
     }
     let dest = work.path().join("dest");
     extract(&out, Archive::Zip, "bin/acme", &dest, &Limits::default()).map_err(|e| e.render())?;
