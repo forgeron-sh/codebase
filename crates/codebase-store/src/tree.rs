@@ -107,6 +107,19 @@ pub(crate) fn remove_tree(path: &Path) -> io::Result<()> {
     fs::remove_dir_all(path)
 }
 
+/// Gives the write permission back to the owner of `path` alone, not to its entries.
+pub(crate) fn make_top_writable(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_symlink() {
+        return Ok(());
+    }
+    let wanted = writable(meta.permissions());
+    if wanted != meta.permissions() {
+        fs::set_permissions(path, wanted)?;
+    }
+    Ok(())
+}
+
 fn make_writable(path: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(path)?;
     if meta.file_type().is_symlink() {
