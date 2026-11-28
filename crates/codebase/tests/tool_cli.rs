@@ -360,3 +360,69 @@ fn an_inline_table_is_named_as_such_and_nothing_is_written() -> Test {
     assert_eq!(repo.read("codebase.lock"), None);
     Ok(())
 }
+
+/// MIS-0024: the lock and the contract are prepared under temporary names before either is
+/// renamed; the contract's directory made read-only once every download has passed stops the
+/// command with both files as they were and no temporary file.
+#[cfg(unix)]
+#[test]
+fn a_read_only_directory_leaves_both_files_and_no_temporary_file() -> Test {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Gives the directory its write permission back, also when an assert fails.
+    struct Writable<'a>(&'a std::path::Path);
+    impl Drop for Writable<'_> {
+        fn drop(&mut self) {
+            drop(fs::set_permissions(
+                self.0,
+                fs::Permissions::from_mode(0o755),
+            ));
+        }
+    }
+    fn names(dir: &std::path::Path) -> Result<Vec<String>, Box<dyn Error>> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            out.push(entry?.file_name().to_string_lossy().into_owned());
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(acme_routes(&["1.2.0", "1.3.0"], &[])?)?;
+    let repo = repo("ro-dir", &contract()?)?;
+    let first = add(&repo, Some(&server), "acme@1.2.0")?;
+    assert_eq!(code(&first), 0, "{}", err(&first));
+    let contract_before = fs::read(repo.dir.join("codebase.toml"))?;
+    let lock_before = fs::read(repo.dir.join("codebase.lock"))?;
+    let names_before = names(&repo.dir)?;
+
+    fs::set_permissions(&repo.dir, fs::Permissions::from_mode(0o555))?;
+    let _writable = Writable(&repo.dir);
+    let probe = repo.dir.join("probe");
+    if fs::write(&probe, "").is_ok() {
+        drop(fs::remove_file(&probe));
+        eprintln!("skipped: this user writes in a read-only directory (root)");
+        return Ok(());
+    }
+    let output = add(&repo, Some(&server), "acme@1.3.0")?;
+    assert_eq!(code(&output), 4, "{}", err(&output));
+    assert!(
+        err(&output).contains("nothing was written"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(fs::read(repo.dir.join("codebase.toml"))?, contract_before);
+    assert_eq!(fs::read(repo.dir.join("codebase.lock"))?, lock_before);
+    assert_eq!(names(&repo.dir)?, names_before);
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[test]
+fn a_read_only_directory_leaves_both_files_and_no_temporary_file() {
+    eprintln!("skipped: a read-only directory is a Unix permission");
+}

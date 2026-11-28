@@ -224,3 +224,67 @@ fn without_a_lock_a_tool_without_checksums_is_refused_before_any_request_under_a
     assert_eq!(repo.read("codebase.toml"), Some(strict.to_owned()));
     Ok(())
 }
+
+/// MIS-0024: the lock `setup` writes for a tool it lacks is written whole or not at all; a
+/// read-only directory stops the command with the lock as it was, nothing installed and no
+/// temporary file.
+#[cfg(unix)]
+#[test]
+fn a_read_only_directory_leaves_the_lock_and_no_temporary_file() -> Test {
+    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
+
+    /// Gives the directory its write permission back, also when an assert fails.
+    struct Writable<'a>(&'a std::path::Path);
+    impl Drop for Writable<'_> {
+        fn drop(&mut self) {
+            drop(fs::set_permissions(
+                self.0,
+                fs::Permissions::from_mode(0o755),
+            ));
+        }
+    }
+    fn names(dir: &std::path::Path) -> Result<Vec<String>, Box<dyn Error>> {
+        let mut out = Vec::new();
+        for entry in fs::read_dir(dir)? {
+            out.push(entry?.file_name().to_string_lossy().into_owned());
+        }
+        out.sort();
+        Ok(out)
+    }
+
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(all_routes()?)?;
+    let repo = ToolRepo::new("ro-setup", CONTRACT, &["acme", "acme-b"])?;
+    let only_acme = format!("version = 1\n\n{}", acme_lock("1.2.0", &PLATFORMS)?);
+    repo.write("codebase.lock", &only_acme)?;
+    let names_before = names(&repo.dir)?;
+
+    fs::set_permissions(&repo.dir, fs::Permissions::from_mode(0o555))?;
+    let _writable = Writable(&repo.dir);
+    let probe = repo.dir.join("probe");
+    if fs::write(&probe, "").is_ok() {
+        drop(fs::remove_file(&probe));
+        eprintln!("skipped: this user writes in a read-only directory (root)");
+        return Ok(());
+    }
+    let output = repo.run(
+        Some(&server),
+        &["setup", "--platform", "linux-x64-gnu"],
+        &[],
+    )?;
+    assert_eq!(code(&output), 4, "{}", err(&output));
+    assert_eq!(repo.read("codebase.lock"), Some(only_acme));
+    assert_eq!(repo.read("codebase.toml"), Some(CONTRACT.to_owned()));
+    assert_eq!(names(&repo.dir)?, names_before);
+    assert!(repo.home_files("tools/acme/1.2.0")?.is_empty());
+    Ok(())
+}
+
+#[cfg(not(unix))]
+#[test]
+fn a_read_only_directory_leaves_the_lock_and_no_temporary_file() {
+    eprintln!("skipped: a read-only directory is a Unix permission");
+}
