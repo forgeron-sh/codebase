@@ -1,8 +1,8 @@
 //! Install a tool into the store, locate its binaries, collect the kept downloads.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use codebase_fetch::{Limits, Transport, extract, fetch, verify_against_lock};
 use codebase_tools::{LockedPlatform, Manifest, Platform, ResolvedArtifact};
@@ -134,7 +134,7 @@ pub fn install(
     let version_dir = layout::version_dir(home, name, version);
     let target = version_dir.join(platform.id());
 
-    let _lock = ToolLock::acquire(home, name)?;
+    let _lock = ToolLock::acquire(home, name, options.lock_wait)?;
     if tree::is_complete(&target, &entry.sha256) {
         return Ok(Installed {
             bins: bins_of(home, &target, &artifact)?,
@@ -229,14 +229,19 @@ pub fn gc_downloads(home: &Path, keep: &[Sha256]) -> Result<Vec<Sha256>, StoreEr
     Ok(removed)
 }
 
-/// The per-tool lock, `tools/.locks/<name>.lock`, held until it is dropped. The file is never
-/// removed: a process that removed it could not know that no other one opened it meanwhile.
+/// The per-tool lock, `tools/.locks/<name>.lock`, held until it is dropped. The operating system
+/// releases it when the process ends, however it ends. The file is never removed: a process that
+/// removed it could not know that no other one opened it meanwhile.
 struct ToolLock {
     _file: File,
 }
 
+/// How often a waiting install tries the lock again.
+const POLL: Duration = Duration::from_millis(25);
+
 impl ToolLock {
-    fn acquire(home: &Path, name: &str) -> Result<Self, StoreError> {
+    /// Takes the lock, waiting for at most `wait` while another process holds it.
+    fn acquire(home: &Path, name: &str, wait: Duration) -> Result<Self, StoreError> {
         let dir = layout::locks(home);
         fs::create_dir_all(&dir).map_err(|e| io_error(home, "create", &dir, &e))?;
         let path = layout::lock_file(home, name);
@@ -247,7 +252,42 @@ impl ToolLock {
             .truncate(false)
             .open(&path)
             .map_err(|e| io_error(home, "open", &path, &e))?;
-        Ok(Self { _file: file })
+        let start = Instant::now();
+        loop {
+            match file.try_lock() {
+                Ok(()) => return Ok(Self { _file: file }),
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(error)) => {
+                    return Err(io_error(home, "lock", &path, &error));
+                }
+            }
+            let waited = start.elapsed();
+            if waited >= wait {
+                return Err(lock_timeout(home, &path, name, wait));
+            }
+            std::thread::sleep(POLL.min(wait.saturating_sub(waited)));
+        }
+    }
+}
+
+fn lock_timeout(home: &Path, path: &Path, name: &str, wait: Duration) -> StoreError {
+    let place = shown(home, path);
+    StoreError::new(
+        codes::LOCK_TIMEOUT,
+        format!(
+            "another install of `{name}` held the lock `{place}` for more than {} s",
+            wait.as_secs_f64()
+        ),
+        "two installs of the same tool take turns, so that the tool is downloaded and extracted once",
+        "wait for the other install to finish and try again, or raise `Options::lock_wait`; a lock of a process that ended is released by the system",
+        place,
+        name,
+    )
+}
+
+fn hook(options: &Options, stage: Stage) {
+    if let Some(hook) = options.test_hook {
+        hook(stage);
     }
 }
 
@@ -271,6 +311,7 @@ fn download(
     let outcome = fetch(&entry.url, &scratch, &fetch_options, transport)
         .map_err(|e| StoreError::from_fetch(&e, home))
         .and_then(|got| {
+            hook(options, Stage::AfterDownload);
             verify_against_lock(&got.path, name, entry)
                 .map_err(|e| StoreError::from_fetch(&e, home))?;
             File::open(&got.path)
@@ -321,6 +362,7 @@ fn fill(
         &options.limits,
     )
     .map_err(|e| StoreError::from_fetch(&e, home))?;
+    hook(options, Stage::AfterExtraction);
     if fs::symlink_metadata(staging.join(MARKER)).is_ok() {
         return Err(reserved(home, archive, name, &entry.id));
     }
@@ -331,7 +373,9 @@ fn fill(
     }
     tree::write_marker(staging, &entry.sha256)
         .map_err(|e| io_error(home, "write", &staging.join(MARKER), &e))?;
-    tree::make_read_only(staging).map_err(|e| io_error(home, "make read-only", staging, &e))
+    tree::make_read_only(staging).map_err(|e| io_error(home, "make read-only", staging, &e))?;
+    hook(options, Stage::BeforeRename);
+    Ok(())
 }
 
 /// Renames the complete `staging` to `target`. A tree already there is incomplete or from
