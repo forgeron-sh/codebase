@@ -118,10 +118,10 @@ wrappers = ["codebase"]
 crate = "codebase-report"
 wrappers = ["codebase"]
 
-# The fetch crate (design/11 section 2) is used by the binary only.
+# The fetch crate (design/11 section 2) is used by the binary and the tool store only.
 [[bans.deny]]
 crate = "codebase-fetch"
-wrappers = ["codebase"]
+wrappers = ["codebase", "codebase-store"]
 
 # Nothing depends on the binary: no ban can say so (a ban also matches the workspace root),
 # the wrapper lists above never name another crate as a user of `codebase`.
