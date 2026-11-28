@@ -153,11 +153,13 @@ pub fn json_schema() -> String {
     serde_json::to_string_pretty(&schema).map_or_else(|_| String::new(), |text| text + "\n")
 }
 
-/// One step of a cycle: `task` needs `needs`, by the entry written at `origin`.
+/// One step of a cycle: `task` needs `needs`, by the `needs` entry `entry` written at
+/// `origin`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CycleStep {
     pub task: String,
     pub needs: String,
+    pub entry: String,
     pub origin: Option<Origin>,
 }
 
@@ -200,8 +202,8 @@ impl Error {
     /// ```text
     /// error[CBK-0521]: tasks need each other in a cycle: a#build -> b#build -> a#build
     ///   --> codebase.toml:7
-    ///    = cycle: a#build needs b#build, codebase.toml:7
-    ///    = cycle: b#build needs a#build, codebase.toml:12
+    ///    = cycle: a#build needs b#build (`b#build`, codebase.toml:7)
+    ///    = cycle: b#build needs a#build (`^build`, codebase.toml:12)
     ///    = why: ...
     ///    = fix: ...
     ///    = docs: ...
@@ -218,8 +220,8 @@ impl Error {
                 .as_ref()
                 .map_or_else(String::new, |origin| format!(", {origin}"));
             out.push_str(&format!(
-                "   = cycle: {} needs {}{at}\n",
-                step.task, step.needs
+                "   = cycle: {} needs {} (`{}`{at})\n",
+                step.task, step.needs, step.entry
             ));
         }
         out.push_str(&format!("   = why: {}\n", self.why));
