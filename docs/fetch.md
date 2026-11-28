@@ -32,12 +32,14 @@ let made = create_entry(&manifest, "1.4.2", Platform::LinuxX64Gnu, &transport, d
 | `connect_timeout` | 30 s | CBK-0462 |
 | `idle_timeout` (no byte) | 120 s | CBK-0462 |
 | `max_redirects` | 5 | CBK-0459 |
-| `max_entries` per archive | 100 000 | CBK-0464 |
+| `max_entries` per archive (every entry, and every directory an entry path implies) | 100 000 | CBK-0464 |
 | `max_extracted_bytes` per archive | 4 GiB | CBK-0465 |
 | `max_path_bytes` | 4096 | CBK-0466 |
 | `max_depth` (path components) | 64 | CBK-0467 |
 | `max_checksums_bytes` | 1 MiB | CBK-0463 |
 | `max_record_bytes` (a tar long name, long link or pax record; never above 16 times `max_path_bytes`, 64 KiB at least) | 64 KiB | CBK-0491 |
+| `max_names_bytes` (the names and link targets an extraction keeps: each path component once as spelled and once folded, each link target) | 32 MiB | CBK-0492 |
+| `max_central_directory_bytes` (the central directory of a zip, checked on its end record before it is read) | 32 MiB | CBK-0492 |
 
 A limit that is hit names itself, its value and how to raise it.
 
@@ -61,7 +63,10 @@ Refused, each with its own code and the path of the entry as the archive spells 
 - an entry written through a symlink the same archive created (links are created after every regular file, and nothing is ever written under a link path);
 - hard links; devices, FIFOs, sockets and any entry that is not a file, a directory or a symlink; setuid and setgid files;
 - a path listed twice with different content or a different kind (the same content twice is extracted once; a zip that repeats a name is refused whatever it holds, because the zip reader keeps one entry per name);
-- more entries, bytes, path bytes or levels than the limits. Bytes are counted on what is really produced, never on a header, and the decompressed stream has its own cap (the limit plus headers and padding) for what no entry accounts for;
+- more entries, bytes, path bytes or levels than the limits. Every entry counts, a pax global record and the root entry (`./`) included, and so does every directory an entry path implies (`a/b/f` alone is three); a directory listed after a file that implied it counts twice. Bytes are counted on what is really produced, never on a header, and the decompressed stream has its own cap (the limit plus headers and padding) for what no entry accounts for;
+- more bytes of names and link targets than `max_names_bytes` (CBK-0492);
+- a zip whose end does not have one meaning, refused before the zip reader is given the file (CBK-0487): no end record, or more than one in the last 64 KiB; bytes after the end record and its comment; a central directory that does not end where the end record (or the ZIP64 end record) starts, or whose headers, walked the way the reader walks them, do not end there; a ZIP64 end record that is not right before its locator or has extensible data; several disks; a central directory header with more than 8 extra fields. A zip whose end record claims more entries than `max_entries` (CBK-0464) or a central directory over `max_central_directory_bytes` (CBK-0492) is refused at the same point;
+- zip entries that overlap: two names on one local header, data that runs into another entry or into the central directory (CBK-0487);
 - a tar GNU long-name, long-link or pax record over `max_record_bytes` (CBK-0491); a pax `size` record (it moves where the next entry starts, CBK-0487); a GNU sparse entry (type `S`), or an old GNU header (magic `ustar  `) whose `isextended` byte is set (CBK-0483): all refused at the header, before the `tar` crate reads further;
 - a truncated or corrupt archive, an entry that ends before its header says (CBK-0487).
 
@@ -77,10 +82,22 @@ Each line names the test that checks it (`crates/codebase-fetch/tests/`).
 - **Sparse files:** none are read. The `tar` crate keeps a record of every extension header of a sparse entry in memory, so a GNU sparse entry, and any old GNU header with `isextended` set, is refused at its header: 64 MiB and 512 MiB chains of extension headers in a gzip stream are refused at about 5 MB of memory under `ulimit -v` of 1 GB (`memory::a_sparse_header_chain_...`). A POSIX header with a long prefix, whose byte 482 is a letter of the path, is not mistaken for one.
 - **The pax `size` record** is refused: it overrides where the next entry starts, so a reader that measures records cannot follow the `tar` crate if it is allowed.
 - **No xz:** `tar.xz` is refused up front, with nothing opened or created (`memory::a_tar_xz_is_refused_before_it_is_read`).
+- **What an extraction keeps about an archive:** a table of nodes, one per file, directory and link made, each with its own component and its parent (not its whole path), at most `max_entries` of them, and at most `max_names_bytes` of names and link targets; for a zip, also what the `zip` crate holds of a central directory of at most `max_central_directory_bytes` and at most 8 extra fields per header. At the default limits the worst shapes measured, as the peak resident memory of the whole test process (`VmHWM`, a release build on Linux, `memory::` tests in `extract.rs`, each asserted under 150 MB):
+
+  | Archive | Outcome | Peak |
+  | --- | --- | --- |
+  | tar.gz, 100 001 links whose names and targets fill `max_names_bytes` | CBK-0464 at the last entry | 55 MB |
+  | zip, 100 000 headers of 200-byte names and 8 empty extra fields each (a 28 MB central directory) | refused at its first entry | 81 MB |
+  | zip, 100 000 links of 120-byte names and 90-byte targets with 8 extra fields each: the zip reader and a full table together | refused at its last entry | 122 MB |
+  | zip, 550 entries with an extra field of 60 000 bytes (a 33 MB central directory) | extracted | 36 MB |
+
+  The archives of review round 3 now: 2 000 and 6 000 entries whose paths are 64 components of 62 bytes (4 031 bytes, each entry implying 63 directories of its own) stop at 100 000 nodes with CBK-0464, at 31 MB (they peaked at 531 MiB in the review and 545 MB here, and 6 000 aborted the process under 1 GB in the review); 10 000 links with names and targets of 4 000 bytes stop at the 2 797th with CBK-0492, at 37 MB (245 MB before); a 1.03 GB sparse zip whose ZIP64 end record claims 22 million entries is refused with CBK-0464 at 3.6 MB (the `zip` crate tried to allocate 3.5 GB); 600 entries with 60 000-byte extra fields, a 36 MB central directory, are refused with CBK-0492 at 3.5 MB.
+- **Links:** each link is followed once through the other links of the archive, and what it resolves to is kept, so checking the links takes time in the total length of the targets, not in the number of hops times the links. A chain of 40 links is followed, 41 is a loop.
+- **Time:** the bytes decompressed are bounded by the file for a zip (each byte of the file belongs to one entry at most, so no stream is read twice) and by the stream cap for a tar.gz; the rest is the file system, at most `max_entries` nodes. Measured in a release build on this machine (`memory::zip_entries_over_one_stream_...`, `memory::deep_paths_...`): 500 zip entries over one local header and 16.8 MB of empty deflate blocks are refused in 1 ms (19.4 s and accepted before, 24.9 s in the review); one zip entry of 256 MiB of empty deflate blocks takes 0.6 s; the 2 000-entry deep-path archive takes 16 s, nearly all of it the file system making and removing 100 000 nested directories (a Python script doing the same mkdir and rmtree took 10 s and 11 s).
 
 ## Error codes
 
-Each error has a code, what, why, fix, a docs link and a location (the URL or file, and for an extraction the path of the entry in `key`). The codes are `CBK-0456` to `CBK-0491`.
+Each error has a code, what, why, fix, a docs link and a location (the URL or file, and for an extraction the path of the entry in `key`). The codes are `CBK-0456` to `CBK-0492`.
 
 - CBK-0456: a URL that is refused before any connection: not `https://`, a space or control character, a backslash, an empty host, userinfo, a bad port. Write a plain `https://host/path`.
 - CBK-0457: the network is off (`CODEBASE_OFFLINE=1` or an offline call). Unset it, or install from the files already downloaded.
@@ -90,7 +107,7 @@ Each error has a code, what, why, fix, a docs link and a location (the URL or fi
 - CBK-0461: the server answered with a status that is not `200` or a redirect. Check the URL and the version.
 - CBK-0462: no connection within `connect_timeout`, or no byte within `idle_timeout`. Try again or raise the limit.
 - CBK-0463: a download over `max_download_bytes` (or a checksum file over `max_checksums_bytes`). Raise the limit if the file is that large.
-- CBK-0464: an archive with more entries than `max_entries`.
+- CBK-0464: an archive with more entries than `max_entries`, the directories its paths imply included, or a zip whose end record claims more.
 - CBK-0465: an archive that produced more than `max_extracted_bytes`, counted on the bytes written.
 - CBK-0466: an entry path longer than `max_path_bytes`.
 - CBK-0467: an entry path deeper than `max_depth`.
@@ -113,11 +130,12 @@ Each error has a code, what, why, fix, a docs link and a location (the URL or fi
 - CBK-0484: a file with a setuid or setgid bit.
 - CBK-0485: an entry written through a symlink that the archive created.
 - CBK-0486: a path listed twice with different content or kind.
-- CBK-0487: an archive that cannot be read: truncated, corrupt, an entry that ends early, or a pax `size` record.
+- CBK-0487: an archive that cannot be read: truncated, corrupt, an entry that ends early, a pax `size` record, a zip whose end has more than one meaning or whose entries overlap.
 - CBK-0488: `bin_path` is not a path inside the archive, is missing, is not a regular file, or goes through a link. Fix `bin_path` in the manifest.
 - CBK-0489: the destination of an extraction is not an empty directory or an absent path.
 - CBK-0490: a `tar.xz` archive: not supported yet. Use the `tar.gz` or `zip` artifact of the tool.
 - CBK-0491: a tar GNU long-name, long-link or pax record over `max_record_bytes`. Raise the limit if the archive is trusted.
+- CBK-0492: what an extraction keeps in memory about an archive is over its limit: names and link targets over `max_names_bytes`, or a zip central directory over `max_central_directory_bytes`. Raise the limit if the archive is trusted.
 
 A manifest or a version that `codebase-tools` refuses comes back with the code `codebase-tools` gave it (`CBK-0434` for a version that is not a plain version).
 
@@ -125,8 +143,10 @@ A manifest or a version that `codebase-tools` refuses comes back with the code `
 
 What is not bounded, or not checked, today:
 
-- **zip:** the `zip` crate reads the whole central directory before the entry limit applies (measured: about 228 MiB for 1 000 000 entries); the entry limit then stops the extraction at 100 000. A zip that repeats a name is refused whatever it holds.
-- **Memory held per entry:** the table of the paths seen keeps two copies of each path, up to `max_path_bytes` each, for up to `max_entries` entries: at the defaults a hostile archive of 100 000 paths of 4096 bytes would hold several hundred megabytes. No test measures this.
+- **zip:** only one layout of the end of a zip is read (see above): a zip with a comment that holds the bytes of an end record, or with bytes appended after its end, or more than 8 extra fields in a header, is refused although other readers may accept it. A zip that repeats a name is refused whatever it holds.
+- **The memory bound is measured, not proven:** the figures above are peaks of the shapes the tests build, at the default limits; raising `max_entries`, `max_names_bytes` or `max_central_directory_bytes` raises them.
+- **Disk:** the directories an archive implies are bounded by `max_entries`, and their blocks are not counted in `max_extracted_bytes`.
+- **No total deadline on an extraction:** its time follows the size of the file and the number of nodes; 100 000 deep directories took 16 s, most of it in the file system.
 - **The cap of the decompressed gzip stream** (the byte limit plus 1536 bytes per allowed entry plus 1 MiB) is in the code, and no test makes it fire on its own: the per-entry byte count fires first in every case built.
 - **No total deadline on a download:** `idle_timeout` restarts with every byte, so a server that sends one byte a minute is never given up on; `connect_timeout` is handed to `ureq` and is not tested.
 - **Case folding** is per character (Unicode upper-case then lower-case); Unicode normalisation (the NFC and NFD forms that macOS treats as equal) is not applied.
