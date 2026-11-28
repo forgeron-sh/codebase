@@ -1,0 +1,10 @@
+ok: home: the tool store's home exists and is writable
+ok: tool acme: 1.0.0 is installed for {platform}, from the archive of the lock
+ok: tool acme-two: 2.0.0 is installed for {platform}, from the archive of the lock
+ok: lock: codebase.lock has every tool of the contract for {platform}
+info: go: GOTOOLCHAIN=auto; `codebase exec` sets it to local
+warning[CBK-0514]: go: GOSUMDB=off: Go toolchain downloads fail with it, and GOPRIVATE does not apply to toolchains; fix: let Go toolchains come through GOPROXY (in an air-gapped company, a proxy that serves them) and leave GOSUMDB on; Codebase does not work around it
+info: go: GOFLAGS is set, flags: -mod
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set

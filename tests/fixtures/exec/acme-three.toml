@@ -1,0 +1,24 @@
+# A made-up tool of the tests of `codebase exec`, `--print-identity` and `doctor` (MIS-0023).
+# Nothing is downloaded: the tests write its installed tree into the store themselves.
+schema = 1
+name = "acme-three"
+homepage = "https://acme.example/"
+licence = "MIT"
+bins = ["acme-three"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme-three"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl"]
+url = "https://downloads.acme.example/acme-three/v{version}/acme-three-{version}.tar.gz"
+archive = "tar.gz"
+bin_path = "bin/acme-three"
+
+[[artifact]]
+platforms = ["windows-x64", "windows-arm64"]
+url = "https://downloads.acme.example/acme-three/v{version}/acme-three-{version}.zip"
+archive = "zip"
+bin_path = "bin/acme-three.exe"

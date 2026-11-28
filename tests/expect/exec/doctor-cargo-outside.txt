@@ -1,0 +1,8 @@
+ok: home: the tool store's home exists and is writable
+ok: tool acme: 1.0.0 is installed for {platform}, from the archive of the lock
+ok: tool acme-two: 2.0.0 is installed for {platform}, from the archive of the lock
+ok: lock: codebase.lock has every tool of the contract for {platform}
+error[CBK-0513]: rust: cargo on PATH is `{cargo}`, not a rustup proxy of `{proxies}`; fix: put `{proxies}` first on PATH, or install Rust with rustup: another cargo ignores rust-toolchain.toml
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set

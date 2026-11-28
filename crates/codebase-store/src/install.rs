@@ -209,6 +209,36 @@ pub fn locate(
     bins_of(home, &target, &artifact, &bin)
 }
 
+/// The SHA-256 of the archive the tree of `name` at `version` for `platform` was extracted
+/// from, as its marker holds it, or `None` when there is no tree with a marker. It only reads:
+/// whether the binary is there is [`locate`]'s.
+///
+/// # Errors
+///
+/// A home that is not absolute ([`codes::HOME`]), a name or a version that cannot name a place
+/// in the store ([`codes::INVALID_INPUT`]).
+pub fn installed_archive(
+    home: &Path,
+    name: &str,
+    version: &str,
+    platform: Platform,
+) -> Result<Option<String>, StoreError> {
+    check_home(home)?;
+    check_name(name)?;
+    if !crate::is_plain_version(version) {
+        return Err(StoreError::new(
+            codes::INVALID_INPUT,
+            format!("{version:?} is not an exact version"),
+            "a version is a folder of the store",
+            "pass the exact version of the contract",
+            name,
+            "version",
+        ));
+    }
+    let target = layout::version_dir(home, name, version).join(platform.id());
+    Ok(tree::marker_of(&target))
+}
+
 /// Removes the archives of `tools/.downloads` whose SHA-256 is not in `keep`, and returns them.
 /// A temporary name (`tmp-*`, a download being written) and any name that is not a SHA-256 are
 /// never removed.

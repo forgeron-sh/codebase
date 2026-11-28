@@ -1,0 +1,7 @@
+error[CBK-0512]: home: the tool store's home is not writable; fix: give your user write permission on it, or set CODEBASE_HOME to a writable directory
+ok: tool acme: 1.0.0 is installed for {platform}, from the archive of the lock
+ok: tool acme-two: 2.0.0 is installed for {platform}, from the archive of the lock
+ok: lock: codebase.lock has every tool of the contract for {platform}
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set

@@ -1,0 +1,11 @@
+ok: home: the tool store's home exists and is writable
+ok: tool acme: 1.0.0 is installed for {platform}, from the archive of the lock
+ok: tool acme-two: 2.0.0 is installed for {platform}, from the archive of the lock
+ok: lock: codebase.lock has every tool of the contract for {platform}
+ok: rust: cargo on PATH is a rustup proxy: `{cargo}`
+ok: go: GOTOOLCHAIN is not set; `codebase exec` sets it to local
+ok: go: GOSUMDB is not set
+ok: go: GOFLAGS is not set
+ok: network: HTTPS_PROXY is not set
+ok: network: NO_PROXY is not set
+ok: network: CODEBASE_OFFLINE is not set

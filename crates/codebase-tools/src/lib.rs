@@ -7,6 +7,7 @@ mod licence;
 mod lock;
 mod lock_check;
 mod model;
+mod native;
 mod parse;
 mod template;
 
@@ -23,6 +24,7 @@ pub use model::{
     Archive, Artifact, ChecksumFormat, Checksums, Manifest, Platform, Provenance, ResolvedArtifact,
     Verify, Versions,
 };
+pub use native::{NativePin, native_file, native_pin};
 
 /// Parses and checks a tool manifest. `path` is how the caller names the manifest in
 /// messages.

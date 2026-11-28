@@ -1,6 +1,6 @@
 # The tool store
 
-`crates/codebase-store` installs a tool that the lock describes into the store of the machine and says where its binaries are (`design/05` section 7). It builds on `codebase-fetch` (download, verify, extract: `docs/fetch.md`) and `codebase-tools` (manifests and the lock: `docs/tools.md`). It adds no command, runs no process and reads no repository: the commands are in `crates/codebase` (`docs/cli.md`), `codebase exec` and the PATH come with MIS-0023. It also says which version is the latest release of a tool, for those commands.
+`crates/codebase-store` installs a tool that the lock describes into the store of the machine and says where its binaries are (`design/05` section 7). It builds on `codebase-fetch` (download, verify, extract: `docs/fetch.md`) and `codebase-tools` (manifests and the lock: `docs/tools.md`). It adds no command, runs no process and reads no repository: the commands are in `crates/codebase` (`docs/cli.md`), and `codebase exec`, the PATH and the toolchain identity in `docs/exec.md`. It also says which version is the latest release of a tool, for those commands.
 
 ## Layout
 
@@ -69,6 +69,10 @@ The lock is per tool name, for every version and platform of it. Installs of two
 ## Locate
 
 `locate(home, name, version, platform, manifest)` returns the absolute path of the `bin_path` of the platform's artifact in the installed tree. It only reads: a `bin_path` that is not a path inside the tree is refused (CBK-0498), and a tree without its marker, or whose binary is missing, is not a regular file or is reached through a link, is not installed (CBK-0497). The entries of the manifest's `bins` are names of the tool's executables, not paths in the archive, and are not resolved here.
+
+`installed_archive(home, name, version, platform)` returns the SHA-256 the marker of the tree holds, or `None` when there is no tree with a marker; it only reads, and says nothing of the binary. `codebase exec` and `codebase doctor` compare it with the lock entry (`docs/exec.md`).
+
+`identity(tools, native, home, platform)` makes the toolchain identity of `docs/exec.md` from the markers of the tools and the bytes of the native files the caller read. It reads the store only, and runs nothing.
 
 ## Temporary names and kept downloads
 

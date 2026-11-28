@@ -57,6 +57,10 @@ acme-c 3.1.0: latest release 3.1.0, same as the pin (cached answer)
 - A tool that cannot be checked (no manifest, a rate limit, no network) is said on its line, its error on stderr, and the others are still checked.
 - Exit: 0 when every pin checked is its latest release, 10 when one differs (as `codebase check-update`), and the exit status of the first tool that could not be checked otherwise.
 
+## `codebase exec`, `codebase doctor`
+
+Run a command with the tools of the contract first on its PATH, and say what in the machine would make an install or an exec fail: `docs/exec.md`.
+
 ## Tests
 
 The tests of these commands (`crates/codebase/tests/tool_cli.rs`, `setup.rs`, `frozen_ci.rs`) serve the releases API, the artifacts and the checksum files from a loopback server. A debug build of `codebase` reads `CODEBASE_TEST_LOOPBACK=<port>` and sends every `https://<host>/<path>` request, after the URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it, and those tests pass there without running.
