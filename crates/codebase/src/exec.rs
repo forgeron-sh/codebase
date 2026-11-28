@@ -466,7 +466,7 @@ pub(crate) fn not_locked(tool: &Tool, platform: Platform, found: &str) -> Diagno
 
 /// The `bin` directories of the tools, in order, each once; or what is wrong with each tool
 /// that cannot be run.
-fn bin_dirs(
+pub(crate) fn bin_dirs(
     tools: &[Tool],
     home: &Path,
     platform: Platform,

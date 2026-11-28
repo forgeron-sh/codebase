@@ -9,7 +9,8 @@
 use std::process::ExitCode;
 
 use codebase_model::CONTRACT_FILE;
-use codebase_plan::{Repository, Source, plan};
+use codebase_model::contract::Contract;
+use codebase_plan::{Plan, Repository, Source, plan};
 
 use crate::check::{clock, load_contract_with_fragments};
 use crate::workspace::load_model;
@@ -24,18 +25,24 @@ pub(crate) enum Format {
 }
 
 pub(crate) fn run(targets: &[&str], format: Format) -> ExitCode {
-    let now = match clock(None) {
-        Ok(now) => now,
-        Err(code) => return code,
-    };
-    let (contract, text, fragments) = match load_contract_with_fragments(now) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
-    let (_, workspace) = match load_model(&contract, &text) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
+    match build(targets) {
+        Ok((plan, _)) => {
+            match format {
+                Format::Text => print!("{}", plan.to_text()),
+                Format::Json => print!("{}", plan.to_json()),
+            }
+            ExitCode::SUCCESS
+        }
+        Err(code) => code,
+    }
+}
+
+/// The plan of `targets` and the merged contract it was made from; an error is printed, with
+/// the exit code of `codebase plan`.
+pub(crate) fn build(targets: &[&str]) -> Result<(Plan, Contract), ExitCode> {
+    let now = clock(None)?;
+    let (contract, text, fragments) = load_contract_with_fragments(now)?;
+    let (_, workspace) = load_model(&contract, &text)?;
     let mut sources: Vec<Source<'_>> = fragments
         .iter()
         .map(|fragment| Source {
@@ -55,13 +62,7 @@ pub(crate) fn run(targets: &[&str], format: Format) -> ExitCode {
         workspace: &workspace,
     };
     match plan(&repository, targets) {
-        Ok(plan) => {
-            match format {
-                Format::Text => print!("{}", plan.to_text()),
-                Format::Json => print!("{}", plan.to_json()),
-            }
-            ExitCode::SUCCESS
-        }
+        Ok(plan) => Ok((plan, contract)),
         Err(errors) => {
             for error in &errors {
                 eprint!("{}", error.render());
@@ -69,7 +70,7 @@ pub(crate) fn run(targets: &[&str], format: Format) -> ExitCode {
             if errors.len() > 1 {
                 eprintln!("error: {} problems", errors.len());
             }
-            ExitCode::from(EXIT_PLAN)
+            Err(ExitCode::from(EXIT_PLAN))
         }
     }
 }

@@ -1,0 +1,111 @@
+//! `codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>]
+//! [--platform <id>]` (MIS-0026): runs the tasks of the plan of the targets (`codebase plan`)
+//! on this machine, in the order of the graph, in parallel up to a bound, each with a strict
+//! environment and the PATH of `codebase exec`. There is no cache: every task runs every time.
+//!
+//! The decisions (order, slots, failures, retries, timeouts, Ctrl-C) are the scheduler's, in
+//! `codebase-run`; this module checks the contract, builds what each task needs before any
+//! process starts (`prepare`), and runs the processes (`process`).
+//!
+//! Exit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was
+//! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
+//! error; 4 the environment (a tool not installed, a command not found); 130 interrupted.
+
+mod prepare;
+mod process;
+
+use std::process::ExitCode;
+use std::sync::mpsc;
+
+use codebase_run::{Millis, OnFailure, Task, parse_duration, summary};
+use codebase_tools::Platform;
+
+use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
+use process::{Message, Processes};
+
+/// What the command line asked for.
+pub(crate) struct Options {
+    pub(crate) targets: Vec<String>,
+    pub(crate) jobs: Option<u32>,
+    pub(crate) on_failure: OnFailure,
+    pub(crate) kill_grace: Millis,
+    pub(crate) platform: Option<Platform>,
+}
+
+pub(crate) fn run(options: &Options) -> ExitCode {
+    match go(options) {
+        Ok(code) | Err(code) => code,
+    }
+}
+
+/// `--jobs`, or the CPUs of the machine (1 when unknown).
+fn jobs(asked: Option<u32>) -> u32 {
+    asked.unwrap_or_else(|| {
+        std::thread::available_parallelism()
+            .ok()
+            .and_then(|n| u32::try_from(n.get()).ok())
+            .unwrap_or(1)
+    })
+}
+
+fn go(options: &Options) -> Result<ExitCode, ExitCode> {
+    let targets: Vec<&str> = options.targets.iter().map(String::as_str).collect();
+    let (plan, contract) = crate::plan::build(&targets)?;
+    let ready = prepare::prepare(&plan, &contract, options.platform)?;
+    let mut tasks = Vec::with_capacity(plan.tasks.len());
+    for task in &plan.tasks {
+        let timeout = match &task.timeout {
+            Some(text) => Some(parse_duration(text).ok_or_else(|| {
+                eprintln!(
+                    "error: the timeout `{}` of `{}` is not a duration",
+                    codebase_store::escape_control(text),
+                    codebase_store::escape_control(&task.id)
+                );
+                ExitCode::from(EXIT_CONTRACT)
+            })?),
+            None => None,
+        };
+        tasks.push(Task {
+            project: task.project.clone(),
+            name: task.name.clone(),
+            needs: task
+                .needs
+                .iter()
+                .filter_map(|need| plan.tasks.iter().position(|t| &t.id == need))
+                .collect(),
+            cpus: task.resources.as_ref().and_then(|r| r.cpus).unwrap_or(1),
+            retries: task.retries.unwrap_or(0),
+            timeout,
+        });
+    }
+    let (sender, receiver) = mpsc::channel();
+    let interrupts = sender.clone();
+    ctrlc::set_handler(move || {
+        interrupts.send(Message::Interrupt).ok();
+    })
+    .map_err(|error| {
+        eprintln!(
+            "error: the Ctrl-C handler cannot be installed: {error}; no task is started, since one could not be stopped"
+        );
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
+    let mut processes = Processes::new(
+        &ready.tasks,
+        &ready.forced,
+        (sender, receiver),
+        options.kill_grace,
+    );
+    let scheduling = codebase_run::Options {
+        jobs: jobs(options.jobs),
+        on_failure: options.on_failure,
+        kill_grace: options.kill_grace,
+    };
+    let outcome = codebase_run::run(&tasks, &scheduling, &mut processes).map_err(|error| {
+        eprintln!("error: the plan cannot be run: {error}");
+        ExitCode::from(1)
+    })?;
+    processes.drain();
+    let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
+    print!("{}", summary(&ids, &outcome));
+    Ok(ExitCode::from(outcome.exit_code()))
+}
