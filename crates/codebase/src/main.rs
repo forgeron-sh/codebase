@@ -4,6 +4,7 @@ mod check;
 mod check_update;
 mod exec;
 mod extends;
+mod identity;
 mod layers;
 mod pending;
 mod rules_test;
@@ -356,10 +357,16 @@ fn exec_command() -> Command {
                 .help("Use the tools installed for this platform instead of the machine's"),
         )
         .arg(
+            Arg::new("print-identity")
+                .long("print-identity")
+                .action(ArgAction::SetTrue)
+                .help("Print the toolchain identity (the tools on PATH, the native pins) and its hash; run nothing"),
+        )
+        .arg(
             Arg::new("command")
                 .value_name("COMMAND")
                 .num_args(1..)
-                .required(true)
+                .required_unless_present("print-identity")
                 .trailing_var_arg(true)
                 .allow_hyphen_values(true)
                 .value_parser(clap::value_parser!(std::ffi::OsString))
@@ -548,6 +555,7 @@ fn main() -> ExitCode {
         }),
         Some(("exec", exec_matches)) => exec::run(&exec::Options {
             strict: exec_matches.get_flag("strict"),
+            print_identity: exec_matches.get_flag("print-identity"),
             platform: exec_matches
                 .get_one::<String>("platform")
                 .and_then(|id| codebase_tools::Platform::from_id(id)),

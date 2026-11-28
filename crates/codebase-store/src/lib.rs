@@ -9,6 +9,7 @@ mod clean;
 mod error;
 pub mod exec_codes;
 mod home;
+mod identity;
 mod install;
 mod layout;
 mod lock;
@@ -18,6 +19,7 @@ mod tree;
 pub use clean::clean_temporary;
 pub use error::{StoreError, codes};
 pub use home::{HOME_VARIABLE, home_from_env, offline_from_env};
+pub use identity::{IDENTITY_FORMAT, Identity, IdentityTool, NativeFile, identity};
 pub use install::{
     BinPath, Installed, Options, Outcome, Sha256, Stage, gc_downloads, install, installed_archive,
     locate,

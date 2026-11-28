@@ -72,6 +72,8 @@ The lock is per tool name, for every version and platform of it. Installs of two
 
 `installed_archive(home, name, version, platform)` returns the SHA-256 the marker of the tree holds, or `None` when there is no tree with a marker; it only reads, and says nothing of the binary. `codebase exec` and `codebase doctor` compare it with the lock entry (`docs/exec.md`).
 
+`identity(tools, native, home, platform)` makes the toolchain identity of `docs/exec.md` from the markers of the tools and the bytes of the native files the caller read. It reads the store only, and runs nothing.
+
 ## Temporary names and kept downloads
 
 `clean_temporary(home, options)` removes the temporary names (`tools/.downloads/tmp-*` and `tools/<name>/<version>/.tmp-*`) older than `stale_after`, and returns them, relative to the home. The age of a name is that of the newest change of the name itself and of the entries directly in it, so a download being written (its `.part` file changes, not its directory) is young. A tree of a tool whose lock another process holds is not looked at. `install` does the same for the temporary names of its own tool, under its lock, and for the downloads. What this does not cover is in the known limits.

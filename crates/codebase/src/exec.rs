@@ -31,6 +31,8 @@ use crate::workspace::EXIT_ENVIRONMENT;
 pub(crate) struct Options {
     pub(crate) strict: bool,
     pub(crate) platform: Option<Platform>,
+    /// Print the toolchain identity and run nothing.
+    pub(crate) print_identity: bool,
     /// The command and its arguments.
     pub(crate) command: Vec<OsString>,
 }
@@ -554,6 +556,9 @@ fn exec(options: &Options) -> Result<ExitCode, ExitCode> {
     let tools = tools_of(&ordered, &locked, platform).map_err(|d| fail(&d))?;
     let home = home_from_env(None).map_err(|error| fail(&[store_diagnostic(&error)]))?;
     let bins = bin_dirs(&tools, &home, platform).map_err(|d| fail(&d))?;
+    if options.print_identity {
+        return crate::identity::print(&loaded, &tools, &home, platform).map_err(|d| fail(&d));
+    }
 
     let system = System::host();
     let environment: Environment = std::env::vars_os().collect();

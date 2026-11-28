@@ -45,17 +45,39 @@ A variable of the allowlist that is not set in Codebase's environment is not set
 | Exit | Meaning |
 | --- | --- |
 | the command's | the command ran: its own exit code, whatever it is |
-| 1 | the command was stopped by a signal (CBK-0511, with the signal's number on Unix), or a manifest of `tools/` is invalid |
+| 1 | the command was stopped by a signal (CBK-0511, with the signal's number on Unix), a manifest of `tools/` is invalid, or (`--print-identity`) a native file has no pin |
 | 2 | `codebase.toml` or `codebase.lock` is invalid or cannot be read |
 | 4 | a tool is not installed or its tree is not the lock's, the command cannot be found or started, the home of the store cannot be found, this machine is not one of the platforms |
 
 The codes of `exec` overlap the command's own: a script that must tell them apart reads the `error[CBK-...]` line on standard error.
+
+## The toolchain identity
+
+The identity names the toolchain that is actually on the PATH `exec` builds: the input the task engine will put in cache keys (`design/05` section 6). `codebase exec --print-identity [--platform <id>]` prints it and runs nothing (a command given after `--` is not run). It is made by `codebase_store::identity`, a pure read: the markers of the store and the bytes of the native files, which the command reads. Nothing is executed, no tool is asked its version.
+
+```text
+codebase-identity/1
+platform linux-x64-gnu
+tool acme 1.0.0 linux-x64-gnu sha256:<SHA-256 of its archive>
+from go go.mod toolchain=1.23.4 sha256:<SHA-256 of go.mod>
+from rust rust-toolchain.toml channel=1.93.0 sha256:<SHA-256 of rust-toolchain.toml>
+identity sha256:<SHA-256 of the lines above>
+```
+
+- The first line is the format, `codebase-identity/1`; the second, the platform.
+- One `tool` line per tool of `[toolchain.tools]`: its name, exact version, platform and the SHA-256 of the archive its tree was extracted from, read from the tree's marker (`.codebase-installed`, `docs/store.md`) and checked against the lock entry of the platform. A tool that is not installed (CBK-0497), a marker that is not the lock's, or a tool the lock has no entry of (CBK-0507) is an error: the identity is never made of a part of the toolchain.
+- One `from` line per toolchain entry read `from` a native file (`[toolchain] rust = { from = "rust-toolchain.toml" }`, or a tool of `[toolchain.tools]` with `from`): the entry, the `from` value, the pin the file holds and the SHA-256 of the file's bytes. The pin is the `channel` of `rust-toolchain.toml`, the `toolchain` line of `go.mod` or else its `go` line (without the `go` prefix of a toolchain name), the locked `version` of `Cargo.lock:<package>`, the version of `.nvmrc`, `.node-version`, `.python-version` or `.bun-version`. A file that cannot be read, that is not a relative path inside the repository, or that holds no pin of one word, is an error (CBK-0508).
+- The `tool` lines are sorted, then the `from` lines; each line ends with LF; no absolute path and no time is written. The same repository and store give the same bytes on every system.
+- The last line, `identity sha256:<hex>`, is the SHA-256 of the text above it, and its hash.
+
+A tool pinned in `[toolchain]` with a version only (`node = "22.12.0"`) is not installed by Codebase yet and is not in the identity.
 
 ## Error codes
 
 Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are in `codebase_store::exec_codes`.
 
 - CBK-0507: the tree installed for a tool is not the archive of its lock entry (its marker holds another SHA-256), or the lock has no entry of the tool at the contract's version for the platform. Run `codebase setup`.
+- CBK-0508: a file a toolchain entry is read `from` cannot be read, is not a relative path inside the repository, or holds no pin that the identity can read (one word, no space). Write the pin in the file, or change `from`.
 - CBK-0509: the command is not on the PATH `codebase exec` built; the error names that PATH. Add the tool to `[toolchain.tools]` and run `codebase setup`, or install the command on the machine.
 - CBK-0510: the command was found and could not be started (not a program of this system, no permission), or a directory of the PATH holds the separator of PATH (`:` on Unix, `;` on Windows) and the PATH cannot be built.
 - CBK-0511: the command was stopped by a signal, and has no exit code.
