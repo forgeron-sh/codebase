@@ -11,6 +11,7 @@ members = [
     "crates/codebase-report",
     "crates/codebase-tools",
     "crates/codebase-fetch",
+    "crates/codebase-store",
     "crates/codebase",
     "xtask",
 ]
