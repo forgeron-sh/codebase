@@ -2189,11 +2189,13 @@ mod memory {
     // the default limits, whatever the archive: the peak of the whole test process, in kB.
     const INDEX_BOUND_KB: u64 = 150_000;
 
-    /// A path of 64 components of 62 bytes (4 031 bytes), the first one distinct for each
-    /// `index`: every entry implies 63 directories of its own.
+    /// A path of 64 components of 32 bytes (2 111 bytes), the first one distinct for each
+    /// `index`: every entry implies 63 directories of its own. It stays well under the 4 096
+    /// bytes the operating system accepts for the destination path plus this one, which the
+    /// runner's long temporary directory exceeded with components of 62 bytes.
     fn deep_path(index: usize) -> String {
-        let mut comps = vec![format!("{index:06}{}", "d".repeat(56))];
-        comps.extend(std::iter::repeat_n("c".repeat(62), 63));
+        let mut comps = vec![format!("{index:06}{}", "d".repeat(26))];
+        comps.extend(std::iter::repeat_n("c".repeat(32), 63));
         comps.join("/")
     }
 
