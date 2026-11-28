@@ -43,6 +43,10 @@ ureq = { version = "=3.5.2", default-features = false, features = ["rustls"] }
 flate2 = { version = "=1.1.11", default-features = false, features = ["rust_backend"] }
 tar = { version = "=0.4.46", default-features = false }
 zip = { version = "=9.8.2", default-features = false, features = ["deflate-flate2"] }
+# Process control of `codebase run` without `unsafe` of ours (MIS-0026, spike S1): the signals
+# of a process group (Unix) and the Ctrl-C handler.
+rustix = { version = "=1.1.6", default-features = false, features = ["std", "process"] }
+ctrlc = { version = "=3.5.3", default-features = false }
 codebase-contract = { path = "crates/codebase-contract" }
 codebase-model = { path = "crates/codebase-model" }
 codebase-ecosystems = { path = "crates/codebase-ecosystems" }

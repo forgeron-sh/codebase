@@ -278,6 +278,36 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "rustix-outside-binary",
+        root: k("codebase-rules", &["rustix"], "MIT"),
+        others: &[k("rustix", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "rustix-in-binary",
+        root: k("codebase", &["rustix"], "MIT"),
+        others: &[k("rustix", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "rustix-in-tempfile",
+        root: k("tempfile", &["rustix"], "MIT"),
+        others: &[k("rustix", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "ctrlc-outside-binary",
+        root: k("codebase-plan", &["ctrlc"], "MIT"),
+        others: &[k("ctrlc", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "ctrlc-in-binary",
+        root: k("codebase", &["ctrlc"], "MIT"),
+        others: &[k("ctrlc", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "licence-gpl",
         root: k("uses-gpl", &["gpl-dep"], "MIT"),
         others: &[k("gpl-dep", &[], "GPL-3.0-only")],
