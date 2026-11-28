@@ -3,8 +3,8 @@
 //! The `zip` crate believes the count and the size of the end record: it allocates for every
 //! entry claimed and holds the whole central directory in memory, with each extra field parsed
 //! into a value many times its size. So the end record is read here first, in one layout only:
-//! one end record in the last 64 KiB (the zip reader picks among several by rules of its own),
-//! ending the file, an optional ZIP64 record right before its locator, and a central directory
+//! the last end-record signature of the file, which is the one the zip reader tries first, must
+//! be a record ending the file, an optional ZIP64 record right before its locator, and a central directory
 //! that ends where the end record (or the ZIP64 record) starts. The entry count, the size of the
 //! directory and the extra fields of each header are checked against the limits, and the headers
 //! are walked with the reader's own framing, before the reader allocates anything.
@@ -142,19 +142,14 @@ fn end_record(file: &mut File, refusal: &Refusal<'_>) -> Result<End, FetchError>
         usize::try_from(len - start).unwrap_or(usize::MAX),
     )
     .map_err(|error| refusal.io(&error))?;
-    let mut found = tail
-        .windows(END.len())
-        .enumerate()
-        .filter(|(_, window)| *window == END)
-        .map(|(index, _)| index);
-    let Some(index) = found.next() else {
+    // The zip reader looks from the end backwards and takes the first record that holds: the
+    // last one in the file. That one must end the file and describe a directory that ends where
+    // it starts; an earlier signature (a stored zip, the last entry of this one) is not read by
+    // anyone. A signature in the comment of the real record is the last one, does not hold, and
+    // the zip is refused.
+    let Some(index) = tail.windows(END.len()).rposition(|window| window == END) else {
         return Err(refusal.unreadable("it has no end-of-central-directory record"));
     };
-    if found.next().is_some() {
-        return Err(refusal.unreadable(
-            "it has more than one end-of-central-directory record, and zip readers do not agree which one counts",
-        ));
-    }
     let record = tail.get(index..).unwrap_or_default();
     let field =
         |value: Option<u64>| value.ok_or_else(|| refusal.unreadable("its end record is cut"));
