@@ -1,0 +1,60 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+# Every package; overridden for two of them below.
+[tasks.build]
+for = "kind:package"
+run = "tsc -b"
+inputs = ["src/**", "tsconfig.json"]
+outputs = ["dist/**"]
+protected = ["dist/.keep"]
+env = { hashed = ["NODE_ENV"] }
+resources = { cpus = 2, class = "heavy" }
+timeout = "5m"
+retries = 1
+network = "none"
+
+# The TypeScript projects: apps/web and packages/ui.
+[tasks.test]
+for = "lang:typescript"
+script = "vitest run"
+inputs = ["src/**", "test/**"]
+needs = ["^build"]
+cache = true
+
+# No `for`: no project inherits it.
+[tasks.deploy]
+run = "wrangler deploy"
+needs = ["build"]
+
+[project."packages/ui".tasks.build]
+run = "vite build"
+inputs = ["vite.config.ts"]
+outputs = ["out/**"]
+env = { pass = ["CI"] }
+timeout = "10m"
+network = "any"
+
+[project."packages/tools".tasks.build]
+inputs = ["!replace", "bin/**"]
+protected = []
+resources = { memory = "1GiB" }
+
+[project."apps/web".tasks.test]
+run = "playwright test"
+needs = ["^build", "packages/tools#build"]
+persistent = false
+ready_when = "listening"
+
+# Not matched by any `for`: a task of packages/legacy alone.
+[project."packages/legacy".tasks.lint]
+run = "eslint ."
+
+# `deploy` has no `for`: this one stands alone and inherits nothing.
+[project."apps/web".tasks.deploy]
+script = "./deploy.sh"

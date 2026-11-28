@@ -1,0 +1,9 @@
+schema = 1
+
+# Adds to the task of the layer (layer/rules/checks/rule.toml).
+[tasks.check]
+inputs = ["b/**"]
+retries = 2
+
+[project."packages/b".tasks.check]
+inputs = ["!replace", "c/**"]
