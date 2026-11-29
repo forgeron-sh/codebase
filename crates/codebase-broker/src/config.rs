@@ -36,7 +36,8 @@ pub struct Config {
 pub(crate) fn shown(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
-        if c.is_control() {
+        // A byte order mark is invisible: written as an escape too.
+        if c.is_control() || c == '\u{feff}' {
             out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
         } else {
             out.push(c);
@@ -78,6 +79,14 @@ impl Reader<'_> {
                 line,
             ));
         };
+        if rest.is_empty() {
+            return Err(self.error(
+                "the table `[resources.class]` is not read by this version: each class has a table of its own, `[resources.class.<name>]`",
+                "write `[resources.class.<name>]` with `max_concurrent = <integer>` under it, one table per class",
+                inner,
+                line,
+            ));
+        }
         let name = rest.join(".");
         let class = match rest {
             [one] => ClassName::new(one),
@@ -86,7 +95,7 @@ impl Reader<'_> {
         let class = class.map_err(|why| {
             self.error(
                 &format!("`{}` is not a valid class name: {why}", shown(&name)),
-                "name a class with ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`, unquoted",
+                "name a class with lower-case ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`, not a device name of Windows, unquoted",
                 inner,
                 line,
             )
@@ -132,10 +141,13 @@ impl Reader<'_> {
                 line,
             ));
         }
-        let max = (!value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()))
-            .then(|| value.parse::<u32>().ok())
-            .flatten()
-            .filter(|n| *n >= 1);
+        // Plain digits, no leading zero (TOML refuses them).
+        let max = (!value.is_empty()
+            && !value.starts_with('0')
+            && value.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| value.parse::<u32>().ok())
+        .flatten()
+        .filter(|n| *n >= 1);
         let Some(max) = max else {
             return Err(self.error(
                 &format!(
@@ -206,6 +218,14 @@ impl Config {
             table: None,
             given: Vec::new(),
         };
+        if text.starts_with('\u{feff}') {
+            return Err(reader.error(
+                "the file starts with a byte order mark (U+FEFF)",
+                "save the file as UTF-8 without a byte order mark",
+                "",
+                1,
+            ));
+        }
         for (index, raw) in text.split('\n').enumerate() {
             let line = index + 1;
             let raw = raw.strip_suffix('\r').unwrap_or(raw);

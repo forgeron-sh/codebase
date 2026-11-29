@@ -177,7 +177,7 @@ fn refusals(plan: &Plan, contract: &Contract) -> Vec<Diagnostic> {
                     escape_control(class)
                 ),
                 "a class names the files of its slots in `$CODEBASE_HOME/locks/slots`, so only a plain name is accepted, never a path",
-                "name the class with ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`",
+                "name the class with lower-case ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`, not a device name of Windows (`con`, `nul`, `com1`...)",
             ));
         }
         let (field, text) = match &task.command {

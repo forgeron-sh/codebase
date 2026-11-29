@@ -1,8 +1,11 @@
 //! Class names: validated before they reach a path.
 
-/// A valid class name: ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting
-/// with `-` (nor `.`, which no valid name holds). Only a value of this type is ever joined to
-/// a path, so a name that is not valid cannot reach one.
+/// A valid class name: lower-case ASCII letters, digits, `-` and `_`, 1 to 64 characters, not
+/// starting with `-` (nor `.`, which no valid name holds), and not a name Windows reserves for
+/// a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`), on every system,
+/// so that a contract means the same files everywhere: lower case only, since `Heavy` and
+/// `heavy` would share their files on a file system that ignores case. Only a value of this
+/// type is ever joined to a path, so a name that is not valid cannot reach one.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClassName(String);
 
@@ -19,6 +22,17 @@ impl std::fmt::Display for InvalidClass {
     }
 }
 
+/// `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`.
+fn is_device(text: &str) -> bool {
+    if matches!(text, "con" | "prn" | "aux" | "nul") {
+        return true;
+    }
+    let numbered = text
+        .strip_prefix("com")
+        .or_else(|| text.strip_prefix("lpt"));
+    numbered.is_some_and(|n| n.len() == 1 && n.bytes().all(|b| (b'1'..=b'9').contains(&b)))
+}
+
 impl ClassName {
     /// The class `text`, if it is a valid name.
     ///
@@ -31,10 +45,10 @@ impl ClassName {
         }
         if !text
             .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_')
         {
             return Err(InvalidClass(
-                "it holds a character other than ASCII letters, digits, `-` and `_`",
+                "it holds a character other than lower-case ASCII letters, digits, `-` and `_`",
             ));
         }
         if text.len() > MAX_LENGTH {
@@ -42,6 +56,11 @@ impl ClassName {
         }
         if text.starts_with('-') {
             return Err(InvalidClass("it starts with `-`"));
+        }
+        if is_device(text) {
+            return Err(InvalidClass(
+                "it is a name Windows reserves for a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`)",
+            ));
         }
         Ok(Self(text.to_owned()))
     }
