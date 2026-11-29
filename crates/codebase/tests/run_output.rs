@@ -32,8 +32,8 @@ const START: Duration = Duration::from_secs(30);
 const EXIT: Duration = Duration::from_secs(60);
 
 /// The peak resident memory of `codebase run`, a debug build, while one task prints 40 000
-/// lines of 10 bytes that it reads only after 3 s. Measured at about 13 MiB with the bounded
-/// queue; a queue without a bound, whose lines each kept an 8 KiB buffer, needs hundreds.
+/// lines of 10 bytes that it reads only after 3 s. Measured at about 23 MiB with the bounded
+/// queue; 172 MiB before it, when the queue had no bound and each line kept an 8 KiB buffer.
 #[cfg(target_os = "linux")]
 const PEAK_BOUND_KIB: u64 = 96 * 1024;
 

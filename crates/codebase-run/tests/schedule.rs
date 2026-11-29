@@ -121,7 +121,11 @@ impl Executor for Fake {
             return Err("cannot be started".to_owned());
         }
         let cpus = self.cpus.get(task).copied().unwrap_or(1);
-        if self.used.saturating_add(cpus) > self.jobs {
+        if self
+            .used
+            .checked_add(cpus)
+            .is_none_or(|total| total > self.jobs)
+        {
             self.violations.push(format!(
                 "task {task} took {cpus} slots with {} of {} in use",
                 self.used, self.jobs
