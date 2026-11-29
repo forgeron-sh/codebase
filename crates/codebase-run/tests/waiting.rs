@@ -171,6 +171,17 @@ impl Executor for Fake {
     }
 
     fn wait(&mut self, until: Option<Millis>) -> Wake {
+        // A scheduler that waits again and again spins: said, and the run interrupted twice so
+        // that the test ends instead of filling the memory.
+        if self.waits.len() > 100_000 {
+            self.violations
+                .push(format!("the scheduler spins at {}", self.now));
+            self.waits.clear();
+            return Wake {
+                now: self.now,
+                interrupts: 2,
+            };
+        }
         self.waits.push((self.now, until));
         let next_end = self.procs.values().map(|p| p.end).min();
         let next_interrupt = self.interrupts.get(self.delivered).copied();
@@ -323,7 +334,9 @@ fn a_waiting_task_does_not_hold_its_cpu_slots() {
     fake.busy_until.insert("heavy", 1_000);
     fake.scripts = vec![vec![pass(100)], vec![pass(500)]];
     let outcome = go(&plan, &mut fake, OnFailure::Stop);
-    assert_eq!(fake.starts, [(1, 1, 0), (0, 1, 1_000)]);
+    // The free task starts at once; the waiting one once its class is free, within one poll
+    // (it is asked when the free task ends, at 500, then every 200 ms: 700, 900, 1 100).
+    assert_eq!(fake.starts, [(1, 1, 0), (0, 1, 1_100)]);
     assert_eq!(state(&outcome, 0), Some(State::Ok));
     assert_eq!(state(&outcome, 1), Some(State::Ok));
     // The task of no class was not delayed and did not wait.

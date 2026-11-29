@@ -143,7 +143,7 @@ fn a_waiting_task_does_not_hold_its_cpu_slots_and_says_whom_it_waits_for() -> Te
     let summary: String = run
         .stdout()
         .lines()
-        .filter(|line| !line.contains(" | "))
+        .filter(|line| !line.contains(" | ") && !line.ends_with(" |"))
         .map(|line| format!("{line}\n"))
         .collect();
     assert_eq!(masked(&summary)?, expected("summary.txt")?);
