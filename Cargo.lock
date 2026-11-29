@@ -250,6 +250,7 @@ name = "codebase"
 version = "0.0.0"
 dependencies = [
  "clap",
+ "codebase-broker",
  "codebase-contract",
  "codebase-ecosystems",
  "codebase-fetch",
@@ -271,6 +272,10 @@ dependencies = [
  "sha2",
  "toml",
 ]
+
+[[package]]
+name = "codebase-broker"
+version = "0.0.0"
 
 [[package]]
 name = "codebase-contract"

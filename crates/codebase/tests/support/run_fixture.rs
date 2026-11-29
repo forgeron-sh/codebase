@@ -163,11 +163,57 @@ pub fn act_as_tool() {
                     std::thread::sleep(Duration::from_millis(20));
                 }
             }
+            // `enter:<max>:<name>:<dir>`: marks `<name>` (`-`: its process id) as running in
+            // the directory, counts the running marks, writes `<name>.overlap` when they are
+            // more than max, and appends `enter <name> <count>` to `log` there.
+            "enter" => {
+                let mut parts = rest.splitn(3, ':');
+                let max: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(1);
+                let name = mark_name(parts.next().unwrap_or("-"));
+                let dir = Path::new(parts.next().unwrap_or("."));
+                fs::write(dir.join(format!("{name}.run")), "").ok();
+                let running = fs::read_dir(dir)
+                    .map(|entries| {
+                        entries
+                            .filter_map(Result::ok)
+                            .filter(|e| e.file_name().to_string_lossy().ends_with(".run"))
+                            .count()
+                    })
+                    .unwrap_or(0);
+                if running > max {
+                    fs::write(dir.join(format!("{name}.overlap")), running.to_string()).ok();
+                }
+                append(&dir.join("log"), &format!("enter {name} {running}"));
+            }
+            // `leave:<name>:<dir>`: removes the mark of `enter`, appends `leave <name>`.
+            "leave" => {
+                let (name, dir) = rest.split_once(':').unwrap_or(("-", "."));
+                let name = mark_name(name);
+                let dir = Path::new(dir);
+                append(&dir.join("log"), &format!("leave {name}"));
+                fs::remove_file(dir.join(format!("{name}.run"))).ok();
+            }
             "exit" => std::process::exit(rest.parse().unwrap_or(1)),
             _ => {}
         }
     }
     std::process::exit(0);
+}
+
+/// The name of a mark: `-` is the process id.
+fn mark_name(name: &str) -> String {
+    if name == "-" {
+        std::process::id().to_string()
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Appends a line to a file, in one write.
+fn append(file: &Path, line: &str) {
+    if let Ok(mut out) = fs::OpenOptions::new().create(true).append(true).open(file) {
+        out.write_all(format!("{line}\n").as_bytes()).ok();
+    }
 }
 
 /// The fixture binary's file name on this system.

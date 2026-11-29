@@ -18,6 +18,6 @@ pub use command::{CommandError, Segment, parse_run};
 pub use schedule::run;
 pub use text::{duration_text, escape_output, parse_duration, parse_env_file, summary};
 pub use types::{
-    AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError, Report,
-    Skip, State, Stop, Task, Wake,
+    Admission, AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError,
+    Report, Skip, State, Stop, Task, Wake,
 };

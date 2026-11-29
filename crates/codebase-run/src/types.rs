@@ -74,6 +74,20 @@ pub struct Wake {
     pub interrupts: u32,
 }
 
+/// What [`Executor::admit`] answers before an attempt starts.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Admission {
+    /// The attempt may start now.
+    Granted,
+    /// Not yet: every slot of the machine-wide class `class` is held (`holder` says by whom,
+    /// for the waiting message). The task waits without its slots of `jobs`, and is asked
+    /// again later.
+    Waiting { class: String, holder: String },
+    /// The attempt cannot start: the text says why, in one line. It has failed as a start
+    /// that failed.
+    Refused(String),
+}
+
 /// What runs the tasks: the processes of the binary, or a fake in the tests.
 pub trait Executor {
     /// A running attempt.
@@ -81,6 +95,13 @@ pub trait Executor {
 
     /// The time now.
     fn now(&mut self) -> Millis;
+
+    /// Asked immediately before attempt `attempt` of the task at `task` starts: whatever the
+    /// executor takes for the task (a slot of its class) it takes here, and keeps until it is
+    /// told that the task [finished](Event::Finished). Grants every attempt by default.
+    fn admit(&mut self, _task: usize, _attempt: u32) -> Admission {
+        Admission::Granted
+    }
 
     /// Starts attempt `attempt` (from 1) of the task at `task` in the plan.
     ///
@@ -105,6 +126,11 @@ pub trait Executor {
     /// Told every event as it happens, for the lines the binary prints. Does nothing by
     /// default.
     fn event(&mut self, _event: &Event) {}
+
+    /// Told that the task at `task` waits for a slot of `class`, held as `holder` says: when it
+    /// starts waiting (`waited` 0), then every 30 s while it still waits, with the time it has
+    /// waited. Does nothing by default.
+    fn waiting(&mut self, _task: usize, _class: &str, _holder: &str, _waited: Millis) {}
 }
 
 /// How one attempt ended, in the scheduler's terms.
@@ -197,6 +223,11 @@ pub struct Report {
     pub duration: Millis,
     /// How its last failed attempt ended.
     pub failure: Option<AttemptEnd>,
+    /// The time it waited for a slot of a class before it started (or before it was skipped).
+    pub waited: Millis,
+    /// The class it waited for, if it waited: for a skipped task, the class it was waiting
+    /// for when the run stopped.
+    pub waiting_for: Option<String>,
 }
 
 /// The result of a run.

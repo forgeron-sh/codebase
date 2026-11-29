@@ -10,6 +10,11 @@
 //! exits, what is left of its group is killed before it is reaped, so that no child outlives
 //! its task. On Windows, a termination ends the process tree with `taskkill /T /F` at once:
 //! `std` has no job object, and `unsafe` is forbidden (`docs/run.md`).
+//!
+//! A task of a class takes a slot of that class (`codebase-broker`, `docs/resources.md`)
+//! immediately before its first process starts, without waiting: when every slot is held, the
+//! scheduler is told to wait and asks again. The slot is kept across the task's retries and
+//! released when the scheduler says the task finished, however it ended.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -20,14 +25,16 @@ use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
+use codebase_broker::{Holder, Slot, Taken, try_take};
 use codebase_run::{
-    AttemptEnd, Event, Executor, Exit, Millis, Stop, Wake, codes, duration_text, escape_output,
+    Admission, AttemptEnd, Event, Executor, Exit, Millis, Stop, Wake, codes, duration_text,
+    escape_output,
 };
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
 use super::output::{Activity, Output, Stream};
-use super::prepare::{Prepared, Step};
+use super::prepare::{Broker, Prepared, Step};
 use crate::tool_common::rendered;
 
 /// What the threads send to the scheduler's thread: few messages, never a line.
@@ -89,6 +96,11 @@ pub(super) struct Processes<'a> {
     kill_grace: Millis,
     last_stop: Vec<Option<Stop>>,
     last_end: Vec<Option<AttemptEnd>>,
+    broker: Option<&'a Broker>,
+    /// The slot of its class each task holds, from its admission until it finished.
+    slots: Vec<Option<Slot>>,
+    /// The tasks whose last admission failed on a slot file: said already, with its own code.
+    slot_failed: Vec<bool>,
 }
 
 impl<'a> Processes<'a> {
@@ -98,6 +110,7 @@ impl<'a> Processes<'a> {
         channel: (Sender<Message>, Receiver<Message>),
         output: &'a Arc<Output>,
         kill_grace: Millis,
+        broker: Option<&'a Broker>,
     ) -> Self {
         Self {
             tasks,
@@ -112,6 +125,9 @@ impl<'a> Processes<'a> {
             kill_grace,
             last_stop: vec![None; tasks.len()],
             last_end: vec![None; tasks.len()],
+            broker,
+            slots: tasks.iter().map(|_| None).collect(),
+            slot_failed: vec![false; tasks.len()],
         }
     }
 
@@ -454,11 +470,76 @@ fn millis(duration: Duration) -> Millis {
     Millis::try_from(duration.as_millis()).unwrap_or(Millis::MAX)
 }
 
+/// The time now in seconds since the Unix epoch, for the holder files (0 before it).
+fn unix_seconds() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
+}
+
 impl Executor for Processes<'_> {
     type Handle = Handle;
 
     fn now(&mut self) -> Millis {
         millis(self.origin.elapsed())
+    }
+
+    fn admit(&mut self, task: usize, _attempt: u32) -> Admission {
+        let (Some(broker), Some(class)) = (
+            self.broker,
+            self.tasks.get(task).and_then(|t| t.class.as_ref()),
+        ) else {
+            return Admission::Granted;
+        };
+        // Kept from an earlier attempt: a retry does not let another process in.
+        if self.slots.get(task).is_some_and(Option::is_some) {
+            return Admission::Granted;
+        }
+        let holder = Holder {
+            pid: std::process::id(),
+            worktree: broker.worktree.clone(),
+            task: self.id(task).to_owned(),
+            started: unix_seconds(),
+        };
+        let max = broker.config.max_concurrent(class);
+        match try_take(&broker.home, class, max, &holder) {
+            Ok(Taken::Held(slot)) => {
+                if let Some(held) = self.slots.get_mut(task) {
+                    *held = Some(slot);
+                }
+                Admission::Granted
+            }
+            Ok(Taken::Busy(holder)) => Admission::Waiting {
+                class: class.to_string(),
+                holder: holder.map_or_else(
+                    || "held by another process".to_owned(),
+                    |h| h.describe(unix_seconds()),
+                ),
+            },
+            Err(error) => {
+                let diagnostic = Diagnostic::new(
+                    error.code,
+                    format!("`{}`: {}", self.id(task), error.what),
+                    error.why,
+                    error.fix.clone(),
+                    error.file.clone(),
+                    error.key.clone(),
+                    None,
+                );
+                self.say(rendered(&diagnostic));
+                if let Some(failed) = self.slot_failed.get_mut(task) {
+                    *failed = true;
+                }
+                Admission::Refused(format!("no slot of the class `{class}` could be taken"))
+            }
+        }
+    }
+
+    fn waiting(&mut self, task: usize, class: &str, holder: &str, _waited: Millis) {
+        self.say(format!(
+            "codebase: {}: waiting for slot {class} ({holder})\n",
+            self.id(task)
+        ));
     }
 
     fn start(&mut self, task: usize, _attempt: u32) -> Result<Handle, String> {
@@ -558,7 +639,14 @@ impl Executor for Processes<'_> {
 
     fn event(&mut self, event: &Event) {
         let line = match event {
-            Event::Started { .. } | Event::Finished { .. } => None,
+            Event::Started { .. } => None,
+            Event::Finished { task, .. } => {
+                // Its processes are reaped: the next task may take its slot.
+                if let Some(slot) = self.slots.get_mut(*task) {
+                    *slot = None;
+                }
+                None
+            }
             Event::Ended { task, end, .. } => {
                 if let Some(last) = self.last_end.get_mut(*task) {
                     *last = Some(end.clone());
@@ -566,7 +654,11 @@ impl Executor for Processes<'_> {
                 match end {
                     AttemptEnd::Failed(text) => Some(format!("{}: failed: {text}", self.id(*task))),
                     AttemptEnd::NotStarted(why) => {
-                        self.not_started(*task, why);
+                        let slot_failed =
+                            self.slot_failed.get_mut(*task).is_some_and(std::mem::take);
+                        if !slot_failed {
+                            self.not_started(*task, why);
+                        }
                         None
                     }
                     AttemptEnd::Succeeded | AttemptEnd::TimedOut | AttemptEnd::Stopped => None,

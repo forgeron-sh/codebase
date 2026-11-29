@@ -141,6 +141,13 @@ pub fn summary(ids: &[String], outcome: &Outcome) -> String {
             Some(AttemptEnd::TimedOut) => "timed out".to_owned(),
             Some(AttemptEnd::Succeeded | AttemptEnd::Stopped) | None => String::new(),
         };
+        // A task skipped while it waited for a slot of its class says so.
+        let waiting = report
+            .waiting_for
+            .as_ref()
+            .map_or_else(String::new, |class| {
+                format!(" while waiting for slot {class}")
+            });
         let detail = match report.state {
             State::Ok | State::TimedOut | State::Interrupted => attempts(report.attempts),
             State::Flaky => {
@@ -159,9 +166,22 @@ pub fn summary(ids: &[String], outcome: &Outcome) -> String {
                 format!("needs {}, which {how}", id(by))
             }
             State::Skipped(Skip::AfterFailure { by }) => {
-                format!("not started: {} failed", id(by))
+                format!("not started: {} failed{waiting}", id(by))
             }
-            State::Skipped(Skip::AfterInterrupt) => "not started: interrupted".to_owned(),
+            State::Skipped(Skip::AfterInterrupt) => format!("not started: interrupted{waiting}"),
+        };
+        // A task that waited for a slot of its class and then ran says how long it waited.
+        let detail = match (&report.waiting_for, report.state) {
+            (
+                Some(class),
+                State::Ok | State::Flaky | State::Failed | State::TimedOut | State::Interrupted,
+            ) => {
+                format!(
+                    "{detail}, waited {} for slot {class}",
+                    duration_text(report.waited)
+                )
+            }
+            (Some(_) | None, _) => detail,
         };
         out.push_str(&format!(
             "{:<11} {}  {detail}  {}\n",
