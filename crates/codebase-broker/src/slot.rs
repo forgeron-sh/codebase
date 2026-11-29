@@ -16,8 +16,13 @@
 //!
 //! Nothing under `locks` is followed when it is a link: the directories must be directories
 //! and the files regular files, or the broker refuses (a slot) or ignores (a holder file) them.
+//! A file is looked at, then opened: the file opened must be the one looked at (on Unix its
+//! `dev` and `ino`), or a file swapped in between would be read or locked.
+//!
+//! On Unix the directories are created 0700 and the files 0600: only the user who runs
+//! Codebase may write under `locks`, whatever the umask.
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, DirBuilder, File, Metadata, OpenOptions, TryLockError};
 use std::io::{ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
@@ -191,6 +196,59 @@ fn io_error(
     slot_error(home, path, class, &format!("cannot be {verb}: {error}"))
 }
 
+/// Options that create a file readable and writable by its owner alone.
+#[cfg(unix)]
+fn private_file() -> OpenOptions {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut options = OpenOptions::new();
+    options.mode(0o600);
+    options
+}
+
+/// Options that create a file with the default permissions of its directory.
+#[cfg(not(unix))]
+fn private_file() -> OpenOptions {
+    OpenOptions::new()
+}
+
+/// Creates the directory `path`, readable, writable and searchable by its owner alone.
+#[cfg(unix)]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    DirBuilder::new().mode(0o700).create(path)
+}
+
+/// Creates the directory `path` with the default permissions of its parent.
+#[cfg(not(unix))]
+fn create_private_dir(path: &Path) -> std::io::Result<()> {
+    DirBuilder::new().create(path)
+}
+
+/// Whether `file`, opened from `path`, is the regular file `before` described: the
+/// `symlink_metadata` of `path` taken before the open. On Unix the device and inode numbers
+/// must be equal.
+#[cfg(unix)]
+fn same_file(before: &Metadata, file: &File, _path: &Path) -> std::io::Result<bool> {
+    use std::os::unix::fs::MetadataExt;
+    let after = file.metadata()?;
+    Ok(before.file_type().is_file()
+        && after.is_file()
+        && before.dev() == after.dev()
+        && before.ino() == after.ino())
+}
+
+/// Whether `file`, opened from `path`, is the regular file `before` described. The identity of
+/// an open file cannot be read with `std` off Unix: `path` must still be a regular file, not a
+/// link, after the open, and a regular file swapped for another between the look and the open
+/// is not seen (`docs/resources.md`).
+#[cfg(not(unix))]
+fn same_file(before: &Metadata, file: &File, path: &Path) -> std::io::Result<bool> {
+    let after = file.metadata()?;
+    Ok(before.file_type().is_file()
+        && after.is_file()
+        && fs::symlink_metadata(path)?.file_type().is_file())
+}
+
 /// Makes sure `path` is a real directory (not a link), creating it when it is missing.
 fn real_dir(home: &Path, path: &Path, class: &ClassName) -> Result<(), BrokerError> {
     for _ in 0..2 {
@@ -204,7 +262,7 @@ fn real_dir(home: &Path, path: &Path, class: &ClassName) -> Result<(), BrokerErr
                     "is not a directory (a link or another file): it is not followed",
                 ));
             }
-            Err(error) if error.kind() == ErrorKind::NotFound => match fs::create_dir(path) {
+            Err(error) if error.kind() == ErrorKind::NotFound => match create_private_dir(path) {
                 Ok(()) => return Ok(()),
                 // Made meanwhile by another run: looked at again.
                 Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
@@ -216,13 +274,14 @@ fn real_dir(home: &Path, path: &Path, class: &ClassName) -> Result<(), BrokerErr
     Err(slot_error(home, path, class, "keeps changing"))
 }
 
-/// Whether `path` is a regular file itself, not a link to one.
-fn is_regular(path: &Path) -> Result<bool, std::io::Error> {
-    fs::symlink_metadata(path).map(|meta| meta.file_type().is_file())
+/// The metadata of `path` when it is a regular file itself, not a link to one.
+fn regular(path: &Path) -> Result<Option<Metadata>, std::io::Error> {
+    fs::symlink_metadata(path).map(|meta| meta.file_type().is_file().then_some(meta))
 }
 
 /// Opens the slot file at `path` for reading and writing: a regular file, or created with
-/// `create_new` when it is missing. A link, a FIFO, a directory or any other file is refused.
+/// `create_new` when it is missing. A link, a FIFO, a directory or any other file is refused,
+/// and so is a file that is not the one looked at before the open.
 fn open_slot(home: &Path, path: &Path, class: &ClassName) -> Result<File, BrokerError> {
     let not_regular = || {
         slot_error(
@@ -232,32 +291,37 @@ fn open_slot(home: &Path, path: &Path, class: &ClassName) -> Result<File, Broker
             "is not a regular file (a link, a FIFO or another file): it is not followed",
         )
     };
-    let existing = || -> Result<File, BrokerError> {
+    let existing = |before: &Metadata| -> Result<File, BrokerError> {
         let file = OpenOptions::new()
             .read(true)
             .write(true)
             .open(path)
             .map_err(|e| io_error(home, "opened", path, class, &e))?;
-        match file.metadata() {
-            Ok(meta) if meta.is_file() => Ok(file),
-            Ok(_) => Err(not_regular()),
+        match same_file(before, &file, path) {
+            Ok(true) => Ok(file),
+            Ok(false) => Err(slot_error(
+                home,
+                path,
+                class,
+                "was replaced by another file while it was opened: it is not used",
+            )),
             Err(error) => Err(io_error(home, "read", path, class, &error)),
         }
     };
-    match is_regular(path) {
-        Ok(true) => existing(),
-        Ok(false) => Err(not_regular()),
+    match regular(path) {
+        Ok(Some(before)) => existing(&before),
+        Ok(None) => Err(not_regular()),
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            match OpenOptions::new()
+            match private_file()
                 .read(true)
                 .write(true)
                 .create_new(true)
                 .open(path)
             {
                 Ok(file) => Ok(file),
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => match is_regular(path) {
-                    Ok(true) => existing(),
-                    Ok(false) => Err(not_regular()),
+                Err(error) if error.kind() == ErrorKind::AlreadyExists => match regular(path) {
+                    Ok(Some(before)) => existing(&before),
+                    Ok(None) => Err(not_regular()),
                     Err(error) => Err(io_error(home, "read", path, class, &error)),
                 },
                 Err(error) => Err(io_error(home, "created", path, class, &error)),
@@ -267,29 +331,93 @@ fn open_slot(home: &Path, path: &Path, class: &ClassName) -> Result<File, Broker
     }
 }
 
+/// The prefix of the temporary holder files of slot `index`: `<class>.<index>.holder.`, then
+/// `<pid>.<counter>.tmp`.
+fn temporary_prefix(class: &ClassName, index: u32) -> String {
+    format!("{class}.{index}.holder.")
+}
+
+/// Whether `text` is a number as the broker writes one: decimal digits with no sign and no
+/// leading zero, that fits `T`.
+fn written_number<T: std::str::FromStr + ToString>(text: &str) -> Option<T> {
+    let number: T = text.parse().ok()?;
+    (number.to_string() == text).then_some(number)
+}
+
+/// Whether `name` is the name of a temporary holder file of slot `index` of `class` that
+/// another process wrote: `<class>.<index>.holder.<pid>.<counter>.tmp`, exactly as
+/// [`write_holder`] makes it, with a pid that is not this process's. The names of this process
+/// are the ones its own writes use; a file there now is none it made, since it removes its own.
+fn is_leftover(name: &str, class: &ClassName, index: u32) -> bool {
+    let Some(rest) = name
+        .strip_prefix(&temporary_prefix(class, index))
+        .and_then(|rest| rest.strip_suffix(".tmp"))
+    else {
+        return false;
+    };
+    let Some((pid, counter)) = rest.split_once('.') else {
+        return false;
+    };
+    written_number::<u64>(counter).is_some()
+        && written_number::<u32>(pid).is_some_and(|pid| pid != std::process::id())
+}
+
+/// Removes the temporary holder files of slot `index` that a holder killed between their
+/// creation and their rename left (NB-0042). Called only while the lock of the slot is held:
+/// no other holder of the slot can be writing one then. Only regular files whose name is
+/// exactly one of those [`write_holder`] makes are removed; links, directories and any other
+/// name are left as they are. A failure leaves the file, which is harmless.
+fn sweep(home: &Path, class: &ClassName, index: u32) {
+    let dir = slots_dir(home);
+    let Ok(entries) = fs::read_dir(&dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !is_leftover(name, class, index) {
+            continue;
+        }
+        let path = dir.join(name);
+        if regular(&path).is_ok_and(|meta| meta.is_some()) {
+            fs::remove_file(&path).ok();
+        }
+    }
+}
+
 /// Writes the holder file of slot `index`: to a new temporary name in the same directory, then
 /// renamed over the holder file, which replaces whatever is there (a link included) and is
-/// never written through. When it cannot be replaced, it is removed if it can be, so that no
-/// older holder's data is left to be shown; a holder file is a hint, never a reason to fail.
+/// never written through. When it cannot be replaced, the temporary file is removed if this
+/// call created it (never a file that was already at its name), and the holder file is
+/// removed if it can be, so that no older holder's data is left to be shown; a holder file is
+/// a hint, never a reason to fail.
 fn write_holder(home: &Path, class: &ClassName, index: u32, holder: &Holder) {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let target = holder_path(home, class, index);
     let temporary = slots_dir(home).join(format!(
-        "{class}.{index}.holder.{}.{}.tmp",
+        "{}{}.{}.tmp",
+        temporary_prefix(class, index),
         std::process::id(),
         NEXT.fetch_add(1, AtomicOrdering::Relaxed)
     ));
-    let written = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&temporary)
-        .and_then(|mut file| file.write_all(holder.text().as_bytes()));
-    let replaced = written.and_then(|()| fs::rename(&temporary, &target));
-    if replaced.is_err() {
-        fs::remove_file(&temporary).ok();
-        if fs::symlink_metadata(&target).is_ok_and(|meta| !meta.file_type().is_dir()) {
-            fs::remove_file(&target).ok();
+    let replaced = match private_file().write(true).create_new(true).open(&temporary) {
+        Ok(mut file) => {
+            let replaced = file
+                .write_all(holder.text().as_bytes())
+                .and_then(|()| fs::rename(&temporary, &target));
+            if replaced.is_err() {
+                fs::remove_file(&temporary).ok();
+            }
+            replaced
         }
+        Err(error) => Err(error),
+    };
+    if replaced.is_err()
+        && fs::symlink_metadata(&target).is_ok_and(|meta| !meta.file_type().is_dir())
+    {
+        fs::remove_file(&target).ok();
     }
 }
 
@@ -316,6 +444,7 @@ pub fn try_take(
         let file = open_slot(home, &path, class)?;
         match file.try_lock() {
             Ok(()) => {
+                sweep(home, class, index);
                 write_holder(home, class, index, holder);
                 return Ok(Taken::Held(Slot { _file: file, index }));
             }
@@ -333,15 +462,14 @@ pub fn try_take(
 }
 
 /// The holder a holder file says, read only when it is a regular file, never through a link,
-/// and at most [`HOLDER_LIMIT`] bytes: a FIFO there cannot block a waiter. A file swapped for
-/// a FIFO between the look and the open would still block: that needs someone who can already
-/// write the directory, which only its owner may (`docs/resources.md`).
+/// only when the file opened is the one looked at, and at most [`HOLDER_LIMIT`] bytes: a FIFO
+/// there cannot block a waiter. A file swapped for a FIFO between the look and the open would
+/// still block the open: that needs someone who can already write the directory, which only
+/// its owner may (`docs/resources.md`).
 fn read_holder(path: &Path) -> Option<Holder> {
-    if !is_regular(path).ok()? {
-        return None;
-    }
+    let before = regular(path).ok()??;
     let file = File::open(path).ok()?;
-    if !file.metadata().ok()?.is_file() {
+    if !same_file(&before, &file, path).ok()? {
         return None;
     }
     let mut text = String::new();
@@ -354,10 +482,11 @@ fn read_holder(path: &Path) -> Option<Holder> {
 #[must_use]
 pub fn holder(home: &Path, class: &ClassName, index: u32) -> Option<Holder> {
     let path = slot_path(home, class, index);
-    if !is_regular(&path).ok()? {
+    let before = regular(&path).ok()??;
+    let file = OpenOptions::new().read(true).write(true).open(&path).ok()?;
+    if !same_file(&before, &file, &path).ok()? {
         return None;
     }
-    let file = OpenOptions::new().read(true).write(true).open(&path).ok()?;
     match file.try_lock() {
         Ok(()) | Err(TryLockError::Error(_)) => None,
         Err(TryLockError::WouldBlock) => read_holder(&holder_path(home, class, index)),

@@ -5,6 +5,7 @@
 //! pinned (DEC-0015), merges the fragments in the order of `extends`, and puts the repository's
 //! own contract on top: the merge semantics of design/02 section 6, in `codebase-contract`.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::Path;
@@ -187,10 +188,11 @@ pub(crate) fn lock() -> ExitCode {
             tree: resolved.pin.tree.clone(),
         })
         .collect();
-    // The tools of a lock that is already there are not the business of `extends`; a lock
-    // that cannot be read is left as it is rather than rewritten without them (NB-0019).
-    let tools = match fs::read(LOCK_FILE) {
-        Err(error) if error.kind() == ErrorKind::NotFound => Vec::new(),
+    // The tools and the files of a lock that is already there are not the business of
+    // `extends`; a lock that cannot be read is left as it is rather than rewritten without
+    // them (NB-0019, NB-0034).
+    let (tools, files) = match fs::read(LOCK_FILE) {
+        Err(error) if error.kind() == ErrorKind::NotFound => (Vec::new(), BTreeMap::new()),
         Err(error) => {
             return unreadable_lock(
                 "",
@@ -222,7 +224,7 @@ pub(crate) fn lock() -> ExitCode {
                     Err(error) => Err((text, *error.diagnostic)),
                 });
             match parsed {
-                Ok(lock) => lock.tools,
+                Ok(lock) => (lock.tools, lock.files),
                 Err((text, diagnostic)) => return unreadable_lock(&text, diagnostic),
             }
         }
@@ -230,7 +232,7 @@ pub(crate) fn lock() -> ExitCode {
     let lock = Lock {
         layers: locked,
         tools,
-        files: std::collections::BTreeMap::new(),
+        files,
     };
     if let Err(error) = write_atomic(Path::new(LOCK_FILE), lock.to_toml().as_bytes()) {
         eprintln!("error: cannot write `{LOCK_FILE}`: {error}; it is as it was");
@@ -244,7 +246,7 @@ pub(crate) fn lock() -> ExitCode {
 /// `text`, and the command writes nothing.
 fn unreadable_lock(text: &str, diagnostic: Diagnostic) -> ExitCode {
     let refused = Diagnostic {
-        why: "`codebase lock` rewrites the layers and keeps the `[[tool]]` entries of the lock: rewriting a lock it cannot read would lose them".to_owned(),
+        why: "`codebase lock` rewrites the layers and keeps the `[[tool]]` and `[files.*]` entries of the lock: rewriting a lock it cannot read would lose them".to_owned(),
         fix: "fix or remove the file by hand, then run `codebase lock` again; nothing was written"
             .to_owned(),
         ..diagnostic
