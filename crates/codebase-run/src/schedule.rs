@@ -31,6 +31,7 @@ struct Running<H> {
 struct Pending {
     task: usize,
     attempt: u32,
+    of: u32,
     slots: u32,
     at: Millis,
 }
@@ -296,10 +297,11 @@ impl<E: Executor> Scheduler<'_, E> {
                     report.failure = Some(end);
                 }
                 match self.retry(task, attempt) {
-                    Some(next) => {
+                    Some((next, of)) => {
                         let pending = Pending {
                             task,
                             attempt: next,
+                            of,
                             slots,
                             at: at.saturating_add(backoff(next)),
                         };
@@ -319,22 +321,26 @@ impl<E: Executor> Scheduler<'_, E> {
         }
     }
 
-    /// The next attempt of a task whose attempt `attempt` failed, when it has one left and the
-    /// run still retries (no Ctrl-C, no `--fail-fast` stop). The retry is announced.
-    fn retry(&mut self, task: usize, attempt: u32) -> Option<u32> {
+    /// The next attempt of a task whose attempt `attempt` failed, and the number of attempts,
+    /// when it has one left and the run still retries (no Ctrl-C, no `--fail-fast` stop).
+    fn retry(&self, task: usize, attempt: u32) -> Option<(u32, u32)> {
         let retries = self.tasks.get(task).map_or(0, |t| t.retries);
         let of = retries.saturating_add(1);
         if attempt >= of || self.interrupts > 0 || self.fail_fast {
             return None;
         }
-        let next = attempt.saturating_add(1);
+        Some((attempt.saturating_add(1), of))
+    }
+
+    /// Announces attempt `next` of `of` of `task`, which starts now: a retry is never silent,
+    /// and never announced when it does not run.
+    fn announce(&mut self, task: usize, next: u32, of: u32) {
         self.emit(Event::Retry {
             task,
             next,
             of,
             at: self.now,
         });
-        Some(next)
     }
 
     /// When the scheduler must look again without an attempt ending: a timeout, a kill, a
@@ -372,6 +378,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 self.used = self.used.saturating_sub(pending.slots);
                 self.fail(pending.task, State::Failed);
             } else {
+                self.announce(pending.task, pending.attempt, pending.of);
                 self.attempt(pending.task, pending.attempt, pending.slots);
             }
         }
@@ -481,7 +488,8 @@ impl<E: Executor> Scheduler<'_, E> {
                 if let Some(report) = self.reports.get_mut(task) {
                     report.failure = Some(end);
                 }
-                if let Some(next) = self.retry(task, running.attempt) {
+                if let Some((next, of)) = self.retry(task, running.attempt) {
+                    self.announce(task, next, of);
                     self.attempt(task, next, running.slots);
                     return;
                 }

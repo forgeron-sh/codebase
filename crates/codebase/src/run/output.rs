@@ -1,82 +1,200 @@
-//! The output of `codebase run`: one writer thread for standard output and one for standard
-//! error, each fed by a queue. The scheduler never writes itself, so a blocked terminal or a
-//! pipe nobody reads does not stop timeouts or Ctrl-C. The lines of the tasks wait for room in
-//! a bounded queue: when it is full their reader threads block, and the tasks block on their
-//! pipes, so a task that prints fast cannot fill the memory. Codebase's own lines and the
-//! summary never wait for room (they are few). A write that fails (a closed pipe) is ignored.
+//! The output of `codebase run`: ONE writer thread and ONE ordered queue for everything that
+//! is printed (the lines of the tasks, to standard output or error, Codebase's own lines, the
+//! summary). Each item is a whole line, written with one `write_all`, and only this thread
+//! writes: two lines never mix, also when both streams go to one pipe, and the summary, queued
+//! last, is written after every line queued before it. When one stream blocks, the writer
+//! blocks, and everything waits behind it; the scheduler never writes, so timeouts and Ctrl-C
+//! go on.
+//!
+//! The lines of the tasks wait for room: past [`CAPACITY`] their reader threads block, and the
+//! tasks block on their pipes. Codebase's own lines never wait: past [`OWN_CAPACITY`] they are
+//! dropped and counted, and one line says how many once there is room again or at the end. A
+//! write that fails (a closed pipe) is ignored.
 
 use std::collections::VecDeque;
 use std::io::Write;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
 
-/// The bytes of task lines a queue holds at most, each line counted with [`OVERHEAD`].
-const CAPACITY: usize = 1024 * 1024;
+/// The bytes of task lines the queue holds at most, each line counted with [`OVERHEAD`].
+pub(super) const CAPACITY: usize = 1024 * 1024;
+
+/// The bytes of Codebase's own lines the queue holds at most.
+pub(super) const OWN_CAPACITY: usize = 1024 * 1024;
 
 /// What a queued line costs besides its text: the many short lines of a task count too.
 const OVERHEAD: usize = 64;
 
+/// How often a reader waiting for room looks whether its task was given up.
+const RECHECK: Duration = Duration::from_millis(100);
+
+/// The stream a line goes to.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Stream {
+    Out,
+    Err,
+}
+
+/// Which budget a line counts in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Task,
+    Own,
+    /// The summary and the drop notice: never dropped, never waits.
+    Always,
+}
+
+type Done = Box<dyn FnOnce() + Send>;
+
 enum Item {
-    Text(String),
-    /// Answered once everything queued before it is written.
-    Flush(mpsc::Sender<()>),
+    Text {
+        stream: Stream,
+        kind: Kind,
+        text: String,
+    },
+    /// Called once everything queued before it is written (or failed to be).
+    Flush(Done),
 }
 
 #[derive(Default)]
 struct State {
     items: VecDeque<Item>,
-    bytes: usize,
+    task_bytes: usize,
+    own_bytes: usize,
+    dropped: u64,
 }
 
-/// The queue of one writer.
+/// What the reader threads of one process tell the executor about their progress.
 #[derive(Default)]
-pub(super) struct Queue {
+pub(super) struct Activity {
+    /// Readers waiting for room in the queue.
+    pub(super) waiting: AtomicU32,
+    /// Bumped whenever bytes are read or a wait for room ends.
+    pub(super) ticks: AtomicU64,
+    /// The task ended without the rest of its output: what is left is read and dropped.
+    pub(super) abandoned: AtomicBool,
+}
+
+/// The queue and its writer.
+#[derive(Default)]
+pub(super) struct Output {
     state: Mutex<State>,
     ready: Condvar,
     room: Condvar,
 }
 
-fn cost(item: &Item) -> usize {
-    match item {
-        Item::Text(text) => text.len().saturating_add(OVERHEAD),
-        Item::Flush(_) => OVERHEAD,
-    }
+fn cost(text: &str) -> usize {
+    text.len().saturating_add(OVERHEAD)
 }
 
-impl Queue {
+fn notice(dropped: u64) -> String {
+    format!("codebase: {dropped} lines dropped because the output was not read\n")
+}
+
+impl Output {
     fn lock(&self) -> MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn put(&self, item: Item, wait_for_room: bool) {
+    /// Starts the writer thread.
+    ///
+    /// # Errors
+    ///
+    /// The thread cannot be started.
+    pub(super) fn start() -> std::io::Result<Arc<Self>> {
+        let output = Arc::new(Self::default());
+        let writer = Arc::clone(&output);
+        std::thread::Builder::new()
+            .name("output".to_owned())
+            .spawn(move || writer.write())?;
+        Ok(output)
+    }
+
+    fn push(state: &mut State, stream: Stream, kind: Kind, text: String) {
+        let cost = cost(&text);
+        match kind {
+            Kind::Task => state.task_bytes = state.task_bytes.saturating_add(cost),
+            Kind::Own => state.own_bytes = state.own_bytes.saturating_add(cost),
+            Kind::Always => {}
+        }
+        state.items.push_back(Item::Text { stream, kind, text });
+    }
+
+    /// The notice of the lines dropped, if any, before what comes next.
+    fn say_dropped(state: &mut State) {
+        if state.dropped > 0 {
+            let text = notice(state.dropped);
+            state.dropped = 0;
+            Self::push(state, Stream::Err, Kind::Always, text);
+        }
+    }
+
+    /// A line of a task: waits while the task lines fill the queue, unless the task was given
+    /// up, in which case the line is dropped.
+    pub(super) fn line(&self, stream: Stream, text: String, activity: &Activity) {
         let mut state = self.lock();
-        let cost = cost(&item);
-        while wait_for_room && state.bytes > 0 && state.bytes.saturating_add(cost) > CAPACITY {
+        let cost = cost(&text);
+        while state.task_bytes > 0 && state.task_bytes.saturating_add(cost) > CAPACITY {
+            if activity.abandoned.load(Ordering::Relaxed) {
+                return;
+            }
+            activity.waiting.fetch_add(1, Ordering::Relaxed);
             state = self
                 .room
-                .wait(state)
-                .unwrap_or_else(PoisonError::into_inner);
+                .wait_timeout(state, RECHECK)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+            activity.waiting.fetch_sub(1, Ordering::Relaxed);
+            activity.ticks.fetch_add(1, Ordering::Relaxed);
         }
-        state.bytes = state.bytes.saturating_add(cost);
-        state.items.push_back(item);
+        if activity.abandoned.load(Ordering::Relaxed) {
+            return;
+        }
+        Self::push(&mut state, stream, Kind::Task, text);
         self.ready.notify_one();
     }
 
-    /// A line of a task: waits while the queue is full.
-    pub(super) fn line(&self, text: String) {
-        self.put(Item::Text(text), true);
+    /// One of Codebase's own lines: never waits; dropped and counted past [`OWN_CAPACITY`].
+    pub(super) fn own(&self, stream: Stream, text: String) {
+        let mut state = self.lock();
+        if state.own_bytes.saturating_add(cost(&text)) > OWN_CAPACITY {
+            state.dropped = state.dropped.saturating_add(1);
+            return;
+        }
+        Self::say_dropped(&mut state);
+        Self::push(&mut state, stream, Kind::Own, text);
+        self.ready.notify_one();
     }
 
-    /// Codebase's own text: never waits.
-    pub(super) fn text(&self, text: String) {
-        self.put(Item::Text(text), false);
+    /// Text that is always printed (the summary): never waits, never dropped.
+    pub(super) fn always(&self, stream: Stream, text: String) {
+        let mut state = self.lock();
+        Self::say_dropped(&mut state);
+        Self::push(&mut state, stream, Kind::Always, text);
+        self.ready.notify_one();
+    }
+
+    /// Calls `done` once everything queued so far is written.
+    pub(super) fn flush(&self, done: Done) {
+        let mut state = self.lock();
+        Self::say_dropped(&mut state);
+        state.items.push_back(Item::Flush(done));
+        self.ready.notify_one();
     }
 
     fn take(&self) -> Item {
         let mut state = self.lock();
         loop {
             if let Some(item) = state.items.pop_front() {
-                state.bytes = state.bytes.saturating_sub(cost(&item));
+                if let Item::Text { kind, text, .. } = &item {
+                    let cost = cost(text);
+                    match kind {
+                        Kind::Task => state.task_bytes = state.task_bytes.saturating_sub(cost),
+                        Kind::Own => state.own_bytes = state.own_bytes.saturating_sub(cost),
+                        Kind::Always => {}
+                    }
+                }
                 self.room.notify_all();
                 return item;
             }
@@ -86,63 +204,55 @@ impl Queue {
                 .unwrap_or_else(PoisonError::into_inner);
         }
     }
-}
 
-/// The two writers.
-pub(super) struct Output {
-    pub(super) out: Arc<Queue>,
-    pub(super) err: Arc<Queue>,
-}
-
-fn write(queue: &Queue, stderr: bool) {
-    loop {
-        match queue.take() {
-            Item::Text(text) => {
-                if stderr {
-                    std::io::stderr().lock().write_all(text.as_bytes()).ok();
-                } else {
-                    std::io::stdout().lock().write_all(text.as_bytes()).ok();
-                }
-            }
-            Item::Flush(done) => {
-                if stderr {
-                    std::io::stderr().flush().ok();
-                } else {
-                    std::io::stdout().flush().ok();
-                }
-                done.send(()).ok();
+    fn write(&self) {
+        loop {
+            match self.take() {
+                Item::Text { stream, text, .. } => match stream {
+                    Stream::Out => {
+                        let mut out = std::io::stdout().lock();
+                        out.write_all(text.as_bytes()).ok();
+                        out.flush().ok();
+                    }
+                    Stream::Err => {
+                        std::io::stderr().lock().write_all(text.as_bytes()).ok();
+                    }
+                },
+                Item::Flush(done) => done(),
             }
         }
     }
 }
 
-impl Output {
-    /// Starts the two writer threads.
-    ///
-    /// # Errors
-    ///
-    /// A thread that cannot be started.
-    pub(super) fn start() -> std::io::Result<Self> {
-        let out = Arc::new(Queue::default());
-        let err = Arc::new(Queue::default());
-        for (queue, stderr) in [(Arc::clone(&out), false), (Arc::clone(&err), true)] {
-            std::thread::Builder::new()
-                .name(if stderr { "stderr" } else { "stdout" }.to_owned())
-                .spawn(move || write(&queue, stderr))?;
-        }
-        Ok(Self { out, err })
-    }
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-    /// Returns once everything queued so far is written (or failed to be).
-    pub(super) fn flush(&self) {
-        let mut answers = Vec::new();
-        for queue in [&self.out, &self.err] {
-            let (done, answer) = mpsc::channel();
-            queue.put(Item::Flush(done), false);
-            answers.push(answer);
+    #[test]
+    fn own_lines_are_capped_and_the_drop_is_said_once() {
+        // No writer: nothing leaves the queue.
+        let output = Output::default();
+        let line = format!("codebase: {}\n", "x".repeat(500));
+        for _ in 0..10_000 {
+            output.own(Stream::Err, line.clone());
         }
-        for answer in answers {
-            answer.recv().ok();
-        }
+        let (bytes, dropped) = {
+            let state = output.lock();
+            (state.own_bytes, state.dropped)
+        };
+        assert!(bytes <= OWN_CAPACITY, "{bytes} bytes queued");
+        assert!(dropped > 0);
+        let kept = u64::try_from(bytes / cost(&line)).unwrap_or(0);
+        assert_eq!(kept + dropped, 10_000);
+        output.always(Stream::Out, "summary\n".to_owned());
+        let state = output.lock();
+        let notices = state
+            .items
+            .iter()
+            .filter(
+                |item| matches!(item, Item::Text { text, .. } if text.contains("lines dropped")),
+            )
+            .count();
+        assert_eq!(notices, 1);
     }
 }

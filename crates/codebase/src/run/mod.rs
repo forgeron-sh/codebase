@@ -111,16 +111,19 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         on_failure: options.on_failure,
         kill_grace: options.kill_grace,
     };
-    let outcome = codebase_run::run(&tasks, &scheduling, &mut processes).map_err(|error| {
-        output
-            .err
-            .text(format!("error: the plan cannot be run: {error}\n"));
-        output.flush();
-        ExitCode::from(1)
-    })?;
+    let outcome = match codebase_run::run(&tasks, &scheduling, &mut processes) {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            processes.finish(
+                output::Stream::Err,
+                format!("error: the plan cannot be run: {error}\n"),
+            );
+            return Err(ExitCode::from(1));
+        }
+    };
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
-    // After every line of the tasks; a closed output is not an error of the run.
-    output.out.text(summary(&ids, &outcome));
-    output.flush();
+    // Queued after every line of the finished tasks. While it waits for an output nobody
+    // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
+    processes.finish(output::Stream::Out, summary(&ids, &outcome));
     Ok(ExitCode::from(outcome.exit_code()))
 }

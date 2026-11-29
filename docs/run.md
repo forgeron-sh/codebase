@@ -37,13 +37,15 @@ A task that exits with a status other than 0, is stopped by a signal, times out,
 - Unix: `SIGTERM` to the task's process group, then `SIGKILL` to the group. Every process of a task is started in its own group, so its children are reached too.
 - Windows: the process tree is ended at once with `taskkill /PID <pid> /T /F`: there is no grace. A termination request that the task could answer needs a job object, which `std` does not give and which needs `unsafe` code, forbidden in Codebase.
 
-On Unix, when the first process of a group exits, what is left of its group (a child started in the background) is killed before that process is reaped: no child outlives its task, and none holds its output open. A process that leaves its group (`setsid`) is not reached. On Windows, children left by a task that exited are not ended. When the output of a process stays open 2 seconds after it exited, the task ends without waiting for the rest of it.
+On Unix, when the first process of a group exits, what is left of its group (a child started in the background) is killed before that process is reaped: no child outlives its task, and none holds its output open. A process that leaves its group (`setsid`) is not reached. On Windows, children left by a task that exited are not ended. A task that ended on its own is read to the end of its output, however slowly Codebase's own output is read. When the output of a process that exited stays open with nothing read from it for 2 seconds while Codebase is free to read it (a process that left its group holds it), or, for a task that was asked to stop (a timeout, `--fail-fast`, Ctrl-C), 2 seconds after its exit, the task ends without the rest of its output, which is read and dropped.
 
 ## Ctrl-C
 
 The first Ctrl-C stops scheduling, asks the running tasks to stop (Unix: `SIGINT` to each group; Windows: the console has already given it to them) and waits for them, however long. A second one kills them (`SIGKILL` to each group; Windows: `taskkill /T /F`). The tasks that were running are `interrupted`, those that had not started are `skipped`, a retry that was waiting is not run, and the exit status is 130 on every system.
 
-On Unix, `SIGTERM` and `SIGHUP` sent to `codebase run` (a `kill`, a closed terminal) are taken as a Ctrl-C: the first asks the groups to stop with `SIGINT` and waits, a second of any of the three kills them, and the exit status is 130. The tasks run in their own groups, so a signal sent to Codebase's group alone, or the hangup of a terminal, would not reach them otherwise. `SIGQUIT`, `SIGKILL` and any other signal are not caught: `SIGKILL` cannot be, and leaves the tasks running.
+On Unix, `SIGTERM` and `SIGHUP` sent to `codebase run` (a `kill`, a closed terminal) are taken as a Ctrl-C: the first asks the groups to stop with `SIGINT` and waits, a second of any of the three kills them, and the exit status is 130. The tasks run in their own groups, so a signal sent to Codebase's group alone, or the hangup of a terminal, would not reach them otherwise. `SIGQUIT`, `SIGKILL` and any other signal are not caught: `SIGKILL` cannot be, and leaves the tasks running. On Windows, which console events the handler catches besides Ctrl-C (closing the console, logging off) was not checked.
+
+Once every task has ended, Codebase only waits for its output to be written. If nobody reads it (a pipe whose reader stopped), a Ctrl-C, `SIGTERM` or `SIGHUP` ends Codebase at once, with the exit status the run had (130 only if the run itself was interrupted before): what was not written yet is lost, and nothing more is printed.
 
 A process that outlives Codebase when Codebase itself is killed (`kill -9`, a power loss) is not stopped: `design/06` section 11 asks for `PR_SET_PDEATHSIG` on Linux and a job object on Windows, both of which need `unsafe` code where the process is started. That is a limit of this version.
 
@@ -99,9 +101,11 @@ Nobody should read the contract as stronger than this.
 
 Each line a task writes is printed as `<project>#<task> | <line>`, its standard output to standard output and its standard error to standard error, a whole line at a time: the lines of two tasks never mix inside a line. A last line without an end of line is printed when the task ends; a line longer than 64 KiB (65 536 bytes of the task's output) is printed in parts of at most that size, each cut before a byte that continues a UTF-8 character, so that no character is split (bytes that are not UTF-8 are cut at 65 536); a CR before the end of a line is dropped; an empty line is `<project>#<task> |`. Every control character but the tab is written `\u{..}`: an escape sequence of a task cannot drive the terminal, and the raw text is not kept.
 
-Codebase's own lines go to standard error and start with `codebase: `: a failed attempt, a retry, a timeout and the termination request, the kill of a process that still ran, a Ctrl-C.
+Codebase's own lines go to standard error and start with `codebase: `: a failed attempt, a retry when it starts, a timeout and the termination request, the kill of a process that still ran, a Ctrl-C.
 
-The output is written by two threads of its own, one per stream, never by the scheduler: a terminal or a pipe that does not read does not hold up timeouts, Ctrl-C or the start of other tasks. The lines of the tasks wait in a queue of 1 MiB per stream (each line counted with 64 bytes more); when it is full, the threads that read the tasks wait, and so do the tasks, on their pipes: a task that prints fast cannot fill the memory. A write that fails (a closed pipe, as with `| head`) is ignored: the tasks go on, and the exit status is the run's. The summary is written after every line of the tasks.
+Everything is written by one thread of its own, never by the scheduler, from one queue in the order it was queued: the lines of the tasks to standard output or error, Codebase's own lines, the summary. Each line is written whole, and only by that thread: the lines of two tasks never mix inside a line, also when both streams go to one pipe (`2>&1`). The order between lines of different tasks is the order in which their lines were read. The summary is queued once every task has ended, so it comes after every line of the tasks (but the lines dropped from a task that ended without the rest of its output, above). When one stream blocks (a terminal or a pipe that does not read), the writer blocks, and nothing more is written to either stream until it moves again; timeouts, Ctrl-C and the start of other tasks go on.
+
+The lines of the tasks wait in the queue up to 1 MiB (each line counted with 64 bytes more); when it is full, the threads that read the tasks wait, and so do the tasks, on their pipes: a task that prints fast cannot fill the memory. Codebase's own lines do not wait: past 1 MiB of them in the queue they are dropped, and once there is room again (or at the end) one line says `codebase: N lines dropped because the output was not read`. A write that fails (a closed pipe, as with `| head`) is ignored: the tasks go on, and the exit status is the run's.
 
 The summary, on standard output, has one line per task in the order of the plan, then the totals:
 
@@ -122,13 +126,13 @@ The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the 
 | --- | --- |
 | 0 | every task succeeded (a flaky one included) |
 | 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
-| 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532), or a usage error |
+| 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), or a usage error |
 | 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
 | 130 | interrupted by Ctrl-C, or (Unix) by `SIGTERM` or `SIGHUP` |
 
 ## Error codes
 
-Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0534`, in `codebase_run::codes`.
+Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0535`, in `codebase_run::codes`.
 
 - CBK-0527: `mode = "loose"` in `[env]` or in a task's `env`: `codebase run` runs tasks with a strict environment only, since the waiver that must justify a loose one is not enforced yet. List the variables in `pass`.
 - CBK-0528: a task is `persistent = true`, which `codebase run` does not run yet. Start it yourself, or remove `persistent`.
@@ -138,6 +142,7 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 - CBK-0532: a line of an environment file is not `KEY=VALUE`, or holds a NUL character; the message has its number. Write it as `KEY=VALUE`, or start it with `#`.
 - CBK-0533: the program of a task is not on the task's PATH; the message names that PATH. Add the tool to `[toolchain.tools]` and run `codebase setup`, or install the command on the machine.
 - CBK-0534: the program of a task was found and could not be started (not a program of this system, no permission). The task has failed.
+- CBK-0535: the `run` or the `script` of a task holds a NUL character, which no command line can hold; nothing is started. Remove it.
 
 ## Limits
 

@@ -17,9 +17,11 @@ pub const ENV_FILE_LINE: &str = "CBK-0532";
 pub const COMMAND_NOT_FOUND: &str = "CBK-0533";
 /// The program of a task was found and could not be started.
 pub const COMMAND_NOT_STARTED: &str = "CBK-0534";
+/// A `run` or a `script` holds a NUL character, which no command line can hold.
+pub const NUL_IN_COMMAND: &str = "CBK-0535";
 
 /// Every code of `docs/run.md`, in order.
-pub const ALL: [&str; 8] = [
+pub const ALL: [&str; 9] = [
     LOOSE_ENV,
     PERSISTENT,
     TEMPLATE,
@@ -28,4 +30,5 @@ pub const ALL: [&str; 8] = [
     ENV_FILE_LINE,
     COMMAND_NOT_FOUND,
     COMMAND_NOT_STARTED,
+    NUL_IN_COMMAND,
 ];

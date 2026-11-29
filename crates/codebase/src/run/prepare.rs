@@ -150,7 +150,16 @@ fn refusals(plan: &Plan, contract: &Contract) -> Vec<Diagnostic> {
             PlanCommand::Run(text) => ("run", text),
             PlanCommand::Script(text) => ("script", text),
         };
-        if text.contains("{{") {
+        if text.contains('\0') {
+            out.push(at_field(
+                codes::NUL_IN_COMMAND,
+                task,
+                field,
+                format!("the `{field}` of `{id}` holds a NUL character"),
+                "no command line can hold a NUL: the task could never start",
+                "remove the NUL character from the command",
+            ));
+        } else if text.contains("{{") {
             out.push(at_field(
                 codes::TEMPLATE,
                 task,

@@ -1,7 +1,7 @@
 //! The executor of `codebase run`: the only place of the product, with `exec`, that starts the
 //! programs a user names. Each process is started in its own process group (Unix), with the
 //! environment built for its task and nothing else; its output is read a line at a time by two
-//! threads, which hand each line, with the task's prefix, to the writers of `output` (whole
+//! threads, which hand each line, with the task's prefix, to the one writer of `output` (whole
 //! lines: the lines of two tasks never mix inside a line). The scheduler's thread only waits on
 //! a channel of control messages (an output closed, a Ctrl-C), which never wait behind lines.
 //!
@@ -16,6 +16,7 @@ use std::ffi::OsString;
 use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,7 @@ use codebase_run::{
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
-use super::output::{Output, Queue};
+use super::output::{Activity, Output, Stream};
 use super::prepare::{Prepared, Step};
 use crate::tool_common::rendered;
 
@@ -33,6 +34,8 @@ use crate::tool_common::rendered;
 pub(super) enum Message {
     /// An output of a process is closed.
     Eof { serial: u64 },
+    /// Everything queued for printing before a flush is written.
+    Flushed,
     /// Ctrl-C.
     Interrupt,
 }
@@ -41,8 +44,11 @@ pub(super) enum Message {
 /// task cannot fill the memory with one line.
 pub(super) const LINE_LIMIT: usize = 64 * 1024;
 
-/// How long the output of a process that exited may stay open (a process that left its group
-/// holds it): after that the task ends without waiting for it.
+/// How long the output of a process that exited may stay open with nothing read from it while
+/// its readers are free to read (a process that left its group holds it), or, for a task that
+/// was asked to stop, how long after its exit: after that the task ends without the rest of its
+/// output, which is read and dropped. A reader waiting for room in the queue does not count:
+/// a task that ended on its own is read to its end, however slow the reader of Codebase.
 const DRAIN: Duration = Duration::from_secs(2);
 
 /// How often the processes are looked at while nothing is printed.
@@ -60,8 +66,12 @@ pub(super) struct Handle {
 struct Proc {
     child: Child,
     serial: u64,
-    /// The exit and when it was seen; the process is reaped then.
-    exited: Option<(ExitStatus, Instant)>,
+    /// The exit; the process is reaped then.
+    exited: Option<ExitStatus>,
+    activity: Arc<Activity>,
+    /// The ticks of `activity` last seen, and since when they have not moved.
+    seen: u64,
+    quiet_since: Instant,
 }
 
 pub(super) struct Processes<'a> {
@@ -70,7 +80,7 @@ pub(super) struct Processes<'a> {
     origin: Instant,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
-    output: &'a Output,
+    output: &'a Arc<Output>,
     /// The closed outputs of each process.
     eofs: HashMap<u64, u8>,
     next_serial: u64,
@@ -86,7 +96,7 @@ impl<'a> Processes<'a> {
         tasks: &'a [Prepared],
         forced: &'a [(OsString, OsString)],
         channel: (Sender<Message>, Receiver<Message>),
-        output: &'a Output,
+        output: &'a Arc<Output>,
         kill_grace: Millis,
     ) -> Self {
         Self {
@@ -109,6 +119,23 @@ impl<'a> Processes<'a> {
         self.tasks.get(task).map_or("?", |t| t.id.as_str())
     }
 
+    /// Queues `text` to be printed last, then waits until everything is written, or until a
+    /// Ctrl-C, SIGTERM or SIGHUP gives up waiting (an output nobody reads); true when written.
+    pub(super) fn finish(&mut self, stream: Stream, text: String) -> bool {
+        self.output.always(stream, text);
+        let sender = self.sender.clone();
+        self.output.flush(Box::new(move || {
+            sender.send(Message::Flushed).ok();
+        }));
+        loop {
+            match self.receiver.recv() {
+                Ok(Message::Flushed) | Err(_) => return true,
+                Ok(Message::Interrupt) => return false,
+                Ok(Message::Eof { .. }) => {}
+            }
+        }
+    }
+
     /// Counts a closed output or a Ctrl-C.
     fn take(&mut self, message: Message, interrupts: &mut u32) {
         match message {
@@ -117,12 +144,13 @@ impl<'a> Processes<'a> {
                 *count = count.saturating_add(1);
             }
             Message::Interrupt => *interrupts = interrupts.saturating_add(1),
+            Message::Flushed => {}
         }
     }
 
     /// One of Codebase's own lines, on standard error.
     fn say(&self, text: String) {
-        self.output.err.text(text);
+        self.output.own(Stream::Err, text);
     }
 
     /// Starts the next step of `handle`'s task.
@@ -167,18 +195,28 @@ impl<'a> Processes<'a> {
                 .take()
                 .map(|p| Box::new(p) as Box<dyn Read + Send>),
         ];
-        let queues = [Arc::clone(&self.output.out), Arc::clone(&self.output.err)];
-        for (queue, pipe) in queues.into_iter().zip(readers) {
+        let activity = Arc::new(Activity::default());
+        for (stream, pipe) in [Stream::Out, Stream::Err].into_iter().zip(readers) {
             let Some(pipe) = pipe else {
                 self.sender.send(Message::Eof { serial }).ok();
                 continue;
             };
             let sender = self.sender.clone();
             let prefix = prefix.clone();
+            let output = Arc::clone(self.output);
+            let activity = Arc::clone(&activity);
             let started = std::thread::Builder::new()
                 .name(format!("output-{serial}"))
                 .spawn(move || {
-                    read_lines(pipe, &prefix, &queue);
+                    read_lines(
+                        pipe,
+                        &prefix,
+                        &Reader {
+                            output: &output,
+                            stream,
+                            activity: &activity,
+                        },
+                    );
                     sender.send(Message::Eof { serial }).ok();
                 });
             if started.is_err() {
@@ -189,6 +227,9 @@ impl<'a> Processes<'a> {
             child,
             serial,
             exited: None,
+            activity,
+            seen: 0,
+            quiet_since: Instant::now(),
         });
         Ok(())
     }
@@ -251,13 +292,27 @@ fn printed(prefix: &str, bytes: &[u8]) -> String {
     line
 }
 
-/// Hands every part of `line` (no end of line) to `queue`.
-fn hand(prefix: &str, line: &[u8], queue: &Queue) {
+/// Where the lines of one output of a process go.
+struct Reader<'a> {
+    output: &'a Output,
+    stream: Stream,
+    activity: &'a Activity,
+}
+
+impl Reader<'_> {
+    fn line(&self, prefix: &str, bytes: &[u8]) {
+        self.output
+            .line(self.stream, printed(prefix, bytes), self.activity);
+    }
+}
+
+/// Hands every part of `line` (no end of line) to the queue.
+fn hand(prefix: &str, line: &[u8], reader: &Reader<'_>) {
     let mut rest = line;
     loop {
         let length = part_length(rest);
         let (part, tail) = rest.split_at_checked(length).unwrap_or((rest, &[]));
-        queue.line(printed(prefix, part));
+        reader.line(prefix, part);
         if tail.is_empty() {
             return;
         }
@@ -265,9 +320,9 @@ fn hand(prefix: &str, line: &[u8], queue: &Queue) {
     }
 }
 
-/// Reads `pipe` and hands its lines to `queue`, which blocks while it is full. A CR before the
-/// end of a line is dropped; a last line without an end of line is handed as a line.
-fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, queue: &Queue) {
+/// Reads `pipe` and hands its lines to the queue, which blocks while it is full. A CR before
+/// the end of a line is dropped; a last line without an end of line is handed as a line.
+fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, reader: &Reader<'_>) {
     let mut pending: Vec<u8> = Vec::new();
     let mut buffer = [0_u8; 8192];
     loop {
@@ -275,6 +330,7 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, queue: &Queue) {
             Ok(0) | Err(_) => break,
             Ok(read) => read,
         };
+        reader.activity.ticks.fetch_add(1, Ordering::Relaxed);
         pending.extend(buffer.iter().take(read));
         let mut start = 0;
         while let Some(end) = pending
@@ -283,21 +339,25 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, queue: &Queue) {
         {
             let line = pending.get(start..start + end).unwrap_or_default();
             let line = line.strip_suffix(b"\r").unwrap_or(line);
-            hand(prefix, line, queue);
+            hand(prefix, line, reader);
             start += end + 1;
         }
         // What is left has no end of line: full parts go now, the rest waits for more. A part
-        // goes once a byte past it is known, to see whether a character continues there.
+        // goes once a byte past it is known, to see whether a character continues there, and
+        // not when all that is past it is a CR, which may end the line.
         while pending.len().saturating_sub(start) > LINE_LIMIT {
             let rest = pending.get(start..).unwrap_or_default();
             let length = part_length(rest);
-            queue.line(printed(prefix, rest.get(..length).unwrap_or_default()));
+            if rest.get(length..) == Some(b"\r".as_slice()) {
+                break;
+            }
+            reader.line(prefix, rest.get(..length).unwrap_or_default());
             start += length;
         }
         pending.drain(..start);
     }
     if !pending.is_empty() {
-        hand(prefix, &pending, queue);
+        hand(prefix, &pending, reader);
     }
 }
 
@@ -417,12 +477,26 @@ impl Executor for Processes<'_> {
             let proc = handle.current.as_mut()?;
             if proc.exited.is_none() {
                 let status = exited(&mut proc.child)?;
-                proc.exited = Some((status, Instant::now()));
+                proc.exited = Some(status);
+                proc.seen = proc.activity.ticks.load(Ordering::Relaxed);
+                proc.quiet_since = Instant::now();
             }
-            let (status, at) = proc.exited?;
+            let status = proc.exited?;
             let closed = self.eofs.get(&proc.serial).copied().unwrap_or(0) >= 2;
-            if !closed && at.elapsed() < DRAIN {
-                return None;
+            if !closed {
+                // A task that ended on its own waits for its readers while they progress or
+                // wait for room; one asked to stop waits DRAIN after its exit at most.
+                let ticks = proc.activity.ticks.load(Ordering::Relaxed);
+                let waiting = proc.activity.waiting.load(Ordering::Relaxed) > 0;
+                if !handle.stopped && (waiting || ticks != proc.seen) {
+                    proc.seen = ticks;
+                    proc.quiet_since = Instant::now();
+                    return None;
+                }
+                if proc.quiet_since.elapsed() < DRAIN {
+                    return None;
+                }
+                proc.activity.abandoned.store(true, Ordering::Relaxed);
             }
             self.eofs.remove(&proc.serial);
             handle.current = None;
