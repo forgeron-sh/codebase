@@ -109,6 +109,8 @@ pub fn run<E: Executor>(
                 attempts: 0,
                 duration: 0,
                 failure: None,
+                waited: 0,
+                waiting_for: None,
             };
             tasks.len()
         ],

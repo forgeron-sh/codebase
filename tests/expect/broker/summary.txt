@@ -1,0 +1,3 @@
+ok          packages/a#heavy  1 attempt, waited <d> for slot heavy  <d>
+ok          packages/b#free  1 attempt  <d>
+2 tasks: 2 ok, 0 flaky, 0 failed, 0 timed out, 0 skipped, 0 interrupted
