@@ -247,6 +247,7 @@ fn options(jobs: u32, on_failure: OnFailure) -> Options {
         jobs,
         on_failure,
         kill_grace: 50,
+        record_events: true,
     }
 }
 

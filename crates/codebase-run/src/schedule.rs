@@ -175,7 +175,9 @@ fn ranks(tasks: &[Task], dependants: &[Vec<usize>]) -> Vec<usize> {
 impl<E: Executor> Scheduler<'_, E> {
     fn emit(&mut self, event: Event) {
         self.executor.event(&event);
-        self.events.push(event);
+        if self.options.record_events {
+            self.events.push(event);
+        }
     }
 
     fn run(&mut self) {

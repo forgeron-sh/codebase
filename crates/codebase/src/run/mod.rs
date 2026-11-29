@@ -110,6 +110,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         jobs: jobs(options.jobs),
         on_failure: options.on_failure,
         kill_grace: options.kill_grace,
+        record_events: false,
     };
     let outcome = match codebase_run::run(&tasks, &scheduling, &mut processes) {
         Ok(outcome) => outcome,

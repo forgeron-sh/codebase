@@ -41,6 +41,9 @@ pub struct Options {
     pub on_failure: OnFailure,
     /// The time between a termination request and the kill (`--kill-grace`).
     pub kill_grace: Millis,
+    /// Keep every event in [`Outcome::events`] (the tests). The executor is told each event
+    /// either way; a long run (a task retried without end) keeps nothing that grows.
+    pub record_events: bool,
 }
 
 /// How an attempt's process ended, as the executor saw it.
@@ -203,6 +206,7 @@ pub struct Outcome {
     pub reports: Vec<Report>,
     /// Ctrl-C was received.
     pub interrupted: bool,
+    /// Every event, when [`Options::record_events`] asks for them; empty otherwise.
     pub events: Vec<Event>,
 }
 
