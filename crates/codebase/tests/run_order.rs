@@ -174,7 +174,6 @@ fn with_both_streams_in_one_pipe_lines_of_two_tasks_never_mix() -> Test {
 #[cfg(unix)]
 #[test]
 fn a_signal_ends_the_wait_for_an_output_nobody_reads() -> Test {
-    use std::io::{BufRead, BufReader};
     use std::time::Instant;
     if !has_git() {
         eprintln!("skipped: git is not available");
@@ -193,26 +192,14 @@ fn a_signal_ends_the_wait_for_an_output_nobody_reads() -> Test {
         let mut child = repo
             .command(&["run", "bigto", "--kill-grace", "500ms"], &[])
             .spawn()?;
-        // The standard output is never read.
+        // The standard output is never read; Codebase's own lines wait behind it.
         let _stdout = child.stdout.take();
-        let stderr = child.stderr.take().ok_or("no stderr")?;
-        let (sender, lines) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            for line in BufReader::new(stderr).lines() {
-                let Ok(line) = line else { break };
-                if sender.send(line).is_err() {
-                    break;
-                }
-            }
-        });
-        let start = Instant::now();
-        let mut timed_out = false;
-        while !timed_out && start.elapsed() < Duration::from_secs(30) {
-            if let Ok(line) = lines.recv_timeout(Duration::from_millis(100)) {
-                timed_out = line.contains("timed out after 1s");
-            }
-        }
-        assert!(timed_out, "{label}: the task did not time out");
+        let task = run_fixture::pid_in(&repo.project_file("a", "fx.pid"), Duration::from_secs(30))
+            .ok_or("the task did not start")?;
+        assert!(
+            run_fixture::gone(task, Duration::from_secs(30)),
+            "{label}: the task did not time out"
+        );
         // Past the drain of the stopped task: only the output is left.
         std::thread::sleep(Duration::from_secs(5));
         let pid = i32::try_from(child.id())

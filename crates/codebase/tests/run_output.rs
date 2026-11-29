@@ -16,9 +16,7 @@
 mod run_fixture;
 
 #[cfg(unix)]
-use std::io::{BufRead, BufReader, Read};
-#[cfg(unix)]
-use std::sync::mpsc;
+use std::io::Read;
 #[cfg(unix)]
 use std::time::{Duration, Instant};
 
@@ -194,33 +192,13 @@ fn a_blocked_standard_output_does_not_stop_a_timeout() -> Test {
         repo.command(&["run", "flood", "--kill-grace", "1s"], &[])
             .spawn()?,
     );
-    // Nobody reads the standard output for now.
+    // Nobody reads the standard output for now. Codebase's lines on the standard error wait
+    // behind it too (one writer, fix round 2): the timeout is seen by the task being gone.
     let stdout = child.0.stdout.take().ok_or("no stdout")?;
-    let stderr = child.0.stderr.take().ok_or("no stderr")?;
-    let (sender, lines) = mpsc::channel();
-    std::thread::spawn(move || {
-        for line in BufReader::new(stderr).lines() {
-            let Ok(line) = line else { break };
-            if sender.send(line).is_err() {
-                break;
-            }
-        }
-    });
-    let start = Instant::now();
-    let mut seen = Vec::new();
-    let mut timed_out = false;
-    while start.elapsed() < Duration::from_secs(20) {
-        if let Ok(line) = lines.recv_timeout(Duration::from_millis(100)) {
-            timed_out |= line.contains("timed out after 1s");
-            seen.push(line);
-            if timed_out {
-                break;
-            }
-        }
-    }
+    let task = pid_in(&repo.project_file("a", "fx.pid"), START).ok_or("the task did not start")?;
     assert!(
-        timed_out,
-        "no timeout while the output is blocked: {seen:?}"
+        run_fixture::gone(task, Duration::from_secs(20)),
+        "no timeout while the output is blocked"
     );
     // Now the output is read, and the run ends.
     let reader = std::thread::spawn(move || {
