@@ -133,8 +133,8 @@ fn with_both_streams_in_one_pipe_lines_of_two_tasks_never_mix() -> Test {
         return Ok(());
     }
     // Lines longer than PIPE_BUF (4 096 bytes), whose writes a pipe does not keep whole. The
-    // output is counted as it is read, not kept: about 160 MB go through the pipe.
-    const LINES: usize = 20_000;
+    // output is counted as it is read, not kept: about 330 MB go through the pipe.
+    const LINES: usize = 40_000;
     let contract = format!(
         "schema = 1\n\n[tasks.ila]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.ilb]\nfor = \"*\"\nrun = '''{}'''\n",
         fx(&format!("longs:{LINES}:4100:A")),
