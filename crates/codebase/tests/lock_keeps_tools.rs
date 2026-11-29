@@ -155,3 +155,109 @@ fn the_lock_of_this_repository_is_written_again_byte_for_byte() -> Test {
     assert_eq!(fs::read(scratch.0.join("codebase.lock"))?, before);
     Ok(())
 }
+
+// ------------------------------------------- MIS-0028 J2 (NB-0034): the `[files.*]` entries
+
+/// The `[files.*]` entries of a lock, in the layout `codebase new` writes them.
+const FILES: &str = "[files.\".editorconfig\"]\nownership = \"regions\"\nlayers = [\"base\"]\n\n\
+[files.\"README.md\"]\nownership = \"seeded\"\nlayers = [\"base\"]\n\n\
+[files.\"package.json\"]\nownership = \"patch\"\nlayers = [\"base\", \"ts\"]\npatches = [\"ts:scripts\", \"base:engines\"]\n\n\
+[files.\"src/main.rs\"]\nownership = \"managed\"\nlayers = [\"base\"]\n";
+
+/// A directory whose contract extends a `path:` layer, and the lock `codebase lock` writes
+/// for it with no lock there (the `[[layer]]` block alone).
+fn layered(version: &str) -> Result<(Scratch, String), Box<dyn Error>> {
+    let scratch = Scratch::new("lock-files")?;
+    fs::write(
+        scratch.0.join("codebase.toml"),
+        "schema = 1\nextends = [\"path:layer\"]\n",
+    )?;
+    fs::create_dir_all(scratch.0.join("layer"))?;
+    fs::write(
+        scratch.0.join("layer/layer.toml"),
+        format!("name = \"base\"\nversion = \"{version}\"\nschema = 1\n"),
+    )?;
+    let output = codebase(&scratch.0, &["lock"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let layers = fs::read_to_string(scratch.0.join("codebase.lock"))?;
+    assert!(layers.contains("[[layer]]"), "{layers}");
+    assert!(!layers.contains("[files."), "{layers}");
+    Ok((scratch, layers))
+}
+
+#[test]
+fn a_lock_with_layers_tools_and_files_is_written_back_byte_for_byte() -> Test {
+    let (scratch, layers) = layered("1.0.0")?;
+    let lock = format!("{layers}\n{}\n{FILES}", two_tools()?);
+    fs::write(scratch.0.join("codebase.lock"), &lock)?;
+    let output = codebase(&scratch.0, &["lock"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(fs::read_to_string(scratch.0.join("codebase.lock"))?, lock);
+    // Files alone, without tools, too.
+    let lock = format!("{layers}\n{FILES}");
+    fs::write(scratch.0.join("codebase.lock"), &lock)?;
+    let output = codebase(&scratch.0, &["lock"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(fs::read_to_string(scratch.0.join("codebase.lock"))?, lock);
+    Ok(())
+}
+
+#[test]
+fn a_new_layer_pin_changes_the_layer_block_and_nothing_else() -> Test {
+    let (scratch, layers) = layered("1.0.0")?;
+    let rest = format!("{}\n{FILES}", two_tools()?);
+    fs::write(scratch.0.join("codebase.lock"), format!("{layers}\n{rest}"))?;
+    // A change of the layer changes its tree hash and its version.
+    fs::write(
+        scratch.0.join("layer/layer.toml"),
+        "name = \"base\"\nversion = \"1.1.0\"\nschema = 1\n",
+    )?;
+    let output = codebase(&scratch.0, &["lock"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let written = fs::read_to_string(scratch.0.join("codebase.lock"))?;
+    let (_, expected_layers) = layered("1.1.0")?;
+    assert_ne!(expected_layers, layers, "the pin changed");
+    assert_eq!(written, format!("{expected_layers}\n{rest}"));
+    Ok(())
+}
+
+/// Each example of `examples/`, with the layers it extends at the same relative place,
+/// keeps its lock byte for byte (26 `[files.*]` entries of `examples/shop` were lost before).
+#[test]
+fn the_locks_of_the_examples_are_written_again_byte_for_byte() -> Test {
+    let root = repo_root();
+    let scratch = Scratch::new("lock-examples")?;
+    for (path, bytes) in tree(&root.join("layers"))? {
+        let full = scratch.0.join("layers").join(&path);
+        if let Some(parent) = full.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(full, bytes)?;
+    }
+    let mut examples = 0;
+    for entry in fs::read_dir(root.join("examples"))? {
+        let example = entry?.path();
+        if !example.join("codebase.lock").is_file() {
+            continue;
+        }
+        let name = example.file_name().ok_or("a name")?;
+        let copy = scratch.0.join("examples").join(name);
+        fs::create_dir_all(&copy)?;
+        for file in ["codebase.toml", "codebase.lock"] {
+            fs::copy(example.join(file), copy.join(file))?;
+        }
+        let before = fs::read_to_string(copy.join("codebase.lock"))?;
+        assert!(before.contains("[files."), "{}", example.display());
+        let output = codebase(&copy, &["lock"])?;
+        assert_eq!(code(&output), 0, "{}: {}", example.display(), err(&output));
+        assert_eq!(
+            fs::read_to_string(copy.join("codebase.lock"))?,
+            before,
+            "{}",
+            example.display()
+        );
+        examples += 1;
+    }
+    assert!(examples >= 2, "the examples of `examples/`: {examples}");
+    Ok(())
+}
