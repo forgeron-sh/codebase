@@ -91,6 +91,12 @@ const PARENT: [(&str, &str); 6] = [
 
 /// The variables a script's shell sets for its own children.
 const SHELL_OWN: [&str; 5] = ["PWD", "OLDPWD", "SHLVL", "_", "PROMPT"];
+/// `cmd` sets these two itself for the script it runs.
+const WINDOWS_SHELL_OWN: &[&str] = if cfg!(windows) {
+    &["COMSPEC", "PATHEXT"]
+} else {
+    &[]
+};
 
 #[test]
 fn a_task_sees_exactly_its_allowlist_names_and_files() -> Test {
@@ -171,7 +177,11 @@ fn a_task_sees_exactly_its_allowlist_names_and_files() -> Test {
             "{absent} reached the script"
         );
     }
-    let shell_own: BTreeSet<String> = SHELL_OWN.iter().map(|n| norm(n)).collect();
+    let shell_own: BTreeSet<String> = SHELL_OWN
+        .iter()
+        .chain(WINDOWS_SHELL_OWN)
+        .map(|n| norm(n))
+        .collect();
     let mut script_expected: BTreeSet<String> = codebase_env
         .iter()
         .filter(|name| allowed(name))
