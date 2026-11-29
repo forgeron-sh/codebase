@@ -6,6 +6,9 @@
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct ClassName(String);
 
+/// The longest name, in characters (ASCII: in bytes too).
+const MAX_LENGTH: usize = 64;
+
 /// Why a text is not a valid class name.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InvalidClass(pub &'static str);
@@ -23,8 +26,24 @@ impl ClassName {
     ///
     /// Why it is not.
     pub fn new(text: &str) -> Result<Self, InvalidClass> {
-        let _ = text;
-        Err(InvalidClass("not implemented"))
+        if text.is_empty() {
+            return Err(InvalidClass("it is empty"));
+        }
+        if !text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+        {
+            return Err(InvalidClass(
+                "it holds a character other than ASCII letters, digits, `-` and `_`",
+            ));
+        }
+        if text.len() > MAX_LENGTH {
+            return Err(InvalidClass("it is longer than 64 characters"));
+        }
+        if text.starts_with('-') {
+            return Err(InvalidClass("it starts with `-`"));
+        }
+        Ok(Self(text.to_owned()))
     }
 
     #[must_use]
