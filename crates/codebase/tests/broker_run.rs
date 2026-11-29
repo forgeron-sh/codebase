@@ -399,3 +399,42 @@ fn tempdir(label: &str) -> Result<TempDir, Box<dyn std::error::Error>> {
     fs::create_dir_all(&dir)?;
     Ok(TempDir(dir))
 }
+
+/// A FIFO planted at the holder file of a held slot: the run still waits, says it does not
+/// know the holder, and Ctrl-C ends it (review B1: it used to block in `open` for ever).
+#[cfg(unix)]
+#[test]
+fn a_fifo_at_the_holder_file_does_not_block_the_run() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = format!(
+        "schema = 1\n\n[tasks.heavy]\nfor = \"*\"\nrun = '''{}'''\nresources = {{ class = \"heavy\" }}\n",
+        fx("write:ran")
+    );
+    let repo = RunRepo::new("fifo", &contract, &["a"])?;
+    let slot = hold(&repo.home, "heavy")?;
+    let holder_file = repo.home.join("locks/slots/heavy.0.holder");
+    fs::remove_file(&holder_file)?;
+    let made = std::process::Command::new("mkfifo")
+        .arg(&holder_file)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !made {
+        eprintln!("skipped: mkfifo is not available");
+        return Ok(());
+    }
+    let mut run = Live::spawn(&mut repo.command(&["run", "heavy"], &[]))?;
+    run.wait_stderr("waiting for slot heavy (held by another process)", START)?;
+    let pid = i32::try_from(run.pid())
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or("no pid")?;
+    rustix::process::kill_process(pid, rustix::process::Signal::INT)?;
+    let status = run.finish(EXIT)?;
+    assert_eq!(status.code(), Some(130), "{}{}", run.stdout(), run.stderr());
+    assert!(!repo.project_file("a", "ran").exists());
+    drop(slot);
+    Ok(())
+}

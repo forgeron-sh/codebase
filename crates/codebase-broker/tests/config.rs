@@ -106,6 +106,20 @@ fn each_error_has_its_code_file_key_and_line() -> Test {
             "resources.class.heavy.max_concurrent",
             3,
         ),
+        // Leading zeros, as TOML refuses them.
+        (
+            "[resources.class.heavy]\nmax_concurrent = 02\n",
+            "resources.class.heavy.max_concurrent",
+            2,
+        ),
+        // Class tables written inside `[resources.class]`.
+        (
+            "[resources.class]\nheavy = { max_concurrent = 2 }\n",
+            "resources.class",
+            1,
+        ),
+        // A byte order mark.
+        ("\u{feff}[resources.class.heavy]\n", "", 1),
         // Not a line this version reads.
         ("[resources.class.heavy\n", "", 1),
         ("[[resources.class.heavy]]\n", "", 1),
@@ -155,4 +169,19 @@ fn the_file_is_read_from_the_home_and_a_missing_one_is_the_defaults() -> Test {
     })();
     fs::remove_dir_all(&home).ok();
     result
+}
+
+#[test]
+fn the_messages_are_clear_and_escaped() -> Test {
+    let error = refused("\u{feff}[resources.class.heavy]\n")?;
+    assert!(!error.what.contains('\u{feff}'), "{}", error.what);
+    assert!(error.what.contains("byte order mark"), "{}", error.what);
+    let error = refused("[resources.class]\nheavy = { max_concurrent = 2 }\n")?;
+    assert!(
+        error.what.contains("[resources.class.<name>]"),
+        "{}",
+        error.what
+    );
+    assert!(!error.what.contains("``"), "{}", error.what);
+    Ok(())
 }

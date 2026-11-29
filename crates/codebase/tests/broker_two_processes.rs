@@ -173,7 +173,7 @@ fn heavy_tasks_of_two_runs_take_turns_while_their_other_tasks_overlap() -> Test 
     let mut b = Live::spawn(&mut second.command(&["run", "heavy", "light", "--jobs", "2"], &env))?;
     let said = b.wait_stderr("waiting for slot heavy", START)?;
     let expected = format!(
-        "codebase: packages/b#heavy: waiting for slot heavy (held by pid {}, worktree repo, task packages/a#heavy, ",
+        "codebase: packages/b#heavy: waiting for slot heavy (held by pid {} (as last recorded), worktree repo, task packages/a#heavy, ",
         a.pid()
     );
     assert!(said.contains(&expected), "{said}");

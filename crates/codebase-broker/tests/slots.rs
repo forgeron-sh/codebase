@@ -326,7 +326,7 @@ fn the_holder_file_tells_pid_task_and_time_and_is_ignored_when_its_lock_is_free(
     assert_eq!(
         text,
         format!(
-            "held by pid {}, worktree feat-x, task packages/a#test, 2m10s",
+            "held by pid {} (as last recorded), worktree feat-x, task packages/a#test, 2m10s",
             std::process::id()
         )
     );
@@ -406,7 +406,16 @@ fn a_slot_is_not_taken_twice_inside_one_process() -> Test {
 
 #[test]
 fn a_class_name_that_is_not_valid_never_reaches_a_path() -> Test {
-    for good in ["heavy", "a", "db_2", "Net-IO", "x".repeat(64).as_str()] {
+    for good in [
+        "heavy",
+        "a",
+        "db_2",
+        "net-io",
+        "com",
+        "con1",
+        "lpt10",
+        "x".repeat(64).as_str(),
+    ] {
         assert_eq!(class(good)?.as_str(), good);
     }
     for bad in [
@@ -424,6 +433,18 @@ fn a_class_name_that_is_not_valid_never_reaches_a_path() -> Test {
         "C:x",
         "heavé",
         "x".repeat(65).as_str(),
+        // Upper case: `Heavy` and `heavy` would share files on a case-insensitive system.
+        "Heavy",
+        "HEAVY",
+        // The names Windows reserves for devices.
+        "con",
+        "prn",
+        "aux",
+        "nul",
+        "com1",
+        "com9",
+        "lpt1",
+        "lpt9",
     ] {
         assert!(ClassName::new(bad).is_err(), "`{bad:?}` is accepted");
     }
@@ -441,19 +462,78 @@ fn the_texts_of_the_waiting_message() {
         "feat-x"
     );
     assert_eq!(worktree_label(Path::new("/")), "?");
-    let holder = Holder {
+    let start = 1_764_000_000;
+    let mut holder = Holder {
         pid: 4312,
         worktree: "feat-x".to_owned(),
         task: "test".to_owned(),
-        started: 1_000,
+        started: start,
     };
+    // The holder file is a hint: it may be the last one recorded, not the current holder's.
     assert_eq!(
-        holder.describe(1_130),
-        "held by pid 4312, worktree feat-x, task test, 2m10s"
+        holder.describe(start + 130),
+        "held by pid 4312 (as last recorded), worktree feat-x, task test, 2m10s"
     );
-    // A start in the future (another clock) is no time.
-    assert_eq!(
-        holder.describe(10),
-        "held by pid 4312, worktree feat-x, task test, 0s"
+    // A start that cannot be right gives no time: in the future (another clock), 0, or a
+    // value cut short.
+    for (started, now) in [(start, start - 10), (0, start), (17, start)] {
+        holder.started = started;
+        assert_eq!(
+            holder.describe(now),
+            "held by pid 4312 (as last recorded), worktree feat-x, task test",
+            "started {started}"
+        );
+    }
+}
+
+#[test]
+fn a_holder_file_that_cannot_be_replaced_leaves_no_old_data_to_show() -> Test {
+    let scratch = Scratch::new("unwritable")?;
+    let home = scratch.home();
+    let heavy = class("heavy")?;
+    // A non-empty directory at the holder path: no holder can replace it, root included.
+    let blocked = holder_path(&home, &heavy, 0);
+    fs::create_dir_all(&blocked)?;
+    fs::write(blocked.join("pid=1"), "")?;
+    let Taken::Held(slot) = try_take(&home, &heavy, 1, &me("a"))? else {
+        return Err("not taken".into());
+    };
+    assert!(matches!(
+        try_take(&home, &heavy, 1, &me("b"))?,
+        Taken::Busy(None)
+    ));
+    assert!(blocked.join("pid=1").exists(), "the directory was emptied");
+    drop(slot);
+    Ok(())
+}
+
+#[test]
+fn a_slot_held_by_a_process_that_writes_no_holder_file_shows_the_last_recorded_one() -> Test {
+    let scratch = Scratch::new("silent")?;
+    let home = scratch.home();
+    let heavy = class("heavy")?;
+    fs::create_dir_all(slots_dir(&home))?;
+    fs::write(
+        holder_path(&home, &heavy, 0),
+        "pid=1\nworktree=OLD-WORKTREE\ntask=OLD-TASK\nstarted=1764000000\n",
+    )?;
+    // Locked as another program would, with no holder file of its own.
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(slot_path(&home, &heavy, 0))?;
+    file.try_lock()?;
+    let Taken::Busy(Some(old)) = try_take(&home, &heavy, 1, &me("b"))? else {
+        return Err("the last recorded holder is not shown".into());
+    };
+    assert_eq!(old.pid, 1);
+    let said = old.describe(1_764_000_130);
+    assert!(
+        said.starts_with("held by pid 1 (as last recorded), "),
+        "{said}"
     );
+    drop(file);
+    Ok(())
 }

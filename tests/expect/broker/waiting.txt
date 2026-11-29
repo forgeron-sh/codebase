@@ -1,1 +1,1 @@
-codebase: packages/a#heavy: waiting for slot heavy (held by pid <pid>, worktree tester, task test-holder, <d>)
+codebase: packages/a#heavy: waiting for slot heavy (held by pid <pid> (as last recorded), worktree tester, task test-holder, <d>)
