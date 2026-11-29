@@ -11,6 +11,9 @@
 //! Terms: `kind:<glob>` (a project with no kind matches no `kind:` term), `tag:<glob>`,
 //! `lang:<glob>`, `path:<glob>` (the id of the project), `<ecosystem>:<name>` (an alias),
 //! a bare path, and `*`. Globs follow `codebase_model::glob_matches`.
+//!
+//! Nesting of `!` and `(` is limited to `MAX_DEPTH` levels: the parser and the matcher
+//! recurse once per level, and a selector of 50 000 `!` used to overflow the stack.
 
 use std::error::Error;
 use std::fmt;
@@ -28,6 +31,9 @@ impl fmt::Display for SelectorError {
 }
 
 impl Error for SelectorError {}
+
+/// The deepest nesting of `!` and `(` a selector may have; one level more is an error.
+const MAX_DEPTH: usize = 64;
 
 #[derive(Clone, Debug)]
 enum Node {
@@ -56,15 +62,18 @@ enum Token {
     Term(String),
 }
 
-fn tokens(text: &str) -> Vec<Token> {
+/// The tokens of `text`, each with the 1-based character position where it starts.
+fn tokens(text: &str) -> Vec<(Token, usize)> {
     let mut out = Vec::new();
     let mut term = String::new();
-    let flush = |term: &mut String, out: &mut Vec<Token>| {
+    let mut start = 0;
+    let flush = |term: &mut String, start: usize, out: &mut Vec<(Token, usize)>| {
         if !term.is_empty() {
-            out.push(Token::Term(std::mem::take(term)));
+            out.push((Token::Term(std::mem::take(term)), start));
         }
     };
-    for c in text.chars() {
+    for (index, c) in text.chars().enumerate() {
+        let position = index + 1;
         let token = match c {
             '(' => Some(Token::Open),
             ')' => Some(Token::Close),
@@ -73,25 +82,46 @@ fn tokens(text: &str) -> Vec<Token> {
             '!' => Some(Token::Not),
             c if c.is_whitespace() => None,
             c => {
+                if term.is_empty() {
+                    start = position;
+                }
                 term.push(c);
                 continue;
             }
         };
-        flush(&mut term, &mut out);
-        out.extend(token);
+        flush(&mut term, start, &mut out);
+        out.extend(token.map(|token| (token, position)));
     }
-    flush(&mut term, &mut out);
+    flush(&mut term, start, &mut out);
     out
 }
 
 struct Parser {
-    tokens: Vec<Token>,
+    tokens: Vec<(Token, usize)>,
     at: usize,
+    /// The levels of `!` and `(` open at the current token.
+    depth: usize,
 }
 
 impl Parser {
     fn peek(&self) -> Option<&Token> {
-        self.tokens.get(self.at)
+        self.tokens.get(self.at).map(|(token, _)| token)
+    }
+
+    /// Opens one level of `!` or `(` at the current token, or refuses one level too many.
+    fn enter(&mut self) -> Result<(), SelectorError> {
+        if self.depth >= MAX_DEPTH {
+            let at = self
+                .tokens
+                .get(self.at)
+                .map_or(0, |(_, position)| *position);
+            return Err(SelectorError(format!(
+                "the selector is nested deeper than the limit of {MAX_DEPTH} levels of `!` and `(`: \
+                 the level at character {at} is one too many"
+            )));
+        }
+        self.depth += 1;
+        Ok(())
     }
 
     fn or(&mut self) -> Result<Node, SelectorError> {
@@ -122,20 +152,27 @@ impl Parser {
 
     fn not(&mut self) -> Result<Node, SelectorError> {
         if self.peek() == Some(&Token::Not) {
+            self.enter()?;
             self.at += 1;
-            return Ok(Node::Not(Box::new(self.not()?)));
+            let inner = self.not()?;
+            self.depth = self.depth.saturating_sub(1);
+            return Ok(Node::Not(Box::new(inner)));
         }
         self.atom()
     }
 
     fn atom(&mut self) -> Result<Node, SelectorError> {
         let token = self.peek().cloned();
+        if token == Some(Token::Open) {
+            self.enter()?;
+        }
         self.at += 1;
         match token {
             Some(Token::Open) => {
                 let inner = self.or()?;
                 if self.peek() == Some(&Token::Close) {
                     self.at += 1;
+                    self.depth = self.depth.saturating_sub(1);
                     Ok(inner)
                 } else {
                     Err(SelectorError("a `(` is never closed".to_owned()))
@@ -189,12 +226,13 @@ impl Selector {
     ///
     /// # Errors
     ///
-    /// The text is empty, has an operator with nothing to apply to, or has unbalanced
-    /// parentheses.
+    /// The text is empty, has an operator with nothing to apply to, has unbalanced
+    /// parentheses, or nests `!` and `(` deeper than the limit.
     pub fn parse(text: &str) -> Result<Self, SelectorError> {
         let mut parser = Parser {
             tokens: tokens(text),
             at: 0,
+            depth: 0,
         };
         let node = parser.or()?;
         if parser.at < parser.tokens.len() {
