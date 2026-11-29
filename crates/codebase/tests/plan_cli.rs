@@ -346,3 +346,207 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
     }
     Ok(())
 }
+
+// ------------------------------------------------- MIS-0028 J1: selectors too deep
+
+/// The depth limit of a selector: levels of `!` and `(` (MIS-0028).
+const SELECTOR_LIMIT: usize = 64;
+
+/// The deepest selector of the tests. On Windows a command line is at most 32 767
+/// characters, so the command-line case is shorter there; it still overflowed the stack
+/// before MIS-0028 (10 000 levels already did on a 1 MiB main thread).
+const DEEP: usize = 50_000;
+const DEEP_ARGUMENT: usize = if cfg!(windows) { 30_000 } else { DEEP };
+
+fn nots(levels: usize) -> String {
+    format!("{}kind:app", "!".repeat(levels))
+}
+
+fn parens(levels: usize) -> String {
+    format!("{}kind:app{}", "(".repeat(levels), ")".repeat(levels))
+}
+
+/// The selectors that must be refused, with the depth of the deepest of the tests.
+fn too_deep(deep: usize) -> Vec<String> {
+    vec![
+        nots(deep),
+        "(".repeat(deep),
+        nots(SELECTOR_LIMIT + 1),
+        parens(SELECTOR_LIMIT + 1),
+    ]
+}
+
+/// The output of a selector too deep: the code and exit status of `short`, the output of a
+/// selector that is wrong in another way at the same place, and the limit named.
+fn same_as(short: &Output, deep: &Output, code: &str) {
+    assert_eq!(
+        deep.status.code(),
+        short.status.code(),
+        "a selector too deep exits like any wrong selector (and never aborts): {}",
+        err(deep)
+    );
+    assert!(
+        err(short).contains(&format!("error[{code}]")),
+        "{}",
+        err(short)
+    );
+    assert!(
+        err(deep).contains(&format!("error[{code}]")),
+        "{}",
+        err(deep)
+    );
+    assert!(
+        err(deep).contains(&format!("limit of {SELECTOR_LIMIT} levels")),
+        "{}",
+        err(deep)
+    );
+    assert!(out(deep).is_empty());
+}
+
+#[test]
+fn a_selector_too_deep_on_the_command_line_is_an_error_not_an_abort() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("graph")?;
+    let short = plan(&repo.0, &["kind:app &#build"])?;
+    assert_eq!(code(&short), 1, "stderr: {}", err(&short));
+    for selector in too_deep(DEEP_ARGUMENT) {
+        let deep = plan(&repo.0, &[&format!("{selector}#build")])?;
+        same_as(&short, &deep, "CBK-0520");
+    }
+    for selector in [nots(SELECTOR_LIMIT), parens(SELECTOR_LIMIT)] {
+        let output = plan(&repo.0, &[&format!("{selector}#build")])?;
+        assert_eq!(code(&output), 0, "at the limit: {}", err(&output));
+    }
+    Ok(())
+}
+
+/// Replaces `from` by `to` in `file` of the repository and commits.
+fn edit(repo: &Path, file: &str, from: &str, to: &str) -> Test {
+    let path = repo.join(file);
+    let text = fs::read_to_string(&path)?;
+    assert!(text.contains(from), "{file} has no {from}");
+    fs::write(&path, text.replace(from, to))?;
+    git(repo, &["commit", "-q", "-am", "edit"])
+}
+
+#[test]
+fn a_task_selector_too_deep_is_an_error_not_an_abort() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let original = "for = \"kind:package\"";
+    let repo = repository("graph")?;
+    edit(
+        &repo.0,
+        "codebase.toml",
+        original,
+        "for = \"kind:package &\"",
+    )?;
+    let short = plan(&repo.0, &["test"])?;
+    assert_eq!(code(&short), 1, "stderr: {}", err(&short));
+    for selector in too_deep(DEEP) {
+        let repo = repository("graph")?;
+        edit(
+            &repo.0,
+            "codebase.toml",
+            original,
+            &format!("for = \"{selector}\""),
+        )?;
+        let deep = plan(&repo.0, &["test"])?;
+        same_as(&short, &deep, "CBK-0520");
+        assert!(
+            err(&deep).contains("--> codebase.toml:16"),
+            "{}",
+            err(&deep)
+        );
+    }
+    let repo = repository("graph")?;
+    let at_limit = format!(
+        "{}kind:package{}",
+        "(".repeat(SELECTOR_LIMIT),
+        ")".repeat(SELECTOR_LIMIT)
+    );
+    edit(
+        &repo.0,
+        "codebase.toml",
+        original,
+        &format!("for = \"{at_limit}\""),
+    )?;
+    let output = plan(&repo.0, &["test"])?;
+    assert_eq!(code(&output), 0, "at the limit: {}", err(&output));
+    assert_eq!(out(&output), expected("cli-test.txt")?);
+    Ok(())
+}
+
+#[test]
+fn a_selector_too_deep_in_a_layer_is_an_error_not_an_abort() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let layered = |selector: &str| -> Result<Scratch, Box<dyn Error>> {
+        let repo = repository("cli-layered")?;
+        edit(
+            &repo.0,
+            "layer/rules/checks/rule.toml",
+            "for = \"*\"",
+            &format!("for = \"{selector}\""),
+        )?;
+        let output = codebase(&repo.0, &["lock"])?;
+        assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+        git(&repo.0, &["add", "-A"])?;
+        git(&repo.0, &["commit", "-q", "-m", "lock"])?;
+        Ok(repo)
+    };
+    let repo = layered("* &")?;
+    let short = plan(&repo.0, &["check"])?;
+    assert_eq!(code(&short), 1, "stderr: {}", err(&short));
+    for selector in too_deep(DEEP) {
+        let repo = layered(&selector)?;
+        let deep = plan(&repo.0, &["check"])?;
+        same_as(&short, &deep, "CBK-0520");
+        assert!(
+            err(&deep).contains("rules/checks/rule.toml"),
+            "{}",
+            err(&deep)
+        );
+    }
+    Ok(())
+}
+
+/// `[[rule]] for` through `codebase check`: exit 2 and CBK-0300, as any wrong selector of
+/// a rule.
+#[test]
+fn a_rule_selector_too_deep_is_an_invalid_contract_not_an_abort() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let rule = |selector: &str| -> Result<Scratch, Box<dyn Error>> {
+        let repo = repository("graph")?;
+        let path = repo.0.join("codebase.toml");
+        let mut text = fs::read_to_string(&path)?;
+        text.push_str(&format!(
+            "\n[[rule]]\nid = \"x\"\nfor = \"{selector}\"\nrequires = [\"package.json\"]\n"
+        ));
+        fs::write(&path, text)?;
+        git(&repo.0, &["commit", "-q", "-am", "rule"])?;
+        Ok(repo)
+    };
+    let repo = rule("kind:app &")?;
+    let short = codebase(&repo.0, &["check", "--format", "json"])?;
+    assert_eq!(code(&short), 2, "stderr: {}", err(&short));
+    for selector in too_deep(DEEP) {
+        let repo = rule(&selector)?;
+        let deep = codebase(&repo.0, &["check", "--format", "json"])?;
+        same_as(&short, &deep, "CBK-0300");
+    }
+    let repo = rule(&nots(SELECTOR_LIMIT))?;
+    let output = codebase(&repo.0, &["check", "--format", "json"])?;
+    assert_eq!(code(&output), 0, "at the limit: {}", err(&output));
+    Ok(())
+}

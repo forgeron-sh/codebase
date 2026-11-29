@@ -60,7 +60,7 @@ acme-c 3.1.0: latest release 3.1.0, same as the pin (cached answer)
 
 ## `codebase lock`
 
-Pins the layers of `extends` in `codebase.lock` (`docs/tools.md` says what else the lock holds). The `[[tool]]` entries of a lock that is already there are kept as they are. A `codebase.lock` that exists and cannot be read as a lock (not TOML, not UTF-8, another `version`, an unknown key, a `[[tool]]` entry that cannot be read, not a file) is refused with exit 2 and CBK-0411, naming the file and the reason, and nothing is written: fix or remove the file by hand, then run the command again. A lock whose entries parse but fail the checks of `codebase check` is not refused here; `codebase check` reports them. With no lock, one is created.
+Pins the layers of `extends` in `codebase.lock` (`docs/tools.md` says what else the lock holds). The `[[tool]]` and `[files.*]` entries of a lock that is already there are kept as they are: read from it and written back in the layout and the order Codebase writes them (the order of the paths for `[files.*]`), so a lock Codebase wrote changes only in its `[[layer]]` blocks. A `codebase.lock` that exists and cannot be read as a lock (not TOML, not UTF-8, another `version`, an unknown key, a `[[tool]]` entry that cannot be read, not a file) is refused with exit 2 and CBK-0411, naming the file and the reason, and nothing is written: fix or remove the file by hand, then run the command again. A lock whose entries parse but fail the checks of `codebase check` is not refused here; `codebase check` reports them. With no lock, one is created.
 
 ## Writes of `codebase.toml` and `codebase.lock`
 
