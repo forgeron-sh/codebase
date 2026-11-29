@@ -90,6 +90,39 @@ pub fn act_as_tool() {
                     std::process::exit(1);
                 }
             }
+            // `flood:<n>`: n short lines as fast as it can; 0 for ever (until its output closes).
+            "flood" => {
+                let count: u64 = rest.parse().unwrap_or(0);
+                let mut out = std::io::stdout().lock();
+                let mut written = 0_u64;
+                while count == 0 || written < count {
+                    if writeln!(out, "abcdefghij").is_err() {
+                        std::process::exit(1);
+                    }
+                    written += 1;
+                }
+                out.flush().ok();
+            }
+            // `long:<n>:<text>`: one line of n times the text.
+            "long" => {
+                let (count, text) = rest.split_once(':').unwrap_or(("0", ""));
+                println!("{}", text.repeat(count.parse().unwrap_or(0)));
+            }
+            // `require:<file>`: exits 1 when the file is not there.
+            "require" => {
+                if !Path::new(rest).exists() {
+                    std::process::exit(1);
+                }
+            }
+            // `wait-file:<ms>:<file>`: waits up to ms for the file to appear.
+            "wait-file" => {
+                let (ms, file) = rest.split_once(':').unwrap_or(("0", ""));
+                let start = Instant::now();
+                let limit = Duration::from_millis(ms.parse().unwrap_or(0));
+                while !Path::new(file).exists() && start.elapsed() < limit {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
             "exit" => std::process::exit(rest.parse().unwrap_or(1)),
             _ => {}
         }

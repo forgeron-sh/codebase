@@ -394,3 +394,24 @@ fn a_line_of_an_environment_file_that_is_not_key_value_is_an_error_with_its_numb
     assert!(!repo.project_file("a", "started.txt").exists());
     Ok(())
 }
+
+#[test]
+fn a_nul_in_an_environment_file_is_a_bad_line() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = format!(
+        "schema = 1\n\n[env]\nfiles = [\"ci.env.example\"]\n\n[tasks.marker]\nfor = \"*\"\nrun = '''{}'''\n",
+        fx("write:started.txt")
+    );
+    let repo = RunRepo::new("envnul", &contract, &["a"])?;
+    repo.write("ci.env.example", "A=1\nB=x\u{0}y\n")?;
+    let output = repo.run(&["run", "marker"], &[])?;
+    let stderr = err(&output);
+    assert_eq!(code(&output), 2, "{stderr}");
+    assert!(stderr.contains("CBK-0532"), "{stderr}");
+    assert!(stderr.contains("line 2"), "{stderr}");
+    assert!(!repo.project_file("a", "started.txt").exists());
+    Ok(())
+}

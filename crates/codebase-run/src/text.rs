@@ -226,6 +226,8 @@ mod tests {
         assert_eq!(parse_env_file("export A=1\n").map_err(|e| e.0), Err(1));
         assert_eq!(parse_env_file(" A=1\n").map_err(|e| e.0), Err(1));
         assert_eq!(parse_env_file("1A=1\n").map_err(|e| e.0), Err(1));
+        // A NUL cannot be in the environment of a process.
+        assert_eq!(parse_env_file("A=1\nB=x\0y\n").map_err(|e| e.0), Err(2));
     }
 
     #[test]

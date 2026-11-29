@@ -32,22 +32,26 @@ fn a_timeout_stops_the_task_and_its_grandchild() -> Test {
         eprintln!("skipped: git is not available");
         return Ok(());
     }
+    // `warm` runs the fixture once first (a fresh program can be slow to start the first time,
+    // as when a scanner reads it); `hang` writes its pid only once its grandchild has written
+    // its own, waiting up to 10 s for it.
     let contract = format!(
-        "schema = 1\n\n[tasks.hang]\nfor = \"*\"\nrun = '''{}'''\ntimeout = \"500ms\"\n",
-        fx("pid:fx.pid,grandchild:3000:late.txt,sleep:30000")
+        "schema = 1\n\n[tasks.warm]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.hang]\nfor = \"*\"\nrun = '''{}'''\nneeds = [\"warm\"]\ntimeout = \"3s\"\n",
+        fx("out:warm"),
+        fx("grandchild:6000:late.txt,wait-file:10000:gc.pid,pid:fx.pid,sleep:30000")
     );
     let repo = RunRepo::new("timeout", &contract, &["a"])?;
     let pid_file = repo.project_file("a", "fx.pid");
     let grandchild_file = repo.project_file("a", "gc.pid");
     let mut guard = Guard::new(vec![pid_file.clone(), grandchild_file.clone()]);
     guard.spawn(&mut repo.command(&["run", "hang", "--kill-grace", "500ms"], &[]))?;
-    let task = pid_in(&pid_file, START).ok_or("the task did not start")?;
     let grandchild = pid_in(&grandchild_file, START).ok_or("the grandchild did not start")?;
+    let task = pid_in(&pid_file, START).ok_or("the task did not start")?;
     let grandchild_seen = Instant::now();
     let output = guard.finish(EXIT)?;
     assert_eq!(code(&output), 1, "{}{}", out(&output), err(&output));
     assert!(
-        err(&output).contains("timed out after 500ms"),
+        err(&output).contains("timed out after 3s"),
         "{}",
         err(&output)
     );
@@ -64,8 +68,8 @@ fn a_timeout_stops_the_task_and_its_grandchild() -> Test {
         run_fixture::gone(grandchild, Duration::from_secs(10)),
         "the grandchild remains"
     );
-    // The grandchild would write its file 3 s after it started: wait past that.
-    let until = grandchild_seen + Duration::from_millis(4_500);
+    // The grandchild would write its file 6 s after it started: wait past that.
+    let until = grandchild_seen + Duration::from_millis(7_500);
     std::thread::sleep(until.saturating_duration_since(Instant::now()));
     assert!(
         !repo.project_file("a", "late.txt").exists(),
@@ -203,6 +207,87 @@ fn a_second_sigint_kills_a_task_that_ignores_the_first() -> Test {
         "the task remains"
     );
     assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[cfg(unix)]
+fn signal(pid: u32, signal: rustix::process::Signal) -> Test {
+    let pid = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or("no pid")?;
+    rustix::process::kill_process(pid, signal)?;
+    Ok(())
+}
+
+/// SIGTERM and SIGHUP to `codebase run` act as a first Ctrl-C: the groups are asked to stop,
+/// Codebase waits for them and exits 130.
+#[cfg(unix)]
+#[test]
+fn sigterm_and_sighup_to_codebase_stop_the_tasks_and_exit_130() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    for (label, sent) in [
+        ("term", rustix::process::Signal::TERM),
+        ("hup", rustix::process::Signal::HUP),
+    ] {
+        let contract = format!(
+            "schema = 1\n\n[tasks.long]\nfor = \"*\"\nrun = '''{}'''\n",
+            fx("pid:fx.pid,sleep:30000")
+        );
+        let repo = RunRepo::new(label, &contract, &["a"])?;
+        let pid_file = repo.project_file("a", "fx.pid");
+        let mut guard = Guard::new(vec![pid_file.clone()]);
+        guard.spawn(&mut repo.command(&["run", "long", "--kill-grace", "1h"], &[]))?;
+        let task = pid_in(&pid_file, START).ok_or("the task did not start")?;
+        signal(guard.pid().ok_or("no codebase")?, sent)?;
+        let output = guard.finish(EXIT)?;
+        assert_eq!(
+            code(&output),
+            130,
+            "{label}: {}{}",
+            out(&output),
+            err(&output)
+        );
+        assert!(
+            out(&output).contains("interrupted packages/a#long"),
+            "{label}: {}",
+            out(&output)
+        );
+        assert!(
+            run_fixture::gone(task, Duration::from_secs(10)),
+            "{label}: the task remains"
+        );
+        assert_eq!(guard.remaining(), Vec::<u32>::new());
+    }
+    Ok(())
+}
+
+/// A program that cannot be started, with retries without end: a Ctrl-C still stops the run.
+#[cfg(unix)]
+#[test]
+fn ctrl_c_stops_the_retries_of_a_task_that_cannot_start() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.never]\nfor = \"*\"\nrun = \"./not-a-program\"\nretries = 4294967295\n";
+    let repo = RunRepo::new("spin", contract, &["a"])?;
+    // There, and not executable: every start fails.
+    repo.write("packages/a/not-a-program", "not a program\n")?;
+    let mut guard = Guard::new(Vec::new());
+    guard.spawn(&mut repo.command(&["run", "never"], &[]))?;
+    std::thread::sleep(Duration::from_secs(1));
+    assert!(guard.running(), "codebase stopped before the interrupt");
+    interrupt(guard.pid().ok_or("no codebase")?)?;
+    // Short: a run that spins writes its errors fast, and they are kept in memory.
+    let output = guard.finish(Duration::from_secs(15))?;
+    assert_eq!(code(&output), 130, "{}", out(&output));
+    let attempts = err(&output).matches("could not be started").count();
+    // Spaced out: a few per second, not tens of thousands.
+    assert!(attempts < 100, "{attempts} attempts in about a second");
     Ok(())
 }
 

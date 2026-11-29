@@ -121,7 +121,7 @@ impl Executor for Fake {
             return Err("cannot be started".to_owned());
         }
         let cpus = self.cpus.get(task).copied().unwrap_or(1);
-        if self.used + cpus > self.jobs {
+        if self.used.saturating_add(cpus) > self.jobs {
             self.violations.push(format!(
                 "task {task} took {cpus} slots with {} of {} in use",
                 self.used, self.jobs
@@ -129,7 +129,7 @@ impl Executor for Fake {
         }
         let running: BTreeSet<usize> = self.procs.values().map(|p| p.task).collect();
         self.starts.push((task, running));
-        self.used += cpus;
+        self.used = self.used.saturating_add(cpus);
         self.max_used = self.max_used.max(self.used);
         let exit = if script.ok {
             Exit::Success
@@ -802,4 +802,58 @@ fn a_task_that_needs_a_later_task_is_refused() {
     let refused = run(&tasks, &options(1, OnFailure::Stop), &mut fake);
     assert!(refused.is_err());
     assert!(fake.starts.is_empty());
+}
+
+#[test]
+fn the_slot_arithmetic_does_not_overflow() -> Test {
+    let mut tasks = graph(&[("p#a-first", &[]), ("p#big", &[])]);
+    if let Some(big) = tasks.get_mut(1) {
+        big.cpus = u32::MAX;
+    }
+    let mut fake = Fake::new(&tasks, u32::MAX, vec![vec![pass(10)], vec![pass(10)]]);
+    let outcome = run(&tasks, &options(u32::MAX, OnFailure::Stop), &mut fake)?;
+    checked(&fake)?;
+    assert_eq!(started(&tasks, &outcome), ["p#a-first", "p#big"]);
+    let (_, before) = fake.starts.get(1).ok_or("no second start")?;
+    assert!(before.is_empty(), "the big task started beside {before:?}");
+    assert_eq!(outcome.exit_code(), 0);
+    Ok(())
+}
+
+#[test]
+fn ctrl_c_stops_the_retries_of_a_task_that_cannot_start_and_they_are_spaced() -> Test {
+    let mut tasks = graph(&[("p#never", &[])]);
+    if let Some(task) = tasks.first_mut() {
+        task.retries = 1_000;
+    }
+    let start_error = Attempt {
+        start_error: true,
+        ..pass(10)
+    };
+    let mut fake = Fake::new(&tasks, 1, vec![vec![start_error]]);
+    fake.interrupts = vec![250];
+    let outcome = run(&tasks, &options(1, OnFailure::Stop), &mut fake)?;
+    checked(&fake)?;
+    let ends: Vec<Millis> = outcome
+        .events
+        .iter()
+        .filter_map(|e| match e {
+            Event::Ended { at, .. } => Some(*at),
+            Event::Started { .. }
+            | Event::Retry { .. }
+            | Event::Terminate { .. }
+            | Event::Kill { .. }
+            | Event::Interrupt { .. }
+            | Event::Finished { .. } => None,
+        })
+        .collect();
+    assert!(ends.len() < 10, "{} attempts before the Ctrl-C", ends.len());
+    assert!(ends.iter().all(|at| *at <= 250), "{ends:?}");
+    assert!(
+        ends.windows(2).all(|w| matches!(w, [a, b] if a < b)),
+        "the attempts are spaced: {ends:?}"
+    );
+    assert_eq!(state(&outcome, 0), Some(State::Failed));
+    assert_eq!(outcome.exit_code(), 130);
+    Ok(())
 }
