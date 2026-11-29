@@ -1,0 +1,58 @@
++++
+id = "MIS-0027"
+title = "The resource broker: machine-wide slots for task classes, shared by every `codebase run` on the machine"
+initiative = "INI-0003"
+status = "ready"
+depends_on = ["MIS-0026"]
+decided = ["DEC-0021", "DEC-0023", "DEC-0039"]
+touches = ["crates/codebase-broker/", "crates/codebase-run/", "crates/codebase/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/", "design/11-architecture-and-codebase.md", "tests/fixtures/broker/", "tests/expect/broker/", "docs/resources.md", "docs/run.md", "docs/cli.md"]
+risk = "T2"
+needs_owner = []
++++
+
+## Objective
+
+Two `codebase run` in two worktrees of the same machine no longer run their `heavy` tasks at the same time. A task whose `resources.class` is named takes a **slot** of that class, held by an operating-system advisory lock for as long as the task runs; a task that cannot get one waits, says who holds it, and gives up cleanly on Ctrl-C. When a process dies, its slots are free again by themselves. No daemon (DEC-0021).
+
+## Why
+
+`design/06` §10 describes it from a real incident: parallel worktrees each running the whole suite exhausted memory, and a hand-made `mkdir` lock replaced a resource model. DEC-0023 (accepted) says the broker is machine-wide and daemon-less. `codebase run` (MIS-0026) already takes `resources.cpus` slots inside one process; this mission adds the part that crosses processes.
+
+## Constraints
+
+- A new crate `crates/codebase-broker`, std only (the file locking of `std`, `File::try_lock`, as `codebase-store` already uses it: no new third-party dependency). It owns the slot files and nothing else: no process, no scheduler. Add it to `design/11` §2 in one line and to `deny.toml` so only the binary (and `codebase-run` if the scheduler needs its types) may use it, with the matching lint self-test case.
+- **Slots.** A class has `max_concurrent` slots (default 1, for any class name: the most conservative reading, since the contract lets a task name any class). A slot is the file `$CODEBASE_HOME/locks/slots/<class>.<n>.lock`, `n` from 0 to `max_concurrent - 1`; taking a slot is `try_lock` on one of them, and the lock is held by an open file handle for the life of the task and released by the operating system when the process dies, however it dies. Class names are validated before they reach a path (letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-` or `.`; anything else is an error naming the task, never a path component).
+- **Who holds it.** The holder writes a small text file next to the slot (`<class>.<n>.holder`) after it got the lock: pid, the repository directory as the user's own home-relative form or its last component only (never a full path in a message that may be pasted: decide and document), task id, the start time. A waiter reads it **only** to say who it waits for, and trusts it only if the lock really is held (`try_lock` fails): a holder file whose lock is free is stale and is ignored, and overwritten by the next holder. The message is the one of `design/06` §10: `waiting for slot heavy (held by pid 4312, worktree feat-x, task test, 2m10s)`; when the holder file is missing or unreadable the message says `held by another process`.
+- **Waiting.** The scheduling thread of `codebase run` never blocks on the broker: a task that would start and cannot get its class slot is in a `waiting` state, checked again every 200 ms (a bounded poll, no busy loop), prints the waiting message once when it starts waiting and again every 30 s with the new elapsed time, and does not hold its `resources.cpus` slots of `--jobs` while it waits (other ready tasks may pass it: a wait on another process must not idle this one). The task's timeout starts when it starts running, not while it waits. Ctrl-C, SIGTERM and SIGHUP, `--fail-fast` and a failure elsewhere stop a waiting task at once (state `interrupted` or `skipped` as MIS-0026 defines for a task not started, with the reason `waiting for slot <class>`), and the run exits as MIS-0026 says. A waiting task counts as not started in the summary and says how long it waited when it did run.
+- **Configuration.** `max_concurrent` per class comes from `$CODEBASE_HOME/config.toml` (not the repository: mirrors and resources are infrastructure, `design/05` §8 and `design/06` §10; `design/06` says `~/.config/codebase/config.toml`; this mission reads the file from `CODEBASE_HOME` so that no new location concept is added, and says so in `docs/resources.md`: the owner may move it later). Format: `[resources.class.<name>] max_concurrent = <integer >= 1>`; an unknown key, a bad value or a class name that is not valid is an error with the file, key and line (exit 2, nothing started); a missing file means the defaults. `heavy` has default 1 like any class. `resources.memory` and the machine-level `memory` and `cpus` keys of `design/06` §10 are **not** part of this mission: declared memory is parsed by the contract, carried, and documented as not enforced (the second step of DEC-0023, a separate mission if wanted).
+- **Where it plugs in.** The pure scheduler of `codebase-run` gains the `waiting` state through an additive change of its `Executor` contract (a start that answers "not yet, waiting for <class>" with the holder text, and is asked again later); the binary's executor takes the slot immediately before spawning and keeps it until the task is reaped, **including the retries of that task** (a retry takes the slot again, so a flaky heavy task does not let another process in between its own attempts: decide, document, and test the choice) and on every failure path (a task that cannot be spawned, a timeout, a kill). The slot is released before the next task of the plan starts waiting for it.
+- A process that holds a slot and is **killed** frees it (OS), but its children may still run (`design/06` §11 limit already documented in `docs/run.md`): say in `docs/resources.md` that the slot then protects less than it promises, and why.
+- `docs/resources.md` (new) describes the classes, the slots, the holder file, the waiting message, the configuration, the limits (memory not enforced, config location, killed holder's children, advisory locks do not bind a process that does not use Codebase, network file systems where advisory locks may not work and `$CODEBASE_HOME` must be local); `docs/run.md` and `docs/cli.md` are updated where `resources.class` was "not enforced yet".
+- Error codes from the first free `CBK-` number (grep the crates and `docs/*.md`; the highest so far is CBK-0535 after MIS-0026), each described once in `docs/resources.md`, messages by DEC-0039.
+- Rust rules of `AGENTS.md`, no `unsafe`, no new third-party dependency. CI portability lessons of the previous missions apply: items used only by Unix or Linux tests are gated, or imported inside the test, under `-D warnings` on Linux, macOS and Windows (check by compiling a scratch copy with `cfg(unix)` turned off); time-based assertions are generous (macOS and Windows runners are slower); every process test kills what it started, also on a panic; short temp paths; no `#!/bin/sh` fixtures (fixture tasks and the competing processes are copies of the test binary re-run on a named test, as the tests of `run` do); macOS needs write permission on a directory to rename it.
+
+## Spikes
+
+S1, first, before any code: does `File::try_lock` / `try_lock_shared` of `std` (Rust 1.93.0) give the semantics this mission needs on the three systems: (a) a second handle in **another process** fails to lock while the first holds it; (b) the lock is released when the holder is killed (`SIGKILL`, and `TerminateProcess` on Windows); (c) a lock on a file that a **second handle of the same process** opens is refused or granted (it differs: `flock` on Unix is per open file description, `LockFileEx` on Windows per handle: say which, because a task of the same process must not take the same slot twice by accident); (d) a lock file deleted and recreated while held (the broker never deletes slot files; confirm nothing needs it). What can be checked from here is checked (Linux, `cargo check --target` for the others); what only CI can show is written down and given a test that CI runs. The result goes in the Log before J1. If (a) or (b) fails on a system, stop and ask.
+
+## Out of scope
+
+Declared memory and the machine-level `memory` and `cpus` of `design/06` §10, a measuring of real memory, the store lock (MIS-0021 has its own), the repo-level lock for two runs writing the same outputs (there is no output capture yet), a daemon, a queue with fairness or priorities between processes (waiters poll: a waiter may be passed by a newer one; say so), remote or distributed brokers, `codebase doctor` checks of the slot directory.
+
+## Context
+
+`design/06` §10, §11; DEC-0021, DEC-0023, DEC-0039; MIS-0021 (`crates/codebase-store/src/lock.rs`: how the store uses `try_lock` and its tests), MIS-0026 (`docs/run.md`, `crates/codebase-run`, `crates/codebase/src/run/`); notebook NB-0038, NB-0039, NB-0040, NB-0041.
+
+## Milestones and acceptance checks
+
+| Id | Result | Check |
+| --- | --- | --- |
+| J1 | the broker gives and takes slots | `cargo nextest run -p codebase-broker`: with copies of the test binary as competing processes, at most `max_concurrent` hold a class at any time (checked by files written under the slot); the second of two processes for one slot waits and gets it when the first exits; a holder killed (`kill -9` on Unix, termination on Windows) frees its slot within a bounded time; the holder file tells pid, task and time, and is ignored when its lock is free; a class name that is not valid never reaches a path; configuration errors give their code, file, key and line; the lock handle of a slot is not shared inside one process by accident (S1 (c)) |
+| J2 | two runs on one machine share a class | `cargo nextest run -p codebase --test broker_two_processes`: two `codebase run` processes in two repositories with the same `CODEBASE_HOME` and `heavy` tasks run those tasks one after the other (the fixture tasks write start and end marks; the marks never overlap) while their other tasks overlap; the second prints the waiting message with the holder's pid and task; Ctrl-C (Unix) during the wait ends it with exit 130 and the slot stays free for the third; a holder killed with `kill -9` lets the waiter proceed; on Windows the process tests that need signals skip with a message and the ordering test runs |
+| J3 | one run honours the limits and the scheduler stays live | `cargo nextest run -p codebase --test broker_run -p codebase-run`: with `max_concurrent = 2` three tasks of one class never run more than two at once, a task of no class is not delayed, a waiting task does not hold its cpu slots (another ready task runs meanwhile), a waiting task's timeout starts when it runs, the waiting message and the summary line equal `tests/expect/broker/*.txt` (durations masked), a retry keeps the slot between attempts as documented, a failure releases the slot, `--fail-fast` stops a waiting task, a configuration error exits 2 with nothing started; the scheduler's fake-executor tests cover the new state deterministically; `cargo nextest run --workspace --locked`, clippy, `cargo deny check`, `cargo xtask lint-selftest` and `cargo xtask shop --check` are clean |
+
+## Stop when
+
+S1 shows that `try_lock` does not give (a) or (b) on one of the three systems. The `waiting` state cannot be added to the pure scheduler without breaking the public contract of MIS-0026 beyond an additive change. Keeping the scheduling thread free of blocking needs a thread per waiting task (record it and ask: it is allowed up to a small fixed bound, not unbounded).
+
+## Log
