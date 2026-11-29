@@ -1,0 +1,11 @@
+[package]
+name = "codebase-broker"
+description = "The resource broker: machine-wide slots of task classes, held by advisory locks on files of $CODEBASE_HOME/locks/slots. No daemon, no process, no scheduler."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

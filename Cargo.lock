@@ -273,6 +273,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "codebase-broker"
+version = "0.0.0"
+
+[[package]]
 name = "codebase-contract"
 version = "0.0.0"
 dependencies = [
