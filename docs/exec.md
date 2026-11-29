@@ -32,6 +32,8 @@ The allowlist, the same on every system (on Windows, names are compared without 
 
 A variable of the allowlist that is not set in Codebase's environment is not set for the command. A name that is not valid Unicode is never kept.
 
+The tasks of `codebase run` start from this allowlist and these system directories, with the same code (`docs/run.md`).
+
 ### How the command is found
 
 - A command that holds a path separator (`/`, and also `\` on Windows) is a path: it is run as it is, relative to the current directory, and not looked up.

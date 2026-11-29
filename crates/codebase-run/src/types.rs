@@ -1,0 +1,246 @@
+//! The tasks the scheduler is given, the executor it drives, and what it reports.
+
+/// A time, in milliseconds since an origin the executor chooses. The scheduler only compares
+/// and adds them.
+pub type Millis = u64;
+
+/// A task of the plan, as the scheduler sees it. The plan's order is kept: a task comes after
+/// every task it needs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Task {
+    /// The project, for the order of ready tasks.
+    pub project: String,
+    /// The name of the task, for the order of ready tasks.
+    pub name: String,
+    /// The positions, in the plan, of the tasks it needs; each comes before it.
+    pub needs: Vec<usize>,
+    /// `resources.cpus`: the slots it takes (0 is taken as 1; more than `jobs` as `jobs`).
+    pub cpus: u32,
+    /// `retries`: how many more times a failed task is run.
+    pub retries: u32,
+    /// `timeout`, per attempt.
+    pub timeout: Option<Millis>,
+}
+
+/// What a failure does to the rest of the run (design/06 section 11).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OnFailure {
+    /// The default: no new task starts, the running ones finish.
+    Stop,
+    /// `--continue`: every task that does not depend on a failure still runs.
+    Continue,
+    /// `--fail-fast`: the running tasks are terminated, as for a timeout.
+    FailFast,
+}
+
+/// The options of a run.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Options {
+    /// The slots: `--jobs` (0 is taken as 1).
+    pub jobs: u32,
+    pub on_failure: OnFailure,
+    /// The time between a termination request and the kill (`--kill-grace`).
+    pub kill_grace: Millis,
+    /// Keep every event in [`Outcome::events`] (the tests). The executor is told each event
+    /// either way; a long run (a task retried without end) keeps nothing that grows.
+    pub record_events: bool,
+}
+
+/// How an attempt's process ended, as the executor saw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Exit {
+    Success,
+    /// A non-zero exit, a signal: the text says which (`exit 1`, `signal 9`).
+    Failure(String),
+}
+
+/// Why the scheduler asks a running task to stop.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stop {
+    /// Its timeout elapsed.
+    Timeout,
+    /// Another task failed under `--fail-fast`.
+    FailFast,
+    /// Ctrl-C.
+    Interrupt,
+}
+
+/// What [`Executor::wait`] returns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wake {
+    /// The time now.
+    pub now: Millis,
+    /// The Ctrl-C received since the last wait.
+    pub interrupts: u32,
+}
+
+/// What runs the tasks: the processes of the binary, or a fake in the tests.
+pub trait Executor {
+    /// A running attempt.
+    type Handle;
+
+    /// The time now.
+    fn now(&mut self) -> Millis;
+
+    /// Starts attempt `attempt` (from 1) of the task at `task` in the plan.
+    ///
+    /// # Errors
+    ///
+    /// What prevented the start, in one line: the task has then failed this attempt.
+    fn start(&mut self, task: usize, attempt: u32) -> Result<Self::Handle, String>;
+
+    /// How the attempt ended, or `None` while it runs. Never blocks.
+    fn poll(&mut self, handle: &mut Self::Handle) -> Option<Exit>;
+
+    /// Asks the attempt to stop (Unix: `SIGTERM`, or `SIGINT` for an interrupt, to its group).
+    fn terminate(&mut self, handle: &mut Self::Handle, why: Stop);
+
+    /// Stops the attempt unconditionally (Unix: `SIGKILL` to its group).
+    fn kill(&mut self, handle: &mut Self::Handle);
+
+    /// Blocks until a running attempt may have ended, a Ctrl-C arrived, or `until` (never when
+    /// `None`); returns the time and the Ctrl-C received meanwhile.
+    fn wait(&mut self, until: Option<Millis>) -> Wake;
+
+    /// Told every event as it happens, for the lines the binary prints. Does nothing by
+    /// default.
+    fn event(&mut self, _event: &Event) {}
+}
+
+/// How one attempt ended, in the scheduler's terms.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttemptEnd {
+    Succeeded,
+    /// It exited with a failure: the executor's text.
+    Failed(String),
+    /// Its timeout elapsed and it was stopped.
+    TimedOut,
+    /// It was stopped by `--fail-fast` or by Ctrl-C.
+    Stopped,
+    /// It could not be started: the executor's text.
+    NotStarted(String),
+}
+
+/// Why a task never started.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Skip {
+    /// It needs, directly or not, the task at `by`, which failed or timed out.
+    Blocked { by: usize },
+    /// The run stopped starting tasks after the task at `by` failed.
+    AfterFailure { by: usize },
+    /// The run was interrupted before it started.
+    AfterInterrupt,
+}
+
+/// The final state of a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Ok,
+    /// It failed, then passed on a retry: the run still succeeds.
+    Flaky,
+    Failed,
+    TimedOut,
+    Skipped(Skip),
+    /// It was running when Ctrl-C or `--fail-fast` stopped it.
+    Interrupted,
+}
+
+/// One step of a run, in the order it happened.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Event {
+    Started {
+        task: usize,
+        attempt: u32,
+        at: Millis,
+    },
+    Ended {
+        task: usize,
+        attempt: u32,
+        end: AttemptEnd,
+        at: Millis,
+    },
+    /// A failed task is run again: attempt `next` of `of`.
+    Retry {
+        task: usize,
+        next: u32,
+        of: u32,
+        at: Millis,
+    },
+    Terminate {
+        task: usize,
+        why: Stop,
+        at: Millis,
+    },
+    Kill {
+        task: usize,
+        at: Millis,
+    },
+    /// The `count`-th Ctrl-C.
+    Interrupt {
+        count: u32,
+        at: Millis,
+    },
+    Finished {
+        task: usize,
+        state: State,
+        at: Millis,
+    },
+}
+
+/// What happened to one task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Report {
+    pub state: State,
+    /// The attempts started (0 for a skipped task).
+    pub attempts: u32,
+    /// From the start of its first attempt to the end of its last; 0 when it never started.
+    pub duration: Millis,
+    /// How its last failed attempt ended.
+    pub failure: Option<AttemptEnd>,
+}
+
+/// The result of a run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Outcome {
+    /// One per task, in the order of the plan.
+    pub reports: Vec<Report>,
+    /// Ctrl-C was received.
+    pub interrupted: bool,
+    /// Every event, when [`Options::record_events`] asks for them; empty otherwise.
+    pub events: Vec<Event>,
+}
+
+impl Outcome {
+    /// The exit status of `codebase run`: 130 interrupted, 1 a task failed, timed out or was
+    /// skipped, 0 every task succeeded (a flaky one included).
+    #[must_use]
+    pub fn exit_code(&self) -> u8 {
+        if self.interrupted {
+            return 130;
+        }
+        let all_passed = self
+            .reports
+            .iter()
+            .all(|report| matches!(report.state, State::Ok | State::Flaky));
+        u8::from(!all_passed)
+    }
+}
+
+/// A plan the scheduler cannot run: a `needs` that is not an earlier task.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanError {
+    pub task: usize,
+    pub need: usize,
+}
+
+impl std::fmt::Display for PlanError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "task {} needs task {}, which does not come before it in the plan",
+            self.task, self.need
+        )
+    }
+}
+
+impl std::error::Error for PlanError {}

@@ -24,7 +24,13 @@ codebase-tools.workspace = true
 codebase-update.workspace = true
 codebase-report.workspace = true
 codebase-plan.workspace = true
+codebase-run.workspace = true
+ctrlc.workspace = true
 toml.workspace = true
+
+# Signals to process groups (`codebase run`, MIS-0026): Unix only.
+[target.'cfg(unix)'.dependencies]
+rustix.workspace = true
 
 [dev-dependencies]
 jsonschema.workspace = true

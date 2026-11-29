@@ -131,6 +131,22 @@ wrappers = ["codebase"]
 crate = "codebase-fetch"
 wrappers = ["codebase", "codebase-store"]
 
+# The scheduler of `codebase run` (MIS-0026) is used by the binary only.
+[[bans.deny]]
+crate = "codebase-run"
+wrappers = ["codebase"]
+
+# Process control of `codebase run` (MIS-0026, spike S1): the signals of a process group and the
+# Ctrl-C handler are reached from the binary only. `tempfile` (a dependency of `insta`, for tests)
+# is the one other crate that may depend on `rustix`.
+[[bans.deny]]
+crate = "rustix"
+wrappers = ["codebase", "tempfile"]
+
+[[bans.deny]]
+crate = "ctrlc"
+wrappers = ["codebase"]
+
 # Nothing depends on the binary: no ban can say so (a ban also matches the workspace root),
 # the wrapper lists above never name another crate as a user of `codebase`.
 

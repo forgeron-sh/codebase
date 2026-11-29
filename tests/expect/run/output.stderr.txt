@@ -1,0 +1,1 @@
+packages/a#hello | to stderr

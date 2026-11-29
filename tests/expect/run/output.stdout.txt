@@ -1,0 +1,11 @@
+packages/a#hello |
+packages/a#hello | running 1 test
+packages/a#hello | hello world
+packages/a#hello | a\u{1b}[31mred\u{7}\u{d}b	c
+packages/a#hello | no end of line
+packages/a#after |
+packages/a#after | running 1 test
+packages/a#after | second
+ok          packages/a#hello  1 attempt  <duration>
+ok          packages/a#after  1 attempt  <duration>
+2 tasks: 2 ok, 0 flaky, 0 failed, 0 timed out, 0 skipped, 0 interrupted
