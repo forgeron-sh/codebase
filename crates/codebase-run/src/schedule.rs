@@ -6,8 +6,8 @@
 use std::cmp::Ordering;
 
 use crate::types::{
-    AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError, Report,
-    Skip, State, Stop, Task,
+    Admission, AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError,
+    Report, Skip, State, Stop, Task,
 };
 
 /// A task that has started and not finished.
@@ -36,6 +36,26 @@ struct Pending {
     at: Millis,
 }
 
+/// A task that waits for a slot of its machine-wide class, without its slots of `jobs`: asked
+/// again at `next_try`.
+struct Queued {
+    task: usize,
+    attempt: u32,
+    class: String,
+    /// When it started waiting.
+    since: Millis,
+    next_try: Millis,
+    /// When the executor is told again that it still waits.
+    next_say: Millis,
+}
+
+/// How often a task waiting for a slot of its class is asked again: a bounded poll, so that
+/// the scheduler never blocks on another process.
+const SLOT_POLL: Millis = 200;
+
+/// How often the executor is told again that a task still waits.
+const SAY_EVERY: Millis = 30_000;
+
 /// The wait before the retry `attempt` of a start that failed: 100 ms, doubling, at most 5 s.
 fn backoff(attempt: u32) -> Millis {
     let doublings = attempt.saturating_sub(2).min(6);
@@ -46,6 +66,8 @@ fn backoff(attempt: u32) -> Millis {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
     Waiting,
+    /// Waiting for a slot of its class (in `queued`).
+    Queued,
     Running,
     Done,
 }
@@ -66,6 +88,8 @@ struct Scheduler<'a, E: Executor> {
     running: Vec<Running<E::Handle>>,
     /// Sorted by task.
     pending: Vec<Pending>,
+    /// Sorted by task.
+    queued: Vec<Queued>,
     used: u32,
     now: Millis,
     first_failure: Option<usize>,
@@ -117,6 +141,7 @@ pub fn run<E: Executor>(
         first_start: vec![None; tasks.len()],
         running: Vec::new(),
         pending: Vec::new(),
+        queued: Vec::new(),
         used: 0,
         now,
         first_failure: None,
@@ -185,7 +210,8 @@ impl<E: Executor> Scheduler<'_, E> {
     fn run(&mut self) {
         loop {
             self.start_ready();
-            if self.running.is_empty() && self.pending.is_empty() {
+            self.stop_queued();
+            if self.running.is_empty() && self.pending.is_empty() && self.queued.is_empty() {
                 break;
             }
             let wake = self.executor.wait(self.next_deadline());
@@ -227,13 +253,24 @@ impl<E: Executor> Scheduler<'_, E> {
             })
     }
 
-    /// Starts the ready tasks in their order while their slots are free. The first one that
-    /// does not fit waits for its slots, and no task behind it passes it: a task that needs
-    /// every slot is not starved by smaller ones.
+    /// Whether `task` waits for a slot of its class and is due to ask again.
+    fn is_due(&self, task: usize) -> bool {
+        self.places.get(task) == Some(&Place::Queued)
+            && self
+                .queued
+                .iter()
+                .any(|q| q.task == task && q.next_try <= self.now)
+    }
+
+    /// Starts the ready tasks in their order while their slots are free, with the tasks waiting
+    /// for a slot of their class that are due to ask again. The first one that does not fit
+    /// waits for its slots, and no task behind it passes it: a task that needs every slot is
+    /// not starved by smaller ones. A task whose class has no free slot gives its slots back
+    /// and waits: the next ones may pass it.
     fn start_ready(&mut self) {
         while self.may_start() {
             let next = (0..self.tasks.len())
-                .filter(|task| self.is_ready(*task))
+                .filter(|task| self.is_ready(*task) || self.is_due(*task))
                 .min_by(|a, b| self.compare(*a, *b));
             let Some(task) = next else {
                 break;
@@ -248,7 +285,87 @@ impl<E: Executor> Scheduler<'_, E> {
             if let Some(place) = self.places.get_mut(task) {
                 *place = Place::Running;
             }
-            self.attempt(task, 1, slots);
+            let queued = self
+                .queued
+                .iter()
+                .position(|q| q.task == task)
+                .map(|index| self.queued.remove(index));
+            let attempt = queued.as_ref().map_or(1, |q| q.attempt);
+            self.attempt(task, attempt, slots, queued);
+        }
+    }
+
+    /// Counts the wait of a task that waited for a slot of its class and is now admitted,
+    /// refused or skipped.
+    fn waited(&mut self, task: usize, queued: Option<Queued>) {
+        let now = self.now;
+        if let (Some(queued), Some(report)) = (queued, self.reports.get_mut(task)) {
+            report.waited = report
+                .waited
+                .saturating_add(now.saturating_sub(queued.since));
+            report.waiting_for = Some(queued.class);
+        }
+    }
+
+    /// `task` waits for a slot of `class`: its slots of `jobs` are given back, it is asked
+    /// again after [`SLOT_POLL`], and the executor is told when it starts waiting and every
+    /// [`SAY_EVERY`].
+    fn queue(
+        &mut self,
+        task: usize,
+        attempt: u32,
+        slots: u32,
+        (class, holder): (String, String),
+        before: Option<Queued>,
+    ) {
+        let now = self.now;
+        self.used = self.used.saturating_sub(slots);
+        if let Some(place) = self.places.get_mut(task) {
+            *place = Place::Queued;
+        }
+        let (since, mut next_say) = before.map_or((now, now), |q| (q.since, q.next_say));
+        if next_say <= now {
+            self.executor
+                .waiting(task, &class, &holder, now.saturating_sub(since));
+            next_say = now.saturating_add(SAY_EVERY);
+        }
+        let position = self
+            .queued
+            .iter()
+            .position(|q| q.task > task)
+            .unwrap_or(self.queued.len());
+        self.queued.insert(
+            position,
+            Queued {
+                task,
+                attempt,
+                class,
+                since,
+                next_try: now.saturating_add(SLOT_POLL),
+                next_say,
+            },
+        );
+    }
+
+    /// Once no new task may start (Ctrl-C, a failure without `--continue`), the tasks waiting
+    /// for a slot of their class are skipped at once: they never started.
+    fn stop_queued(&mut self) {
+        if self.may_start() {
+            return;
+        }
+        let skip = self.skip_reason();
+        for queued in std::mem::take(&mut self.queued) {
+            let task = queued.task;
+            self.waited(task, Some(queued));
+            self.finish(task, State::Skipped(skip));
+        }
+    }
+
+    /// Why a task that never started was skipped, once nothing more starts.
+    fn skip_reason(&self) -> Skip {
+        match self.first_failure {
+            Some(by) if self.interrupts == 0 => Skip::AfterFailure { by },
+            Some(_) | None => Skip::AfterInterrupt,
         }
     }
 
@@ -256,9 +373,20 @@ impl<E: Executor> Scheduler<'_, E> {
         self.rank.get(a).cmp(&self.rank.get(b))
     }
 
-    /// Starts attempt `attempt` of `task`, which holds `slots`. An attempt that cannot be
-    /// started has failed: its retry waits for [`backoff`], or the task has failed.
-    fn attempt(&mut self, task: usize, attempt: u32, slots: u32) {
+    /// Starts attempt `attempt` of `task`, which holds `slots`, once the executor admits it;
+    /// `queued` when it waited for a slot of its class. An attempt that cannot be started has
+    /// failed: its retry waits for [`backoff`], or the task has failed. An attempt the executor
+    /// does not admit yet waits.
+    fn attempt(&mut self, task: usize, attempt: u32, slots: u32, queued: Option<Queued>) {
+        let refused = match self.executor.admit(task, attempt) {
+            Admission::Granted => None,
+            Admission::Refused(why) => Some(why),
+            Admission::Waiting { class, holder } => {
+                self.queue(task, attempt, slots, (class, holder), queued);
+                return;
+            }
+        };
+        self.waited(task, queued);
         let at = self.now;
         if let Some(first) = self.first_start.get_mut(task) {
             first.get_or_insert(at);
@@ -266,7 +394,11 @@ impl<E: Executor> Scheduler<'_, E> {
         if let Some(report) = self.reports.get_mut(task) {
             report.attempts = attempt;
         }
-        match self.executor.start(task, attempt) {
+        let started = match refused {
+            Some(why) => Err(why),
+            None => self.executor.start(task, attempt),
+        };
+        match started {
             Ok(handle) => {
                 self.emit(Event::Started { task, attempt, at });
                 let timeout = self.tasks.get(task).and_then(|t| t.timeout);
@@ -348,7 +480,8 @@ impl<E: Executor> Scheduler<'_, E> {
     }
 
     /// When the scheduler must look again without an attempt ending: a timeout, a kill, a
-    /// retry due, or at once for retries a Ctrl-C or `--fail-fast` cancels.
+    /// retry due, a task waiting for a slot of its class to ask again, or at once for retries a
+    /// Ctrl-C or `--fail-fast` cancels.
     fn next_deadline(&self) -> Option<Millis> {
         if !self.pending.is_empty() && (self.interrupts > 0 || self.fail_fast) {
             return Some(self.now);
@@ -365,6 +498,14 @@ impl<E: Executor> Scheduler<'_, E> {
                 }
             })
             .chain(self.pending.iter().map(|p| p.at))
+            // A task due to ask again that waits for its slots of `jobs` is woken by an attempt
+            // that ends, as a ready task is: its past time would be a busy loop.
+            .chain(
+                self.queued
+                    .iter()
+                    .map(|q| q.next_try)
+                    .filter(|at| *at > self.now),
+            )
             .min()
     }
 
@@ -383,7 +524,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 self.fail(pending.task, State::Failed);
             } else {
                 self.announce(pending.task, pending.attempt, pending.of);
-                self.attempt(pending.task, pending.attempt, pending.slots);
+                self.attempt(pending.task, pending.attempt, pending.slots, None);
             }
         }
     }
@@ -494,7 +635,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 }
                 if let Some((next, of)) = self.retry(task, running.attempt) {
                     self.announce(task, next, of);
-                    self.attempt(task, next, running.slots);
+                    self.attempt(task, next, running.slots, None);
                     return;
                 }
                 self.used = self.used.saturating_sub(running.slots);
@@ -569,10 +710,7 @@ impl<E: Executor> Scheduler<'_, E> {
 
     /// The tasks that never started, once nothing runs.
     fn finish_waiting(&mut self) {
-        let skip = match self.first_failure {
-            Some(by) if self.interrupts == 0 => Skip::AfterFailure { by },
-            Some(_) | None => Skip::AfterInterrupt,
-        };
+        let skip = self.skip_reason();
         for task in 0..self.tasks.len() {
             if self.places.get(task) == Some(&Place::Waiting) {
                 self.finish(task, State::Skipped(skip));
