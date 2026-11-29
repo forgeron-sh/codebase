@@ -76,7 +76,7 @@ The tasks that targets need, in the order they can run, from the `[tasks]` of th
 
 ## `codebase run`
 
-Runs the tasks the targets need, in the order of the plan, in parallel up to `--jobs`, each in its own process group with a strict environment and the PATH of `codebase exec`, with timeouts, retries, Ctrl-C and a summary; there is no cache: `docs/run.md`.
+Runs the tasks the targets need, in the order of the plan, in parallel up to `--jobs`, each in its own process group with a strict environment and the PATH of `codebase exec`, with timeouts, retries, Ctrl-C and a summary; a task of a `resources.class` holds a slot of that class shared by every run of the machine (`docs/resources.md`); there is no cache: `docs/run.md`.
 
 ## Tests
 

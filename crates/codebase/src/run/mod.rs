@@ -5,7 +5,8 @@
 //!
 //! The decisions (order, slots, failures, retries, timeouts, Ctrl-C) are the scheduler's, in
 //! `codebase-run`; this module checks the contract, builds what each task needs before any
-//! process starts (`prepare`), and runs the processes (`process`).
+//! process starts (`prepare`), and runs the processes (`process`), each task of a class in a
+//! machine-wide slot of that class (`codebase-broker`, `docs/resources.md`).
 //!
 //! Exit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
@@ -105,6 +106,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         (sender, receiver),
         &output,
         options.kill_grace,
+        ready.broker.as_ref(),
     );
     let scheduling = codebase_run::Options {
         jobs: jobs(options.jobs),

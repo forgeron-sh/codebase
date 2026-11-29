@@ -22,6 +22,8 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 
 A task starts when every task it needs has succeeded and its slots are free. A task takes `resources.cpus` slots (1 when not set, at most `--jobs`: a task asking for more than the machine has still runs, alone). The ready tasks are taken by the length of the longest chain of tasks that depend on them (counted in tasks: there is no history of durations yet), then by project, then by name, so that the order is the same on every system. The first ready task that does not fit waits for its slots, and no task behind it passes it: a task that needs every slot is not starved by smaller ones.
 
+A task whose `resources.class` is named also takes a slot of that class, shared by every `codebase run` of the machine, immediately before it starts (`docs/resources.md`). When every slot of its class is held, it waits without its slots of `--jobs` (the tasks behind it may pass it), asks again every 200 ms, and says so once and then every 30 s: `codebase: <task>: waiting for slot <class> (held by pid <pid> (as last recorded), worktree <name>, task <task>, <time>)`, the holder being a hint read from a file (`docs/resources.md`). Its timeout starts when it runs. Ctrl-C, `--fail-fast` and a failure without `--continue` skip it at once, with the reason `waiting for slot <class>`. It keeps the slot across its retries and releases it when it has ended, however it ended.
+
 ## Failures, retries, timeouts
 
 A task that exits with a status other than 0, is stopped by a signal, times out, or cannot be started has failed. Its dependants never start, and the summary names the task that blocked them. Then:
@@ -92,7 +94,7 @@ A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not e
 | `cache`, `inputs`, `outputs` | not enforced yet: there is no cache, every task runs every time |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |
-| `resources.memory`, `resources.class` | not enforced yet: only `resources.cpus` counts (the resource broker is MIS-0027) |
+| `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
 | `ready_when` | not enforced yet |
 
 Nobody should read the contract as stronger than this.
@@ -118,7 +120,7 @@ timed out   packages/a#slow  1 attempt  0.2s
 5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted
 ```
 
-The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run. An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
+The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
 
 ## Exit codes
 
@@ -126,7 +128,7 @@ The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the 
 | --- | --- |
 | 0 | every task succeeded (a flaky one included) |
 | 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
-| 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), or a usage error |
+| 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), or a usage error |
 | 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
 | 130 | interrupted by Ctrl-C, or (Unix) by `SIGTERM` or `SIGHUP` |
 
@@ -146,6 +148,6 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 
 ## Limits
 
-- No cache, no inputs or outputs, no sandbox, no resource classes, no persistent tasks: above.
+- No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

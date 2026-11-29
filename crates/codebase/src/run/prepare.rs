@@ -2,13 +2,16 @@
 //! mission (`loose`, `persistent`, a template, shell syntax in `run`), the environment of each
 //! task (the allowlist of `exec --strict`, its `pass` and `hashed` names, its environment
 //! files), its PATH (the tools of the contract, then the system directories, with the code of
-//! `exec`), and the program of each command, looked up on that PATH.
+//! `exec`), the program of each command, looked up on that PATH, and the class of each task
+//! with the configuration of the classes (`docs/resources.md`).
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::process::ExitCode;
+
+use codebase_broker::{BrokerError, ClassName, Config};
 
 use codebase_model::contract::{Contract, Env, EnvMode};
 use codebase_plan::{Command as PlanCommand, Plan, Task as PlanTask};
@@ -52,6 +55,17 @@ pub(super) struct Prepared {
     pub(super) steps: Vec<Step>,
     /// As the contract writes it, for messages.
     pub(super) timeout: Option<String>,
+    /// `resources.class`: the machine-wide class whose slot it holds while it runs.
+    pub(super) class: Option<ClassName>,
+}
+
+/// What the slots of the classes need, when a task names one.
+pub(super) struct Broker {
+    /// The home of Codebase, whose `locks/slots` holds the slots.
+    pub(super) home: PathBuf,
+    pub(super) config: Config,
+    /// The last component of the repository's directory, for the holder files.
+    pub(super) worktree: String,
 }
 
 /// What every task shares.
@@ -60,6 +74,8 @@ pub(super) struct Ready {
     /// PATH, and `GOTOOLCHAIN=local` when the contract has a `go` entry: set last, so that no
     /// `pass` name, environment file or `NAME=value` word changes them.
     pub(super) forced: Vec<(OsString, OsString)>,
+    /// `None` when no task names a class: no slot is taken and the configuration is not read.
+    pub(super) broker: Option<Broker>,
 }
 
 /// A diagnostic of a task's field, located where the contract writes it.
@@ -146,6 +162,24 @@ fn refusals(plan: &Plan, contract: &Contract) -> Vec<Diagnostic> {
                 "start the task yourself, or remove `persistent = true`",
             ));
         }
+        if let Some(Err(why)) = class_name(task) {
+            let class = task
+                .resources
+                .as_ref()
+                .and_then(|r| r.class.as_deref())
+                .unwrap_or_default();
+            out.push(at_field(
+                codebase_broker::codes::CLASS_NAME,
+                task,
+                "resources",
+                format!(
+                    "the `resources.class` of `{id}`, `{}`, is not a valid class name: {why}",
+                    escape_control(class)
+                ),
+                "a class names the files of its slots in `$CODEBASE_HOME/locks/slots`, so only a plain name is accepted, never a path",
+                "name the class with lower-case ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`, not a device name of Windows (`con`, `nul`, `com1`...)",
+            ));
+        }
         let (field, text) = match &task.command {
             PlanCommand::Run(text) => ("run", text),
             PlanCommand::Script(text) => ("script", text),
@@ -182,6 +216,49 @@ fn refusals(plan: &Plan, contract: &Contract) -> Vec<Diagnostic> {
         }
     }
     out
+}
+
+/// The class of a task, validated; `None` when it names none.
+fn class_name(task: &PlanTask) -> Option<Result<ClassName, codebase_broker::InvalidClass>> {
+    let class = task.resources.as_ref()?.class.as_deref()?;
+    Some(ClassName::new(class))
+}
+
+/// A diagnostic of the broker.
+fn broker_diagnostic(error: &BrokerError) -> Diagnostic {
+    Diagnostic::new(
+        error.code,
+        error.what.clone(),
+        error.why,
+        error.fix.clone(),
+        error.file.clone(),
+        error.key.clone(),
+        error.line.and_then(|line| u32::try_from(line).ok()),
+    )
+}
+
+/// The home and the configuration of the classes, when a task of the plan names one.
+fn broker(plan: &Plan, root: &Path) -> Result<Option<Broker>, ExitCode> {
+    if !plan
+        .tasks
+        .iter()
+        .any(|task| class_name(task).is_some_and(|class| class.is_ok()))
+    {
+        return Ok(None);
+    }
+    let home = home_from_env(None).map_err(|e| {
+        print(&[store_diagnostic(&e)]);
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
+    let config = Config::load(&home).map_err(|e| {
+        print(&[broker_diagnostic(&e)]);
+        ExitCode::from(EXIT_CONTRACT)
+    })?;
+    Ok(Some(Broker {
+        home,
+        config,
+        worktree: codebase_broker::worktree_label(root),
+    }))
 }
 
 /// The relative path of an environment file inside the repository: `/` is the root, `..` and
@@ -421,6 +498,13 @@ pub(super) fn prepare(
         print(&problems);
         ExitCode::from(EXIT_CONTRACT)
     })?;
+    let root = std::env::current_dir().map_err(|error| {
+        crate::print::stderr(&format!(
+            "error: the current directory cannot be read: {error}\n"
+        ));
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
+    let broker = broker(plan, &root)?;
     let (bins, go) = tool_bins(platform)?;
     let system = System::host();
     let inherited: Environment = std::env::vars_os().collect();
@@ -447,12 +531,6 @@ pub(super) fn prepare(
     if go {
         forced.push(("GOTOOLCHAIN".into(), "local".into()));
     }
-    let root = std::env::current_dir().map_err(|error| {
-        crate::print::stderr(&format!(
-            "error: the current directory cannot be read: {error}\n"
-        ));
-        ExitCode::from(EXIT_ENVIRONMENT)
-    })?;
     let mut tasks = Vec::new();
     let mut problems = Vec::new();
     for task in &plan.tasks {
@@ -470,6 +548,7 @@ pub(super) fn prepare(
                 cwd,
                 steps,
                 timeout: task.timeout.clone(),
+                class: class_name(task).and_then(Result::ok),
             }),
             Err(problem) => problems.push(*problem),
         }
@@ -478,7 +557,11 @@ pub(super) fn prepare(
         print(&problems);
         return Err(ExitCode::from(EXIT_ENVIRONMENT));
     }
-    Ok(Ready { tasks, forced })
+    Ok(Ready {
+        tasks,
+        forced,
+        broker,
+    })
 }
 
 #[cfg(test)]
