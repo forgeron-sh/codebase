@@ -2,7 +2,7 @@
 
 /// A valid class name: lower-case ASCII letters, digits, `-` and `_`, 1 to 64 characters, not
 /// starting with `-` (nor `.`, which no valid name holds), and not a name Windows reserves for
-/// a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`), on every system,
+/// a device (`con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`), on every system,
 /// so that a contract means the same files everywhere: lower case only, since `Heavy` and
 /// `heavy` would share their files on a file system that ignores case. Only a value of this
 /// type is ever joined to a path, so a name that is not valid cannot reach one.
@@ -22,7 +22,7 @@ impl std::fmt::Display for InvalidClass {
     }
 }
 
-/// `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`.
+/// `con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`.
 fn is_device(text: &str) -> bool {
     if matches!(text, "con" | "prn" | "aux" | "nul") {
         return true;
@@ -30,7 +30,7 @@ fn is_device(text: &str) -> bool {
     let numbered = text
         .strip_prefix("com")
         .or_else(|| text.strip_prefix("lpt"));
-    numbered.is_some_and(|n| n.len() == 1 && n.bytes().all(|b| (b'1'..=b'9').contains(&b)))
+    numbered.is_some_and(|n| n.len() == 1 && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
 impl ClassName {
@@ -59,7 +59,7 @@ impl ClassName {
         }
         if is_device(text) {
             return Err(InvalidClass(
-                "it is a name Windows reserves for a device (`con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9`)",
+                "it is a name Windows reserves for a device (`con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`)",
             ));
         }
         Ok(Self(text.to_owned()))

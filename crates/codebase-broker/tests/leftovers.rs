@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use codebase_broker::{ClassName, Holder, Taken, holder_path, slots_dir, try_take};
+use codebase_broker::{ClassName, Holder, Taken, slots_dir, try_take};
 
 type Test = Result<(), Box<dyn Error>>;
 
@@ -48,20 +48,13 @@ impl Scratch {
         self.0.join("home")
     }
 
-    #[cfg_attr(
-        not(unix),
-        expect(dead_code, reason = "the links are made on Unix only")
-    )]
     fn decoy(&self) -> PathBuf {
         self.0.join("elsewhere").join("decoy")
     }
 
     /// The decoy is as it was, and nothing else appeared beside it.
     fn assert_untouched(&self) -> Test {
-        assert_eq!(
-            fs::read_to_string(self.0.join("elsewhere").join("decoy"))?,
-            DECOY
-        );
+        assert_eq!(fs::read_to_string(self.decoy())?, DECOY);
         let beside: Vec<String> = fs::read_dir(self.0.join("elsewhere"))?
             .filter_map(Result::ok)
             .map(|e| e.file_name().to_string_lossy().into_owned())
@@ -115,7 +108,7 @@ fn a_holder_file_swapped_between_check_and_open_is_never_read() -> Test {
     use std::sync::atomic::AtomicBool;
     use std::time::{Duration, Instant};
 
-    use codebase_broker::holder;
+    use codebase_broker::{holder, holder_path};
 
     let scratch = Scratch::new("swap-holder")?;
     let home = scratch.home();
@@ -266,14 +259,14 @@ fn the_temporary_files_of_a_held_slot_are_swept_and_nothing_else() -> Test {
         format!("heavy.0.holder.{other}.3.tmp.bak"),
         format!("heavy.0.holder.{other}.3.tmpx"),
         format!("heavy.0.holder.{other}.tmp"),
-        format!("heavy.0.holder..3.tmp"),
+        "heavy.0.holder..3.tmp".to_owned(),
         format!("heavy.0.holder.{other}..tmp"),
         format!("heavy.0.holder.x{other}.3.tmp"),
         format!("heavy.0.holder.+{other}.3.tmp"),
         format!("heavy.0.holder.0{other}.3.tmp"),
         format!("heavy.0.holder.{other}.03.tmp"),
         format!("heavy.0.holder.{other}.3.4.tmp"),
-        format!("heavy.0.holder.99999999999.3.tmp"),
+        "heavy.0.holder.99999999999.3.tmp".to_owned(),
         format!("heavy.00.holder.{other}.3.tmp"),
         format!("xheavy.0.holder.{other}.3.tmp"),
         format!("heavy.0.holder.{other}.3"),
@@ -415,6 +408,8 @@ fn created_modes_are_0700_and_0600_under_umask_000() -> Test {
     use std::os::unix::fs::PermissionsExt;
     use std::process::{Command, Stdio};
 
+    use codebase_broker::{holder_path, slot_path};
+
     let scratch = Scratch::new("modes")?;
     let home = scratch.home();
     // `std` cannot set the umask; `sh` sets it for the copy of this binary it starts.
@@ -438,11 +433,7 @@ fn created_modes_are_0700_and_0600_under_umask_000() -> Test {
     let class = heavy()?;
     assert_eq!(mode(&home.join("locks"))?, 0o700, "locks");
     assert_eq!(mode(&slots_dir(&home))?, 0o700, "locks/slots");
-    assert_eq!(
-        mode(&codebase_broker::slot_path(&home, &class, 0))?,
-        0o600,
-        "the slot file"
-    );
+    assert_eq!(mode(&slot_path(&home, &class, 0))?, 0o600, "the slot file");
     assert_eq!(
         mode(&holder_path(&home, &class, 0))?,
         0o600,
