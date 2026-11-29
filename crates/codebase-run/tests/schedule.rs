@@ -861,3 +861,35 @@ fn ctrl_c_stops_the_retries_of_a_task_that_cannot_start_and_they_are_spaced() ->
     assert_eq!(outcome.exit_code(), 130);
     Ok(())
 }
+
+#[test]
+fn a_retry_is_announced_only_when_it_runs() -> Test {
+    let mut tasks = graph(&[("p#never", &[])]);
+    if let Some(task) = tasks.first_mut() {
+        task.retries = 10;
+    }
+    let start_error = Attempt {
+        start_error: true,
+        ..pass(10)
+    };
+    let mut fake = Fake::new(&tasks, 1, vec![vec![start_error]]);
+    fake.interrupts = vec![250];
+    let outcome = run(&tasks, &options(1, OnFailure::Stop), &mut fake)?;
+    let mut attempts_ended = Vec::new();
+    let mut announced = Vec::new();
+    for event in &outcome.events {
+        match event {
+            Event::Ended { attempt, .. } => attempts_ended.push(*attempt),
+            Event::Retry { next, .. } => announced.push(*next),
+            Event::Started { .. }
+            | Event::Terminate { .. }
+            | Event::Kill { .. }
+            | Event::Interrupt { .. }
+            | Event::Finished { .. } => {}
+        }
+    }
+    // Every attempt announced is one that was made: attempts 2.. of those that ended.
+    let made: Vec<u32> = attempts_ended.iter().copied().filter(|a| *a > 1).collect();
+    assert_eq!(announced, made, "{:?}", outcome.events);
+    Ok(())
+}

@@ -103,6 +103,46 @@ pub fn act_as_tool() {
                 }
                 out.flush().ok();
             }
+            // `flood-err:<n>`: n short lines on the standard error.
+            "flood-err" => {
+                let count: u64 = rest.parse().unwrap_or(0);
+                let mut err = std::io::stderr().lock();
+                for _ in 0..count {
+                    if writeln!(err, "ERRERRERR").is_err() {
+                        std::process::exit(1);
+                    }
+                }
+            }
+            // `longs:<n>:<length>:<char>` and `longs-err:...`: n lines of length times char.
+            "longs" | "longs-err" => {
+                let mut parts = rest.splitn(3, ':');
+                let count: u64 = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                let length: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                let line = format!("{}\n", parts.next().unwrap_or("x").repeat(length));
+                let mut sink: Box<dyn Write> = if verb == "longs" {
+                    Box::new(std::io::stdout().lock())
+                } else {
+                    Box::new(std::io::stderr().lock())
+                };
+                for _ in 0..count {
+                    if sink.write_all(line.as_bytes()).is_err() {
+                        std::process::exit(1);
+                    }
+                }
+                sink.flush().ok();
+            }
+            // 65 536 bytes, a pause, then the CR and LF that end that line.
+            "cr-split" => {
+                let mut out = std::io::stdout().lock();
+                out.write_all("a".repeat(65_536).as_bytes()).ok();
+                out.flush().ok();
+                std::thread::sleep(Duration::from_millis(300));
+                out.write_all(b"\r").ok();
+                out.flush().ok();
+                std::thread::sleep(Duration::from_millis(300));
+                out.write_all(b"\n").ok();
+                out.flush().ok();
+            }
             // `long:<n>:<text>`: one line of n times the text.
             "long" => {
                 let (count, text) = rest.split_once(':').unwrap_or(("0", ""));
