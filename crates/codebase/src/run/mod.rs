@@ -11,6 +11,7 @@
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
 //! error; 4 the environment (a tool not installed, a command not found); 130 interrupted.
 
+mod output;
 mod prepare;
 mod process;
 
@@ -21,6 +22,7 @@ use codebase_run::{Millis, OnFailure, Task, parse_duration, summary};
 use codebase_tools::Platform;
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
+use output::Output;
 use process::{Message, Processes};
 
 /// What the command line asked for.
@@ -56,11 +58,11 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     for task in &plan.tasks {
         let timeout = match &task.timeout {
             Some(text) => Some(parse_duration(text).ok_or_else(|| {
-                eprintln!(
-                    "error: the timeout `{}` of `{}` is not a duration",
+                crate::print::stderr(&format!(
+                    "error: the timeout `{}` of `{}` is not a duration\n",
                     codebase_store::escape_control(text),
                     codebase_store::escape_control(&task.id)
-                );
+                ));
                 ExitCode::from(EXIT_CONTRACT)
             })?),
             None => None,
@@ -78,21 +80,30 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             timeout,
         });
     }
+    let output = Output::start().map_err(|error| {
+        crate::print::stderr(&format!(
+            "error: the threads that print the tasks' output cannot be started: {error}\n"
+        ));
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
     let (sender, receiver) = mpsc::channel();
     let interrupts = sender.clone();
+    // With the `termination` feature of ctrlc, SIGTERM and SIGHUP come here too: the tasks
+    // run in their own groups, so a closed terminal or a `kill` would not reach them.
     ctrlc::set_handler(move || {
         interrupts.send(Message::Interrupt).ok();
     })
     .map_err(|error| {
-        eprintln!(
-            "error: the Ctrl-C handler cannot be installed: {error}; no task is started, since one could not be stopped"
-        );
+        crate::print::stderr(&format!(
+            "error: the Ctrl-C handler cannot be installed: {error}; no task is started, since one could not be stopped\n"
+        ));
         ExitCode::from(EXIT_ENVIRONMENT)
     })?;
     let mut processes = Processes::new(
         &ready.tasks,
         &ready.forced,
         (sender, receiver),
+        &output,
         options.kill_grace,
     );
     let scheduling = codebase_run::Options {
@@ -101,11 +112,15 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         kill_grace: options.kill_grace,
     };
     let outcome = codebase_run::run(&tasks, &scheduling, &mut processes).map_err(|error| {
-        eprintln!("error: the plan cannot be run: {error}");
+        output
+            .err
+            .text(format!("error: the plan cannot be run: {error}\n"));
+        output.flush();
         ExitCode::from(1)
     })?;
-    processes.drain();
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
-    print!("{}", summary(&ids, &outcome));
+    // After every line of the tasks; a closed output is not an error of the run.
+    output.out.text(summary(&ids, &outcome));
+    output.flush();
     Ok(ExitCode::from(outcome.exit_code()))
 }

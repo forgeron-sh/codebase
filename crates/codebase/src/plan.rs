@@ -28,8 +28,8 @@ pub(crate) fn run(targets: &[&str], format: Format) -> ExitCode {
     match build(targets) {
         Ok((plan, _)) => {
             match format {
-                Format::Text => print!("{}", plan.to_text()),
-                Format::Json => print!("{}", plan.to_json()),
+                Format::Text => crate::print::stdout(&plan.to_text()),
+                Format::Json => crate::print::stdout(&plan.to_json()),
             }
             ExitCode::SUCCESS
         }
@@ -65,10 +65,10 @@ pub(crate) fn build(targets: &[&str]) -> Result<(Plan, Contract), ExitCode> {
         Ok(plan) => Ok((plan, contract)),
         Err(errors) => {
             for error in &errors {
-                eprint!("{}", error.render());
+                crate::print::stderr(&error.render());
             }
             if errors.len() > 1 {
-                eprintln!("error: {} problems", errors.len());
+                crate::print::stderr(&format!("error: {} problems\n", errors.len()));
             }
             Err(ExitCode::from(EXIT_PLAN))
         }

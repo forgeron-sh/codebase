@@ -91,10 +91,10 @@ fn at_field(
 
 fn print(diagnostics: &[Diagnostic]) {
     for diagnostic in diagnostics {
-        eprint!("{}", rendered(diagnostic));
+        crate::print::stderr(&rendered(diagnostic));
     }
     if diagnostics.len() > 1 {
-        eprintln!("error: {} problems", diagnostics.len());
+        crate::print::stderr(&format!("error: {} problems\n", diagnostics.len()));
     }
 }
 
@@ -382,7 +382,8 @@ fn steps(
         PlanCommand::Script(text) => Ok(vec![match system {
             System::Unix => Step {
                 program: find("sh")?,
-                args: vec!["-c".into(), text.into()],
+                // `--` ends the options of `sh`: a script starting with `-` is a script.
+                args: vec!["-c".into(), "--".into(), text.into()],
                 env: Vec::new(),
                 raw: None,
             },
@@ -438,7 +439,9 @@ pub(super) fn prepare(
         forced.push(("GOTOOLCHAIN".into(), "local".into()));
     }
     let root = std::env::current_dir().map_err(|error| {
-        eprintln!("error: the current directory cannot be read: {error}");
+        crate::print::stderr(&format!(
+            "error: the current directory cannot be read: {error}\n"
+        ));
         ExitCode::from(EXIT_ENVIRONMENT)
     })?;
     let mut tasks = Vec::new();

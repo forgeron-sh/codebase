@@ -46,6 +46,12 @@ pub fn parse_env_file(text: &str) -> Result<Vec<(String, String)>, (usize, Strin
         if line.trim().is_empty() || line.starts_with('#') {
             continue;
         }
+        if line.contains('\0') {
+            return Err((
+                index + 1,
+                "the line holds a NUL character, which no environment can hold".to_owned(),
+            ));
+        }
         let Some((key, value)) = line.split_once('=') else {
             return Err((index + 1, "the line has no `=`".to_owned()));
         };

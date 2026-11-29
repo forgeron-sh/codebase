@@ -9,6 +9,7 @@ mod identity;
 mod layers;
 mod pending;
 mod plan;
+mod print;
 mod rules_test;
 mod run;
 mod scaffold;

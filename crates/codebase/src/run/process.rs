@@ -1,8 +1,9 @@
 //! The executor of `codebase run`: the only place of the product, with `exec`, that starts the
 //! programs a user names. Each process is started in its own process group (Unix), with the
 //! environment built for its task and nothing else; its output is read a line at a time by two
-//! threads and printed with the task's prefix by the thread of the scheduler, so that the lines
-//! of two tasks never mix inside a line.
+//! threads, which hand each line, with the task's prefix, to the writers of `output` (whole
+//! lines: the lines of two tasks never mix inside a line). The scheduler's thread only waits on
+//! a channel of control messages (an output closed, a Ctrl-C), which never wait behind lines.
 //!
 //! Stopping a task: on Unix, `SIGTERM` (or `SIGINT` for a Ctrl-C) then `SIGKILL` go to its
 //! whole process group, through the safe API of `rustix`; when the first process of a group
@@ -12,8 +13,9 @@
 
 use std::collections::HashMap;
 use std::ffi::OsString;
-use std::io::{Read, Write};
+use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
 use std::time::{Duration, Instant};
 
@@ -23,25 +25,21 @@ use codebase_run::{
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
+use super::output::{Output, Queue};
 use super::prepare::{Prepared, Step};
 use crate::tool_common::rendered;
 
-/// What the threads send to the scheduler's thread.
+/// What the threads send to the scheduler's thread: few messages, never a line.
 pub(super) enum Message {
-    /// A line of a process, without its end of line.
-    Line {
-        serial: u64,
-        stderr: bool,
-        text: Vec<u8>,
-    },
     /// An output of a process is closed.
     Eof { serial: u64 },
     /// Ctrl-C.
     Interrupt,
 }
 
-/// A line longer than this is printed in parts: a task cannot fill the memory with one line.
-const LINE_LIMIT: usize = 64 * 1024;
+/// A line longer than this many bytes is printed in parts, each cut between two characters: a
+/// task cannot fill the memory with one line.
+pub(super) const LINE_LIMIT: usize = 64 * 1024;
 
 /// How long the output of a process that exited may stay open (a process that left its group
 /// holds it): after that the task ends without waiting for it.
@@ -72,11 +70,12 @@ pub(super) struct Processes<'a> {
     origin: Instant,
     sender: Sender<Message>,
     receiver: Receiver<Message>,
+    output: &'a Output,
     /// The closed outputs of each process.
     eofs: HashMap<u64, u8>,
-    /// The task of each process, for the prefix of its lines.
-    owners: HashMap<u64, usize>,
     next_serial: u64,
+    /// Whether the last kill of each task reached a process that still ran.
+    killed_running: Vec<bool>,
     kill_grace: Millis,
     last_stop: Vec<Option<Stop>>,
     last_end: Vec<Option<AttemptEnd>>,
@@ -87,6 +86,7 @@ impl<'a> Processes<'a> {
         tasks: &'a [Prepared],
         forced: &'a [(OsString, OsString)],
         channel: (Sender<Message>, Receiver<Message>),
+        output: &'a Output,
         kill_grace: Millis,
     ) -> Self {
         Self {
@@ -95,9 +95,10 @@ impl<'a> Processes<'a> {
             origin: Instant::now(),
             sender: channel.0,
             receiver: channel.1,
+            output,
             eofs: HashMap::new(),
-            owners: HashMap::new(),
             next_serial: 0,
+            killed_running: vec![false; tasks.len()],
             kill_grace,
             last_stop: vec![None; tasks.len()],
             last_end: vec![None; tasks.len()],
@@ -108,51 +109,27 @@ impl<'a> Processes<'a> {
         self.tasks.get(task).map_or("?", |t| t.id.as_str())
     }
 
-    /// Prints a message of a thread, and counts a Ctrl-C.
+    /// Counts a closed output or a Ctrl-C.
     fn take(&mut self, message: Message, interrupts: &mut u32) {
         match message {
-            Message::Line {
-                serial,
-                stderr,
-                text,
-            } => {
-                let id = self.owners.get(&serial).map_or("?", |task| self.id(*task));
-                let text = String::from_utf8_lossy(&text);
-                let text = text.strip_suffix('\r').unwrap_or(&text);
-                // An empty line has no space after the bar: no line ends with a blank.
-                let line = if text.is_empty() {
-                    format!("{id} |\n")
-                } else {
-                    format!("{id} | {}\n", escape_output(text))
-                };
-                // One write per line: the lines of two tasks never mix.
-                if stderr {
-                    std::io::stderr().lock().write_all(line.as_bytes()).ok();
-                } else {
-                    std::io::stdout().lock().write_all(line.as_bytes()).ok();
-                }
-            }
             Message::Eof { serial } => {
-                *self.eofs.entry(serial).or_insert(0) += 1;
+                let count = self.eofs.entry(serial).or_insert(0);
+                *count = count.saturating_add(1);
             }
-            Message::Interrupt => *interrupts += 1,
+            Message::Interrupt => *interrupts = interrupts.saturating_add(1),
         }
     }
 
-    /// Prints every line still in the channel.
-    pub(super) fn drain(&mut self) {
-        let mut ignored = 0;
-        while let Ok(message) = self.receiver.try_recv() {
-            self.take(message, &mut ignored);
-        }
-        std::io::stdout().flush().ok();
+    /// One of Codebase's own lines, on standard error.
+    fn say(&self, text: String) {
+        self.output.err.text(text);
     }
 
     /// Starts the next step of `handle`'s task.
     fn spawn_next(&mut self, handle: &mut Handle) -> Result<(), String> {
         let task = self.tasks.get(handle.task).ok_or("no such task")?;
         let step = task.steps.get(handle.next_step).ok_or("no step left")?;
-        handle.next_step += 1;
+        handle.next_step = handle.next_step.saturating_add(1);
         let mut command = Command::new(&step.program);
         command
             .args(&step.args)
@@ -177,9 +154,9 @@ impl<'a> Processes<'a> {
                 escape_control(&step.program.to_string_lossy())
             )
         })?;
-        self.next_serial += 1;
+        self.next_serial = self.next_serial.saturating_add(1);
         let serial = self.next_serial;
-        self.owners.insert(serial, handle.task);
+        let prefix = task.id.clone();
         let readers = [
             child
                 .stdout
@@ -190,15 +167,20 @@ impl<'a> Processes<'a> {
                 .take()
                 .map(|p| Box::new(p) as Box<dyn Read + Send>),
         ];
-        for (stderr, pipe) in [false, true].into_iter().zip(readers) {
+        let queues = [Arc::clone(&self.output.out), Arc::clone(&self.output.err)];
+        for (queue, pipe) in queues.into_iter().zip(readers) {
             let Some(pipe) = pipe else {
                 self.sender.send(Message::Eof { serial }).ok();
                 continue;
             };
             let sender = self.sender.clone();
+            let prefix = prefix.clone();
             let started = std::thread::Builder::new()
                 .name(format!("output-{serial}"))
-                .spawn(move || read_lines(pipe, serial, stderr, &sender));
+                .spawn(move || {
+                    read_lines(pipe, &prefix, &queue);
+                    sender.send(Message::Eof { serial }).ok();
+                });
             if started.is_err() {
                 self.sender.send(Message::Eof { serial }).ok();
             }
@@ -221,7 +203,7 @@ impl<'a> Processes<'a> {
             "",
             None,
         );
-        eprint!("{}", rendered(&diagnostic));
+        self.say(rendered(&diagnostic));
     }
 }
 
@@ -237,9 +219,55 @@ fn raw_argument(command: &mut Command, step: &Step) {
 #[cfg(not(windows))]
 fn raw_argument(_command: &mut Command, _step: &Step) {}
 
-/// Reads `pipe` and sends its lines, then its end. A last line without an end of line is sent
-/// as a line.
-fn read_lines(mut pipe: Box<dyn Read + Send>, serial: u64, stderr: bool, sender: &Sender<Message>) {
+/// The length of the first part of `bytes` to print: at most [`LINE_LIMIT`], cut before a
+/// UTF-8 continuation byte (a character is not split), unless the text is not UTF-8 there.
+fn part_length(bytes: &[u8]) -> usize {
+    if bytes.len() <= LINE_LIMIT {
+        return bytes.len();
+    }
+    let mut cut = LINE_LIMIT;
+    // A character has at most 3 continuation bytes.
+    while cut > LINE_LIMIT - 3 && bytes.get(cut).is_some_and(|b| b & 0xC0 == 0x80) {
+        cut -= 1;
+    }
+    if bytes.get(cut).is_some_and(|b| b & 0xC0 == 0x80) {
+        LINE_LIMIT
+    } else {
+        cut
+    }
+}
+
+/// The text printed for a line of a task: its prefix, the line with its control characters
+/// escaped, an end of line; exactly as long as it is (a queued line holds no spare buffer).
+fn printed(prefix: &str, bytes: &[u8]) -> String {
+    let text = String::from_utf8_lossy(bytes);
+    let mut line = if text.is_empty() {
+        // No line ends with a blank.
+        format!("{prefix} |\n")
+    } else {
+        format!("{prefix} | {}\n", escape_output(&text))
+    };
+    line.shrink_to_fit();
+    line
+}
+
+/// Hands every part of `line` (no end of line) to `queue`.
+fn hand(prefix: &str, line: &[u8], queue: &Queue) {
+    let mut rest = line;
+    loop {
+        let length = part_length(rest);
+        let (part, tail) = rest.split_at_checked(length).unwrap_or((rest, &[]));
+        queue.line(printed(prefix, part));
+        if tail.is_empty() {
+            return;
+        }
+        rest = tail;
+    }
+}
+
+/// Reads `pipe` and hands its lines to `queue`, which blocks while it is full. A CR before the
+/// end of a line is dropped; a last line without an end of line is handed as a line.
+fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, queue: &Queue) {
     let mut pending: Vec<u8> = Vec::new();
     let mut buffer = [0_u8; 8192];
     loop {
@@ -248,39 +276,29 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, serial: u64, stderr: bool, sender:
             Ok(read) => read,
         };
         pending.extend(buffer.iter().take(read));
-        while let Some(end) = pending.iter().position(|b| *b == b'\n') {
-            let rest = pending.split_off(end + 1);
-            pending.pop();
-            let text = std::mem::replace(&mut pending, rest);
-            sender
-                .send(Message::Line {
-                    serial,
-                    stderr,
-                    text,
-                })
-                .ok();
+        let mut start = 0;
+        while let Some(end) = pending
+            .get(start..)
+            .and_then(|rest| rest.iter().position(|b| *b == b'\n'))
+        {
+            let line = pending.get(start..start + end).unwrap_or_default();
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            hand(prefix, line, queue);
+            start += end + 1;
         }
-        if pending.len() > LINE_LIMIT {
-            let text = std::mem::take(&mut pending);
-            sender
-                .send(Message::Line {
-                    serial,
-                    stderr,
-                    text,
-                })
-                .ok();
+        // What is left has no end of line: full parts go now, the rest waits for more. A part
+        // goes once a byte past it is known, to see whether a character continues there.
+        while pending.len().saturating_sub(start) > LINE_LIMIT {
+            let rest = pending.get(start..).unwrap_or_default();
+            let length = part_length(rest);
+            queue.line(printed(prefix, rest.get(..length).unwrap_or_default()));
+            start += length;
         }
+        pending.drain(..start);
     }
     if !pending.is_empty() {
-        sender
-            .send(Message::Line {
-                serial,
-                stderr,
-                text: pending,
-            })
-            .ok();
+        hand(prefix, &pending, queue);
     }
-    sender.send(Message::Eof { serial }).ok();
 }
 
 /// The exit of a process that has exited, reaped; `None` while it runs. On Unix, the rest of its
@@ -429,6 +447,13 @@ impl Executor for Processes<'_> {
 
     fn kill(&mut self, handle: &mut Handle) {
         handle.stopped = true;
+        let running = handle
+            .current
+            .as_ref()
+            .is_some_and(|proc| proc.exited.is_none());
+        if let Some(flag) = self.killed_running.get_mut(handle.task) {
+            *flag = running;
+        }
         if let Some(proc) = &handle.current {
             signal_group(proc, None);
         }
@@ -443,7 +468,7 @@ impl Executor for Processes<'_> {
         let mut interrupts = 0;
         if let Ok(message) = self.receiver.recv_timeout(limit.saturating_sub(now)) {
             self.take(message, &mut interrupts);
-            // Bounded: a task that prints without end does not stop the scheduler.
+            // Control messages only: the lines of the tasks go to the writers, not here.
             for _ in 0..1024 {
                 let Ok(message) = self.receiver.try_recv() else {
                     break;
@@ -505,6 +530,13 @@ impl Executor for Processes<'_> {
                     Stop::Interrupt => None,
                 }
             }
+            // A process that already exited, whose output was still open, is not said to be
+            // killed.
+            Event::Kill { task, .. }
+                if !self.killed_running.get(*task).copied().unwrap_or(true) =>
+            {
+                None
+            }
             Event::Kill { task, .. } => {
                 let id = self.id(*task);
                 match self.last_stop.get(*task).copied().flatten() {
@@ -522,10 +554,7 @@ impl Executor for Processes<'_> {
             }),
         };
         if let Some(line) = line {
-            std::io::stderr()
-                .lock()
-                .write_all(format!("codebase: {line}\n").as_bytes())
-                .ok();
+            self.say(format!("codebase: {line}\n"));
         }
     }
 }

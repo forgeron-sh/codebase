@@ -26,6 +26,21 @@ struct Running<H> {
     killed: bool,
 }
 
+/// A retry of a task whose attempt could not be started, due at `at`: spaced out, so that a
+/// start that keeps failing neither spins nor misses a Ctrl-C.
+struct Pending {
+    task: usize,
+    attempt: u32,
+    slots: u32,
+    at: Millis,
+}
+
+/// The wait before the retry `attempt` of a start that failed: 100 ms, doubling, at most 5 s.
+fn backoff(attempt: u32) -> Millis {
+    let doublings = attempt.saturating_sub(2).min(6);
+    (100_u64 << doublings).min(5_000)
+}
+
 /// Where a task is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -48,6 +63,8 @@ struct Scheduler<'a, E: Executor> {
     first_start: Vec<Option<Millis>>,
     /// Sorted by task.
     running: Vec<Running<E::Handle>>,
+    /// Sorted by task.
+    pending: Vec<Pending>,
     used: u32,
     now: Millis,
     first_failure: Option<usize>,
@@ -96,6 +113,7 @@ pub fn run<E: Executor>(
         ],
         first_start: vec![None; tasks.len()],
         running: Vec::new(),
+        pending: Vec::new(),
         used: 0,
         now,
         first_failure: None,
@@ -162,7 +180,7 @@ impl<E: Executor> Scheduler<'_, E> {
     fn run(&mut self) {
         loop {
             self.start_ready();
-            if self.running.is_empty() {
+            if self.running.is_empty() && self.pending.is_empty() {
                 break;
             }
             let wake = self.executor.wait(self.next_deadline());
@@ -172,6 +190,7 @@ impl<E: Executor> Scheduler<'_, E> {
             }
             self.timeouts_and_kills();
             self.collect();
+            self.start_pending();
         }
         self.finish_waiting();
     }
@@ -215,10 +234,12 @@ impl<E: Executor> Scheduler<'_, E> {
                 break;
             };
             let slots = self.slots(task);
-            if self.used + slots > self.jobs {
-                break;
+            // Checked, not saturating: a sum past `u32::MAX` does not fit, and must not
+            // look equal to a `--jobs` of `u32::MAX`.
+            match self.used.checked_add(slots) {
+                Some(total) if total <= self.jobs => self.used = total,
+                Some(_) | None => break,
             }
-            self.used += slots;
             if let Some(place) = self.places.get_mut(task) {
                 *place = Place::Running;
             }
@@ -231,59 +252,67 @@ impl<E: Executor> Scheduler<'_, E> {
     }
 
     /// Starts attempt `attempt` of `task`, which holds `slots`. An attempt that cannot be
-    /// started has failed: it is retried, or the task has failed.
+    /// started has failed: its retry waits for [`backoff`], or the task has failed.
     fn attempt(&mut self, task: usize, attempt: u32, slots: u32) {
-        let mut attempt = attempt;
-        loop {
-            let at = self.now;
-            if let Some(first) = self.first_start.get_mut(task) {
-                first.get_or_insert(at);
-            }
-            if let Some(report) = self.reports.get_mut(task) {
-                report.attempts = attempt;
-            }
-            match self.executor.start(task, attempt) {
-                Ok(handle) => {
-                    self.emit(Event::Started { task, attempt, at });
-                    let timeout = self.tasks.get(task).and_then(|t| t.timeout);
-                    let position = self
-                        .running
-                        .iter()
-                        .position(|r| r.task > task)
-                        .unwrap_or(self.running.len());
-                    self.running.insert(
-                        position,
-                        Running {
-                            task,
-                            handle,
-                            attempt,
-                            slots,
-                            deadline: timeout.map(|t| at.saturating_add(t)),
-                            stop: None,
-                            kill_at: None,
-                            killed: false,
-                        },
-                    );
-                    return;
-                }
-                Err(why) => {
-                    let end = AttemptEnd::NotStarted(why);
-                    self.emit(Event::Ended {
+        let at = self.now;
+        if let Some(first) = self.first_start.get_mut(task) {
+            first.get_or_insert(at);
+        }
+        if let Some(report) = self.reports.get_mut(task) {
+            report.attempts = attempt;
+        }
+        match self.executor.start(task, attempt) {
+            Ok(handle) => {
+                self.emit(Event::Started { task, attempt, at });
+                let timeout = self.tasks.get(task).and_then(|t| t.timeout);
+                let position = self
+                    .running
+                    .iter()
+                    .position(|r| r.task > task)
+                    .unwrap_or(self.running.len());
+                self.running.insert(
+                    position,
+                    Running {
                         task,
+                        handle,
                         attempt,
-                        end: end.clone(),
-                        at,
-                    });
-                    if let Some(report) = self.reports.get_mut(task) {
-                        report.failure = Some(end.clone());
+                        slots,
+                        deadline: timeout.map(|t| at.saturating_add(t)),
+                        stop: None,
+                        kill_at: None,
+                        killed: false,
+                    },
+                );
+            }
+            Err(why) => {
+                let end = AttemptEnd::NotStarted(why);
+                self.emit(Event::Ended {
+                    task,
+                    attempt,
+                    end: end.clone(),
+                    at,
+                });
+                if let Some(report) = self.reports.get_mut(task) {
+                    report.failure = Some(end);
+                }
+                match self.retry(task, attempt) {
+                    Some(next) => {
+                        let pending = Pending {
+                            task,
+                            attempt: next,
+                            slots,
+                            at: at.saturating_add(backoff(next)),
+                        };
+                        let position = self
+                            .pending
+                            .iter()
+                            .position(|p| p.task > task)
+                            .unwrap_or(self.pending.len());
+                        self.pending.insert(position, pending);
                     }
-                    match self.retry(task, attempt) {
-                        Some(next) => attempt = next,
-                        None => {
-                            self.used = self.used.saturating_sub(slots);
-                            self.fail(task, State::Failed);
-                            return;
-                        }
+                    None => {
+                        self.used = self.used.saturating_sub(slots);
+                        self.fail(task, State::Failed);
                     }
                 }
             }
@@ -298,7 +327,7 @@ impl<E: Executor> Scheduler<'_, E> {
         if attempt >= of || self.interrupts > 0 || self.fail_fast {
             return None;
         }
-        let next = attempt + 1;
+        let next = attempt.saturating_add(1);
         self.emit(Event::Retry {
             task,
             next,
@@ -308,8 +337,12 @@ impl<E: Executor> Scheduler<'_, E> {
         Some(next)
     }
 
-    /// When the scheduler must look again without an attempt ending: a timeout or a kill.
+    /// When the scheduler must look again without an attempt ending: a timeout, a kill, a
+    /// retry due, or at once for retries a Ctrl-C or `--fail-fast` cancels.
     fn next_deadline(&self) -> Option<Millis> {
+        if !self.pending.is_empty() && (self.interrupts > 0 || self.fail_fast) {
+            return Some(self.now);
+        }
         self.running
             .iter()
             .filter_map(|r| {
@@ -321,13 +354,33 @@ impl<E: Executor> Scheduler<'_, E> {
                     r.kill_at
                 }
             })
+            .chain(self.pending.iter().map(|p| p.at))
             .min()
+    }
+
+    /// Starts the retries that are due, in the order of the plan; after a Ctrl-C or a
+    /// `--fail-fast` stop, the task fails instead.
+    fn start_pending(&mut self) {
+        let cancelled = self.interrupts > 0 || self.fail_fast;
+        let now = self.now;
+        let (due, later): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.pending)
+            .into_iter()
+            .partition(|p| cancelled || p.at <= now);
+        self.pending = later;
+        for pending in due {
+            if cancelled {
+                self.used = self.used.saturating_sub(pending.slots);
+                self.fail(pending.task, State::Failed);
+            } else {
+                self.attempt(pending.task, pending.attempt, pending.slots);
+            }
+        }
     }
 
     /// The first Ctrl-C asks every running task to stop and waits for them; the second kills
     /// them.
     fn interrupt(&mut self) {
-        self.interrupts += 1;
+        self.interrupts = self.interrupts.saturating_add(1);
         let count = self.interrupts;
         let at = self.now;
         self.emit(Event::Interrupt { count, at });

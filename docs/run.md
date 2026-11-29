@@ -30,7 +30,7 @@ A task that exits with a status other than 0, is stopped by a signal, times out,
 - with `--continue`, every task that does not depend on a failure still runs;
 - with `--fail-fast`, the running tasks are terminated as for a timeout and reported `interrupted`.
 
-`retries = n`: a failed task is run again at once, up to n more times, and every retry is announced (`codebase: <task>: attempt 2 of 3 (attempt 1: exit 1)`). A task that fails and then passes is `flaky`, in its line and in the totals, and the run still succeeds. A timeout is a failure of the attempt.
+`retries = n`: a failed task is run again at once, up to n more times (a task that could not be started is retried after 100 ms, doubling up to 5 s, so that a start that keeps failing neither spins nor misses a Ctrl-C), and every retry is announced (`codebase: <task>: attempt 2 of 3 (attempt 1: exit 1)`). A task that fails and then passes is `flaky`, in its line and in the totals, and the run still succeeds. A timeout is a failure of the attempt.
 
 `timeout`: when it elapses, the task is asked to stop and, after `--kill-grace`, killed:
 
@@ -41,7 +41,9 @@ On Unix, when the first process of a group exits, what is left of its group (a c
 
 ## Ctrl-C
 
-The first Ctrl-C stops scheduling, asks the running tasks to stop (Unix: `SIGINT` to each group; Windows: the console has already given it to them) and waits for them, however long. A second one kills them (`SIGKILL` to each group; Windows: `taskkill /T /F`). The tasks that were running are `interrupted`, those that had not started are `skipped`, and the exit status is 130 on every system.
+The first Ctrl-C stops scheduling, asks the running tasks to stop (Unix: `SIGINT` to each group; Windows: the console has already given it to them) and waits for them, however long. A second one kills them (`SIGKILL` to each group; Windows: `taskkill /T /F`). The tasks that were running are `interrupted`, those that had not started are `skipped`, a retry that was waiting is not run, and the exit status is 130 on every system.
+
+On Unix, `SIGTERM` and `SIGHUP` sent to `codebase run` (a `kill`, a closed terminal) are taken as a Ctrl-C: the first asks the groups to stop with `SIGINT` and waits, a second of any of the three kills them, and the exit status is 130. The tasks run in their own groups, so a signal sent to Codebase's group alone, or the hangup of a terminal, would not reach them otherwise. `SIGQUIT`, `SIGKILL` and any other signal are not caught: `SIGKILL` cannot be, and leaves the tasks running.
 
 A process that outlives Codebase when Codebase itself is killed (`kill -9`, a power loss) is not stopped: `design/06` section 11 asks for `PR_SET_PDEATHSIG` on Linux and a job object on Windows, both of which need `unsafe` code where the process is started. That is a limit of this version.
 
@@ -57,7 +59,7 @@ The environment of a task is strict: `[env] mode = "loose"`, in the contract or 
 
 Nothing else is inherited. On Windows, names are compared without case.
 
-An environment file is a path relative to the root of the repository (a leading `/` also means the root; `..` and absolute paths are refused), read when the run starts. It is `KEY=VALUE` per line: `KEY` is letters, digits and `_`, not starting with a digit; `VALUE` is everything after the first `=`, as written, with no quoting rules and no expansion. Empty lines and lines starting with `#` are skipped, and a CR before the end of a line is dropped. A file that does not exist or cannot be read is CBK-0531; a line that is not that is CBK-0532, with its number.
+An environment file is a path relative to the root of the repository (a leading `/` also means the root; `..` and absolute paths are refused), read when the run starts. It is `KEY=VALUE` per line: `KEY` is letters, digits and `_`, not starting with a digit; `VALUE` is everything after the first `=`, as written, with no quoting rules and no expansion. Empty lines and lines starting with `#` are skipped, and a CR before the end of a line is dropped. A line holding a NUL character is not a valid line: no environment can hold one. A file that does not exist or cannot be read is CBK-0531; a line that is not that is CBK-0532, with its number.
 
 ## PATH
 
@@ -76,7 +78,7 @@ The working directory of a task is its project's directory.
 
 A program written as a path (it holds `/`, or `\` on Windows) is run from the project's directory and is not looked for before the task starts (a task it needs may make it). Any other program is looked for on the task's PATH, as `exec` looks (with `PATHEXT` on Windows), for every task before any task starts: one that is not there is CBK-0533 (exit 4). A program that is found and that the system refuses to start fails its task (CBK-0534).
 
-`script` is run by `sh -c '<script>'` on Unix and by `cmd /D /S /C "<script>"` on Windows, `sh` and `cmd` being looked for on the task's PATH like any program: it is a real shell, with the shell's own rules.
+`script` is run by `sh -c -- '<script>'` on Unix (`--` ends the options of `sh`, so a script starting with `-` is a script) and by `cmd /D /S /C "<script>"` on Windows, `sh` and `cmd` being looked for on the task's PATH like any program: it is a real shell, with the shell's own rules.
 
 A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not evaluated, and a template would be run as its text.
 
@@ -95,9 +97,11 @@ Nobody should read the contract as stronger than this.
 
 ## Output
 
-Each line a task writes is printed as `<project>#<task> | <line>`, its standard output to standard output and its standard error to standard error, a whole line at a time: the lines of two tasks never mix inside a line. A last line without an end of line is printed when the task ends; a line longer than 64 KiB is printed in parts; a CR before the end of a line is dropped; an empty line is `<project>#<task> |`. Every control character but the tab is written `\u{..}`: an escape sequence of a task cannot drive the terminal, and the raw text is not kept.
+Each line a task writes is printed as `<project>#<task> | <line>`, its standard output to standard output and its standard error to standard error, a whole line at a time: the lines of two tasks never mix inside a line. A last line without an end of line is printed when the task ends; a line longer than 64 KiB (65 536 bytes of the task's output) is printed in parts of at most that size, each cut before a byte that continues a UTF-8 character, so that no character is split (bytes that are not UTF-8 are cut at 65 536); a CR before the end of a line is dropped; an empty line is `<project>#<task> |`. Every control character but the tab is written `\u{..}`: an escape sequence of a task cannot drive the terminal, and the raw text is not kept.
 
-Codebase's own lines go to standard error and start with `codebase: `: a failed attempt, a retry, a timeout and the termination request, a kill, a Ctrl-C.
+Codebase's own lines go to standard error and start with `codebase: `: a failed attempt, a retry, a timeout and the termination request, the kill of a process that still ran, a Ctrl-C.
+
+The output is written by two threads of its own, one per stream, never by the scheduler: a terminal or a pipe that does not read does not hold up timeouts, Ctrl-C or the start of other tasks. The lines of the tasks wait in a queue of 1 MiB per stream (each line counted with 64 bytes more); when it is full, the threads that read the tasks wait, and so do the tasks, on their pipes: a task that prints fast cannot fill the memory. A write that fails (a closed pipe, as with `| head`) is ignored: the tasks go on, and the exit status is the run's. The summary is written after every line of the tasks.
 
 The summary, on standard output, has one line per task in the order of the plan, then the totals:
 
@@ -120,7 +124,7 @@ The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the 
 | 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
 | 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532), or a usage error |
 | 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
-| 130 | interrupted by Ctrl-C |
+| 130 | interrupted by Ctrl-C, or (Unix) by `SIGTERM` or `SIGHUP` |
 
 ## Error codes
 
@@ -131,7 +135,7 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 - CBK-0529: the `run` or the `script` of a task holds a `{{ ... }}` template, which is not evaluated. Write the value in the command.
 - CBK-0530: a `run` that the shell-less parser refuses: shell syntax (a pipe, a redirection, `$`, a glob...), a quote left open, an empty command. Use `script` for a shell script.
 - CBK-0531: an environment file of `env.files` does not exist, cannot be read, is not valid UTF-8, or is not a relative path inside the repository. Create the file, or remove it from `files`.
-- CBK-0532: a line of an environment file is not `KEY=VALUE`; the message has its number. Write it as `KEY=VALUE`, or start it with `#`.
+- CBK-0532: a line of an environment file is not `KEY=VALUE`, or holds a NUL character; the message has its number. Write it as `KEY=VALUE`, or start it with `#`.
 - CBK-0533: the program of a task is not on the task's PATH; the message names that PATH. Add the tool to `[toolchain.tools]` and run `codebase setup`, or install the command on the machine.
 - CBK-0534: the program of a task was found and could not be started (not a program of this system, no permission). The task has failed.
 
