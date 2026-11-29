@@ -134,13 +134,22 @@ fn heavy_tasks_of_two_runs_take_turns_while_their_other_tasks_overlap() -> Test 
         shown(&shared.file("light-a")),
         shown(&shared.file("light-b")),
     );
+    let pids: Vec<PathBuf> = ["a-heavy.pid", "a-light.pid", "b-light.pid"]
+        .iter()
+        .map(|name| shared.file(name))
+        .collect();
+    let (a_heavy, a_light, b_light) = (
+        shown(&shared.file("a-heavy.pid")),
+        shown(&shared.file("a-light.pid")),
+        shown(&shared.file("b-light.pid")),
+    );
     // Each light task waits for the other's: both runs pass only if they overlap.
     let first = RunRepo::new(
         "turn-a",
         &contract(
-            &format!("enter:1:a:{marks},wait-file:90000:{go},leave:a:{marks}"),
+            &format!("pid:{a_heavy},enter:1:a:{marks},wait-file:90000:{go},leave:a:{marks}"),
             Some(&format!(
-                "write:{light_a},wait-file:90000:{light_b},require:{light_b}"
+                "pid:{a_light},write:{light_a},wait-file:90000:{light_b},require:{light_b}"
             )),
         ),
         &["a"],
@@ -150,11 +159,13 @@ fn heavy_tasks_of_two_runs_take_turns_while_their_other_tasks_overlap() -> Test 
         &contract(
             &format!("enter:1:b:{marks},leave:b:{marks}"),
             Some(&format!(
-                "write:{light_b},wait-file:90000:{light_a},require:{light_a}"
+                "pid:{b_light},write:{light_b},wait-file:90000:{light_a},require:{light_a}"
             )),
         ),
         &["b"],
     )?;
+    // The tasks run in their own process groups: killing a run does not reach them.
+    let _tasks = Guard::new(pids);
     let home = shared.home_env();
     let env = [("CODEBASE_HOME", home.as_str())];
     let mut a = Live::spawn(&mut first.command(&["run", "heavy", "light", "--jobs", "2"], &env))?;
@@ -216,9 +227,16 @@ fn ctrl_c_during_the_wait_ends_the_run_with_130_and_the_slot_stays_free_for_a_th
     let held = shown(&shared.file("held"));
     let first = RunRepo::new(
         "ctrlc-a",
-        &contract(&format!("write:{held},wait-file:90000:{go}"), None),
+        &contract(
+            &format!(
+                "pid:{},write:{held},wait-file:90000:{go}",
+                shown(&shared.file("a.pid"))
+            ),
+            None,
+        ),
         &["a"],
     )?;
+    let _tasks = Guard::new(vec![shared.file("a.pid")]);
     let second = RunRepo::new(
         "ctrlc-b",
         &contract(&format!("write:{}", shown(&shared.file("b-ran"))), None),
