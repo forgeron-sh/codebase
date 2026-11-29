@@ -16,7 +16,6 @@
 mod run_fixture;
 
 use std::io::{BufRead, BufReader, Read};
-use std::process::Stdio;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -49,6 +48,7 @@ fn peak_kib(pid: u32) -> Option<u64> {
 #[cfg(target_os = "linux")]
 #[test]
 fn many_short_lines_keep_the_memory_of_the_run_bounded() -> Test {
+    use std::process::Stdio;
     if !has_git() {
         eprintln!("skipped: git is not available");
         return Ok(());
