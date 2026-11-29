@@ -15,11 +15,16 @@
 #[path = "support/run_fixture.rs"]
 mod run_fixture;
 
+#[cfg(unix)]
 use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
 use std::sync::mpsc;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
-use run_fixture::{Guard, RunRepo, Test, code, err, fx, has_git, out, pid_in};
+#[cfg(unix)]
+use run_fixture::{Guard, pid_in};
+use run_fixture::{RunRepo, Test, code, err, fx, has_git, out};
 
 /// The fixture tool's own test: it does nothing unless this binary runs as a fixture task.
 #[test]
@@ -27,7 +32,9 @@ fn fixture_tool() {
     run_fixture::act_as_tool();
 }
 
+#[cfg(unix)]
 const START: Duration = Duration::from_secs(30);
+#[cfg(unix)]
 const EXIT: Duration = Duration::from_secs(60);
 
 /// The peak resident memory of `codebase run`, a debug build, while one task prints 40 000
@@ -159,8 +166,10 @@ fn a_ctrl_c_reaches_a_task_that_prints_as_fast_as_it_can() -> Test {
 }
 
 /// Kills the process when dropped.
+#[cfg(unix)]
 struct Killed(std::process::Child);
 
+#[cfg(unix)]
 impl Drop for Killed {
     fn drop(&mut self) {
         self.0.kill().ok();
