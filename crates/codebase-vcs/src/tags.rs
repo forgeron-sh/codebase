@@ -37,6 +37,25 @@ pub fn list_tags(url: &str) -> Result<Vec<Tag>, GitError> {
     Ok(parse_tags(&String::from_utf8_lossy(&output)))
 }
 
+/// The names of the tags of the repository at `url`, as `git ls-remote --tags --refs` lists
+/// them (sorted by name).
+///
+/// # Errors
+///
+/// Not written yet.
+pub fn list_tag_names(url: &str) -> Result<Vec<String>, GitError> {
+    Err(GitError {
+        kind: GitErrorKind::Failed,
+        message: format!("cannot list the tags of `{url}` yet"),
+    })
+}
+
+/// The names of `<oid>\trefs/tags/<name>` lines.
+fn parse_names(listing: &str) -> Vec<String> {
+    drop(listing);
+    Vec::new()
+}
+
 /// `<oid>\trefs/tags/<name>` lines; an annotated tag has a second line `<name>^{}` with the
 /// commit, which wins over the line of the tag object.
 fn parse_tags(listing: &str) -> Vec<Tag> {
@@ -66,7 +85,15 @@ fn parse_tags(listing: &str) -> Vec<Tag> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_tags;
+    use super::{parse_names, parse_tags};
+
+    #[test]
+    fn names_are_read_from_the_tag_lines_and_peeled_lines_are_not_names() {
+        let listing = "aaa\trefs/tags/v1\nbbb\trefs/tags/v1^{}\nccc\trefs/tags/bun-v2\nddd\trefs/heads/x\nno tab\n";
+        assert_eq!(parse_names(listing), ["v1", "bun-v2"]);
+        assert_eq!(parse_names("bbb\trefs/tags/v1^{}\n"), Vec::<String>::new());
+        assert_eq!(parse_names(""), Vec::<String>::new());
+    }
 
     #[test]
     fn peeled_tags_win_whatever_the_order() {

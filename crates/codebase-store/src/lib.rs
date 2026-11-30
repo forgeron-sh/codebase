@@ -26,7 +26,8 @@ pub use install::{
     locate,
 };
 pub use latest::{
-    IndexAnswer, MAX_INDEX_BYTES, latest_in_index, latest_in_index_cached, newest_release,
+    IndexAnswer, MAX_INDEX_BYTES, latest_in_index, latest_in_index_cached, latest_in_tags,
+    latest_in_tags_cached, newest_release,
 };
 pub use layout::MARKER;
 pub use releases::{

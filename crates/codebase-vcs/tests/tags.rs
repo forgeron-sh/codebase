@@ -1,4 +1,4 @@
-//! Milestone J4 acceptance check (vcs side): `list_tags` over `git ls-remote --tags`
+//! Milestone J4 acceptance check (vcs side): `list_tags` and `list_tag_names` (MIS-0031) over `git ls-remote --tags`
 //! (DEC-0046), against a repository the test creates. Annotated tags give the commit they
 //! point at (the peeled one). No network.
 
@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use codebase_vcs::{GitErrorKind, list_tags};
+use codebase_vcs::{GitErrorKind, list_tag_names, list_tags};
 
 type Test = Result<(), Box<dyn Error>>;
 
@@ -128,5 +128,46 @@ fn a_missing_repository_is_an_error_and_an_option_is_not_a_url() -> Test {
     };
     assert_eq!(error.kind, GitErrorKind::Failed);
     assert!(list_tags("--upload-pack=touch x").is_err());
+    Ok(())
+}
+
+/// MIS-0031 J2: the names of the tags, from `git ls-remote --tags --refs`, once each: the
+/// peeled `^{}` line of an annotated tag is not a name. A bare repository, as a server has.
+#[test]
+fn lists_the_names_of_the_tags_once_each_from_a_bare_repository() -> Test {
+    let scratch = Scratch::new("names")?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    git(&work, &["init", "-q"])?;
+    commit(&work, "one")?;
+    git(&work, &["tag", "-a", "-m", "release", "v1.0.0"])?;
+    commit(&work, "two")?;
+    git(&work, &["tag", "bun-v1.1.0"])?;
+    git(&work, &["tag", "-a", "-m", "release", "v1.2.0-rc.1"])?;
+    let bare = scratch.0.join("bare.git");
+    git(
+        &scratch.0,
+        &["clone", "-q", "--bare", &url(&work), &url(&bare)],
+    )?;
+
+    let names = list_tag_names(&url(&bare))?;
+    assert_eq!(names, ["bun-v1.1.0", "v1.0.0", "v1.2.0-rc.1"]);
+    // `list_tags` of the same repository sees the same names.
+    let tags: Vec<String> = list_tags(&url(&bare))?
+        .into_iter()
+        .map(|tag| tag.name)
+        .collect();
+    assert_eq!(tags, names);
+
+    let empty = scratch.0.join("empty.git");
+    git(&scratch.0, &["init", "-q", "--bare", &url(&empty)])?;
+    assert!(list_tag_names(&url(&empty))?.is_empty());
+
+    let Err(error) = list_tag_names(&url(&scratch.0.join("nothing-here"))) else {
+        return Err("the repository does not exist".into());
+    };
+    assert_eq!(error.kind, GitErrorKind::Failed);
+    assert!(list_tag_names("--upload-pack=touch x").is_err());
+    assert!(list_tag_names("").is_err());
     Ok(())
 }

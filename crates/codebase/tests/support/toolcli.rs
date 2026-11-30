@@ -264,6 +264,12 @@ impl ToolRepo {
         Ok(Self { root, dir, home })
     }
 
+    /// A path beside the repository and the home, removed with them: for a git repository
+    /// that stands in for a server (MIS-0031).
+    pub fn beside(&self, name: &str) -> PathBuf {
+        self.root.join(name)
+    }
+
     pub fn write(&self, file: &str, text: &str) -> Result<(), Box<dyn Error>> {
         fs::write(self.dir.join(file), text)?;
         Ok(())
@@ -291,6 +297,7 @@ impl ToolRepo {
             .env_remove("CODEBASE_OFFLINE")
             .env_remove("CODEBASE_GITHUB_API")
             .env_remove("CODEBASE_TEST_LOOPBACK")
+            .env_remove("CODEBASE_TEST_GIT_ROOT")
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

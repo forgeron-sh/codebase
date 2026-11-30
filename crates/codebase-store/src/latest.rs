@@ -259,9 +259,45 @@ fn fetch_failed(error: &codebase_fetch::FetchError, home: &Path, url: &str) -> S
     StoreError::from_fetch(error, home)
 }
 
+/// The latest release among the tags of the git repository at `url`, which `list` lists.
+///
+/// # Errors
+///
+/// Not written yet.
+pub fn latest_in_tags(
+    url: &str,
+    template: Option<&str>,
+    options: &Options,
+    list: impl FnOnce() -> Result<Vec<String>, StoreError>,
+) -> Result<Release, StoreError> {
+    drop((template, options, list));
+    Err(index_unreadable(url, format!("{url}: not yet")))
+}
+
+/// [`latest_in_tags`], from a kept answer.
+///
+/// # Errors
+///
+/// Not written yet.
+pub fn latest_in_tags_cached(
+    home: &Path,
+    url: &str,
+    template: Option<&str>,
+    options: &Options,
+    max_age: Duration,
+    list: impl FnOnce() -> Result<Vec<String>, StoreError>,
+) -> Result<(Release, bool), StoreError> {
+    drop((home, max_age));
+    latest_in_tags(url, template, options, list).map(|release| (release, false))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{newest_release, read_index};
+    use std::time::Duration;
+
+    use super::{latest_in_tags, latest_in_tags_cached, newest_release, read_index};
+    use crate::error::{StoreError, codes};
+    use crate::install::Options;
 
     fn newest(names: &[&str], template: Option<&str>) -> Option<(String, String)> {
         newest_release(names.iter().copied(), template).map(|r| (r.tag, r.version))
@@ -437,5 +473,112 @@ mod tests {
             assert_eq!(error.code(), code, "{}", error.render());
             assert!(error.diagnostic().what.contains(url), "{}", error.render());
         }
+    }
+
+    const GIT_URL: &str = "https://git.acme.example/acme.git";
+
+    fn listed(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_tags_of_a_repository_give_their_newest_stable_version() {
+        let options = Options::default();
+        let tags = listed(&["bun-v1.1.0", "bun-v1.2.0", "bun-v1.3.0-canary.1", "v9.9.9"]);
+        let release = latest_in_tags(GIT_URL, Some("bun-v{version}"), &options, || {
+            Ok(tags.clone())
+        });
+        assert_eq!(
+            release.ok().map(|r| (r.tag, r.version)),
+            Some(("bun-v1.2.0".to_owned(), "1.2.0".to_owned()))
+        );
+        // Without a template a tag is taken whole, its `v` removed.
+        let release = latest_in_tags(GIT_URL, None, &options, || Ok(tags.clone()));
+        assert_eq!(
+            release.ok().map(|r| (r.tag, r.version)),
+            Some(("v9.9.9".to_owned(), "9.9.9".to_owned()))
+        );
+        // No release among the tags: an error naming the repository.
+        for none in [
+            listed(&[]),
+            listed(&["v2.0.0-rc.1", "latest", "bun-v1.0.0"]),
+        ] {
+            let Err(error) = latest_in_tags(GIT_URL, None, &options, || Ok(none.clone())) else {
+                panic!("{none:?} has a release");
+            };
+            assert_eq!(error.code(), codes::NO_RELEASE, "{}", error.render());
+            assert!(
+                error.diagnostic().what.contains(GIT_URL),
+                "{}",
+                error.render()
+            );
+        }
+        // An error of the listing is returned as it is.
+        let failed = StoreError::new(codes::IO, "listing failed", "", "", GIT_URL, "");
+        let Err(error) = latest_in_tags(GIT_URL, None, &options, || Err(failed.clone())) else {
+            panic!("the listing failed");
+        };
+        assert_eq!(error, failed);
+    }
+
+    #[test]
+    fn offline_the_tags_are_not_listed() {
+        let options = Options {
+            offline: true,
+            ..Options::default()
+        };
+        let mut called = false;
+        let result = latest_in_tags(GIT_URL, None, &options, || {
+            called = true;
+            Ok(listed(&["1.0.0"]))
+        });
+        assert!(!called, "offline, `git ls-remote` is not run");
+        assert_eq!(
+            result.err().map(|e| e.code()),
+            Some(codebase_fetch::codes::OFFLINE)
+        );
+    }
+
+    #[test]
+    fn the_answer_of_the_tags_is_kept_and_used_offline() {
+        let home = std::env::temp_dir().join(format!("cbk-tags-cache-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&home));
+        let day = Duration::from_secs(86_400);
+        let online = Options::default();
+        let first = latest_in_tags_cached(&home, GIT_URL, None, &online, day, || {
+            Ok(listed(&["v1.0.0", "v1.1.0"]))
+        });
+        assert_eq!(
+            first.ok().map(|(r, cached)| (r.version, cached)),
+            Some(("1.1.0".to_owned(), false))
+        );
+        let mut called = false;
+        let offline = Options {
+            offline: true,
+            ..Options::default()
+        };
+        let second = latest_in_tags_cached(&home, GIT_URL, None, &offline, day, || {
+            called = true;
+            Ok(listed(&["v2.0.0"]))
+        });
+        assert!(!called, "a kept answer is used");
+        assert_eq!(
+            second.ok().map(|(r, cached)| (r.tag, r.version, cached)),
+            Some(("v1.1.0".to_owned(), "1.1.0".to_owned(), true))
+        );
+        // Another repository has its own answer.
+        let other = latest_in_tags_cached(
+            &home,
+            "https://git.acme.example/other.git",
+            None,
+            &online,
+            day,
+            || Ok(listed(&["3.0.0"])),
+        );
+        assert_eq!(
+            other.ok().map(|(r, cached)| (r.version, cached)),
+            Some(("3.0.0".to_owned(), false))
+        );
+        drop(std::fs::remove_dir_all(&home));
     }
 }

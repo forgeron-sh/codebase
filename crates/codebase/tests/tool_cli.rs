@@ -698,3 +698,217 @@ fn outdated_with_an_index_without_a_stable_version_says_so() -> Test {
     );
     Ok(())
 }
+
+/// MIS-0031 J2: a repository with the contract and the manifest of `acme-git`, whose versions
+/// are the tags of `https://git.acme.example/acme-git.git`.
+fn git_repo(label: &str, contract: &str) -> Result<ToolRepo, Box<dyn Error>> {
+    let repo = ToolRepo::new(label, contract, &["acme-git"])?;
+    init_repository(&repo.dir)?;
+    Ok(repo)
+}
+
+/// The URL of the manifest of `acme-git`.
+const ACME_GIT_URL: &str = "https://git.acme.example/acme-git.git";
+
+/// Lightweight and annotated tags (`true`): the newest stable version is 1.10.0, below a
+/// release candidate of 2.0.0, and beside a tag that is not a version and one of another
+/// scheme.
+const ACME_GIT_TAGS: [(&str, bool); 7] = [
+    ("v1.0.0", true),
+    ("v1.2.0", false),
+    ("v1.9.0", false),
+    ("v1.10.0", true),
+    ("v2.0.0-rc.1", true),
+    ("latest", false),
+    ("bun-v9.9.9", false),
+];
+
+/// A bare repository at `<root>/git.acme.example/acme-git.git` beside the test repository,
+/// with `tags`, one commit each; returns `<root>`, the value of `CODEBASE_TEST_GIT_ROOT`.
+fn tags_server(repo: &ToolRepo, tags: &[(&str, bool)]) -> Result<String, Box<dyn Error>> {
+    let root = repo.beside("git");
+    let work = repo.beside("git-work");
+    std::fs::create_dir_all(&work)?;
+    support::git(&work, &["init", "-q"])?;
+    for (tag, annotated) in tags {
+        std::fs::write(work.join("file.txt"), tag)?;
+        support::git(&work, &["add", "-A"])?;
+        support::git(&work, &["commit", "-q", "-m", tag])?;
+        if *annotated {
+            support::git(&work, &["tag", "-a", "-m", "release", tag])?;
+        } else {
+            support::git(&work, &["tag", tag])?;
+        }
+    }
+    let host = root.join("git.acme.example");
+    std::fs::create_dir_all(&host)?;
+    support::git(
+        &host,
+        &[
+            "clone",
+            "-q",
+            "--bare",
+            &work.to_string_lossy().replace('\\', "/"),
+            "acme-git.git",
+        ],
+    )?;
+    Ok(root.to_string_lossy().into_owned())
+}
+
+/// MIS-0031 J2: `latest` of a `git-tags` source is the newest stable version among the tags of
+/// the repository, read with `git ls-remote`, its `v` removed; the peeled lines of the annotated
+/// tags, the release candidate and the tags that are not versions are passed over. Before
+/// MIS-0031 the command was refused as an alias that cannot be resolved.
+#[test]
+fn latest_of_git_tags_is_the_newest_stable_tag() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(vec![(
+        "/downloads.acme.example/acme-git/1.10.0/acme-b.zip".to_owned(),
+        fixture("acme-b.zip")?,
+    )])?;
+    let repo = git_repo("git-latest", &contract()?)?;
+    let root = tags_server(&repo, &ACME_GIT_TAGS)?;
+    let output = repo.run(
+        Some(&server),
+        &["tool", "add", "acme-git@latest"],
+        &[("CODEBASE_TEST_GIT_ROOT", &root)],
+    )?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output).lines().next().unwrap_or_default(),
+        format!("acme-git: `latest` is 1.10.0 (tag `v1.10.0` of {ACME_GIT_URL})")
+    );
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(expected("add-exact.toml")?.replace("acme = \"1.2.0\"", "acme-git = \"1.10.0\""))
+    );
+    assert_eq!(
+        repo.read("codebase.lock"),
+        Some(format!(
+            "version = 1\n\n{}",
+            zip_lock("acme-git", "1.10.0", &JSON_LOCKED)?
+        ))
+    );
+    check_is_clean(&repo)
+}
+
+/// MIS-0031 J2: tags with no stable version are an error naming the repository, with nothing
+/// written and nothing downloaded.
+#[test]
+fn git_tags_without_a_stable_version_are_an_error_naming_the_repository() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(Vec::new())?;
+    let repo = git_repo("git-none", &contract()?)?;
+    let root = tags_server(&repo, &[("v2.0.0-rc.1", true), ("latest", false)])?;
+    let output = repo.run(
+        Some(&server),
+        &["tool", "add", "acme-git@latest"],
+        &[("CODEBASE_TEST_GIT_ROOT", &root)],
+    )?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    let first = first_error_line(&output);
+    assert!(
+        first.starts_with(&format!("error[{}]: ", store_codes::NO_RELEASE)),
+        "{}",
+        err(&output)
+    );
+    assert!(first.contains(ACME_GIT_URL), "{first}");
+    assert!(
+        err(&output).contains("nothing was written"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(repo.read("codebase.toml"), Some(contract()?));
+    assert_eq!(repo.read("codebase.lock"), None);
+    assert_eq!(server.total(), 0);
+    Ok(())
+}
+
+/// MIS-0031 J2: `tool outdated` reads the tags: 10 when the newest differs from the pin, the
+/// answer kept (the second run reads no repository: it is removed), 0 when it is the pin.
+/// Before MIS-0031 the line was "not checked".
+#[test]
+fn outdated_reads_git_tags_and_keeps_the_answer() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(Vec::new())?;
+    let behind = "schema = 1\n\n[toolchain.tools]\nacme-git = \"1.9.0\"\n";
+    let repo = git_repo("git-outdated", behind)?;
+    let root = tags_server(&repo, &ACME_GIT_TAGS)?;
+    let env = [("CODEBASE_TEST_GIT_ROOT", root.as_str())];
+    let first = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&first), 10, "{}", err(&first));
+    assert_eq!(
+        out(&first),
+        "acme-git 1.9.0: latest release 1.10.0, differs from the pin\n"
+    );
+
+    support::toolcli::remove_tree(&repo.beside("git"))?;
+    let cached = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&cached), 10, "{}", err(&cached));
+    assert_eq!(
+        out(&cached),
+        "acme-git 1.9.0: latest release 1.10.0, differs from the pin (cached answer)\n"
+    );
+
+    let current = behind.replace("1.9.0", "1.10.0");
+    repo.write("codebase.toml", &current)?;
+    let output = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        "acme-git 1.10.0: latest release 1.10.0, same as the pin (cached answer)\n"
+    );
+    assert_eq!(repo.read("codebase.lock"), None);
+    assert_eq!(server.total(), 0);
+    Ok(())
+}
+
+/// MIS-0031 J2: a repository that cannot be reached, or the network off with no kept answer,
+/// is an environment failure (exit 4) said on the line of the tool.
+#[test]
+fn outdated_with_unreachable_tags_or_offline_is_an_environment_failure() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(Vec::new())?;
+    let pinned = "schema = 1\n\n[toolchain.tools]\nacme-git = \"1.9.0\"\n";
+    let repo = git_repo("git-unreachable", pinned)?;
+    // No repository under the root.
+    let root = repo.beside("git").to_string_lossy().into_owned();
+    std::fs::create_dir_all(&root)?;
+    for (env, code_expected) in [
+        (
+            vec![("CODEBASE_TEST_GIT_ROOT", root.as_str())],
+            fetch_codes::NETWORK,
+        ),
+        (
+            vec![
+                ("CODEBASE_TEST_GIT_ROOT", root.as_str()),
+                ("CODEBASE_OFFLINE", "1"),
+            ],
+            fetch_codes::OFFLINE,
+        ),
+    ] {
+        let output = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+        assert_eq!(code(&output), 4, "{env:?}: {}", err(&output));
+        assert!(
+            out(&output).starts_with("acme-git 1.9.0: not checked: "),
+            "{env:?}: {}",
+            out(&output)
+        );
+        assert!(
+            err(&output).starts_with(&format!("error[{code_expected}]: ")),
+            "{env:?}: {}",
+            err(&output)
+        );
+        assert!(err(&output).contains(ACME_GIT_URL), "{}", err(&output));
+    }
+    assert_eq!(repo.home_files("cache/releases")?, Vec::<String>::new());
+    Ok(())
+}
