@@ -2,7 +2,7 @@
 id = "MIS-0030"
 title = "The strict environment keeps what Windows needs to start a program"
 initiative = "INI-0003"
-status = "running"
+status = "review"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0020", "DEC-0021", "DEC-0039"]
 touches = ["crates/codebase/", "crates/codebase-rules/", "crates/codebase-run/", "tests/fixtures/", "tests/expect/", "docs/exec.md", "docs/run.md", "docs/cli.md"]
@@ -56,3 +56,4 @@ Node or npm needs, under `--strict` on Windows, a variable that carries a creden
 ## Log
 
 - 2026-11-30, coder: started on `claude/mis-0030-strict-windows` from the contract commit 379fdd9. No spike: the Windows CI runner is the experiment; a temporary diagnostic in `node_real.rs` runs the store's `node` and `npm` with reduced environments to find what they need.
+- 2026-11-30, coder: the diagnostic (job 142008774371) shows `SystemRoot` alone makes node, npm and npx start under the strict environment on Windows; without it they exit 134. The list is `SystemRoot`, `TEMP`, `TMP` (the last two from Microsoft's GetTempPath documentation); `WINDIR` and `PATHEXT` are left out, nothing failing without them. J1 to J3 green on the three systems (check 142012716393, 142012717155, 142012717467; tools-real 142012717395, 142012717720, 142012717866). Status `review`; report in `work/runs/MIS-0030/report.md`.
