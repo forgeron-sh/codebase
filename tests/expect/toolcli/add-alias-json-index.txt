@@ -1,1 +1,0 @@
-error[CBK-0500]: `latest` cannot be resolved for `acme-b`: its versions come from `json-index`, and only an exact version works for that source in this version

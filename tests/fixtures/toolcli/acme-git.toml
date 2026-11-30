@@ -1,0 +1,20 @@
+# A made-up tool of the command tests (MIS-0031) whose versions are the tags of a git
+# repository, read with `git ls-remote`. The tests serve the repository from a local bare
+# repository: in a debug build, with `CODEBASE_TEST_LOOPBACK` and `CODEBASE_TEST_GIT_ROOT` set,
+# `https://<host>/<path>` is read from `<root>/<host>/<path>`. Its archive is the one of acme-b,
+# trusted on first use.
+schema = 1
+name = "acme-git"
+homepage = "https://acme.example/git/"
+licence = "MIT"
+bins = ["acme-b"]
+
+[versions]
+source = "git-tags"
+url = "https://git.acme.example/acme-git.git"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl", "windows-x64", "windows-arm64"]
+url = "https://downloads.acme.example/acme-git/{version}/acme-b.zip"
+archive = "zip"
+bin_path = "acme-b/acme-b.exe"

@@ -76,7 +76,7 @@ pub fn extract(
 /// this crate can bound it. A streaming decoder with a limit on its output is needed first.
 fn unsupported(archive: &str, kind: Archive) -> FetchError {
     FetchError::new(
-        codes::XZ_UNSUPPORTED,
+        codes::NOT_EXTRACTABLE,
         format!(
             "cannot extract {archive}: {} is not supported yet",
             kind.id()

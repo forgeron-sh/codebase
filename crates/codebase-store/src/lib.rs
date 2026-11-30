@@ -11,6 +11,7 @@ pub mod exec_codes;
 mod home;
 mod identity;
 mod install;
+mod latest;
 mod layout;
 mod lock;
 mod releases;
@@ -23,6 +24,10 @@ pub use identity::{IDENTITY_FORMAT, Identity, IdentityTool, NativeFile, identity
 pub use install::{
     BinPath, Installed, Options, Outcome, Sha256, Stage, gc_downloads, install, installed_archive,
     locate,
+};
+pub use latest::{
+    IndexAnswer, MAX_INDEX_BYTES, latest_in_index, latest_in_index_cached, latest_in_tags,
+    latest_in_tags_cached, newest_release,
 };
 pub use layout::MARKER;
 pub use releases::{

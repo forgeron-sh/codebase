@@ -288,3 +288,68 @@ fn a_read_only_directory_leaves_the_lock_and_no_temporary_file() -> Test {
 fn a_read_only_directory_leaves_the_lock_and_no_temporary_file() {
     eprintln!("skipped: a read-only directory is a Unix permission");
 }
+
+/// MIS-0031 J3 (V4): `setup` without `--frozen`, for a tool the lock lacks whose artifact it
+/// cannot extract (`acme-xz`, a `tar.xz` for macOS and Linux), refuses before any download or
+/// write, with the errors `tool add` gives (`NOT_EXTRACTABLE`): exit 1, no lock, no request, nothing in
+/// the store, the contract byte for byte. Another tool of the contract that it could lock
+/// (`acme`) is not downloaded either: every tool is checked before the first download. Before
+/// MIS-0031 `setup` locked `acme-xz` (the lock was written) and then failed on its extraction.
+#[test]
+fn setup_refuses_a_tool_it_cannot_extract_before_any_download_or_write() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let tar = support::toolcli::store_fixture("acme-hello.tar.gz")?;
+    let zip = support::toolcli::store_fixture("acme-hello.zip")?;
+    let base = "/downloads.acme.example/acme-xz/v1.2.0";
+    let sums = format!(
+        "{}  acme-1.2.0.tar.xz\n{}  acme-1.2.0-windows.zip\n",
+        support::sha256(&tar),
+        support::sha256(&zip)
+    );
+    let mut routes = support::toolcli::acme_routes(&["1.2.0"], &[])?;
+    routes.push((format!("{base}/acme-1.2.0.tar.xz"), tar));
+    routes.push((format!("{base}/acme-1.2.0-windows.zip"), zip));
+    routes.push((format!("{base}/checksums.txt"), sums.into_bytes()));
+    let server = Server::start(routes)?;
+    let refusal = expected("add-unextractable.txt")?.replace(
+        "error: nothing was written: `codebase.toml` and `codebase.lock` are as they were\n",
+        "error: nothing was installed, and codebase.lock was not written\n",
+    );
+    for (label, contract) in [
+        (
+            "xz-alone",
+            "schema = 1\n\n[toolchain.tools]\nacme-xz = \"1.2.0\"\n",
+        ),
+        (
+            "xz-second",
+            "schema = 1\n\n[toolchain.tools]\nacme = \"1.2.0\"\nacme-xz = \"1.2.0\"\n",
+        ),
+    ] {
+        let repo = ToolRepo::new(label, contract, &["acme", "acme-xz"])?;
+        let output = repo.run(
+            Some(&server),
+            &["setup", "--platform", "linux-x64-gnu"],
+            &[],
+        )?;
+        assert_eq!(
+            code(&output),
+            1,
+            "{label}: {}{}",
+            out(&output),
+            err(&output)
+        );
+        assert_eq!(err(&output), refusal, "{label}");
+        assert_eq!(out(&output), "", "{label}");
+        assert_eq!(repo.read("codebase.lock"), None, "{label}");
+        assert_eq!(
+            repo.read("codebase.toml"),
+            Some(contract.to_owned()),
+            "{label}"
+        );
+        assert_eq!(repo.home_files("tools")?, Vec::<String>::new(), "{label}");
+        assert_eq!(server.total(), 0, "{label}: refused before any request");
+    }
+    Ok(())
+}

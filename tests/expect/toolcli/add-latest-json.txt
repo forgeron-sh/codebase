@@ -1,0 +1,4 @@
+acme-json: `latest` is 2.10.0 (`v2.10.0` in https://acme.example/json/index.json; 2 entries without a string `version` were skipped)
+acme-json 2.10.0: pinned in codebase.toml
+acme-json 2.10.0: locked in codebase.lock for darwin-arm64, linux-x64-gnu, linux-x64-musl, windows-x64 (tofu)
+acme-json 2.10.0: info[CBK-0452]: no checksum file or signature: the downloads were trusted on first use
