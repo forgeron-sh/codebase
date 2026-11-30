@@ -2,7 +2,7 @@
 id = "MIS-0032"
 title = "The Bun manifest, its versions read from tags `bun-v<version>`"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = ["MIS-0031"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0035", "DEC-0039", "DEC-0046"]
 touches = ["registry/", "schema/codebase-tool-manifest-1.json", "crates/codebase-tools/", "crates/codebase-store/", "crates/codebase/src/tool_common.rs", "crates/codebase/src/tool_add.rs", "crates/codebase/src/tool_outdated.rs", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", ".github/workflows/tools-real.yml", "docs/tools.md", "docs/cli.md"]
@@ -57,3 +57,4 @@ Bun publishes no zip for a platform the README must list; the archive of a platf
 - 2026-11-30, coder: started on `claude/mis-0032-bun`. No spike. Facts re-read from the primary sources: `git ls-remote --tags --refs https://github.com/oven-sh/bun` lists 268 tags, the newest release `bun-v1.4.5`, besides `v0.1.1`, `canary`, `bun-build-8` and others; `SHASUMS256.txt` of `bun-v1.4.5` and `bun-v1.3.14` read; the archives of both checked (README).
 - 2026-11-30, coder: J1, J2, J3 done; CI green on the three systems at 5fd4d25 (`check`, `node`, `bun`). x64 uses the `-baseline` assets (README). Findings in NB-0050. Report in `work/runs/MIS-0032/report.md`. Status `review`.
 - 2026-11-30, coder: fix round 1 (review 405c6ba). B-1: the README no longer says `bun_real` ran on the coder's machine; it ran in CI only (jobs 142079203046, 142079202404, 142079202937), and locally only `latest` resolved and `--version` was run by hand. N-1 added to NB-0050. `work/runs/MIS-0032/fix-round-1.md`. Status stays `review`.
+- 2026-11-30, orchestrator: done. The fresh review (`work/runs/MIS-0032/review.md`, 405c6ba) was not valid on one blocking finding (B-1: the README claimed `bun_real` ran on the coder's machine); fixed in round 1 (b7dbbbb, the README and the Log only) and checked by the orchestrator, not re-reviewed. J3's "passes locally on Linux" is not met: the agents' environment re-signs github.com through a TLS proxy that Codebase does not trust (no custom CA bundle, NB-0050); the Linux CI runner proves it instead, accepted by the orchestrator under the owner's standing delegation. The licence question (Bun's binary statically links LGPL libraries) breaks no rule: the AGENTS.md rule covers Codebase's own dependencies (reviewer's reading, same as the orchestrator's); left to the owner in NB-0050. CI green on the three systems at b7dbbbb (`check`, `node`, `bun`).
