@@ -2,42 +2,122 @@
 //! MIS-0031): a JSON index (`json-index`, Node's `index.json`) and the tags of a git repository
 //! (`git-tags`). One rule says which version is the latest, whatever the source
 //! ([`newest_release`], `docs/tools.md`).
+//!
+//! The answers are kept where those of the releases API are, `cache/releases/` of the home, in
+//! the same format (the time, then what the source wrote), for the same time.
 
+use std::cmp::Reverse;
+use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-use codebase_fetch::Transport;
+use codebase_fetch::{Transport, fetch_limited};
+use serde_json::Value;
 
-use crate::error::StoreError;
+use crate::error::{StoreError, codes, io_error};
+use crate::home::check_home;
 use crate::install::Options;
-use crate::releases::Release;
+use crate::layout;
+use crate::releases::{Release, cache_path, escape_control, is_plain_version, keep, kept, now};
+use crate::tree::unique;
 
-/// The size an index may have: Node's `index.json` was about 0.3 MB on 2026-11-30.
+/// The size an index may have, in bytes: 8 MiB. Node's `index.json` was about 0.3 MB on
+/// 2026-11-30. An index over it is an error that names this constant.
 pub const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 
-/// The newest release among `names`, by the rule of `docs/tools.md`.
+/// The newest release among `names`, as the source wrote them, by the rule of `docs/tools.md`:
+///
+/// - with a `template` (`bun-v{version}`), a name is what the template leaves of it, and a name
+///   the template does not make is not a candidate; then a leading `v` is removed, and nothing
+///   else is rewritten;
+/// - a candidate is an exact version (the test of the lock, no empty part between dots) whose
+///   core is three numbers `X.Y.Z` without a leading zero, with no `-` after the core (no
+///   pre-release; a `-` in the build metadata counts too), and optional build metadata (`+...`);
+/// - the highest core wins; build metadata is ignored for the order, and a version that has it
+///   loses to the same core without it; between equal cores that all have it, the first by
+///   byte order wins, so the order of the source never decides.
+///
+/// The [`Release`] has the name as the source wrote it (`tag`) and the version (`version`).
 #[must_use]
 pub fn newest_release<'a>(
     names: impl IntoIterator<Item = &'a str>,
     template: Option<&str>,
 ) -> Option<Release> {
-    drop(names.into_iter());
-    drop(template);
-    None
+    names
+        .into_iter()
+        .filter_map(|name| candidate(name, template).map(|(key, version)| (key, name, version)))
+        .max_by(|(a, a_name, a_version), (b, b_name, b_version)| {
+            a.cmp(b)
+                .then_with(|| Reverse(a_version.as_str()).cmp(&Reverse(b_version.as_str())))
+                .then_with(|| Reverse(*a_name).cmp(&Reverse(*b_name)))
+        })
+        .map(|(_, name, version)| Release {
+            tag: name.to_owned(),
+            version,
+        })
+}
+
+/// The order of a candidate: its core, then `true` when it has no build metadata.
+type Key = ((u64, u64, u64), bool);
+
+/// The key and the version of `name`, when it is a candidate.
+fn candidate(name: &str, template: Option<&str>) -> Option<(Key, String)> {
+    let inner = match template {
+        Some(template) => {
+            let (prefix, suffix) = template.split_once("{version}")?;
+            name.strip_prefix(prefix)?.strip_suffix(suffix)?
+        }
+        None => name,
+    };
+    let version = inner.strip_prefix('v').unwrap_or(inner);
+    if !is_plain_version(version) {
+        return None;
+    }
+    let (core, build) = match version.split_once('+') {
+        Some((core, build)) => (core, Some(build)),
+        None => (version, None),
+    };
+    if version.contains('-') || build.is_some_and(str::is_empty) {
+        return None;
+    }
+    let mut parts = core.split('.');
+    let mut number = || -> Option<u64> {
+        let part = parts.next()?;
+        let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits || (part.len() > 1 && part.starts_with('0')) {
+            return None;
+        }
+        part.parse().ok()
+    };
+    let numbers = (number()?, number()?, number()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(((numbers, build.is_none()), version.to_owned()))
 }
 
 /// The latest release of a JSON index, and how many of its entries had no string version.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IndexAnswer {
+    /// The version as the index wrote it (`tag`), and without its `v` (`version`).
     pub release: Release,
+    /// The entries without the key, or whose value is not a string.
     pub skipped: usize,
 }
 
-/// The latest release listed by the JSON index at `url`.
+/// The latest release listed by the JSON index at `url` (by [`newest_release`], without a
+/// template): the document is a JSON array of objects, and the version of each is the string
+/// under its top-level key `path` (a name, not a dotted path). An entry without the key, or
+/// whose value is not a string, is skipped and counted. The document is fetched with the
+/// transport given, within [`MAX_INDEX_BYTES`], into a temporary name of `tools/.downloads/`
+/// that is removed before the call returns.
 ///
 /// # Errors
 ///
-/// Not written yet.
+/// The request fails (the code of `codebase-fetch`; over [`MAX_INDEX_BYTES`],
+/// `codebase_fetch::codes::LIMIT_DOWNLOAD` naming the constant); the document is not a JSON
+/// array of objects ([`codes::RELEASE_UNREADABLE`]); no entry is a release
+/// ([`codes::NO_RELEASE`]). Each names `url`.
 pub fn latest_in_index(
     home: &Path,
     url: &str,
@@ -45,15 +125,37 @@ pub fn latest_in_index(
     transport: &dyn Transport,
     options: &Options,
 ) -> Result<IndexAnswer, StoreError> {
-    drop((home, path, transport, options));
-    Err(not_yet(url))
+    check_home(home)?;
+    let scratch = layout::downloads(home).join(unique("tmp-index-"));
+    let fetch_options = codebase_fetch::Options {
+        limits: options.limits.clone(),
+        offline: options.offline,
+    };
+    let fetched = fetch_limited(
+        url,
+        &scratch,
+        &fetch_options,
+        transport,
+        MAX_INDEX_BYTES,
+        "MAX_INDEX_BYTES",
+    );
+    let bytes = fetched
+        .map_err(|error| fetch_failed(&error, home, url))
+        .and_then(|file| fs::read(&file.path).map_err(|e| io_error(home, "read", &file.path, &e)));
+    if scratch.exists() {
+        drop(fs::remove_dir_all(&scratch));
+    }
+    read_index(&bytes?, url, path)
 }
 
-/// [`latest_in_index`], from a kept answer.
+/// [`latest_in_index`], from an answer kept under `cache/releases/` of the home when it is
+/// younger than `max_age`, keeping the answer it asks for, as
+/// [`crate::latest_release_cached`] does. The second value says whether the answer came from
+/// the cache.
 ///
 /// # Errors
 ///
-/// Not written yet.
+/// Those of [`latest_in_index`].
 pub fn latest_in_index_cached(
     home: &Path,
     url: &str,
@@ -62,24 +164,99 @@ pub fn latest_in_index_cached(
     options: &Options,
     max_age: Duration,
 ) -> Result<(Release, bool), StoreError> {
-    drop(max_age);
-    latest_in_index(home, url, path, transport, options).map(|answer| (answer.release, false))
+    check_home(home)?;
+    let file = cache_path(home, &format!("json-index\n{url}\n{path}"));
+    let now = now();
+    if let Some(name) = kept(&file, now, max_age)
+        && let Some(release) = newest_release([name.as_str()], None)
+    {
+        return Ok((release, true));
+    }
+    let answer = latest_in_index(home, url, path, transport, options)?;
+    keep(&file, now, &answer.release.tag);
+    Ok((answer.release, false))
 }
 
+/// The newest release of the index `bytes`.
 fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreError> {
-    drop((bytes, path));
-    Err(not_yet(url))
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| {
+        index_unreadable(
+            url,
+            format!(
+                "the index {url} is not JSON: {}",
+                escape_control(&error.to_string())
+            ),
+        )
+    })?;
+    let Value::Array(entries) = value else {
+        return Err(index_unreadable(
+            url,
+            format!("the index {url} is not a JSON array"),
+        ));
+    };
+    let mut versions = Vec::new();
+    let mut skipped = 0_usize;
+    for (at, entry) in entries.iter().enumerate() {
+        let Value::Object(object) = entry else {
+            return Err(index_unreadable(
+                url,
+                format!(
+                    "the index {url} is not an array of objects: its entry {at} is not an object"
+                ),
+            ));
+        };
+        match object.get(path) {
+            Some(Value::String(version)) => versions.push(version.as_str()),
+            Some(_) | None => skipped += 1,
+        }
+    }
+    let release = newest_release(versions.iter().copied(), None).ok_or_else(|| {
+        let skipped_note = if skipped == 0 {
+            String::new()
+        } else {
+            format!("; {skipped} of them have no string `{path}`")
+        };
+        StoreError::new(
+            codes::NO_RELEASE,
+            format!(
+                "the index {url} lists no release among its {} entries{skipped_note}",
+                entries.len()
+            ),
+            "`latest` is the highest version `X.Y.Z` of the source without a pre-release part (docs/tools.md); an empty source, or one of pre-releases only, has none",
+            "pin an exact version, or check `versions.url` and `versions.path` of the manifest",
+            url,
+            "versions.url",
+        )
+    })?;
+    Ok(IndexAnswer { release, skipped })
 }
 
-fn not_yet(url: &str) -> StoreError {
+fn index_unreadable(url: &str, what: String) -> StoreError {
     StoreError::new(
-        crate::error::codes::VERSION_NOT_EXACT,
-        format!("`latest` of {url} is not resolved yet"),
-        "",
-        "",
+        codes::RELEASE_UNREADABLE,
+        what,
+        "the versions of a `json-index` source are the strings under `versions.path` in the objects of a JSON array",
+        "check `versions.url` and `versions.path` of the manifest, or pin an exact version",
         url,
-        "",
+        "versions",
     )
+}
+
+/// An error of the request of an index; over [`MAX_INDEX_BYTES`], one that names the constant.
+fn fetch_failed(error: &codebase_fetch::FetchError, home: &Path, url: &str) -> StoreError {
+    if error.code() == codebase_fetch::codes::LIMIT_DOWNLOAD {
+        return StoreError::new(
+            codebase_fetch::codes::LIMIT_DOWNLOAD,
+            format!(
+                "the index {url} is over {MAX_INDEX_BYTES} bytes (limit `codebase_store::MAX_INDEX_BYTES`)"
+            ),
+            "an index is read whole into memory, so its size is limited, so that a hostile or broken server cannot exhaust it",
+            "the limit is a constant of this version of Codebase: pin an exact version, or check `versions.url` of the manifest",
+            url,
+            "MAX_INDEX_BYTES",
+        );
+    }
+    StoreError::from_fetch(error, home)
 }
 
 #[cfg(test)]

@@ -8,16 +8,21 @@
 
 use std::fs;
 use std::io::ErrorKind;
+use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use codebase_contract::{
     Contract, Diagnostic as ContractDiagnostic, codes as contract_codes, parse,
 };
 use codebase_fetch::{HttpTransport, Transport};
 use codebase_model::CONTRACT_FILE;
-use codebase_store::escape_control;
+use codebase_store::{
+    Release, StoreError, escape_control, latest_in_index, latest_in_index_cached, latest_release,
+    latest_release_cached,
+};
 use codebase_template::Lock;
-use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, manifest_digest};
+use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, Versions, manifest_digest};
 
 use crate::tool_check::{MANIFESTS, is_plain};
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail};
@@ -214,6 +219,97 @@ pub(crate) fn read_manifest(name: &str) -> Result<Read, Vec<Diagnostic>> {
         digest: manifest_digest(&bytes),
         path,
     })
+}
+
+/// What `latest` is for a tool, and where it was read.
+pub(crate) struct Latest {
+    pub(crate) release: Release,
+    /// Where the version was read, for the output of `tool add`: `release v1.3.0 of acme/acme`.
+    pub(crate) from: String,
+    /// The answer was kept under `cache/releases/` of the home.
+    pub(crate) cached: bool,
+}
+
+/// Where `latest` is asked: the home of the store, the base URL of the releases API, the
+/// transport and the options of the store.
+pub(crate) struct Sources<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) api: &'a str,
+    pub(crate) transport: &'a dyn Transport,
+    pub(crate) options: &'a codebase_store::Options,
+}
+
+/// `latest` of the tool of `read`, from the source of its manifest, by the rule of
+/// `docs/tools.md`; with `cache`, from an answer younger than it when one is kept (`tool
+/// outdated`), else always asked (`tool add`).
+pub(crate) fn latest(
+    read: &Read,
+    sources: &Sources<'_>,
+    cache: Option<Duration>,
+) -> Result<Latest, StoreError> {
+    let Sources {
+        home,
+        api,
+        transport,
+        options,
+    } = *sources;
+    match &read.manifest.versions {
+        Versions::GithubReleases { repo, tag } => {
+            let (release, cached) = match cache {
+                Some(age) => latest_release_cached(home, api, repo, tag, transport, options, age)?,
+                None => (
+                    latest_release(home, api, repo, tag, transport, options)?,
+                    false,
+                ),
+            };
+            let from = format!("release {} of {repo}", release.tag);
+            Ok(Latest {
+                release,
+                from,
+                cached,
+            })
+        }
+        Versions::JsonIndex { url, path } => {
+            let (release, skipped, cached) = match cache {
+                Some(age) => {
+                    let (release, cached) =
+                        latest_in_index_cached(home, url, path, transport, options, age)?;
+                    (release, 0, cached)
+                }
+                None => {
+                    let answer = latest_in_index(home, url, path, transport, options)?;
+                    (answer.release, answer.skipped, false)
+                }
+            };
+            let mut from = format!("`{}` in {url}", release.tag);
+            match skipped {
+                0 => {}
+                1 => from.push_str(&format!("; 1 entry without a string `{path}` was skipped")),
+                n => from.push_str(&format!(
+                    "; {n} entries without a string `{path}` were skipped"
+                )),
+            }
+            Ok(Latest {
+                release,
+                from,
+                cached,
+            })
+        }
+        Versions::GitTags { .. } => Err(StoreError::from_diagnostic(problem(
+            codebase_store::codes::VERSION_NOT_EXACT,
+            format!(
+                "`latest` cannot be resolved for `{}`: its versions come from `git-tags`, and only an exact version works for that source in this version",
+                read.manifest.name
+            ),
+            "a repository never resolves a version at run time: `codebase.toml` and the lock hold exact versions (design/05 section 4)",
+            format!(
+                "pin an exact version: `codebase tool add {}@<version>`",
+                read.manifest.name
+            ),
+            &read.path,
+            "versions.source",
+        ))),
+    }
 }
 
 /// The variable that sends every request to a server on the loopback, for the tests of the

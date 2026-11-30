@@ -2,8 +2,8 @@
 //! version in `[toolchain.tools]` of `codebase.toml` and writes the lock entry of the tool for
 //! every platform of the contract that its manifest lists.
 //!
-//! `latest` is resolved for a tool whose versions come from GitHub releases; every other alias
-//! and range is refused. Every download and checksum is made before anything is written: a
+//! `latest` is resolved from the source of the manifest's versions, by the one rule of
+//! `docs/tools.md` (`tool_common::latest`); every other alias and range is refused. Every download and checksum is made before anything is written: a
 //! failure leaves both files as they were. `codebase.toml` is edited in place, its comments and
 //! order kept (DEC-0048, the edit `codebase update` makes to a contract).
 
@@ -14,17 +14,14 @@ use std::process::ExitCode;
 use codebase_contract::ToolchainEntry;
 use codebase_fetch::{Transport, create_entry};
 use codebase_model::CONTRACT_FILE;
-use codebase_store::{
-    codes as store_codes, github_api_from_env, home_from_env, is_plain_version, latest_release,
-};
+use codebase_store::{codes as store_codes, github_api_from_env, home_from_env, is_plain_version};
 use codebase_template::{Lock, set_toml_key, stage};
-use codebase_tools::{
-    LOCK_FILE, LockedPlatform, LockedTool, Platform, Versions, codes as tool_codes,
-};
+use codebase_tools::{LOCK_FILE, LockedPlatform, LockedTool, Platform, codes as tool_codes};
 
 use crate::tool_check::contract_platforms;
 use crate::tool_common::{
-    Loaded, Read, load_contract, load_lock, problem, read_manifest, report, tofu_refused, transport,
+    Loaded, Read, Sources, latest, load_contract, load_lock, problem, read_manifest, report,
+    tofu_refused, transport,
 };
 use crate::workspace::EXIT_ENVIRONMENT;
 
@@ -81,34 +78,13 @@ fn add(options: &Options) -> Result<ExitCode, Stop> {
     };
     let loaded = load_contract().map_err(Stop::Before)?;
     let read = read_manifest(name).map_err(|diagnostics| before(&diagnostics))?;
-    let manifest = &read.manifest;
 
     // What can be refused without the network is refused first.
-    let github = match &manifest.versions {
-        Versions::GithubReleases { repo, tag } => Some((repo.as_str(), tag.as_str())),
-        Versions::JsonIndex { .. } | Versions::GitTags { .. } => None,
-    };
-    if requested == "latest" && github.is_none() {
-        let source = match &manifest.versions {
-            Versions::JsonIndex { .. } => "json-index",
-            Versions::GitTags { .. } | Versions::GithubReleases { .. } => "git-tags",
-        };
-        return Err(before(&[problem(
-            store_codes::VERSION_NOT_EXACT,
-            format!(
-                "`latest` cannot be resolved for `{name}`: its versions come from `{source}`, and only an exact version works for that source in this version"
-            ),
-            WHY_EXACT,
-            format!("pin an exact version: `codebase tool add {name}@<version>`"),
-            &read.path,
-            "versions.source",
-        )]));
-    }
     if requested != "latest" && !is_plain_version(requested) {
         return Err(before(&[problem(
             store_codes::VERSION_NOT_EXACT,
             format!(
-                "`{requested}` is not an exact version of `{name}`: write an exact version, or `latest` for a tool whose versions come from GitHub releases"
+                "`{requested}` is not an exact version of `{name}`: write an exact version, or `latest`"
             ),
             WHY_EXACT,
             format!("pin an exact version: `codebase tool add {name}@<version>`"),
@@ -127,19 +103,23 @@ fn add(options: &Options) -> Result<ExitCode, Stop> {
         offline: codebase_store::offline_from_env(),
         ..codebase_store::Options::default()
     };
-    let version = match (requested, github) {
-        ("latest", Some((repo, tag))) => {
-            let api = github_api_from_env(options.github_api.as_deref());
-            let release =
-                latest_release(&home, &api, repo, tag, transport.as_ref(), &store_options)
-                    .map_err(|error| before(&[error.diagnostic().clone()]))?;
-            println!(
-                "{name}: `latest` is {} (release {} of {repo})",
-                release.version, release.tag
-            );
-            release.version
-        }
-        _ => requested.to_owned(),
+    let version = if requested == "latest" {
+        let api = github_api_from_env(options.github_api.as_deref());
+        let sources = Sources {
+            home: &home,
+            api: &api,
+            transport: transport.as_ref(),
+            options: &store_options,
+        };
+        let latest =
+            latest(&read, &sources, None).map_err(|error| before(&[error.diagnostic().clone()]))?;
+        println!(
+            "{name}: `latest` is {} ({})",
+            latest.release.version, latest.from
+        );
+        latest.release.version
+    } else {
+        requested.to_owned()
     };
 
     let (covered, uncovered) =

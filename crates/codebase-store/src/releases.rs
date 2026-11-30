@@ -153,9 +153,7 @@ pub fn latest_release_cached(
     check_home(home)?;
     let api = api.trim_end_matches('/');
     let file = cache_file(home, api, repo);
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
+    let now = now();
     if let Some(tag) = kept(&file, now, max_age) {
         // The template may have changed since: the version is read from the tag again.
         if let Some(version) = version_of(&tag, tag_template) {
@@ -169,13 +167,25 @@ pub fn latest_release_cached(
 
 /// `cache/releases/<sha256 of the base URL and the repository>`.
 fn cache_file(home: &Path, api: &str, repo: &str) -> PathBuf {
-    let digest = codebase_tools::manifest_digest(format!("{api}\n{repo}").as_bytes());
+    cache_path(home, &format!("{api}\n{repo}"))
+}
+
+/// `cache/releases/<sha256 of key>`: the one place of the answers of every source of versions.
+pub(crate) fn cache_path(home: &Path, key: &str) -> PathBuf {
+    let digest = codebase_tools::manifest_digest(key.as_bytes());
     let name = digest.strip_prefix("sha256:").unwrap_or(&digest).to_owned();
     home.join("cache").join("releases").join(name)
 }
 
+/// Seconds since the Unix epoch.
+pub(crate) fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 /// The tag kept in `file`, when it was kept less than `max_age` before `now`.
-fn kept(file: &Path, now: u64, max_age: Duration) -> Option<String> {
+pub(crate) fn kept(file: &Path, now: u64, max_age: Duration) -> Option<String> {
     let text = fs::read_to_string(file).ok()?;
     let mut lines = text.lines();
     let at: u64 = lines.next()?.parse().ok()?;
@@ -186,7 +196,7 @@ fn kept(file: &Path, now: u64, max_age: Duration) -> Option<String> {
 
 /// Keeps the answer, written under a temporary name and renamed, so that a reader never sees
 /// half of it. A failure leaves the cache as it was: the next run asks again.
-fn keep(file: &Path, now: u64, tag: &str) {
+pub(crate) fn keep(file: &Path, now: u64, tag: &str) {
     let Some(dir) = file.parent() else {
         return;
     };

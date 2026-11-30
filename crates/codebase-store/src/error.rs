@@ -79,6 +79,13 @@ impl StoreError {
         )))
     }
 
+    /// An error a caller of the store made with its own code, for a function of the store that
+    /// takes a fallible step of the caller (the listing of the tags of `latest_in_tags`).
+    #[must_use]
+    pub fn from_diagnostic(diagnostic: Diagnostic) -> Self {
+        Self(Box::new(diagnostic))
+    }
+
     /// An error of `codebase-fetch`, with every mention of `home` taken out of its text so that
     /// the paths it names are relative to the home.
     pub(crate) fn from_fetch(error: &FetchError, home: &Path) -> Self {

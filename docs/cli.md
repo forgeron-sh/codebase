@@ -19,8 +19,9 @@ A text a server sent (a tag, an error) is shown with its control characters esca
 
 Pins the exact version in `[toolchain.tools]` of `codebase.toml` and writes the `[[tool]]` entry of `codebase.lock` for every platform of `[toolchain] platforms` (default: the five of `docs/tools.md`) that the manifest lists.
 
-- The version is exact (the test of the lock: a digit first, no range, no wildcard, no alias; and no empty part between dots, so `1.2.0.` and `1..2` are refused), or `latest` when the manifest's `[versions] source` is `github-releases`. Any other alias or range (`lts`, `^1.2`), and `latest` for `json-index` or `git-tags`, is refused before any network access (CBK-0500).
-- `latest` is the release that `<api>/repos/<owner>/<name>/releases/latest` names, read for `tag_name`, `prerelease` and `draft` only; a draft or a prerelease is refused (CBK-0502), and the version is what the manifest's `tag` (`v{version}`) leaves of the tag. The base URL `<api>` is `--github-api`, else `CODEBASE_GITHUB_API`, else `https://api.github.com`. The request is anonymous: no token is read or sent, and a rate limit (`403`, `429`) is an error that says so (CBK-0503).
+- The version is exact (the test of the lock: a digit first, no range, no wildcard, no alias; and no empty part between dots, so `1.2.0.` and `1..2` are refused), or `latest`. Any other alias or range (`lts`, `^1.2`) is refused before any network access (CBK-0500).
+- `latest` of a `github-releases` source is the release that `<api>/repos/<owner>/<name>/releases/latest` names, read for `tag_name`, `prerelease` and `draft` only; a draft or a prerelease is refused (CBK-0502), and the version is what the manifest's `tag` (`v{version}`) leaves of the tag. The base URL `<api>` is `--github-api`, else `CODEBASE_GITHUB_API`, else `https://api.github.com`. The request is anonymous: no token is read or sent, and a rate limit (`403`, `429`) is an error that says so (CBK-0503).
+- `latest` of a `json-index` source is the newest version of the index by the rule of `docs/tools.md` (the highest `X.Y.Z` without a pre-release part, its `v` removed): `https://nodejs.org/dist/index.json`, which lists its alphas first, gives its newest release. The output says which entry it was and how many entries had no string version. An index with no such version is CBK-0502, one that is not an array of objects CBK-0501, one over 8 MiB CBK-0463; each names the index, and nothing is written.
 - For each platform the manifest lists, the artifact is downloaded, hashed and, when the manifest has `[verify].checksums`, checked against the checksum file (`create_entry`, `docs/fetch.md`), in a temporary name of `tools/.downloads/` of the store that is removed at the end. The platforms the manifest does not list are named in the output, and get no entry (a musl platform, for example, `design/05` section 9). A manifest that lists none of the contract's platforms is refused (CBK-0473).
 - An artifact that `codebase setup` cannot extract is never locked: when the artifact of a platform being locked is of a kind outside the list `codebase_fetch::EXTRACTABLE` (`tar.gz`, `zip`, `none`; today a `tar.xz`, NB-0022), the command is refused before any download, with one error per such platform naming it, the archive kind and the fix (another archive the vendor publishes for it, or the platform left out of `[toolchain] platforms`), CBK-0490, exit 1, and both files as they were. `codebase setup` and `codebase tool outdated` are unchanged: `setup` does not make this check when it locks a tool the lock lacks, and fails with CBK-0490 when it extracts such an artifact.
 - Nothing is written until every download and check has passed: a failing checksum, an unreachable server or a refused version leaves both files as they were, and the command says so.
@@ -46,15 +47,15 @@ Installs every tool of `[toolchain.tools]` into the tool store (`docs/store.md`)
 
 ## `codebase tool outdated`
 
-For each tool of `[toolchain.tools]` whose versions come from GitHub releases, the latest release (as `tool add` resolves `latest`) and whether it is the pin or differs from it. A tool of another source is listed as `not checked: source not supported yet`. It writes no file of the repository.
+For each tool of `[toolchain.tools]` whose versions come from GitHub releases or a JSON index, the latest release (as `tool add` resolves `latest`) and whether it is the pin or differs from it. A tool of another source is listed as `not checked: source not supported yet`. It writes no file of the repository.
 
 ```text
 acme 1.2.0: latest release 1.3.0, differs from the pin
-acme-b 2.0.0: not checked: source not supported yet (json-index)
+acme-b 2.0.0: latest release 2.0.0, same as the pin
 acme-c 3.1.0: latest release 3.1.0, same as the pin (cached answer)
 ```
 
-- The answer of the releases API for a repository is kept for 24 hours under `cache/releases/` of `CODEBASE_HOME`, keyed by the base URL of the API and the repository, and a line that used it ends with `(cached answer)`. Offline, a kept answer is used; without one the tool is not checked (CBK-0457).
+- The answer of a source is kept for 24 hours under `cache/releases/` of `CODEBASE_HOME`, keyed by the base URL of the API and the repository (`github-releases`) or by the URL and the `path` of the index (`json-index`), and a line that used it ends with `(cached answer)`. Offline, a kept answer is used; without one the tool is not checked (CBK-0457).
 - `--github-api` and `CODEBASE_GITHUB_API` as for `tool add`.
 - A tool that cannot be checked (no manifest, a rate limit, no network) is said on its line, its error on stderr, and the others are still checked.
 - Exit: 0 when every pin checked is its latest release, 10 when one differs (as `codebase check-update`), and the exit status of the first tool that could not be checked otherwise.

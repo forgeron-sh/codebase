@@ -2,7 +2,7 @@
 id = "MIS-0031"
 title = "Every version source resolves `latest`; `setup` never locks what it cannot install"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0019", "DEC-0032", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase/src/tool_add.rs", "crates/codebase/src/tool_outdated.rs", "crates/codebase/src/tool_common.rs", "crates/codebase/src/setup.rs", "crates/codebase/tests/", "crates/codebase-fetch/", "crates/codebase-store/", "crates/codebase-tools/", "crates/codebase-vcs/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/store.md", "docs/tools.md", "docs/fetch.md"]

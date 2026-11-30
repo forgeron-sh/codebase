@@ -12,6 +12,8 @@ mod support;
 use std::error::Error;
 use std::process::Output;
 
+use codebase_fetch::codes as fetch_codes;
+use codebase_store::codes as store_codes;
 use support::toolcli::{
     ACME_JSON_INDEX_PATH, ACME_LATEST_PATH, Server, ToolRepo, acme_json_routes, acme_lock,
     acme_routes, all_routes, expected, fixture, no_loopback, release_json, status_route, zip_lock,
@@ -537,7 +539,7 @@ const JSON_LOCKED: [&str; 4] = [
 /// MIS-0031 J1: `latest` of a `json-index` source is the newest stable version of the index,
 /// written without its `v`, whatever the order of the index: the alphas and release candidates
 /// listed first, the build metadata and the entries without a string version are passed over.
-/// Before MIS-0031 the command was refused (CBK-0500).
+/// Before MIS-0031 the command was refused as an alias that cannot be resolved.
 #[test]
 fn latest_of_a_json_index_is_its_newest_stable_version_without_the_v() -> Test {
     if no_loopback() {
@@ -554,10 +556,7 @@ fn latest_of_a_json_index_is_its_newest_stable_version_without_the_v() -> Test {
     assert_eq!(server.count(ACME_JSON_INDEX_PATH), 1);
     assert_eq!(
         repo.read("codebase.toml"),
-        Some(format!(
-            "{}\n[toolchain.tools]\nacme-json = \"2.10.0\"\n",
-            contract()?
-        ))
+        Some(expected("add-exact.toml")?.replace("acme = \"1.2.0\"", "acme-json = \"2.10.0\""))
     );
     assert_eq!(
         repo.read("codebase.lock"),
@@ -581,19 +580,19 @@ fn a_json_index_without_a_stable_version_is_an_error_naming_it() -> Test {
     let mut over = b"[".to_vec();
     over.resize(8 * 1024 * 1024 + 1, b' ');
     let cases: [(&str, Vec<u8>, &str); 4] = [
-        ("json-empty", b"[]".to_vec(), "CBK-0502"),
+        ("json-empty", b"[]".to_vec(), store_codes::NO_RELEASE),
         (
             "json-pre",
             br#"[{"version": "v3.0.0-alpha.1"}, {"version": "v2.0.0-rc.1"}, {"date": "x"}]"#
                 .to_vec(),
-            "CBK-0502",
+            store_codes::NO_RELEASE,
         ),
         (
             "json-object",
             br#"{"version": "1.0.0"}"#.to_vec(),
-            "CBK-0501",
+            store_codes::RELEASE_UNREADABLE,
         ),
-        ("json-over", over, "CBK-0463"),
+        ("json-over", over, fetch_codes::LIMIT_DOWNLOAD),
     ];
     for (label, index, code_expected) in cases {
         let server = Server::start(acme_json_routes(index, &["1.0.0"])?)?;
@@ -693,7 +692,7 @@ fn outdated_with_an_index_without_a_stable_version_says_so() -> Test {
         out(&output)
     );
     assert!(
-        err(&output).starts_with("error[CBK-0502]: "),
+        err(&output).starts_with(&format!("error[{}]: ", store_codes::NO_RELEASE)),
         "{}",
         err(&output)
     );

@@ -63,6 +63,19 @@ When `linux-x64` is asked, the artifact listed for `linux-x64` is used, else the
 
 A version is exact. `tag` is a template of `{version}`; a range in it (`v^{version}`, `>=1`) is an error. The version given to `Manifest::artifact` starts with a letter or a digit and has only letters, digits, `.`, `+`, `_` and `-`.
 
+### Which version is `latest`
+
+`codebase tool add <name>@latest` and `codebase tool outdated` (`docs/cli.md`) ask the source of `[versions]` for its versions and take the latest by one rule, the same for every source (`codebase_store::newest_release`, MIS-0031):
+
+- A leading `v` of what the source wrote is removed (`v24.22.3` is `24.22.3`); nothing else is rewritten. For a source with a `tag` template, the version is first what the template leaves of the name, and a name the template does not make is not a candidate.
+- A candidate is a version that is exact by the rule of the lock (`docs/cli.md`: a digit first, no range, no wildcard, no alias, no empty part between dots), whose core is three numbers `X.Y.Z` (no leading zero), and that has no pre-release part: no `-` after the core numbers, in build metadata included. Build metadata (`+...`) is allowed.
+- The highest core by semantic-version precedence wins (numbers compared as numbers: `2.10.0` is above `2.9.1`). Build metadata is ignored for the order, and a version that has it is not chosen when the same core without it is listed; between equal cores that all have it, the first by byte order is chosen, so the order of the source never decides.
+- A source with no candidate (empty, pre-releases only) is an error that names the source (its code is in `docs/store.md`), never a silent "same as the pin".
+
+`latest` is the newest release, not the newest LTS of a runtime: "the newest LTS" (Node's `lts` field) is another question, not answered by this version. GitHub releases keep their own answer: the release the API calls latest, with drafts and prereleases refused (`docs/cli.md`).
+
+A `json-index` source is a JSON document at `url`, fetched within `codebase_store::MAX_INDEX_BYTES` (8 MiB; an index over it is an error naming the constant), that must be an array of objects (else an error, `docs/store.md`). The version of an entry is the string under its key `path`; `path` is a top-level key name, looked up as written (a dotted path such as `a.b` is not followed into nested objects). An entry without the key, or whose value is not a string, is skipped, and `tool add` says how many were.
+
 ## Licence
 
 `licence` is an SPDX expression and is required. A GPL, AGPL or LGPL identifier (any version, with or without `+`) is refused, as no such dependency is accepted in this repository. In `A OR B` one acceptable side is enough (`Apache-2.0 OR GPL-3.0-only` is accepted); in `A AND B` every side must be acceptable.
