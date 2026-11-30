@@ -30,3 +30,5 @@ The toolchain half is cut in `design/12` §3.3: MIS-0018 (tool manifest), MIS-00
 2026-11-30: MIS-0031 is done: `latest` and `tool outdated` for every version source. Next: the Bun manifest (with the tag template of NB-0048/NB-0049), then workflows.
 
 2026-11-30: MIS-0032 is done: Node and Bun are owned through real manifests (`registry/tools/`), installed and run on the three systems by CI. Left of the exit criteria: workflows, and Forgeron's switch (not started on the owner's call).
+
+2026-11-30: MIS-0033 is done: workflows in the `design/02` form, `codebase run check` runs `[workflows.check]` as one graph. Every exit criterion of the Codebase side is met; what is left is Forgeron's switch (its `bun run check` and pre-push through `codebase run check`, and the removal of `.prototools`, `.moon/`, `moon.yml`, lefthook and the lock script), a Forgeron mission the owner has not started. `design/06` §14 (ordering between steps, `matrix`, `when`) is not built.

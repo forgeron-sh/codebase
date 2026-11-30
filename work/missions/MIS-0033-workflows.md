@@ -2,7 +2,7 @@
 id = "MIS-0033"
 title = "Workflows: `codebase run check` runs the steps of `[workflows.check]` as one graph"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = ["MIS-0032"]
 decided = ["DEC-0021", "DEC-0039"]
 touches = ["crates/codebase-plan/", "crates/codebase-contract/", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "crates/codebase-plan/tests/", "tests/fixtures/", "tests/expect/", "schema/", "docs/plan.md", "docs/run.md", "docs/cli.md"]
@@ -58,3 +58,5 @@ Expanding a workflow needs the contract schema to change (it already has `steps`
 - 2026-11-30, coder: J1, J2, J3 done; new code CBK-0539 (contract). `codebase:check` fails on Windows for want of `git` on the strict PATH (checked by the tests, documented). Findings in NB-0051. Report in `work/runs/MIS-0033/report.md`. Status `review`.
 - 2026-11-30, orchestrator decision, 2026-11-30: CI `check (windows)` failed at f42b039 (job 142126864950): under the strict PATH `codebase:check` found no `git` (CBK-0203). Under the owner's standing delegation (most conservative, works cleanly, Windows must not regress), and overriding the words "under the strict environment of the run" of W3: `codebase:check` is Codebase's own subcommand, not a task of the repository, so it runs with the environment and PATH that `codebase run` received, exactly as a direct `codebase check` would; the rest of W3 stands.
 - 2026-11-30, coder: round 2 for that decision (`run_workflow`: `codebase_check_runs_with_the_environment_of_codebase_run`, failing on the previous code; the Windows end-to-end test now expects success). `docs/run.md`, `docs/plan.md`, `docs/cli.md`, NB-0051 updated. Status `review`.
+- 2026-11-30, reviewer (fresh, light lane, `work/runs/MIS-0033/review.md`, 963dc08): valid, no blocking finding, judged against the contract as amended by the orchestrator decision above. fmt, clippy clean; nextest 1153 passed, 9 skipped; CI green on the three systems at fe43bf0. Expansion held for overlapping selectors, a task selected by three steps, `needs` across steps, cycles reached through a workflow and 10 000 steps (plan 0.2 s, run 0.3 s); only `codebase:check` inherits the environment (canaries absent from every other task at `--jobs 1` and `--jobs 4`); the plan JSON is byte-identical without workflows.
+- 2026-11-30, orchestrator: done. A workflow problem visible only after merging a layer is refused by `plan` and `run` (exit 1) but not reported by `codebase check`, where W1's "contract error" would say exit 2: not blocking (no milestone names the exit code, the fix is outside the touches), left for the owner in NB-0051. Review candidates in NB-0052.
