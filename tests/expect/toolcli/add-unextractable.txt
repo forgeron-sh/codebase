@@ -1,0 +1,13 @@
+error[CBK-0490]: `acme-xz` cannot be locked for darwin-arm64: its artifact is a `tar.xz` archive, which `codebase setup` cannot extract
+  --> tools/acme-xz.toml
+   = key: artifact.archive
+   = why: a lock entry is made only for an archive that can be installed from it, and this version extracts tar.gz, zip and none
+   = fix: use another archive the vendor publishes for darwin-arm64 (tar.gz or zip) in `tools/acme-xz.toml`, or leave darwin-arm64 out of `[toolchain] platforms`
+   = docs: https://docs.codebase.invalid/e/CBK-0490
+error[CBK-0490]: `acme-xz` cannot be locked for linux-x64-gnu: its artifact is a `tar.xz` archive, which `codebase setup` cannot extract
+  --> tools/acme-xz.toml
+   = key: artifact.archive
+   = why: a lock entry is made only for an archive that can be installed from it, and this version extracts tar.gz, zip and none
+   = fix: use another archive the vendor publishes for linux-x64-gnu (tar.gz or zip) in `tools/acme-xz.toml`, or leave linux-x64-gnu out of `[toolchain] platforms`
+   = docs: https://docs.codebase.invalid/e/CBK-0490
+error: nothing was written: `codebase.toml` and `codebase.lock` are as they were

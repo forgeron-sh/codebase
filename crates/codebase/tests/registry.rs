@@ -82,9 +82,9 @@ fn node() -> Result<Manifest, Box<dyn Error>> {
 
 /// The fixture copy of the real `SHASUMS256.txt` of 24.22.3.
 fn sums() -> Result<String, Box<dyn Error>> {
-    Ok(fs::read_to_string(
-        repo_root().join("tests/fixtures/registry/node-v24.22.3-SHASUMS256.txt"),
-    )?)
+    Ok(fs::read_to_string(repo_root().join(
+        "tests/fixtures/registry/node-v24.22.3-SHASUMS256.txt",
+    ))?)
 }
 
 fn file_name(url: &str) -> &str {
@@ -120,7 +120,11 @@ fn node_gives_the_hand_written_url_archive_and_bin_path_of_each_platform() -> Te
     let table = table()?;
     // Every concrete platform is in the table: listed, or said to be absent.
     for platform in Platform::ALL.into_iter().take(8) {
-        assert!(table.contains_key(&platform), "{} lacks a row", platform.id());
+        assert!(
+            table.contains_key(&platform),
+            "{} lacks a row",
+            platform.id()
+        );
     }
     for (platform, row) in &table {
         let resolved = manifest.artifact(*platform, VERSION).map_err(|d| d.what)?;
@@ -174,7 +178,10 @@ fn node_lists_its_versions_from_index_json_and_verifies_with_shasums256() -> Tes
     );
     let verify = manifest.verify.ok_or("node.toml has no [verify]")?;
     let checksums = verify.checksums.ok_or("node.toml has no checksum file")?;
-    assert_eq!(checksums.url, "https://nodejs.org/dist/v{version}/SHASUMS256.txt");
+    assert_eq!(
+        checksums.url,
+        "https://nodejs.org/dist/v{version}/SHASUMS256.txt"
+    );
     assert_eq!(checksums.format, ChecksumFormat::Sha256sum);
     // The PGP signature of SHASUMS256.txt is not checked yet (NB-0018): no provenance declared.
     assert_eq!(verify.provenance, None);

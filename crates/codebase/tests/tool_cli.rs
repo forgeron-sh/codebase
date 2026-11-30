@@ -476,3 +476,40 @@ fn a_read_only_contract_leaves_both_files_and_no_temporary_file() -> Test {
     assert_eq!(names(&repo.dir)?, names_before);
     Ok(())
 }
+
+/// MIS-0029 J2: an artifact that `codebase setup` cannot extract (a `tar.xz`) is refused for each
+/// platform being locked, with exit 1, before any request, and both files unchanged byte for
+/// byte. Before the refusal existed, the lock was written (exit 0) from the bytes served.
+#[test]
+fn an_artifact_setup_cannot_extract_is_refused_with_both_files_unchanged() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let tar = support::toolcli::store_fixture("acme-hello.tar.gz")?;
+    let zip = support::toolcli::store_fixture("acme-hello.zip")?;
+    let base = "/downloads.acme.example/acme-xz/v1.2.0";
+    let sums = format!(
+        "{}  acme-1.2.0.tar.xz\n{}  acme-1.2.0-windows.zip\n",
+        support::sha256(&tar),
+        support::sha256(&zip)
+    );
+    let server = Server::start(vec![
+        (format!("{base}/acme-1.2.0.tar.xz"), tar),
+        (format!("{base}/acme-1.2.0-windows.zip"), zip),
+        (format!("{base}/checksums.txt"), sums.into_bytes()),
+    ])?;
+    let repo = ToolRepo::new("xz", &contract()?, &["acme-xz"])?;
+    init_repository(&repo.dir)?;
+    let contract_before = std::fs::read(repo.dir.join("codebase.toml"))?;
+    let output = add(&repo, Some(&server), "acme-xz@1.2.0")?;
+    assert_eq!(code(&output), 1, "{}{}", out(&output), err(&output));
+    assert_eq!(err(&output), expected("add-unextractable.txt")?);
+    assert_eq!(out(&output), "");
+    assert_eq!(
+        std::fs::read(repo.dir.join("codebase.toml"))?,
+        contract_before
+    );
+    assert!(!repo.dir.join("codebase.lock").exists());
+    assert_eq!(server.total(), 0, "refused before any download");
+    Ok(())
+}
