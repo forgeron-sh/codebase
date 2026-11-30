@@ -7,6 +7,7 @@
 //!                             each file under DIR that contains FORBIDDEN; exit 1 if any
 //! fake-delegate sarif DIR     the same findings as a SARIF 2.1.0 document; exit 1 if any
 //! fake-delegate env           print the names of the environment variables, sorted; exit 1
+//! fake-delegate show A B ...  print `A=value` for each variable that is set; exit 1
 //! fake-delegate ls            print the files of the working directory, sorted; exit 1
 //! fake-delegate args A B ...  print each argument on its own line; exit 1
 //! fake-delegate print FILE    print a file; exit 0
@@ -112,6 +113,14 @@ fn run(args: &[&str]) -> io::Result<ExitCode> {
             walk(Path::new("."), "", &mut files)?;
             for file in files {
                 println!("{file}");
+            }
+            Ok(status(true))
+        }
+        ["show", names @ ..] => {
+            for name in names {
+                if let Some(value) = std::env::var_os(name) {
+                    println!("{name}={}", value.to_string_lossy());
+                }
             }
             Ok(status(true))
         }
