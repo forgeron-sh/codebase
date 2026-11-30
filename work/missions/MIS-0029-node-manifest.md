@@ -2,7 +2,7 @@
 id = "MIS-0029"
 title = "The first real tool manifest: Node.js, checked against its primary source"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = ["MIS-0028"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0035", "DEC-0039"]
 touches = ["registry/", "crates/codebase/", "crates/codebase-tools/", "crates/codebase-fetch/", "tests/fixtures/", "tests/expect/", ".github/workflows/", "docs/tools.md", "docs/cli.md", "docs/store.md"]
@@ -65,3 +65,5 @@ nodejs.org does not publish a `tar.gz` or `zip` for a platform the README must l
 ## Log
 - 2026-11-30, coder: started on `claude/mis-0029-node-manifest` from 05a82a5. No spike of its own (the orchestrator's is in Why); the primary sources were read first: `https://nodejs.org/dist/index.json` (newest LTS that day: v26.13.1 "Lithium", 2026-11-10), `SHASUMS256.txt` of v24.22.3 and v26.13.1, and the 14 `tar.gz`/`zip` archives of the seven platforms nodejs.org/dist publishes (`linux-x64-musl` included, no `linux-arm64-musl`), each checked against its line with `sha256sum -c` and listed. One `bin_path` per artifact names `node` on every platform (`node-v<version>-<os>-<arch>/bin/node`, `.../node.exe` at the top of the Windows folder): no stop condition met.
 - 2026-11-30, coder: J1 (1e71d54 tests, 24902aa), J2 (2df8e10 tests, 44322ee), J3 (97ddcd3 test, 4d05f7d workflow, 515b986 test fixed after CI: `exec --strict -- node` aborts on Windows, asserted as a finding, NB-0033/NB-0045). CBK-0490 reused for the refusal of `tool add`. Network test green on Linux (local, CI) and macOS (CI). Report in `work/runs/MIS-0029/report.md`, notebook NB-0045. Status `review`.
+- 2026-11-30, reviewer (fresh, light lane, `work/runs/MIS-0029/review.md`, afa53bb): valid, no blocking finding. fmt, clippy clean; nextest 1098 passed, 9 skipped; `node_real` passes on real nodejs.org (36 s, Linux) and in `tools-real` on the three systems at 62d68fd; the J2 test fails on the code before the fix. Attacks: `tool add` wrote nothing in every mixed, multi-platform, existing-lock and `latest` case; all 14 archives of v24.22.3 and v26.13.1 re-downloaded, sums and layouts match the manifest and the hand-written table. The Windows narrowing of 515b986 judged a documented narrowing, not a weakened assertion; the owner's reading of N5 on it is asked in NB-0046.
+- 2026-11-30, orchestrator: done. Notebook: NB-0045 (coder) and NB-0046 (review candidates).
