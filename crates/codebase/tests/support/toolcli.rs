@@ -395,15 +395,42 @@ pub fn acme_lock(version: &str, platforms: &[&str]) -> Result<String, Box<dyn Er
 /// The text of a lock entry of `acme-b` at `version` for the platforms given, trusted on first
 /// use.
 pub fn acme_b_lock(version: &str, platforms: &[&str]) -> Result<String, Box<dyn Error>> {
-    let manifest = sha256(&fixture("acme-b.toml")?);
+    zip_lock("acme-b", version, platforms)
+}
+
+/// The text of a lock entry of a tool whose manifest is `tests/fixtures/toolcli/<name>.toml`
+/// and whose artifact is `acme-b.zip` at `https://downloads.acme.example/<name>/<version>/`,
+/// for the platforms given, trusted on first use (`acme-b`, `acme-json`, `acme-git`).
+pub fn zip_lock(name: &str, version: &str, platforms: &[&str]) -> Result<String, Box<dyn Error>> {
+    let manifest = sha256(&fixture(&format!("{name}.toml"))?);
     let zip = sha256(&fixture("acme-b.zip")?);
     let mut out = format!(
-        "[[tool]]\nname = \"acme-b\"\nversion = \"{version}\"\nmanifest = \"sha256:{manifest}\"\n"
+        "[[tool]]\nname = \"{name}\"\nversion = \"{version}\"\nmanifest = \"sha256:{manifest}\"\n"
     );
     for platform in platforms {
         out.push_str(&format!(
-            "\n[tool.platform.{platform}]\nurl = \"https://downloads.acme.example/acme-b/{version}/acme-b.zip\"\nsha256 = \"{zip}\"\nverified = [\"tofu\"]\n"
+            "\n[tool.platform.{platform}]\nurl = \"https://downloads.acme.example/{name}/{version}/acme-b.zip\"\nsha256 = \"{zip}\"\nverified = [\"tofu\"]\n"
         ));
     }
     Ok(out)
+}
+
+/// The path of the index of `acme-json` on the loopback server.
+pub const ACME_JSON_INDEX_PATH: &str = "/acme.example/json/index.json";
+
+/// The path of the index of `acme-b` on the loopback server.
+pub const ACME_B_INDEX_PATH: &str = "/acme.example/b/index.json";
+
+/// The index of `acme-json` (`tests/fixtures/toolcli/acme-json-index.json`: alphas and release
+/// candidates first, a `v` before every version, build metadata, two entries without a string
+/// version; the newest stable version is 2.10.0), and its archive at `versions`.
+pub fn acme_json_routes(index: Vec<u8>, versions: &[&str]) -> Result<Routes, Box<dyn Error>> {
+    let mut routes = vec![(ACME_JSON_INDEX_PATH.to_owned(), index)];
+    for version in versions {
+        routes.push((
+            format!("/downloads.acme.example/acme-json/{version}/acme-b.zip"),
+            fixture("acme-b.zip")?,
+        ));
+    }
+    Ok(routes)
 }

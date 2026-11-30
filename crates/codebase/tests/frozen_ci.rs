@@ -2,7 +2,8 @@
 //! it is and fails, naming the tool and the platform, on what it lacks; `codebase.toml` and
 //! `codebase.lock` are byte for byte the same after every `setup`, `tool outdated` and failed
 //! `tool add`; `codebase tool outdated` says when the latest release differs from the pin, when
-//! it is the pin, when the source is not supported, and when its answer was cached.
+//! it is the pin, and when its answer was cached, for a `github-releases` and a `json-index`
+//! source (the latter "not checked" before MIS-0031).
 
 mod support;
 
@@ -11,8 +12,8 @@ use std::fs;
 use std::process::Output;
 
 use support::toolcli::{
-    ACME_LATEST_PATH, Routes, Server, ToolRepo, acme_b_lock, acme_lock, acme_routes, all_routes,
-    expected, fixture, no_loopback, release_json,
+    ACME_B_INDEX_PATH, ACME_LATEST_PATH, Routes, Server, ToolRepo, acme_b_lock, acme_lock,
+    acme_routes, all_routes, expected, fixture, no_loopback, release_json,
 };
 use support::{Test, code, err, out};
 
@@ -57,10 +58,15 @@ fn repo(label: &str, contract: &str, lock: Option<&str>) -> Result<ToolRepo, Box
     Ok(repo)
 }
 
-/// Every route, and the latest release of `acme-c`.
+/// Every route, the latest release of `acme-c`, and the index of `acme-b`, whose newest stable
+/// version is its pin (a release candidate of the next one is listed first).
 fn routes() -> Result<Routes, Box<dyn Error>> {
     let mut routes = all_routes()?;
     routes.push((ACME_C_LATEST_PATH.to_owned(), release_json("acme-c-3.1.0")));
+    routes.push((
+        ACME_B_INDEX_PATH.to_owned(),
+        br#"[{"version": "v2.1.0-rc.1"}, {"version": "v2.0.0"}, {"version": "v1.0.0"}]"#.to_vec(),
+    ));
     Ok(routes)
 }
 
@@ -164,7 +170,7 @@ fn without_frozen_a_tool_missing_from_the_lock_is_locked_first() -> Test {
 }
 
 #[test]
-fn outdated_says_newer_equal_unsupported_and_cached() -> Test {
+fn outdated_says_newer_equal_and_cached() -> Test {
     if no_loopback() {
         return Ok(());
     }
@@ -178,13 +184,14 @@ fn outdated_says_newer_equal_unsupported_and_cached() -> Test {
     assert_eq!(out(&first), expected("outdated-first.txt")?);
     assert_eq!(server.count(ACME_LATEST_PATH), 1);
     assert_eq!(server.count(ACME_C_LATEST_PATH), 1);
+    assert_eq!(server.count(ACME_B_INDEX_PATH), 1);
     assert_eq!(files(&repo), before);
 
     // Within 24 hours the answers come from `CODEBASE_HOME`, and the output says so.
     let cached = repo.run(Some(&server), &["tool", "outdated"], &[])?;
     assert_eq!(code(&cached), 10, "{}", err(&cached));
     assert_eq!(out(&cached), expected("outdated-cached.txt")?);
-    assert_eq!(server.total(), 2);
+    assert_eq!(server.total(), 3);
     assert_eq!(files(&repo), before);
 
     // Every pin the latest release: exit 0.
@@ -193,7 +200,7 @@ fn outdated_says_newer_equal_unsupported_and_cached() -> Test {
     let output = repo.run(Some(&server), &["tool", "outdated"], &[])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert_eq!(out(&output), expected("outdated-current.txt")?);
-    assert_eq!(server.total(), 2);
+    assert_eq!(server.total(), 3);
     assert_eq!(repo.read("codebase.toml"), Some(current));
     assert_eq!(repo.read("codebase.lock"), None);
     Ok(())

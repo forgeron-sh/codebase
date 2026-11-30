@@ -13,8 +13,8 @@ use std::error::Error;
 use std::process::Output;
 
 use support::toolcli::{
-    ACME_LATEST_PATH, Server, ToolRepo, acme_lock, acme_routes, all_routes, expected, fixture,
-    no_loopback, release_json, status_route,
+    ACME_JSON_INDEX_PATH, ACME_LATEST_PATH, Server, ToolRepo, acme_json_routes, acme_lock,
+    acme_routes, all_routes, expected, fixture, no_loopback, release_json, status_route, zip_lock,
 };
 use support::{Test, code, err, init_repository, out};
 
@@ -213,17 +213,22 @@ fn a_failing_checksum_stops_the_command_with_nothing_written() -> Test {
 }
 
 #[test]
-fn an_alias_other_than_latest_of_github_releases_is_refused_with_nothing_written() -> Test {
-    // No server: a refused alias reaches no network.
+fn an_alias_other_than_latest_is_refused_with_nothing_written() -> Test {
+    // No server: a refused alias reaches no network. (`latest` of a `json-index` source was
+    // refused here before MIS-0031; it is resolved now, below.)
     let repo = repo("alias", &contract()?)?;
     for (tool, file) in [
         ("acme@lts", "add-alias-lts.txt"),
         ("acme@^1.2", "add-alias-range.txt"),
-        ("acme-b@latest", "add-alias-json-index.txt"),
+        ("acme-b@lts", "add-alias-lts.txt"),
     ] {
+        let expected_line = expected(file)?.replace(
+            "`acme`",
+            &format!("`{}`", tool.split('@').next().unwrap_or_default()),
+        );
         let output = add(&repo, None, tool)?;
         assert_eq!(code(&output), 1, "{tool}: {}", err(&output));
-        assert_eq!(first_error_line(&output), expected(file)?, "{tool}");
+        assert_eq!(first_error_line(&output), expected_line, "{tool}");
         assert_eq!(repo.read("codebase.toml"), Some(contract()?), "{tool}");
         assert_eq!(repo.read("codebase.lock"), None, "{tool}");
     }
@@ -511,5 +516,186 @@ fn an_artifact_setup_cannot_extract_is_refused_with_both_files_unchanged() -> Te
     );
     assert!(!repo.dir.join("codebase.lock").exists());
     assert_eq!(server.total(), 0, "refused before any download");
+    Ok(())
+}
+
+/// MIS-0031 J1: a repository with the contract and the manifest of `acme-json`, whose versions
+/// come from a JSON index.
+fn json_repo(label: &str, contract: &str) -> Result<ToolRepo, Box<dyn Error>> {
+    let repo = ToolRepo::new(label, contract, &["acme-json"])?;
+    init_repository(&repo.dir)?;
+    Ok(repo)
+}
+
+const JSON_LOCKED: [&str; 4] = [
+    "darwin-arm64",
+    "linux-x64-gnu",
+    "linux-x64-musl",
+    "windows-x64",
+];
+
+/// MIS-0031 J1: `latest` of a `json-index` source is the newest stable version of the index,
+/// written without its `v`, whatever the order of the index: the alphas and release candidates
+/// listed first, the build metadata and the entries without a string version are passed over.
+/// Before MIS-0031 the command was refused (CBK-0500).
+#[test]
+fn latest_of_a_json_index_is_its_newest_stable_version_without_the_v() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(acme_json_routes(
+        fixture("acme-json-index.json")?,
+        &["2.10.0"],
+    )?)?;
+    let repo = json_repo("json-latest", &contract()?)?;
+    let output = add(&repo, Some(&server), "acme-json@latest")?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), expected("add-latest-json.txt")?);
+    assert_eq!(server.count(ACME_JSON_INDEX_PATH), 1);
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(format!(
+            "{}\n[toolchain.tools]\nacme-json = \"2.10.0\"\n",
+            contract()?
+        ))
+    );
+    assert_eq!(
+        repo.read("codebase.lock"),
+        Some(format!(
+            "version = 1\n\n{}",
+            zip_lock("acme-json", "2.10.0", &JSON_LOCKED)?
+        ))
+    );
+    check_is_clean(&repo)
+}
+
+/// MIS-0031 J1: an index with no stable version (empty, or only pre-releases), one that is not
+/// an array of objects, and one over `MAX_INDEX_BYTES` are errors that name the index, with
+/// nothing written and nothing downloaded but the index.
+#[test]
+fn a_json_index_without_a_stable_version_is_an_error_naming_it() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let url = "https://acme.example/json/index.json";
+    let mut over = b"[".to_vec();
+    over.resize(8 * 1024 * 1024 + 1, b' ');
+    let cases: [(&str, Vec<u8>, &str); 4] = [
+        ("json-empty", b"[]".to_vec(), "CBK-0502"),
+        (
+            "json-pre",
+            br#"[{"version": "v3.0.0-alpha.1"}, {"version": "v2.0.0-rc.1"}, {"date": "x"}]"#
+                .to_vec(),
+            "CBK-0502",
+        ),
+        (
+            "json-object",
+            br#"{"version": "1.0.0"}"#.to_vec(),
+            "CBK-0501",
+        ),
+        ("json-over", over, "CBK-0463"),
+    ];
+    for (label, index, code_expected) in cases {
+        let server = Server::start(acme_json_routes(index, &["1.0.0"])?)?;
+        let repo = json_repo(label, &contract()?)?;
+        let output = add(&repo, Some(&server), "acme-json@latest")?;
+        assert_eq!(code(&output), 1, "{label}: {}", err(&output));
+        let first = first_error_line(&output);
+        assert!(
+            first.starts_with(&format!("error[{code_expected}]: ")),
+            "{label}: {}",
+            err(&output)
+        );
+        assert!(first.contains(url), "{label}: {first}");
+        if label == "json-over" {
+            assert!(first.contains("MAX_INDEX_BYTES"), "{label}: {first}");
+        }
+        assert!(
+            err(&output).contains("nothing was written"),
+            "{label}: {}",
+            err(&output)
+        );
+        assert_eq!(repo.read("codebase.toml"), Some(contract()?), "{label}");
+        assert_eq!(repo.read("codebase.lock"), None, "{label}");
+        assert_eq!(server.total(), 1, "{label}: the index only");
+    }
+    Ok(())
+}
+
+/// MIS-0031 J1: `tool outdated` compares the pin of a `json-index` tool with the newest stable
+/// version of its index: 10 when it differs, 0 when it is the pin; the answer is kept as the
+/// one of the releases API is. Before MIS-0031 the line was "not checked".
+#[test]
+fn outdated_reads_a_json_index() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(acme_json_routes(fixture("acme-json-index.json")?, &[])?)?;
+    let behind = "schema = 1\n\n[toolchain.tools]\nacme-json = \"2.9.1\"\n";
+    let repo = json_repo("json-outdated", behind)?;
+    let first = repo.run(Some(&server), &["tool", "outdated"], &[])?;
+    assert_eq!(code(&first), 10, "{}", err(&first));
+    assert_eq!(
+        out(&first),
+        "acme-json 2.9.1: latest release 2.10.0, differs from the pin\n"
+    );
+    let cached = repo.run(Some(&server), &["tool", "outdated"], &[])?;
+    assert_eq!(code(&cached), 10, "{}", err(&cached));
+    assert_eq!(
+        out(&cached),
+        "acme-json 2.9.1: latest release 2.10.0, differs from the pin (cached answer)\n"
+    );
+    assert_eq!(
+        server.count(ACME_JSON_INDEX_PATH),
+        1,
+        "the second run uses the kept answer"
+    );
+    assert_eq!(repo.home_files("cache/releases")?.len(), 1);
+
+    let current = behind.replace("2.9.1", "2.10.0");
+    repo.write("codebase.toml", &current)?;
+    let output = repo.run(Some(&server), &["tool", "outdated"], &[])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        "acme-json 2.10.0: latest release 2.10.0, same as the pin (cached answer)\n"
+    );
+    assert_eq!(repo.read("codebase.toml"), Some(current));
+    assert_eq!(repo.read("codebase.lock"), None);
+    Ok(())
+}
+
+/// MIS-0031 J1: an index with no stable version is not a silent "same as the pin": the tool is
+/// not checked, the line and the error name the index, and the exit is the one of the error.
+#[test]
+fn outdated_with_an_index_without_a_stable_version_says_so() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(acme_json_routes(
+        br#"[{"version": "v3.0.0-alpha.1"}]"#.to_vec(),
+        &[],
+    )?)?;
+    let repo = json_repo(
+        "json-outdated-none",
+        "schema = 1\n\n[toolchain.tools]\nacme-json = \"2.9.1\"\n",
+    )?;
+    let output = repo.run(Some(&server), &["tool", "outdated"], &[])?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert!(
+        out(&output).starts_with("acme-json 2.9.1: not checked: "),
+        "{}",
+        out(&output)
+    );
+    assert!(
+        out(&output).contains("https://acme.example/json/index.json"),
+        "{}",
+        out(&output)
+    );
+    assert!(
+        err(&output).starts_with("error[CBK-0502]: "),
+        "{}",
+        err(&output)
+    );
     Ok(())
 }
