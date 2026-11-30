@@ -22,13 +22,24 @@ The system directories, after the tools:
 | Unix (Linux, macOS) | `/usr/bin`, `/bin` |
 | Windows | `%SystemRoot%\System32`, read from the `SystemRoot` variable of Codebase's own environment; none when it is not set |
 
-The allowlist, the same on every system (on Windows, names are compared without case):
+The allowlist, the same on every system (on Windows, names are compared without case, and the Windows names below are kept too):
 
 - `HOME`, `USERPROFILE`
 - `TMPDIR`, `TEMP`
 - `LANG`, `TERM`, `CI`
 - the proxy variables: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, and the same names in lower case
 - every variable whose name starts with `CODEBASE_`
+
+On Windows only, the command also keeps the few variables Windows itself needs to start a program (MIS-0030), compared without case like the allowlist. It is one list in the code (`codebase_rules::delegate::WINDOWS_SYSTEM_VARIABLES`), shared by `exec --strict`, the tasks of `codebase run` and the delegate rules (`codebase check`). A name is on it only when a check on the Windows CI runner fails without it, or a primary source says a program reads it; no variable that holds a credential or a token is ever on it, and nothing is kept by a pattern but `CODEBASE_`.
+
+| Name | Why |
+| --- | --- |
+| `SystemRoot` | Without it Node aborts at start-up ("Assertion failed: ncrypto::CSPRNG(nullptr, 0)", exit 134), and so do `npm` and `npx`, which run it: the system cannot load its cryptography provider. Shown on the Windows CI runner (windows-2025, Node 24.22.3): job 142008774371, where `node -e "require('crypto').randomUUID()"`, `npm --version` and `npx --version` exit 134 with the allowlist and `TEMP`, `TMP`, `WINDIR`, `PATHEXT`, and exit 0 once `SystemRoot` is added; before MIS-0030, job 141975092853 (`exec --strict -- node`, exit 134). |
+| `TEMP`, `TMP` | The directory of temporary files of a Windows program is the first of `TMP`, `TEMP`, `USERPROFILE` and the Windows directory that is set ([GetTempPath2W](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppath2w), [GetTempPathW](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-gettemppathw), Microsoft): without them a program writes its temporary files elsewhere than the user asked, or in the Windows directory, where a user cannot. `TEMP` is already in the allowlist of every system; `TMP`, read first, keeps the directory the user chose. |
+
+The names examined and left out, because nothing failed without them on the runner (job 142008774371) and no primary source says a program needs them: `WINDIR` (Node, npm and npx start with `SystemRoot` alone), `PATHEXT` (`cmd`, which runs the `.cmd` files of npm, sets it itself; Codebase finds a command with the `PATHEXT` of its own environment), `ComSpec` (`cmd` sets it itself), `APPDATA` and `LOCALAPPDATA` (without `LOCALAPPDATA`, npm keeps its cache in `%USERPROFILE%\npm-cache` instead of `%LOCALAPPDATA%\npm-cache`: it works, in another place), `PROCESSOR_ARCHITECTURE` and `NUMBER_OF_PROCESSORS`.
+
+On Unix (Linux, macOS) nothing changes: the environment of `--strict` is the allowlist above, and a Windows name set in Codebase's environment there (`SystemRoot`, `TMP`) is not kept.
 
 A variable of the allowlist that is not set in Codebase's environment is not set for the command. A name that is not valid Unicode is never kept.
 
