@@ -354,6 +354,13 @@
               "type": "string",
               "const": "git-tags"
             },
+            "tag": {
+              "description": "The tag of a version, with exactly one `{version}`: `bun-v{version}`. A tag the\ntemplate does not make is not a version. Without it, a tag is taken whole.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "url": {
               "description": "The repository, `https://` only.",
               "type": "string"
