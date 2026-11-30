@@ -187,10 +187,13 @@ fn gives_the_table(
                 assert_eq!(resolved.archive.id(), row.archive, "{}", platform.id());
                 assert_eq!(resolved.bin_path, row.bin_path, "{}", platform.id());
             }
-            (row, resolved) => panic!(
-                "{}: the table says {row:?}, the manifest gives {resolved:?}",
-                platform.id()
-            ),
+            (row, resolved) => {
+                return Err(format!(
+                    "{}: the table says {row:?}, the manifest gives {resolved:?}",
+                    platform.id()
+                )
+                .into());
+            }
         }
     }
     // The manifest names only the platforms of the table, never an "either libc" one.
