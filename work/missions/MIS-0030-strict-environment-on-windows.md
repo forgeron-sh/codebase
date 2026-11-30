@@ -2,7 +2,7 @@
 id = "MIS-0030"
 title = "The strict environment keeps what Windows needs to start a program"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0020", "DEC-0021", "DEC-0039"]
 touches = ["crates/codebase/", "crates/codebase-rules/", "crates/codebase-run/", "tests/fixtures/", "tests/expect/", "docs/exec.md", "docs/run.md", "docs/cli.md"]
@@ -58,3 +58,4 @@ Node or npm needs, under `--strict` on Windows, a variable that carries a creden
 - 2026-11-30, coder: started on `claude/mis-0030-strict-windows` from the contract commit 379fdd9. No spike: the Windows CI runner is the experiment; a temporary diagnostic in `node_real.rs` runs the store's `node` and `npm` with reduced environments to find what they need.
 - 2026-11-30, coder: the diagnostic (job 142008774371) shows `SystemRoot` alone makes node, npm and npx start under the strict environment on Windows; without it they exit 134. The list is `SystemRoot`, `TEMP`, `TMP` (the last two from Microsoft's GetTempPath documentation); `WINDIR` and `PATHEXT` are left out, nothing failing without them. J1 to J3 green on the three systems (check 142012716393, 142012717155, 142012717467; tools-real 142012717395, 142012717720, 142012717866). Status `review`; report in `work/runs/MIS-0030/report.md`.
 - 2026-11-30, owner decision (relayed by the orchestrator after the review, verdict valid): Windows is not a priority but must not regress, so the shared list is the five names the delegate rules had before the mission, `SystemRoot`, `WINDIR`, `PATHEXT`, `TEMP`, `TMP`, and the delegate rules lose nothing. `WINDIR` and `PATHEXT` are documented as kept for the delegate rules, not shown to be needed by Node or npm (job 142008774371). Fix round 1: `work/runs/MIS-0030/fix-round-1.md`. Status `review`.
+- 2026-11-30, orchestrator: done. The fresh review (`work/runs/MIS-0030/review.md`, 040d89d) was valid with no blocking finding and recommended the three-name list; the owner's standing instruction (most conservative choice, Windows must not regress) kept the five names of the delegate rules instead, fixed in round 1 (f8addca to bd02c31) with N1 to N3 of the review; not re-reviewed, the round changed only that list, its docs and its checks, which fail on the three-name code. CI green on the three systems at bd02c31 (`check` and `tools-real`). Notebook: NB-0047.
