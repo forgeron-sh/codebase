@@ -14,7 +14,7 @@ mod verify;
 
 pub use download::{Downloaded, fetch, fetch_limited};
 pub use error::{FetchError, codes};
-pub use extract::extract;
+pub use extract::{EXTRACTABLE, can_extract, extract};
 pub use limits::{Limits, OFFLINE_VARIABLE, Options, offline_in_env};
 pub use transport::{HttpTransport, Response, Transport, TransportError, UrlPolicy};
 pub use verify::{NewEntry, create_entry, verify_against_lock};
