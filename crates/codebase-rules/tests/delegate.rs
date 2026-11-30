@@ -17,7 +17,7 @@ use std::time::Instant;
 
 use codebase_model::contract::{Date, Severity, parse};
 use codebase_model::{Finding, MemorySource, SCHEMA, Workspace};
-use codebase_rules::delegate::{Host, certify, run_rule};
+use codebase_rules::delegate::{Host, WINDOWS_SYSTEM_VARIABLES, certify, run_rule};
 use codebase_rules::selftest::parse_expect;
 use codebase_rules::{Evaluation, Failure, Input, codes, evaluate_with};
 
@@ -283,25 +283,45 @@ fn the_environment_is_strict() -> Test {
     )?;
     let finding = one(findings_of(&contract, &host)?)?;
     let detail = finding.detail.ok_or("a detail")?;
-    // What the operating system itself needs to start a program is allowed on Windows only.
+    // What the operating system itself needs to start a program is allowed on Windows only:
+    // exactly the names of the shared list.
     let names: Vec<&str> = detail
         .lines()
         .filter(|name| {
-            !["SYSTEMROOT", "PATHEXT", "TEMP", "TMP", "WINDIR"]
-                .contains(&name.to_ascii_uppercase().as_str())
+            !(cfg!(windows)
+                && WINDOWS_SYSTEM_VARIABLES
+                    .iter()
+                    .any(|kept| kept.eq_ignore_ascii_case(name)))
         })
         .collect();
     assert_eq!(names, ["FROM_CONTRACT", "FROM_TASK", "PATH"], "{detail}");
     Ok(())
 }
 
-/// The names `docs/exec.md` lists for Windows (MIS-0030): the delegate rules keep the same.
-const WINDOWS_NAMES: [&str; 3] = ["SystemRoot", "TEMP", "TMP"];
+/// The names `docs/exec.md` lists for Windows (MIS-0030), written out so that the shared list
+/// and the documentation cannot drift apart unseen.
+const WINDOWS_NAMES: [&str; 5] = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
 
 #[test]
-fn the_windows_names_reach_a_task_on_windows_only() -> Test {
+fn the_windows_names_reach_a_task_on_windows_only_with_their_values() -> Test {
+    let mut shared = WINDOWS_SYSTEM_VARIABLES.to_vec();
+    let mut listed = WINDOWS_NAMES.to_vec();
+    shared.sort_unstable();
+    listed.sort_unstable();
+    assert_eq!(
+        shared, listed,
+        "the shared list is not the one of docs/exec.md"
+    );
+
     let repo = Scratch::new()?;
-    let contract = contract_of("run = \"fake-delegate env\"", "", "");
+    let contract = contract_of(
+        &format!(
+            "run = \"fake-delegate show {} CANARY_OF_THE_TEST\"",
+            WINDOWS_NAMES.join(" ")
+        ),
+        "",
+        "",
+    );
     // On Windows the values are the machine's own, which a program needs to start; on Unix
     // they are decoys that no task may see.
     let values: Vec<(&str, String)> = WINDOWS_NAMES
@@ -319,17 +339,24 @@ fn the_windows_names_reach_a_task_on_windows_only() -> Test {
     vars.push(("CANARY_OF_THE_TEST", "canary"));
     let host = host(&repo.0, &vars)?;
     let finding = one(findings_of(&contract, &host)?)?;
-    let detail = finding.detail.ok_or("a detail")?;
-    let names: Vec<String> = detail.lines().map(str::to_ascii_uppercase).collect();
-    assert!(
-        !names.contains(&"CANARY_OF_THE_TEST".to_owned()),
-        "{detail}"
-    );
-    for name in WINDOWS_NAMES {
-        assert_eq!(
-            names.contains(&name.to_ascii_uppercase()),
-            cfg!(windows),
-            "{name}: {detail}"
+    let detail = finding.detail.unwrap_or_default();
+    let shown: Vec<&str> = detail.lines().collect();
+    if cfg!(windows) {
+        for (name, value) in &values {
+            assert!(
+                !value.is_empty(),
+                "{name} is not set on this Windows machine"
+            );
+        }
+        let expected: Vec<String> = values
+            .iter()
+            .map(|(name, value)| format!("{name}={value}"))
+            .collect();
+        assert_eq!(shown, expected, "{detail}");
+    } else {
+        assert!(
+            shown.is_empty(),
+            "a Windows name reached a task on Unix: {detail}"
         );
     }
     Ok(())

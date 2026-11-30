@@ -788,7 +788,14 @@ mod tests {
         let child = child_environment(&inherited, "C:\\b".into(), true, false, System::Windows);
         assert_eq!(
             names(&child),
-            ["PATH", "SystemRoot", "Temp", "UserProfile", "codebase_home"]
+            [
+                "PATH",
+                "SystemRoot",
+                "Temp",
+                "UserProfile",
+                "codebase_home",
+                "windir"
+            ]
         );
         let loose = child_path(
             &[PathBuf::from("C:\\b")],
@@ -812,7 +819,7 @@ mod tests {
     }
 
     /// The Windows names of `docs/exec.md` (MIS-0030), kept besides the allowlist on Windows.
-    const WINDOWS_NAMES: [&str; 3] = ["SystemRoot", "TEMP", "TMP"];
+    const WINDOWS_NAMES: [&str; 5] = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
 
     #[test]
     fn strict_keeps_the_windows_names_on_windows_only_and_nothing_else() {
@@ -833,11 +840,10 @@ mod tests {
             "LOCALAPPDATA",
             "CANARY_OF_THE_TEST",
             "GITHUB_TOKEN",
-            "WINDIR",
-            "PATHEXT",
             "PROCESSOR_ARCHITECTURE",
             "NUMBER_OF_PROCESSORS",
             "SystemRootX",
+            "XWINDIR",
         ] {
             assert!(!is_kept(name, System::Windows), "{name}");
             assert!(!is_kept(name, System::Unix), "{name}");
@@ -850,7 +856,10 @@ mod tests {
             ("CANARY_OF_THE_TEST", "no"),
         ]);
         let windows = child_environment(&inherited, "C:\\b".into(), true, false, System::Windows);
-        assert_eq!(names(&windows), ["PATH", "SystemRoot", "TMP"]);
+        assert_eq!(
+            names(&windows),
+            ["PATH", "PathExt", "SystemRoot", "TMP", "windir"]
+        );
         assert_eq!(
             lookup(&windows, "SYSTEMROOT", System::Windows),
             Some(&OsString::from("D:\\Win"))

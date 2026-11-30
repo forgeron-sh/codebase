@@ -158,7 +158,7 @@ fn a_tool_of_the_store_wins_over_one_of_the_same_name_on_the_inherited_path() ->
 }
 
 /// The names `docs/exec.md` lists for the environment of `--strict` on Windows only (MIS-0030).
-const WINDOWS_NAMES: [&str; 3] = ["SystemRoot", "TEMP", "TMP"];
+const WINDOWS_NAMES: [&str; 5] = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
 
 /// The names `docs/exec.md` lists for the environment of `--strict`.
 fn allowed(name: &str) -> bool {
