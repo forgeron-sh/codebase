@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use codebase_contract::Contract;
+use codebase_rules::delegate::WINDOWS_SYSTEM_VARIABLES;
 use codebase_store::{
     StoreError, codes as store_codes, escape_control, exec_codes, home_from_env, installed_archive,
     locate,
@@ -71,7 +72,8 @@ impl System {
 }
 
 /// The variables the environment of `--strict` keeps, besides those starting with
-/// [`KEPT_PREFIX`] (`docs/exec.md`). The same list on every system.
+/// [`KEPT_PREFIX`] (`docs/exec.md`). The same list on every system; Windows also keeps
+/// [`WINDOWS_SYSTEM_VARIABLES`], what it needs to start a program.
 pub(crate) const KEPT: [&str; 15] = [
     "HOME",
     "USERPROFILE",
@@ -111,7 +113,8 @@ pub(crate) fn lookup<'a>(
         .map(|(_, value)| value)
 }
 
-/// True when `--strict` keeps the variable `name`.
+/// True when `--strict` keeps the variable `name`: a name of [`KEPT`], of [`KEPT_PREFIX`], or
+/// on Windows of [`WINDOWS_SYSTEM_VARIABLES`].
 pub(crate) fn is_kept(name: &str, system: System) -> bool {
     let prefixed = match system {
         System::Unix => name.starts_with(KEPT_PREFIX),
@@ -119,7 +122,11 @@ pub(crate) fn is_kept(name: &str, system: System) -> bool {
             .get(..KEPT_PREFIX.len())
             .is_some_and(|start| start.eq_ignore_ascii_case(KEPT_PREFIX)),
     };
-    prefixed || KEPT.iter().any(|kept| system.same_name(kept, name))
+    let windows = system == System::Windows
+        && WINDOWS_SYSTEM_VARIABLES
+            .iter()
+            .any(|kept| system.same_name(kept, name));
+    prefixed || windows || KEPT.iter().any(|kept| system.same_name(kept, name))
 }
 
 /// The system directories of `--strict`: `/usr/bin` and `/bin` on Unix, the `System32`
@@ -781,7 +788,14 @@ mod tests {
         let child = child_environment(&inherited, "C:\\b".into(), true, false, System::Windows);
         assert_eq!(
             names(&child),
-            ["PATH", "Temp", "UserProfile", "codebase_home"]
+            [
+                "PATH",
+                "SystemRoot",
+                "Temp",
+                "UserProfile",
+                "codebase_home",
+                "windir"
+            ]
         );
         let loose = child_path(
             &[PathBuf::from("C:\\b")],
@@ -802,6 +816,56 @@ mod tests {
             path_value(&[PathBuf::from("C:\\b")], &trailing, true, System::Windows),
             Ok(OsString::from("C:\\b;D:\\Win\\System32"))
         );
+    }
+
+    /// The Windows names of `docs/exec.md` (MIS-0030), kept besides the allowlist on Windows.
+    const WINDOWS_NAMES: [&str; 5] = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
+
+    #[test]
+    fn strict_keeps_the_windows_names_on_windows_only_and_nothing_else() {
+        for name in WINDOWS_NAMES {
+            assert!(is_kept(name, System::Windows), "{name}");
+            assert!(
+                is_kept(&name.to_ascii_lowercase(), System::Windows),
+                "{name} without case"
+            );
+        }
+        // On Unix the strict environment is what it was: of these names, only TEMP.
+        for name in WINDOWS_NAMES {
+            assert_eq!(is_kept(name, System::Unix), KEPT.contains(&name), "{name}");
+        }
+        for name in [
+            "ComSpec",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "CANARY_OF_THE_TEST",
+            "GITHUB_TOKEN",
+            "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS",
+            "SystemRootX",
+            "XWINDIR",
+        ] {
+            assert!(!is_kept(name, System::Windows), "{name}");
+            assert!(!is_kept(name, System::Unix), "{name}");
+        }
+        let inherited = env(&[
+            ("SystemRoot", "D:\\Win"),
+            ("windir", "D:\\Win"),
+            ("PathExt", ".EXE;.CMD"),
+            ("TMP", "C:\\t"),
+            ("CANARY_OF_THE_TEST", "no"),
+        ]);
+        let windows = child_environment(&inherited, "C:\\b".into(), true, false, System::Windows);
+        assert_eq!(
+            names(&windows),
+            ["PATH", "PathExt", "SystemRoot", "TMP", "windir"]
+        );
+        assert_eq!(
+            lookup(&windows, "SYSTEMROOT", System::Windows),
+            Some(&OsString::from("D:\\Win"))
+        );
+        let unix = child_environment(&inherited, "/b".into(), true, false, System::Unix);
+        assert_eq!(names(&unix), ["PATH"]);
     }
 
     #[test]
