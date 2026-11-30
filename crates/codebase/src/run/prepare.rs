@@ -3,7 +3,9 @@
 //! task (the allowlist of `exec --strict`, its `pass` and `hashed` names, its environment
 //! files), its PATH (the tools of the contract, then the system directories, with the code of
 //! `exec`), the program of each command, looked up on that PATH, and the class of each task
-//! with the configuration of the classes (`docs/resources.md`).
+//! with the configuration of the classes (`docs/resources.md`). A built-in step of a workflow
+//! (`codebase:check`) is this binary, run at the root with the environment of a task that adds
+//! nothing to `[env]`.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -13,7 +15,7 @@ use std::process::ExitCode;
 
 use codebase_broker::{BrokerError, ClassName, Config};
 
-use codebase_model::contract::{Contract, Env, EnvMode};
+use codebase_model::contract::{BUILTIN_PREFIX, Contract, Env, EnvMode};
 use codebase_plan::{Command as PlanCommand, Plan, Task as PlanTask};
 use codebase_run::{codes, parse_env_file, parse_run};
 use codebase_store::{escape_control, exec_codes, home_from_env};
@@ -483,6 +485,25 @@ fn steps(
     }
 }
 
+/// The process of a built-in step `codebase:<name>`: this binary, `<name>` and no other
+/// argument (`codebase:check` is `codebase check`), with no shell.
+fn builtin_step(id: &str) -> Result<Step, ExitCode> {
+    let name = id.strip_prefix(BUILTIN_PREFIX).unwrap_or(id);
+    let program = std::env::current_exe().map_err(|error| {
+        crate::print::stderr(&format!(
+            "error: the path of this `codebase` binary cannot be read, so `{}` cannot be run: {error}\n",
+            escape_control(id)
+        ));
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
+    Ok(Step {
+        program,
+        args: vec![name.into()],
+        env: Vec::new(),
+        raw: None,
+    })
+}
+
 /// Every check before a process starts, and the tasks ready to run.
 pub(super) fn prepare(
     plan: &Plan,
@@ -532,6 +553,22 @@ pub(super) fn prepare(
         forced.push(("GOTOOLCHAIN".into(), "local".into()));
     }
     let mut tasks = Vec::new();
+    for builtin in &plan.builtins {
+        tasks.push(Prepared {
+            id: escape_control(&builtin.id),
+            env: task_environment(
+                &base,
+                &inherited,
+                [contract.env.as_ref(), None],
+                &files,
+                system,
+            ),
+            cwd: root.clone(),
+            steps: vec![builtin_step(&builtin.id)?],
+            timeout: None,
+            class: None,
+        });
+    }
     let mut problems = Vec::new();
     for task in &plan.tasks {
         let cwd = root.join(&task.cwd);
