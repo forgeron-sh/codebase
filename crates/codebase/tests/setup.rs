@@ -291,7 +291,7 @@ fn a_read_only_directory_leaves_the_lock_and_no_temporary_file() {
 
 /// MIS-0031 J3 (V4): `setup` without `--frozen`, for a tool the lock lacks whose artifact it
 /// cannot extract (`acme-xz`, a `tar.xz` for macOS and Linux), refuses before any download or
-/// write, with the errors `tool add` gives (CBK-0490): exit 1, no lock, no request, nothing in
+/// write, with the errors `tool add` gives (`NOT_EXTRACTABLE`): exit 1, no lock, no request, nothing in
 /// the store, the contract byte for byte. Another tool of the contract that it could lock
 /// (`acme`) is not downloaded either: every tool is checked before the first download. Before
 /// MIS-0031 `setup` locked `acme-xz` (the lock was written) and then failed on its extraction.

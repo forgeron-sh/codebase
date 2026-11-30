@@ -22,7 +22,7 @@ use codebase_store::{
     latest_in_tags_cached, latest_release, latest_release_cached,
 };
 use codebase_template::Lock;
-use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, Versions, manifest_digest};
+use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, Platform, Versions, manifest_digest};
 
 use crate::tool_check::{MANIFESTS, is_plain};
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail};
@@ -114,6 +114,68 @@ pub(crate) fn tofu_refused(read: &Read, allow_tofu: bool) -> Option<Diagnostic> 
             "verify",
         )
     })
+}
+
+/// One refusal for each platform of `platforms` whose artifact is of a kind `codebase setup`
+/// cannot extract (`codebase_fetch::EXTRACTABLE`): a lock entry is never made that no machine can
+/// install from. Made before any download, by `tool add` and by `setup` (MIS-0029, MIS-0031).
+pub(crate) fn unextractable(
+    read: &Read,
+    version: &str,
+    platforms: &[Platform],
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let kinds: Vec<&str> = codebase_fetch::EXTRACTABLE
+        .iter()
+        .map(|kind| kind.id())
+        .collect();
+    let archives: Vec<&str> = codebase_fetch::EXTRACTABLE
+        .iter()
+        .filter(|kind| kind.ext().is_some())
+        .map(|kind| kind.id())
+        .collect();
+    let name = &read.manifest.name;
+    let mut refused = Vec::new();
+    for platform in platforms {
+        let Some(artifact) = read
+            .manifest
+            .artifact(*platform, version)
+            .map_err(|diagnostic| vec![*diagnostic])?
+        else {
+            continue;
+        };
+        if codebase_fetch::can_extract(artifact.archive) {
+            continue;
+        }
+        let id = platform.id();
+        refused.push(problem(
+            codebase_fetch::codes::NOT_EXTRACTABLE,
+            format!(
+                "`{name}` cannot be locked for {id}: its artifact is a `{}` archive, which `codebase setup` cannot extract",
+                artifact.archive.id()
+            ),
+            format!(
+                "a lock entry is made only for an archive that can be installed from it, and this version extracts {}",
+                and_list(&kinds)
+            ),
+            format!(
+                "use another archive the vendor publishes for {id} ({}) in `{}`, or leave {id} out of `[toolchain] platforms`",
+                archives.join(" or "),
+                read.path
+            ),
+            &read.path,
+            "artifact.archive",
+        ));
+    }
+    Ok(refused)
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[&str]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// `codebase.toml` as it is written, and the contract with its layers.

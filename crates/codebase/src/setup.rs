@@ -4,8 +4,10 @@
 //!
 //! Every install verifies the download against the SHA-256 of the lock (`codebase_store::install`).
 //! A tool or a platform the lock lacks is locked first, as `codebase tool add` would, and the
-//! lock is written; with `--frozen` it is an error instead, and the lock is never written: the
-//! only requests are the downloads of the URLs of the lock. Nothing asks a question.
+//! lock is written; every such tool is checked before the first download, and an artifact that
+//! cannot be extracted is refused as `tool add` refuses it (MIS-0031). With `--frozen` a missing
+//! entry is an error instead, and the lock is never written: the only requests are the
+//! downloads of the URLs of the lock. Nothing asks a question.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -17,7 +19,8 @@ use codebase_tools::{LOCK_FILE, LockedTool, Platform, codes as tool_codes, froze
 use crate::tool_add::{lock_platforms, print_locked};
 use crate::tool_check::{contract_platforms, contract_tools};
 use crate::tool_common::{
-    load_contract, load_lock, problem, read_manifest, report, tofu_refused, transport,
+    Read, load_contract, load_lock, problem, read_manifest, report, tofu_refused, transport,
+    unextractable,
 };
 use crate::workspace::EXIT_ENVIRONMENT;
 
@@ -94,7 +97,11 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
 
     if !options.frozen {
         let contract = contract_platforms(&loaded.merged);
-        let mut changed = false;
+        // Every tool to lock is checked first, before any download or write: what `tool add`
+        // refuses without the network (no checksum file under the policy, a changed manifest,
+        // an artifact `setup` cannot extract) is refused here for every tool at once.
+        let mut to_lock: Vec<(&String, &String, Read, Vec<Platform>)> = Vec::new();
+        let mut refused = Vec::new();
         for (name, version) in &wanted {
             let entry = tools
                 .iter()
@@ -103,7 +110,6 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
                 continue;
             }
             let read = read_manifest(name).map_err(|d| nothing_done(&d))?;
-            // Refused before any download, as `tool add` refuses it.
             if let Some(refused) = tofu_refused(&read, loaded.merged.allow_tofu()) {
                 return Err(nothing_done(&[refused]));
             }
@@ -125,10 +131,22 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
             if !platforms.contains(&platform) {
                 platforms.push(platform);
             }
+            refused
+                .extend(unextractable(&read, version, &platforms).map_err(|d| nothing_done(&d))?);
+            to_lock.push((name, version, read, platforms));
+        }
+        if !refused.is_empty() {
+            return Err(nothing_done(&refused));
+        }
+        let mut changed = false;
+        for (name, version, read, platforms) in &to_lock {
+            let entry = tools
+                .iter()
+                .find(|tool| &tool.name == *name && &tool.version == *version);
             let made = lock_platforms(
-                &read,
+                read,
                 version,
-                &platforms,
+                platforms,
                 entry,
                 &home,
                 transport.as_ref(),
@@ -136,7 +154,7 @@ fn setup(options: &Options) -> Result<ExitCode, ExitCode> {
             )
             .map_err(|d| nothing_done(&d))?;
             print_locked(name, version, &made, &[]);
-            tools.retain(|tool| &tool.name != name);
+            tools.retain(|tool| &tool.name != *name);
             tools.push(made.tool);
             changed = true;
         }

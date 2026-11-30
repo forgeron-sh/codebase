@@ -21,7 +21,7 @@ use codebase_tools::{LOCK_FILE, LockedPlatform, LockedTool, Platform, codes as t
 use crate::tool_check::contract_platforms;
 use crate::tool_common::{
     Loaded, Read, Sources, latest, load_contract, load_lock, problem, read_manifest, report,
-    tofu_refused, transport,
+    tofu_refused, transport, unextractable,
 };
 use crate::workspace::EXIT_ENVIRONMENT;
 
@@ -302,68 +302,6 @@ fn coverage(
         }
     }
     Ok((covered, uncovered))
-}
-
-/// One refusal for each platform of `platforms` whose artifact is of a kind `codebase setup`
-/// cannot extract (`codebase_fetch::EXTRACTABLE`): a lock entry is never made that no machine can
-/// install from. Made before any download.
-fn unextractable(
-    read: &Read,
-    version: &str,
-    platforms: &[Platform],
-) -> Result<Vec<codebase_tools::Diagnostic>, Vec<codebase_tools::Diagnostic>> {
-    let kinds: Vec<&str> = codebase_fetch::EXTRACTABLE
-        .iter()
-        .map(|kind| kind.id())
-        .collect();
-    let archives: Vec<&str> = codebase_fetch::EXTRACTABLE
-        .iter()
-        .filter(|kind| kind.ext().is_some())
-        .map(|kind| kind.id())
-        .collect();
-    let name = &read.manifest.name;
-    let mut refused = Vec::new();
-    for platform in platforms {
-        let Some(artifact) = read
-            .manifest
-            .artifact(*platform, version)
-            .map_err(|diagnostic| vec![*diagnostic])?
-        else {
-            continue;
-        };
-        if codebase_fetch::can_extract(artifact.archive) {
-            continue;
-        }
-        let id = platform.id();
-        refused.push(problem(
-            codebase_fetch::codes::XZ_UNSUPPORTED,
-            format!(
-                "`{name}` cannot be locked for {id}: its artifact is a `{}` archive, which `codebase setup` cannot extract",
-                artifact.archive.id()
-            ),
-            format!(
-                "a lock entry is made only for an archive that can be installed from it, and this version extracts {}",
-                and_list(&kinds)
-            ),
-            format!(
-                "use another archive the vendor publishes for {id} ({}) in `{}`, or leave {id} out of `[toolchain] platforms`",
-                archives.join(" or "),
-                read.path
-            ),
-            &read.path,
-            "artifact.archive",
-        ));
-    }
-    Ok(refused)
-}
-
-/// `a`, `a and b`, `a, b and c`.
-fn and_list(items: &[&str]) -> String {
-    match items.split_last() {
-        None => String::new(),
-        Some((last, [])) => (*last).to_owned(),
-        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 /// A lock entry made for some platforms.
