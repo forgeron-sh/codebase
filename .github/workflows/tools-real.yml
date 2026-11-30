@@ -1,0 +1,60 @@
+name: tools-real
+
+# The manifests of registry/tools installed from the real downloads of their vendors (MIS-0029):
+# on the pushes to main, and on the pull requests that change a manifest, the download and
+# extraction code, the store, or this check itself. No schedule.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "registry/**"
+      - "crates/codebase-fetch/**"
+      - "crates/codebase-store/**"
+      - "crates/codebase/tests/node_real.rs"
+      - ".github/workflows/tools-real.yml"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  node:
+    name: node (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - blacksmith-4vcpu-ubuntu-2404
+          - blacksmith-6vcpu-macos-15
+          - blacksmith-4vcpu-windows-2025
+    steps:
+      - uses: actions/checkout@v4.2.2
+
+      # The toolchain (with rustfmt and clippy) comes from rust-toolchain.toml.
+      - name: Show the toolchain
+        run: |
+          rustup show
+          cargo --version
+
+      - name: Cache the installed tools
+        id: tools
+        uses: actions/cache@v4.2.0
+        with:
+          path: ~/.cargo/bin/cargo-nextest*
+          key: tools-${{ runner.os }}-nextest-0.9.152
+
+      - name: Install cargo-nextest
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: cargo install cargo-nextest --version 0.9.152 --locked
+
+      # Downloads Node.js 24.22.3 from nodejs.org for the seven platforms of the manifest, then
+      # installs and runs the one of this runner.
+      - name: Node.js from the real downloads
+        run: cargo nextest run -p codebase --test node_real --locked --no-capture
+        env:
+          CODEBASE_NETWORK_TESTS: "1"
