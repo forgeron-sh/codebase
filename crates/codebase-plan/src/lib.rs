@@ -16,7 +16,9 @@ mod types;
 use codebase_model::Workspace;
 use codebase_model::contract::Contract;
 
-pub use types::{Command, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, json_schema};
+pub use types::{
+    Builtin, Command, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, WorkflowStep, json_schema,
+};
 
 /// One text the contract was merged from.
 #[derive(Clone, Copy, Debug)]

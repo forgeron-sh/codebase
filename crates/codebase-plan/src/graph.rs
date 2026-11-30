@@ -4,12 +4,15 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use codebase_model::Workspace;
+use codebase_model::contract::{
+    BUILTIN_PREFIX, BUILTINS, Step, codes as contract_codes, workflow_problems,
+};
 
 use crate::Repository;
 use crate::codes;
 use crate::reference::{Parsed, Selected, names as project_names, parse, select};
 use crate::resolve::Resolved;
-use crate::types::{CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task};
+use crate::types::{Builtin, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, WorkflowStep};
 
 /// A task, as the graph orders it: project, then name.
 type Key = (String, String);
@@ -466,6 +469,102 @@ pub(crate) fn check(
     Ok(finish(resolved, &graph).into_values().collect())
 }
 
+/// The problems of the workflows of the merged contract, as the contract refuses them in one
+/// text (CBK-0539): a layer and the repository may each be valid alone.
+fn workflow_errors(repository: &Repository<'_>, resolved: &Resolved<'_>) -> Vec<Error> {
+    workflow_problems(repository.contract)
+        .into_iter()
+        .map(|problem| {
+            let step = problem.step.and_then(|index| {
+                repository
+                    .contract
+                    .workflows
+                    .get(&problem.workflow)?
+                    .steps
+                    .get(index)
+            });
+            let origin = resolved
+                .sources
+                .workflow(&problem.workflow, step.map(String::as_str));
+            Error::new(
+                contract_codes::WORKFLOW,
+                problem.what,
+                problem.why,
+                problem.fix,
+                origin,
+            )
+        })
+        .collect()
+}
+
+/// What the targets select: the tasks, each with the workflow steps that select it, and the
+/// built-in steps.
+#[derive(Default)]
+struct Selection {
+    roots: BTreeSet<Key>,
+    steps: BTreeMap<Key, BTreeSet<WorkflowStep>>,
+    builtins: BTreeMap<String, BTreeSet<WorkflowStep>>,
+}
+
+/// Adds what the target `text` selects: a workflow's steps, or the tasks of a target.
+fn select_target(
+    repository: &Repository<'_>,
+    resolved: &Resolved<'_>,
+    projects: &Projects<'_>,
+    text: &str,
+    selection: &mut Selection,
+    errors: &mut Vec<Error>,
+) {
+    let Some(workflow) = repository.contract.workflows.get(text) else {
+        match target(resolved, projects, text) {
+            Ok(found) => selection.roots.extend(found),
+            Err(error) => errors.push(error),
+        }
+        return;
+    };
+    for (index, raw) in workflow.steps.iter().enumerate() {
+        let at = WorkflowStep {
+            workflow: text.to_owned(),
+            position: u32::try_from(index + 1).unwrap_or(u32::MAX),
+            step: raw.clone(),
+        };
+        match Step::of(raw) {
+            Step::Builtin(name) => {
+                // A built-in that is not one is a problem of the contract, reported already.
+                if BUILTINS.contains(&name) {
+                    selection
+                        .builtins
+                        .entry(format!("{BUILTIN_PREFIX}{name}"))
+                        .or_default()
+                        .insert(at);
+                }
+            }
+            // A step that names a workflow is a problem of the contract, reported already.
+            Step::Target(step) if repository.contract.workflows.contains_key(step) => {}
+            Step::Target(step) => match target(resolved, projects, step) {
+                Ok(found) => {
+                    for key in found {
+                        selection
+                            .steps
+                            .entry(key.clone())
+                            .or_default()
+                            .insert(at.clone());
+                        selection.roots.insert(key);
+                    }
+                }
+                Err(mut error) => {
+                    error.what = format!(
+                        "workflow `{text}`, step {} (`{step}`): {}",
+                        at.position, error.what
+                    );
+                    error.origin = resolved.sources.workflow(text, Some(step));
+                    errors.push(error);
+                }
+            },
+        }
+    }
+}
+
 pub(crate) fn plan(
     repository: &Repository<'_>,
     resolved: Resolved<'_>,
@@ -473,16 +572,26 @@ pub(crate) fn plan(
 ) -> Result<Plan, Vec<Error>> {
     let projects = Projects::new(repository.workspace);
     let (graph, mut errors) = checked(&projects, &resolved);
-    let mut roots = BTreeSet::new();
+    errors.extend(workflow_errors(repository, &resolved));
+    let mut selection = Selection::default();
     for text in targets {
-        match target(&resolved, &projects, text) {
-            Ok(found) => roots.extend(found),
-            Err(error) => errors.push(error),
-        }
+        select_target(
+            repository,
+            &resolved,
+            &projects,
+            text,
+            &mut selection,
+            &mut errors,
+        );
     }
     if !errors.is_empty() {
         return Err(errors);
     }
+    let Selection {
+        roots,
+        mut steps,
+        builtins,
+    } = selection;
     let nodes = closure(&graph, roots);
     let ordered = order(&graph, &nodes);
     let position: BTreeMap<&Key, usize> = ordered.iter().enumerate().map(|(i, k)| (k, i)).collect();
@@ -503,7 +612,21 @@ pub(crate) fn plan(
     Ok(Plan {
         schema: SCHEMA.to_owned(),
         targets: targets.iter().map(|t| (*t).to_owned()).collect(),
-        tasks: ordered.iter().filter_map(|key| tasks.remove(key)).collect(),
+        tasks: ordered
+            .iter()
+            .filter_map(|key| {
+                let mut task = tasks.remove(key)?;
+                task.workflow_steps = steps.remove(key).into_iter().flatten().collect();
+                Some(task)
+            })
+            .collect(),
         edges,
+        builtins: builtins
+            .into_iter()
+            .map(|(id, steps)| Builtin {
+                id,
+                workflow_steps: steps.into_iter().collect(),
+            })
+            .collect(),
     })
 }

@@ -77,11 +77,11 @@ Run a command with the tools of the contract first on its PATH, and say what in 
 
 ## `codebase plan`
 
-The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`.
+The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`. A target may be a workflow, `[workflows.<name>] steps = [...]`: its steps (task targets, and the built-in step `codebase:check`) are planned as one graph, the union of their tasks. Ordering between steps, `matrix` and `when` (`design/06` section 14) are not supported.
 
 ## `codebase run`
 
-Runs the tasks the targets need, in the order of the plan, in parallel up to `--jobs`, each in its own process group with a strict environment and the PATH of `codebase exec`, with timeouts, retries, Ctrl-C and a summary; a task of a `resources.class` holds a slot of that class shared by every run of the machine (`docs/resources.md`); there is no cache: `docs/run.md`.
+Runs the tasks the targets need, in the order of the plan, in parallel up to `--jobs`, each in its own process group with a strict environment and the PATH of `codebase exec`, with timeouts, retries, Ctrl-C and a summary; a task of a `resources.class` holds a slot of that class shared by every run of the machine (`docs/resources.md`); there is no cache: `docs/run.md`. `codebase run <workflow>` runs the tasks of the workflow's steps as one graph, and its built-in step `codebase:check` runs this binary's own `codebase check` at the root of the repository as a task with no project, with the environment `codebase run` received (not the strict one of the tasks); `matrix`, `when` and ordering between steps (`design/06` section 14) are not supported.
 
 ## Tests
 

@@ -1,0 +1,28 @@
+schema = 1
+
+[kinds.package]
+paths = ["app", "lib", "ui"]
+
+[project."ui"]
+tags = ["ui"]
+
+[tasks.build]
+for = "*"
+run = "build"
+needs = ["^build"]
+
+[tasks.lint]
+for = "*"
+run = "lint"
+
+[tasks.test]
+for = "*"
+run = "test"
+needs = ["build"]
+
+# `lint` and `lib#lint` select the same task: it is planned once, with both steps.
+[workflows.check]
+steps = ["lint", "app#test", "tag:ui#build", "lib#lint"]
+
+[workflows.ci]
+steps = ["codebase:check", "ui#test"]

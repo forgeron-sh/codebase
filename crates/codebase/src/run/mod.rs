@@ -1,6 +1,6 @@
 //! `codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>]
-//! [--platform <id>]` (MIS-0026): runs the tasks of the plan of the targets (`codebase plan`)
-//! on this machine, in the order of the graph, in parallel up to a bound, each with a strict
+//! [--platform <id>]` (MIS-0026): runs the tasks of the plan of the targets (`codebase plan`,
+//! a workflow expanded into its steps, its built-in steps run as tasks: MIS-0033) on this machine, in the order of the graph, in parallel up to a bound, each with a strict
 //! environment and the PATH of `codebase exec`. There is no cache: every task runs every time.
 //!
 //! The decisions (order, slots, failures, retries, timeouts, Ctrl-C) are the scheduler's, in
@@ -55,7 +55,20 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let targets: Vec<&str> = options.targets.iter().map(String::as_str).collect();
     let (plan, contract) = crate::plan::build(&targets)?;
     let ready = prepare::prepare(&plan, &contract, options.platform)?;
-    let mut tasks = Vec::with_capacity(plan.tasks.len());
+    // The built-in steps first, in the order of `prepare`: they have no project and no
+    // `needs`, and nothing needs them; the positions of the tasks follow them.
+    let offset = plan.builtins.len();
+    let mut tasks = Vec::with_capacity(offset + plan.tasks.len());
+    for builtin in &plan.builtins {
+        tasks.push(Task {
+            project: String::new(),
+            name: builtin.id.clone(),
+            needs: Vec::new(),
+            cpus: 1,
+            retries: 0,
+            timeout: None,
+        });
+    }
     for task in &plan.tasks {
         let timeout = match &task.timeout {
             Some(text) => Some(parse_duration(text).ok_or_else(|| {
@@ -75,6 +88,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
                 .needs
                 .iter()
                 .filter_map(|need| plan.tasks.iter().position(|t| &t.id == need))
+                .map(|position| offset + position)
                 .collect(),
             cpus: task.resources.as_ref().and_then(|r| r.cpus).unwrap_or(1),
             retries: task.retries.unwrap_or(0),

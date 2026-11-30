@@ -96,6 +96,14 @@ A program written as a path (it holds `/`, or `\` on Windows) is run from the pr
 
 A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not evaluated, and a template would be run as its text.
 
+## Workflows
+
+`codebase run <workflow>` runs the plan of the workflow (`docs/plan.md`): every task its steps select, each once, and the tasks they need, as one graph, with everything above (the strict environment, the slots, `--continue`, `--fail-fast`, the timeouts and retries, the output and the summary). A step is not run before or after another: only the `needs` of the tasks order them, and a failing step fails the run as any failed task does. Targets may mix workflows and tasks.
+
+The built-in step `codebase:check` is a task with no project, id `codebase:check`: the running `codebase` binary itself (the path the system gives for this process, not a `codebase` looked for on the PATH), with the one argument `check`, no shell, at the root of the repository. It is Codebase's own subcommand, not a task of the repository, so it runs with the environment and the PATH that `codebase run` itself received, exactly as a `codebase check` typed in its place would: the strict environment of the tasks (the allowlist, `[env]`, the PATH of the tools and the system directories) does not apply to it. Under the strict PATH, Windows would have no `git` (`%SystemRoot%\System32` holds none), and `codebase check` needs it (orchestrator decision, 2026-11-30, under the owner's standing delegation, over the words "under the strict environment of the run" of MIS-0033). It has no timeout, no retry and no class, takes one slot, needs nothing and nothing needs it; its lines are prefixed `codebase:check | `, and `codebase check`'s exit code is its own (1 when the repository does not conform, 2 an invalid contract, 4 the environment), so it fails like a task that exits with that code: by default no new task starts after it fails (the rule for any failure above, not a `needs`), and with `--continue` the others run. Among the tasks ready at the start with chains of the same length, it starts first (it has no project).
+
+Ordering between steps, `matrix`, `when` and the other forms of `design/06` section 14 are not supported; `codebase:check` is the only built-in step.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
@@ -130,7 +138,7 @@ timed out   packages/a#slow  1 attempt  0.2s
 5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted
 ```
 
-The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
+The built-in steps of a workflow come first, then the tasks. The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
 
 ## Exit codes
 
@@ -160,4 +168,5 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 
 - No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
+- Workflows: the form of `design/02` only (a list of string steps, one graph); `codebase:check` runs with Codebase's own environment, not the strict one (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

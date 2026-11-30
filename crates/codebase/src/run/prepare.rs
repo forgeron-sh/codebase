@@ -3,7 +3,8 @@
 //! task (the allowlist of `exec --strict`, its `pass` and `hashed` names, its environment
 //! files), its PATH (the tools of the contract, then the system directories, with the code of
 //! `exec`), the program of each command, looked up on that PATH, and the class of each task
-//! with the configuration of the classes (`docs/resources.md`).
+//! with the configuration of the classes (`docs/resources.md`). A built-in step of a workflow
+//! (`codebase:check`) is this binary, run at the root with the environment Codebase received.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -13,7 +14,7 @@ use std::process::ExitCode;
 
 use codebase_broker::{BrokerError, ClassName, Config};
 
-use codebase_model::contract::{Contract, Env, EnvMode};
+use codebase_model::contract::{BUILTIN_PREFIX, Contract, Env, EnvMode};
 use codebase_plan::{Command as PlanCommand, Plan, Task as PlanTask};
 use codebase_run::{codes, parse_env_file, parse_run};
 use codebase_store::{escape_control, exec_codes, home_from_env};
@@ -57,6 +58,9 @@ pub(super) struct Prepared {
     pub(super) timeout: Option<String>,
     /// `resources.class`: the machine-wide class whose slot it holds while it runs.
     pub(super) class: Option<ClassName>,
+    /// Whether PATH and `GOTOOLCHAIN` of the run are set over `env`: every task of the
+    /// repository; not a built-in step, which runs with Codebase's own environment.
+    pub(super) strict: bool,
 }
 
 /// What the slots of the classes need, when a task names one.
@@ -483,6 +487,25 @@ fn steps(
     }
 }
 
+/// The process of a built-in step `codebase:<name>`: this binary, `<name>` and no other
+/// argument (`codebase:check` is `codebase check`), with no shell.
+fn builtin_step(id: &str) -> Result<Step, ExitCode> {
+    let name = id.strip_prefix(BUILTIN_PREFIX).unwrap_or(id);
+    let program = std::env::current_exe().map_err(|error| {
+        crate::print::stderr(&format!(
+            "error: the path of this `codebase` binary cannot be read, so `{}` cannot be run: {error}\n",
+            escape_control(id)
+        ));
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
+    Ok(Step {
+        program,
+        args: vec![name.into()],
+        env: Vec::new(),
+        raw: None,
+    })
+}
+
 /// Every check before a process starts, and the tasks ready to run.
 pub(super) fn prepare(
     plan: &Plan,
@@ -532,6 +555,21 @@ pub(super) fn prepare(
         forced.push(("GOTOOLCHAIN".into(), "local".into()));
     }
     let mut tasks = Vec::new();
+    for builtin in &plan.builtins {
+        tasks.push(Prepared {
+            id: escape_control(&builtin.id),
+            // Codebase's own subcommand, not a task of the repository: the environment and
+            // PATH this `codebase run` received, as a `codebase check` typed in its place
+            // would have (orchestrator decision, 2026-11-30: under the strict PATH, Windows
+            // has no `git`).
+            env: inherited.clone(),
+            cwd: root.clone(),
+            steps: vec![builtin_step(&builtin.id)?],
+            timeout: None,
+            class: None,
+            strict: false,
+        });
+    }
     let mut problems = Vec::new();
     for task in &plan.tasks {
         let cwd = root.join(&task.cwd);
@@ -549,6 +587,7 @@ pub(super) fn prepare(
                 steps,
                 timeout: task.timeout.clone(),
                 class: class_name(task).and_then(Result::ok),
+                strict: true,
             }),
             Err(problem) => problems.push(*problem),
         }

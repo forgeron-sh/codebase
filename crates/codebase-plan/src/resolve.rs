@@ -293,6 +293,7 @@ impl Fields {
                 cache: self.cache,
                 defined: self.defined,
                 provenance: self.provenance,
+                workflow_steps: Vec::new(),
             },
             needs: self.needs,
             needs_scope: self.needs_scope,

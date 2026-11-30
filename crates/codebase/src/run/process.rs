@@ -181,7 +181,12 @@ impl<'a> Processes<'a> {
             .env_clear()
             .envs(task.env.iter().map(|(k, v)| (k, v)))
             .envs(step.env.iter().map(|(k, v)| (k, v)))
-            .envs(self.forced.iter().map(|(k, v)| (k, v)))
+            .envs(
+                self.forced
+                    .iter()
+                    .filter(|_| task.strict)
+                    .map(|(k, v)| (k, v)),
+            )
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());

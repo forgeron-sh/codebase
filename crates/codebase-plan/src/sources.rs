@@ -182,6 +182,25 @@ impl<'a> Sources<'a> {
         })
     }
 
+    /// The last text whose workflow `workflow` has the step `value`, at the line of the step;
+    /// for no `value`, the last text that states the workflow, at the line of its key.
+    pub(crate) fn workflow(&self, workflow: &str, value: Option<&str>) -> Option<Origin> {
+        let base = vec![
+            Seg::Key("workflows".to_owned()),
+            Seg::Key(workflow.to_owned()),
+        ];
+        self.items.iter().rev().find_map(|item| {
+            let mut path = base.clone();
+            if let Some(value) = value {
+                let steps = &item.contract.as_ref()?.workflows.get(workflow)?.steps;
+                let index = steps.iter().position(|v| v == value)?;
+                path.push(Seg::Key("steps".to_owned()));
+                path.push(Seg::Index(index));
+            }
+            item.lines.get(&path).map(|line| item.origin(*line))
+        })
+    }
+
     /// Whether the last text that states `inputs` of `scope` starts it with `"!replace"`.
     /// The merge of layers drops entries that start with `!`, so the merged contract may
     /// have lost the marker.
