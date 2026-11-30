@@ -2,7 +2,7 @@
 id = "MIS-0030"
 title = "The strict environment keeps what Windows needs to start a program"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0020", "DEC-0021", "DEC-0039"]
 touches = ["crates/codebase/", "crates/codebase-rules/", "crates/codebase-run/", "tests/fixtures/", "tests/expect/", "docs/exec.md", "docs/run.md", "docs/cli.md"]
@@ -54,3 +54,5 @@ NB-0033, NB-0045, NB-0046; `docs/exec.md` (`--strict`); `docs/run.md` (the envir
 Node or npm needs, under `--strict` on Windows, a variable that carries a credential or a user's token; making them start needs a shell or a change of how the command is found; the list cannot be shared without a new dependency cycle between crates.
 
 ## Log
+
+- 2026-11-30, coder: started on `claude/mis-0030-strict-windows` from the contract commit 379fdd9. No spike: the Windows CI runner is the experiment; a temporary diagnostic in `node_real.rs` runs the store's `node` and `npm` with reduced environments to find what they need.

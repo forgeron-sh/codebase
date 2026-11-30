@@ -154,6 +154,10 @@ fn node_npm_and_npx_install_and_run_from_the_real_downloads() -> Test {
     ok(&plain, "exec node -e")?;
     assert_in_store(&out(&plain), &store)?;
 
+    // TEMPORARY DIAGNOSTIC (MIS-0030): which variables Node and npm need on Windows.
+    if cfg!(windows) {
+        diagnose(&out(&plain))?;
+    }
     let strict = exec(&repo, &["--strict", "--", "node", "-e", script])?;
     if cfg!(windows) {
         // MIS-0029 finding (NB-0033, NB-0045): the environment of `--strict` has no `SystemRoot`
@@ -188,5 +192,115 @@ fn node_npm_and_npx_install_and_run_from_the_real_downloads() -> Test {
     )?;
     ok(&frozen, "setup --frozen --offline")?;
     assert_eq!(listing(&repo.home.join("tools").join(".downloads"))?, kept);
+    Ok(())
+}
+
+/// TEMPORARY DIAGNOSTIC (MIS-0030): runs the store's node and npm with reduced environments and
+/// prints what happens. Names only, never values.
+fn diagnose(node: &str) -> Test {
+    use std::process::Command;
+    let node = PathBuf::from(node.trim());
+    let dir = node.parent().map(Path::to_path_buf).unwrap_or_default();
+    let mut names: Vec<String> = std::env::vars_os()
+        .map(|(k, _)| k.to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    eprintln!("DIAG runner names: {}", names.join(","));
+    const KEPT: [&str; 15] = [
+        "HOME",
+        "USERPROFILE",
+        "TMPDIR",
+        "TEMP",
+        "LANG",
+        "TERM",
+        "CI",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "NO_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "no_proxy",
+        "all_proxy",
+    ];
+    let get = |name: &str| {
+        std::env::vars_os()
+            .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(name))
+            .map(|(_, v)| v)
+    };
+    let root = get("SystemRoot").unwrap_or_default();
+    let mut path = dir.clone().into_os_string();
+    path.push(";");
+    path.push(&root);
+    path.push("\\System32");
+    let base: Vec<(String, std::ffi::OsString)> = std::env::vars_os()
+        .map(|(k, v)| (k.to_string_lossy().into_owned(), v))
+        .filter(|(k, _)| {
+            KEPT.iter().any(|n| n.eq_ignore_ascii_case(k))
+                || k.to_ascii_uppercase().starts_with("CODEBASE_")
+        })
+        .collect();
+    let five = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
+    let more = [
+        "ComSpec",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "PROCESSOR_ARCHITECTURE",
+        "NUMBER_OF_PROCESSORS",
+    ];
+    let mut variants: Vec<(String, Vec<&str>)> = vec![
+        ("base".into(), vec![]),
+        ("SystemRoot".into(), vec!["SystemRoot"]),
+        ("WINDIR".into(), vec!["WINDIR"]),
+        ("SystemRoot+WINDIR".into(), vec!["SystemRoot", "WINDIR"]),
+        ("five".into(), five.to_vec()),
+    ];
+    for skip in five {
+        variants.push((
+            format!("five-minus-{skip}"),
+            five.iter().copied().filter(|n| *n != skip).collect(),
+        ));
+    }
+    let mut all = five.to_vec();
+    all.extend(more);
+    variants.push(("five+more".into(), all));
+    let programs: [(&str, PathBuf, Vec<&str>); 4] = [
+        (
+            "node-uuid",
+            node.clone(),
+            vec!["-e", "console.log(require('crypto').randomUUID())"],
+        ),
+        ("npm-version", dir.join("npm.cmd"), vec!["--version"]),
+        ("npx-version", dir.join("npx.cmd"), vec!["--version"]),
+        ("npm-cache", dir.join("npm.cmd"), vec!["config", "get", "cache"]),
+    ];
+    for (label, extra) in &variants {
+        for (what, program, args) in &programs {
+            let mut command = Command::new(program);
+            command.args(args).env_clear();
+            for (k, v) in &base {
+                command.env(k, v);
+            }
+            for name in extra {
+                if let Some(value) = get(name) {
+                    command.env(name, value);
+                }
+            }
+            command.env("PATH", &path);
+            match command.output() {
+                Ok(output) => {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    eprintln!(
+                        "DIAG {label} {what}: status={:?} stdout={:?} stderr={:?}",
+                        output.status.code(),
+                        stdout.chars().take(200).collect::<String>(),
+                        stderr.chars().take(300).collect::<String>()
+                    );
+                }
+                Err(error) => eprintln!("DIAG {label} {what}: spawn error {error}"),
+            }
+        }
+    }
     Ok(())
 }
