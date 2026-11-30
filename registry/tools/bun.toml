@@ -1,0 +1,63 @@
+# Bun (MIS-0032). Written from Bun's GitHub releases and bun.com on 2026-11-30, never from
+# memory: the sources and what was read in the real archives are in registry/tools/README.md.
+# Copy this file to `tools/bun.toml` of a repository, then `codebase tool add bun@<version>`.
+schema = 1
+name = "bun"
+homepage = "https://bun.com/"
+# "Bun itself is MIT-licensed" (LICENSE.md of the release); the binary statically links
+# libraries under their own licences, listed in registry/tools/README.md.
+licence = "MIT"
+bins = ["bun"]
+
+# The releases are tagged `bun-v<version>`; the repository also holds other tags (`v0.1.1`,
+# `canary`, `bun-build-8`...), which the template passes over.
+[versions]
+source = "git-tags"
+url = "https://github.com/oven-sh/bun.git"
+tag = "bun-v{version}"
+
+# arm64 is written `aarch64` in the asset names; glibc on Linux.
+[[artifact]]
+platforms = ["darwin-arm64", "linux-arm64-gnu"]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{os}-{arch}.zip"
+archive = "zip"
+bin_path = "bun-{os}-{arch}/bun"
+arch = { arm64 = "aarch64" }
+
+[[artifact]]
+platforms = ["linux-arm64-musl"]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{os}-{arch}-{libc}.zip"
+archive = "zip"
+bin_path = "bun-{os}-{arch}-{libc}/bun"
+arch = { arm64 = "aarch64" }
+
+[[artifact]]
+platforms = ["windows-arm64"]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{os}-{arch}.zip"
+archive = "zip"
+bin_path = "bun-{os}-{arch}/bun.exe"
+arch = { arm64 = "aarch64" }
+
+# x64: the `-baseline` assets, which run on every x64 CPU Bun supports at every version
+# (before 1.4.0 the other x64 assets needed AVX2; README).
+[[artifact]]
+platforms = ["darwin-x64", "linux-x64-gnu"]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{os}-{arch}-baseline.zip"
+archive = "zip"
+bin_path = "bun-{os}-{arch}-baseline/bun"
+
+[[artifact]]
+platforms = ["linux-x64-musl"]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{os}-{arch}-{libc}-baseline.zip"
+archive = "zip"
+bin_path = "bun-{os}-{arch}-{libc}-baseline/bun"
+
+[[artifact]]
+platforms = ["windows-x64"]
+url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/bun-{os}-{arch}-baseline.zip"
+archive = "zip"
+bin_path = "bun-{os}-{arch}-baseline/bun.exe"
+
+# SHASUMS256.txt.asc, its PGP signature, is not verified yet (NB-0018): no `provenance`.
+[verify]
+checksums = { url = "https://github.com/oven-sh/bun/releases/download/bun-v{version}/SHASUMS256.txt", format = "sha256sum" }
