@@ -272,7 +272,11 @@ fn diagnose(node: &str) -> Test {
         ),
         ("npm-version", dir.join("npm.cmd"), vec!["--version"]),
         ("npx-version", dir.join("npx.cmd"), vec!["--version"]),
-        ("npm-cache", dir.join("npm.cmd"), vec!["config", "get", "cache"]),
+        (
+            "npm-cache",
+            dir.join("npm.cmd"),
+            vec!["config", "get", "cache"],
+        ),
     ];
     for (label, extra) in &variants {
         for (what, program, args) in &programs {
