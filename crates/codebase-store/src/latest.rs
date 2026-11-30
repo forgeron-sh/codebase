@@ -259,26 +259,57 @@ fn fetch_failed(error: &codebase_fetch::FetchError, home: &Path, url: &str) -> S
     StoreError::from_fetch(error, home)
 }
 
-/// The latest release among the tags of the git repository at `url`, which `list` lists.
+/// The latest release among the tags of the git repository at `url` (by [`newest_release`]
+/// with the manifest's tag `template`, if it has one), which `list` lists: the caller runs `git
+/// ls-remote` (`codebase-vcs`, which this crate does not reach). Offline, `list` is not called.
 ///
 /// # Errors
 ///
-/// Not written yet.
+/// Offline (`codebase_fetch::codes::OFFLINE`); the error of `list`, as it is; no tag is a
+/// release ([`codes::NO_RELEASE`], naming `url`).
 pub fn latest_in_tags(
     url: &str,
     template: Option<&str>,
     options: &Options,
     list: impl FnOnce() -> Result<Vec<String>, StoreError>,
 ) -> Result<Release, StoreError> {
-    drop((template, options, list));
-    Err(index_unreadable(url, format!("{url}: not yet")))
+    if options.offline {
+        return Err(StoreError::new(
+            codebase_fetch::codes::OFFLINE,
+            format!("not listing the tags of {url}: the network is off"),
+            "`CODEBASE_OFFLINE=1`, or an offline call, forbids any network access",
+            "unset `CODEBASE_OFFLINE`, or pin an exact version",
+            url,
+            "CODEBASE_OFFLINE",
+        ));
+    }
+    let names = list()?;
+    newest_release(names.iter().map(String::as_str), template).ok_or_else(|| {
+        let made = template.map_or_else(String::new, |template| {
+            format!(" made by `{template}`")
+        });
+        StoreError::new(
+            codes::NO_RELEASE,
+            format!(
+                "the repository {url} has no tag{made} that is a release among its {} tags",
+                names.len()
+            ),
+            "`latest` is the highest version `X.Y.Z` of the source without a pre-release part (docs/tools.md); a repository without tags, or with pre-releases only, has none",
+            "pin an exact version, or check `versions.url` of the manifest",
+            url,
+            "versions.url",
+        )
+    })
 }
 
-/// [`latest_in_tags`], from a kept answer.
+/// [`latest_in_tags`], from an answer kept under `cache/releases/` of the home when it is
+/// younger than `max_age` (then `list` is not called, offline included), keeping the answer
+/// it asks for, as [`crate::latest_release_cached`] does. The second value says whether the
+/// answer came from the cache.
 ///
 /// # Errors
 ///
-/// Not written yet.
+/// Those of [`latest_in_tags`].
 pub fn latest_in_tags_cached(
     home: &Path,
     url: &str,
@@ -287,8 +318,18 @@ pub fn latest_in_tags_cached(
     max_age: Duration,
     list: impl FnOnce() -> Result<Vec<String>, StoreError>,
 ) -> Result<(Release, bool), StoreError> {
-    drop((home, max_age));
-    latest_in_tags(url, template, options, list).map(|release| (release, false))
+    check_home(home)?;
+    let file = cache_path(home, &format!("git-tags\n{url}"));
+    let now = now();
+    // The template may have changed since: the version is read from the tag again.
+    if let Some(name) = kept(&file, now, max_age)
+        && let Some(release) = newest_release([name.as_str()], template)
+    {
+        return Ok((release, true));
+    }
+    let release = latest_in_tags(url, template, options, list)?;
+    keep(&file, now, &release.tag);
+    Ok((release, false))
 }
 
 #[cfg(test)]

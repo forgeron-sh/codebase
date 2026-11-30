@@ -12,7 +12,6 @@
 use std::process::ExitCode;
 
 use codebase_store::{RELEASE_CACHE_AGE, escape_control, github_api_from_env, home_from_env};
-use codebase_tools::Versions;
 
 use crate::tool_check::contract_tools;
 use crate::tool_common::{
@@ -66,10 +65,6 @@ pub(crate) fn run(options: &Options) -> ExitCode {
                 continue;
             }
         };
-        if matches!(read.manifest.versions, Versions::GitTags { .. }) {
-            println!("{name} {version}: not checked: source not supported yet (git-tags)");
-            continue;
-        }
         match latest(&read, &sources, Some(RELEASE_CACHE_AGE)) {
             Ok(latest) => {
                 let how = if &latest.release.version == version {

@@ -65,9 +65,9 @@ A version is exact. `tag` is a template of `{version}`; a range in it (`v^{versi
 
 ### Which version is `latest`
 
-`codebase tool add <name>@latest` and `codebase tool outdated` (`docs/cli.md`) ask the source of `[versions]` for its versions and take the latest by one rule, the same for every source (`codebase_store::newest_release`, MIS-0031):
+`codebase tool add <name>@latest` and `codebase tool outdated` (`docs/cli.md`) ask the source of `[versions]` for its versions (the entries of a `json-index`, the tags of a `git-tags` repository listed by `git ls-remote --tags --refs`) and take the latest by one rule, the same for every source (`codebase_store::newest_release`, MIS-0031):
 
-- A leading `v` of what the source wrote is removed (`v24.22.3` is `24.22.3`); nothing else is rewritten. For a source with a `tag` template, the version is first what the template leaves of the name, and a name the template does not make is not a candidate.
+- A leading `v` of what the source wrote is removed (`v24.22.3` is `24.22.3`); nothing else is rewritten. For a source with a `tag` template, the version is first what the template leaves of the name, and a name the template does not make is not a candidate. In schema 1 only `github-releases` has `tag`; the tags of a `git-tags` source are taken whole (`v1.2.3` is a version, `bun-v1.2.3` is not), until a manifest needs a template there and the format gets one.
 - A candidate is a version that is exact by the rule of the lock (`docs/cli.md`: a digit first, no range, no wildcard, no alias, no empty part between dots), whose core is three numbers `X.Y.Z` (no leading zero), and that has no pre-release part: no `-` after the core numbers, in build metadata included. Build metadata (`+...`) is allowed.
 - The highest core by semantic-version precedence wins (numbers compared as numbers: `2.10.0` is above `2.9.1`). Build metadata is ignored for the order, and a version that has it is not chosen when the same core without it is listed; between equal cores that all have it, the first by byte order is chosen, so the order of the source never decides.
 - A source with no candidate (empty, pre-releases only) is an error that names the source (its code is in `docs/store.md`), never a silent "same as the pin".

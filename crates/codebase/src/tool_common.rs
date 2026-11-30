@@ -18,8 +18,8 @@ use codebase_contract::{
 use codebase_fetch::{HttpTransport, Transport};
 use codebase_model::CONTRACT_FILE;
 use codebase_store::{
-    Release, StoreError, escape_control, latest_in_index, latest_in_index_cached, latest_release,
-    latest_release_cached,
+    Release, StoreError, escape_control, latest_in_index, latest_in_index_cached, latest_in_tags,
+    latest_in_tags_cached, latest_release, latest_release_cached,
 };
 use codebase_template::Lock;
 use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, Versions, manifest_digest};
@@ -295,21 +295,87 @@ pub(crate) fn latest(
                 cached,
             })
         }
-        Versions::GitTags { .. } => Err(StoreError::from_diagnostic(problem(
-            codebase_store::codes::VERSION_NOT_EXACT,
-            format!(
-                "`latest` cannot be resolved for `{}`: its versions come from `git-tags`, and only an exact version works for that source in this version",
-                read.manifest.name
-            ),
-            "a repository never resolves a version at run time: `codebase.toml` and the lock hold exact versions (design/05 section 4)",
-            format!(
-                "pin an exact version: `codebase tool add {}@<version>`",
-                read.manifest.name
-            ),
-            &read.path,
-            "versions.source",
-        ))),
+        Versions::GitTags { url } => {
+            // The manifest format has no tag template for `git-tags` yet: tags are taken whole.
+            let template = None;
+            let target = git_url(url)?;
+            let list = || {
+                codebase_vcs::list_tag_names(&target).map_err(|error| tags_unreachable(url, &error))
+            };
+            let (release, cached) = match cache {
+                Some(age) => latest_in_tags_cached(home, url, template, options, age, list)?,
+                None => (latest_in_tags(url, template, options, list)?, false),
+            };
+            let from = format!("tag `{}` of {url}", release.tag);
+            Ok(Latest {
+                release,
+                from,
+                cached,
+            })
+        }
     }
+}
+
+/// The error of a listing of tags that failed: the repository cannot be reached, or `git` is
+/// not installed. An environment failure, as a download that fails is.
+fn tags_unreachable(url: &str, error: &codebase_vcs::GitError) -> StoreError {
+    let fix = match error.kind {
+        codebase_vcs::GitErrorKind::NotInstalled => {
+            "install `git` and put it on the PATH, or pin an exact version"
+        }
+        codebase_vcs::GitErrorKind::NotARepository | codebase_vcs::GitErrorKind::Failed => {
+            "check the network and `versions.url` of the manifest, or pin an exact version"
+        }
+    };
+    StoreError::from_diagnostic(problem(
+        codebase_fetch::codes::NETWORK,
+        format!(
+            "the tags of {url} cannot be listed: {}",
+            escape_control(&error.message)
+        ),
+        "the versions of a `git-tags` source are the tags `git ls-remote --tags --refs` lists",
+        fix,
+        url,
+        "versions.url",
+    ))
+}
+
+/// The variable that moves the repositories of `git-tags` sources to a directory, for the tests
+/// of the commands. Read by debug builds only, and only with [`LOOPBACK_VARIABLE`].
+#[cfg(debug_assertions)]
+const GIT_ROOT_VARIABLE: &str = "CODEBASE_TEST_GIT_ROOT";
+
+/// What `git ls-remote` is given for the `git-tags` source `url`: `url`, which must be
+/// `https://` (the manifest is checked so). In a debug build, with both
+/// `CODEBASE_TEST_LOOPBACK` and `CODEBASE_TEST_GIT_ROOT` set, `https://<host>/<path>` is
+/// `file://<root>/<host>/<path>`: a local bare repository of the tests, the one place a
+/// `file://` URL is used.
+fn git_url(url: &str) -> Result<String, StoreError> {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(StoreError::from_diagnostic(problem(
+            codebase_fetch::codes::URL_REFUSED,
+            format!("the tags of {url} are not listed: only an `https://` repository is"),
+            "a `git-tags` source is read over HTTPS, as every URL of a manifest is",
+            "write an `https://` URL in `versions.url` of the manifest",
+            url,
+            "versions.url",
+        )));
+    };
+    #[cfg(debug_assertions)]
+    if let (Some(_), Some(root)) = (
+        std::env::var(LOOPBACK_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse::<u16>().ok()),
+        std::env::var(GIT_ROOT_VARIABLE)
+            .ok()
+            .filter(|value| !value.is_empty()),
+    ) {
+        let root = root.replace('\\', "/");
+        let root = root.trim_end_matches('/');
+        let slash = if root.starts_with('/') { "" } else { "/" };
+        return Ok(format!("file://{slash}{root}/{rest}"));
+    }
+    Ok(url.to_owned())
 }
 
 /// The variable that sends every request to a server on the loopback, for the tests of the

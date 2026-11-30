@@ -1,6 +1,7 @@
 //! The tags of a git repository, read with `git ls-remote --tags` (DEC-0046). It works the
 //! same on a URL and on a local path, so the tests need no network. The latest version of a
-//! layer is chosen from these names by `codebase-update`.
+//! layer is chosen from these names by `codebase-update`, the latest version of a tool whose
+//! versions come from `git-tags` by `codebase-store` (MIS-0031).
 
 use std::collections::BTreeMap;
 use std::process::Stdio;
@@ -38,22 +39,40 @@ pub fn list_tags(url: &str) -> Result<Vec<Tag>, GitError> {
 }
 
 /// The names of the tags of the repository at `url`, as `git ls-remote --tags --refs` lists
-/// them (sorted by name).
+/// them (sorted by name), each once: a peeled `^{}` line is not a name. It runs `git` as
+/// [`list_tags`] does, with the same environment (no prompt for credentials, no optional lock)
+/// and no timeout of its own. The caller decides which URLs it may be given.
 ///
 /// # Errors
 ///
-/// Not written yet.
+/// `git` is missing (`GitErrorKind::NotInstalled`), `url` starts with `-` or is empty, or the
+/// repository cannot be reached (`GitErrorKind::Failed`).
 pub fn list_tag_names(url: &str) -> Result<Vec<String>, GitError> {
-    Err(GitError {
-        kind: GitErrorKind::Failed,
-        message: format!("cannot list the tags of `{url}` yet"),
-    })
+    if url.starts_with('-') || url.is_empty() {
+        return Err(GitError {
+            kind: GitErrorKind::Failed,
+            message: format!("`{url}` is not a repository"),
+        });
+    }
+    let output = run_bytes(&["ls-remote", "--tags", "--refs", "--", url], Stdio::null()).map_err(
+        |error| GitError {
+            kind: error.kind,
+            message: format!("cannot list the tags of `{url}`: {}", error.message),
+        },
+    )?;
+    Ok(parse_names(&String::from_utf8_lossy(&output)))
 }
 
-/// The names of `<oid>\trefs/tags/<name>` lines.
+/// The names of `<oid>\trefs/tags/<name>` lines, in their order; a line of another reference, a
+/// peeled `<name>^{}` line and a line without a tab are not names.
 fn parse_names(listing: &str) -> Vec<String> {
-    drop(listing);
-    Vec::new()
+    listing
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .filter_map(|(_, reference)| reference.strip_prefix("refs/tags/"))
+        .filter(|name| !name.ends_with("^{}") && !name.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
 /// `<oid>\trefs/tags/<name>` lines; an annotated tag has a second line `<name>^{}` with the

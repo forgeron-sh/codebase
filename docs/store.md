@@ -45,6 +45,8 @@ let collected = gc_downloads(&home, &keep)?;
 
 `latest_in_index(home, url, path, transport, options)` fetches the index of a `json-index` source the way `latest_release` fetches its answer (a temporary name of `tools/.downloads/`, removed), within `MAX_INDEX_BYTES` (8 MiB, a constant: an index over it is CBK-0463 naming it), reads it as a JSON array of objects (else CBK-0501), takes the string under the top-level key `path` of each (an entry without it, or with another kind of value, is skipped and counted in `IndexAnswer::skipped`) and returns the newest release (none: CBK-0502). `latest_in_index_cached(..., max_age)` keeps the name of the answer in `cache/releases/<sha256 of "json-index", the URL and the path>`, in the format and for the time of `latest_release_cached`.
 
+`latest_in_tags(url, template, options, list)` is the newest release among the tag names `list` gives (the caller runs `git ls-remote --tags --refs` through `codebase-vcs`, which the store does not depend on), read through `template` when there is one (`bun-v{version}`: a tag the template does not make is passed over). Offline, `list` is not called and the error is CBK-0457. No release among the tags is CBK-0502 naming the repository; an error of `list` is returned as it is (`codebase` gives CBK-0460 for a repository that cannot be reached). `latest_in_tags_cached` keeps the tag in `cache/releases/<sha256 of "git-tags" and the URL>`, read again through the template of the day, as the other two are kept.
+
 ## Install
 
 `install(home, entry, manifest, version, platform, transport, options)`, where `entry` is the lock entry of `platform`:
@@ -96,7 +98,7 @@ A path in an error is relative to the home (`tools/.locks/acme-scan.lock`), or n
 
 ## Error codes
 
-Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0506`; those from `CBK-0500` are given by the commands of the tools (`docs/cli.md`), by `latest_release` and by `latest_in_index`.
+Each error has a code, what, why, fix, a docs link and a location. The codes are `CBK-0493` to `CBK-0506`; those from `CBK-0500` are given by the commands of the tools (`docs/cli.md`), by `latest_release`, `latest_in_index` and `latest_in_tags`.
 
 - CBK-0493: the home of the store cannot be found (neither `CODEBASE_HOME` nor the base of the default home is set), or is not an absolute path. Set `CODEBASE_HOME` to an absolute path.
 - CBK-0494: a file or directory of the store could not be created, read, written, renamed, removed or locked. Check the permissions and the free space of the home.
@@ -105,9 +107,9 @@ Each error has a code, what, why, fix, a docs link and a location. The codes are
 - CBK-0497: the tool is not installed for the platform, or its tree is incomplete. Run `codebase install`.
 - CBK-0498: a tool name, a version or a lock entry that cannot name a place in the store: a name that is not plain (also a name Windows reserves, `con`, `prn`, `aux`, `nul`, `com1` to `com9`, `lpt1` to `lpt9` in any case and with any extension, or a name ending in `.`, refused on every system), a `bin_path` that is not a path inside the tree, the entry of another platform, a `sha256` that is not 64 lowercase hex digits, a name that is not the manifest's.
 - CBK-0499: the archive holds `.codebase-installed` at its root, the name of the marker of a complete install. It cannot be installed into the store.
-- CBK-0500: a version that is not exact and that this version does not resolve: an alias such as `lts`, a range such as `^1.2`, or `latest` for a tool whose versions come from `git-tags`. Pin an exact version; `latest` is resolved for `github-releases` and `json-index`.
+- CBK-0500: a version that is not exact and that this version does not resolve: an alias such as `lts` or a range such as `^1.2`. Pin an exact version, or ask for `latest`, which is resolved for every source of versions.
 - CBK-0501: the answer of the releases API cannot be read (not JSON, or without a string `tag_name`, a boolean `prerelease` or a boolean `draft`), the repository is not `owner/name`, or the tag of the release is not one the `tag` of the manifest makes (`v{version}`) with an exact version; or the index of a `json-index` source is not JSON, not an array, or has an entry that is not an object. Check `versions` in the manifest, or pin an exact version.
-- CBK-0502: the repository has no release that is neither a draft nor a prerelease (the API answered `404`, or named a draft or a prerelease); or the index of a `json-index` source lists no version that is a release by the rule of `docs/tools.md` (it is empty, or lists pre-releases only). The error names the source. Pin an exact version.
+- CBK-0502: the repository has no release that is neither a draft nor a prerelease (the API answered `404`, or named a draft or a prerelease); or the index of a `json-index` source, or the tags of a `git-tags` source, list no version that is a release by the rule of `docs/tools.md` (none, or pre-releases only). The error names the source. Pin an exact version.
 - CBK-0503: the releases API refused the request with `403` or `429`: its rate limit of anonymous requests is reached. Wait until it resets, or pin an exact version.
 - CBK-0504: this machine is not one of the eight platforms of the tools, so nothing says which artifact it installs. Pass `--platform`.
 - CBK-0505: the manifest of a tool is not in `tools/<name>.toml` of the repository, or the name is not a plain name. Write the manifest there.
