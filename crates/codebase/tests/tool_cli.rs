@@ -925,3 +925,100 @@ fn outdated_with_unreachable_tags_or_offline_is_an_environment_failure() -> Test
     assert_eq!(repo.home_files("cache/releases")?, Vec::<String>::new());
     Ok(())
 }
+
+/// MIS-0032 J1: the kinds of tags Bun's repository holds (NB-0049): an old `v0.1.1`, tags that
+/// are not versions, the releases `bun-v<version>` and a canary pre-release.
+const BUN_LIKE_TAGS: [(&str, bool); 6] = [
+    ("v0.1.1", true),
+    ("canary", false),
+    ("bun-build-8", false),
+    ("bun-v1.4.4", true),
+    ("bun-v1.4.5", false),
+    ("bun-v1.5.0-canary.1", true),
+];
+
+/// MIS-0032 J1: a repository with the manifests of `acme-bun` (`tag = "bun-v{version}"`) and
+/// `acme-git` (no template), both reading the tags of the same repository.
+fn tagged_repo(label: &str, contract: &str) -> Result<ToolRepo, Box<dyn Error>> {
+    let repo = ToolRepo::new(label, contract, &["acme-bun", "acme-git"])?;
+    init_repository(&repo.dir)?;
+    Ok(repo)
+}
+
+/// MIS-0032 J1: with the tag template, `latest` is the newest tag the template makes, `1.4.5`;
+/// without it, the tags are taken whole as MIS-0031 does, and the only version is the old
+/// `v0.1.1`. Before MIS-0032 the manifest with `tag` was refused (an unknown key).
+#[test]
+fn latest_of_git_tags_reads_the_tags_through_the_template() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(vec![
+        (
+            "/downloads.acme.example/acme-bun/1.4.5/acme-b.zip".to_owned(),
+            fixture("acme-b.zip")?,
+        ),
+        (
+            "/downloads.acme.example/acme-git/0.1.1/acme-b.zip".to_owned(),
+            fixture("acme-b.zip")?,
+        ),
+    ])?;
+    let repo = tagged_repo("git-template", &contract()?)?;
+    let root = tags_server(&repo, &BUN_LIKE_TAGS)?;
+    let env = [("CODEBASE_TEST_GIT_ROOT", root.as_str())];
+
+    let output = repo.run(Some(&server), &["tool", "add", "acme-bun@latest"], &env)?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output).lines().next().unwrap_or_default(),
+        format!("acme-bun: `latest` is 1.4.5 (tag `bun-v1.4.5` of {ACME_GIT_URL})")
+    );
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(expected("add-exact.toml")?.replace("acme = \"1.2.0\"", "acme-bun = \"1.4.5\""))
+    );
+    assert_eq!(
+        repo.read("codebase.lock"),
+        Some(format!(
+            "version = 1\n\n{}",
+            zip_lock("acme-bun", "1.4.5", &JSON_LOCKED)?
+        ))
+    );
+
+    let output = repo.run(Some(&server), &["tool", "add", "acme-git@latest"], &env)?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output).lines().next().unwrap_or_default(),
+        format!("acme-git: `latest` is 0.1.1 (tag `v0.1.1` of {ACME_GIT_URL})")
+    );
+    check_is_clean(&repo)
+}
+
+/// MIS-0032 J1: `tool outdated` compares the pin with the newest tag the template makes.
+#[test]
+fn outdated_reads_git_tags_through_the_template() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(Vec::new())?;
+    let behind = "schema = 1\n\n[toolchain.tools]\nacme-bun = \"1.4.4\"\n";
+    let repo = tagged_repo("git-template-outdated", behind)?;
+    let root = tags_server(&repo, &BUN_LIKE_TAGS)?;
+    let env = [("CODEBASE_TEST_GIT_ROOT", root.as_str())];
+    let first = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&first), 10, "{}", err(&first));
+    assert_eq!(
+        out(&first),
+        "acme-bun 1.4.4: latest release 1.4.5, differs from the pin\n"
+    );
+
+    repo.write("codebase.toml", &behind.replace("1.4.4", "1.4.5"))?;
+    let output = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        "acme-bun 1.4.5: latest release 1.4.5, same as the pin (cached answer)\n"
+    );
+    assert_eq!(server.total(), 0);
+    Ok(())
+}

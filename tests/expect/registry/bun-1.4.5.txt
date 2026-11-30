@@ -1,0 +1,14 @@
+# What registry/tools/bun.toml must give at 1.4.5, written by hand (MIS-0032) from
+# registry/tools/README.md: the asset names of the release `bun-v1.4.5` of oven-sh/bun, their
+# lines in its SHASUMS256.txt (tests/fixtures/registry/bun-v1.4.5-SHASUMS256.txt) and the paths
+# read in the real archives. Not generated from the code. x64 takes the `-baseline` assets.
+#
+# platform  archive  url  bin_path  sha256
+darwin-arm64  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-aarch64.zip  bun-darwin-aarch64/bun  b5d6bc2e13caf14e57c89661e89efd073ff16165b41bfe43882616410609cd10
+darwin-x64  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-darwin-x64-baseline.zip  bun-darwin-x64-baseline/bun  fb0121739a7e80e7511b6bfe4d2116422b48ba18a013acadef0c425348e95891
+linux-x64-gnu  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-baseline.zip  bun-linux-x64-baseline/bun  dcb23a18a1c2fff12d57bcef696dbbb42eb67fde29f43816ecb595459a24c463
+linux-x64-musl  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64-musl-baseline.zip  bun-linux-x64-musl-baseline/bun  96fb94108eed872ff623ed39007d6b5699a83a5d0086fcfba84921c18145e3e6
+linux-arm64-gnu  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64.zip  bun-linux-aarch64/bun  18656a3bf0ea5641f5796ae4213b75255579a70a0fded2f337933785568cdf84
+linux-arm64-musl  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-aarch64-musl.zip  bun-linux-aarch64-musl/bun  d655765d3a0c0fdf707e27c7aa1a4f2c84f1bbc1f759db7e6e3d3c5be414396c
+windows-x64  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-x64-baseline.zip  bun-windows-x64-baseline/bun.exe  3c081c73865e7a3453a9d514cc2ba3d699880621bcf67bb17241ff5194cb1d4b
+windows-arm64  zip  https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-windows-aarch64.zip  bun-windows-aarch64/bun.exe  41f57d49c3c6811888d9633c569e40b4eb1f7e92b5e5336e3abd3af03187d77a

@@ -584,7 +584,7 @@ impl Cx<'_> {
         let (known, build): (&[&str], _) = match source.value.as_str() {
             "github-releases" => (&["source", "repo", "tag"], 0),
             "json-index" => (&["source", "url", "path"], 1),
-            "git-tags" => (&["source", "url"], 2),
+            "git-tags" => (&["source", "url", "tag"], 2),
             other => {
                 self.invalid(
                     &source,
@@ -639,7 +639,15 @@ impl Cx<'_> {
                     self.https(url);
                     self.placeholders(url, &[]);
                 }
-                Some(Versions::GitTags { url: url?.value })
+                // Optional: without it, a tag is taken whole.
+                let tag = self.string(table, "tag", "versions", Some(line), false);
+                if let Some(tag) = &tag {
+                    self.read_back_tag(tag);
+                }
+                Some(Versions::GitTags {
+                    url: url?.value,
+                    tag: tag.map(|tag| tag.value),
+                })
             }
         }
     }
@@ -667,10 +675,26 @@ impl Cx<'_> {
         }
     }
 
-    /// The tag of a version: a template of `{version}`, not a range.
-    fn tag(&mut self, tag: &Text) {
+    /// The tag template of a `git-tags` source: the rule of [`Self::tag`], and exactly one
+    /// `{version}`, since the version is read back from each tag through it (MIS-0032).
+    fn read_back_tag(&mut self, tag: &Text) {
+        if self.tag(tag) && tag.value.matches("{version}").count() > 1 {
+            self.invalid(
+                tag,
+                format!(
+                    "`{}` is `{}`, which has `{{version}}` more than once",
+                    tag.key, tag.value
+                ),
+                "the version of a `git-tags` source is read back from each tag through the template, and one `{version}` says where it is",
+                "write `{version}` once, as in `v{version}`".to_owned(),
+            );
+        }
+    }
+
+    /// The tag of a version: a template of `{version}`, not a range. Whether it passed.
+    fn tag(&mut self, tag: &Text) -> bool {
         if !self.placeholders(tag, &[Var::Version]) {
-            return;
+            return false;
         }
         if tag.value.chars().any(|c| {
             c.is_whitespace() || matches!(c, '^' | '~' | '*' | '<' | '>' | '=' | '|' | ',')
@@ -683,6 +707,7 @@ impl Cx<'_> {
                 "a manifest names the tag of one exact version, `{version}` is replaced by it; ranges are never resolved",
                 "write the tag as a template such as `v{version}`",
             );
+            false
         } else if !tag.value.contains("{version}") {
             self.invalid(
                 tag,
@@ -693,6 +718,9 @@ impl Cx<'_> {
                 "the tag of a version is built from the version",
                 "write the tag as a template such as `v{version}`".to_owned(),
             );
+            false
+        } else {
+            true
         }
     }
 

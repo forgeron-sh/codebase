@@ -464,6 +464,25 @@ mod tests {
         assert_eq!(newest(&tags, Some("bun-v")), None);
     }
 
+    /// MIS-0032: the kinds of tags Bun's repository holds besides its releases (NB-0049).
+    #[test]
+    fn the_bun_template_skips_the_other_tags_of_the_repository() {
+        let tags = [
+            "v0.1.1",
+            "canary",
+            "bun-build-8",
+            "bun-v1.4.4",
+            "bun-v1.4.5",
+            "bun-v1.5.0-canary.1",
+        ];
+        assert_eq!(
+            newest(&tags, Some("bun-v{version}")),
+            pair("bun-v1.4.5", "1.4.5")
+        );
+        // Without the template, the old `v0.1.1` is the only tag that is a version.
+        assert_eq!(newest(&tags, None), pair("v0.1.1", "0.1.1"));
+    }
+
     #[test]
     fn an_index_is_an_array_of_objects_whose_key_holds_the_version() {
         let index = br#"[
