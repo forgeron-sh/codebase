@@ -518,6 +518,19 @@ fn an_artifact_setup_cannot_extract_is_refused_with_both_files_unchanged() -> Te
     );
     assert!(!repo.dir.join("codebase.lock").exists());
     assert_eq!(server.total(), 0, "refused before any download");
+
+    // MIS-0031 (NB-0046): with a `codebase.lock` already there, it stays byte for byte too.
+    let lock_before = lock_of("1.2.0")?.into_bytes();
+    std::fs::write(repo.dir.join("codebase.lock"), &lock_before)?;
+    let output = add(&repo, Some(&server), "acme-xz@1.2.0")?;
+    assert_eq!(code(&output), 1, "{}{}", out(&output), err(&output));
+    assert_eq!(err(&output), expected("add-unextractable.txt")?);
+    assert_eq!(
+        std::fs::read(repo.dir.join("codebase.toml"))?,
+        contract_before
+    );
+    assert_eq!(std::fs::read(repo.dir.join("codebase.lock"))?, lock_before);
+    assert_eq!(server.total(), 0, "refused before any download");
     Ok(())
 }
 
