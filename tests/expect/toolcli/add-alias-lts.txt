@@ -1,1 +1,1 @@
-error[CBK-0500]: `lts` is not an exact version of `acme`: write an exact version, or `latest` for a tool whose versions come from GitHub releases
+error[CBK-0500]: `lts` is not an exact version of `acme`: write an exact version, or `latest`

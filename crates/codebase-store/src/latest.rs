@@ -1,0 +1,625 @@
+//! `latest` for the sources of versions other than GitHub releases (design/05 section 4,
+//! MIS-0031): a JSON index (`json-index`, Node's `index.json`) and the tags of a git repository
+//! (`git-tags`). One rule says which version is the latest, whatever the source
+//! ([`newest_release`], `docs/tools.md`).
+//!
+//! The answers are kept where those of the releases API are, `cache/releases/` of the home, in
+//! the same format (the time, then what the source wrote), for the same time.
+
+use std::cmp::Reverse;
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+
+use codebase_fetch::{Transport, fetch_limited};
+use serde_json::Value;
+
+use crate::error::{StoreError, codes, io_error};
+use crate::home::check_home;
+use crate::install::Options;
+use crate::layout;
+use crate::releases::{Release, cache_path, escape_control, is_plain_version, keep, kept, now};
+use crate::tree::unique;
+
+/// The size an index may have, in bytes: 8 MiB. Node's `index.json` was about 0.3 MB on
+/// 2026-11-30. An index over it is an error that names this constant.
+pub const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+
+/// The newest release among `names`, as the source wrote them, by the rule of `docs/tools.md`:
+///
+/// - with a `template` (`bun-v{version}`), a name is what the template leaves of it, and a name
+///   the template does not make is not a candidate; then a leading `v` is removed, and nothing
+///   else is rewritten;
+/// - a candidate is an exact version (the test of the lock, no empty part between dots) whose
+///   core is three numbers `X.Y.Z` without a leading zero, with no `-` after the core (no
+///   pre-release; a `-` in the build metadata counts too), and optional build metadata (`+...`);
+/// - the highest core wins; build metadata is ignored for the order, and a version that has it
+///   loses to the same core without it; between equal cores that all have it, the first by
+///   byte order wins, so the order of the source never decides.
+///
+/// The [`Release`] has the name as the source wrote it (`tag`) and the version (`version`).
+#[must_use]
+pub fn newest_release<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+    template: Option<&str>,
+) -> Option<Release> {
+    names
+        .into_iter()
+        .filter_map(|name| candidate(name, template).map(|(key, version)| (key, name, version)))
+        .max_by(|(a, a_name, a_version), (b, b_name, b_version)| {
+            a.cmp(b)
+                .then_with(|| Reverse(a_version.as_str()).cmp(&Reverse(b_version.as_str())))
+                .then_with(|| Reverse(*a_name).cmp(&Reverse(*b_name)))
+        })
+        .map(|(_, name, version)| Release {
+            tag: name.to_owned(),
+            version,
+        })
+}
+
+/// The order of a candidate: its core, then `true` when it has no build metadata.
+type Key = ((u64, u64, u64), bool);
+
+/// The key and the version of `name`, when it is a candidate.
+fn candidate(name: &str, template: Option<&str>) -> Option<(Key, String)> {
+    let inner = match template {
+        Some(template) => {
+            let (prefix, suffix) = template.split_once("{version}")?;
+            name.strip_prefix(prefix)?.strip_suffix(suffix)?
+        }
+        None => name,
+    };
+    let version = inner.strip_prefix('v').unwrap_or(inner);
+    if !is_plain_version(version) {
+        return None;
+    }
+    let (core, build) = match version.split_once('+') {
+        Some((core, build)) => (core, Some(build)),
+        None => (version, None),
+    };
+    if version.contains('-') || build.is_some_and(str::is_empty) {
+        return None;
+    }
+    let mut parts = core.split('.');
+    let mut number = || -> Option<u64> {
+        let part = parts.next()?;
+        let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        if !digits || (part.len() > 1 && part.starts_with('0')) {
+            return None;
+        }
+        part.parse().ok()
+    };
+    let numbers = (number()?, number()?, number()?);
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(((numbers, build.is_none()), version.to_owned()))
+}
+
+/// The latest release of a JSON index, and how many of its entries had no string version.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexAnswer {
+    /// The version as the index wrote it (`tag`), and without its `v` (`version`).
+    pub release: Release,
+    /// The entries without the key, or whose value is not a string.
+    pub skipped: usize,
+}
+
+/// The latest release listed by the JSON index at `url` (by [`newest_release`], without a
+/// template): the document is a JSON array of objects, and the version of each is the string
+/// under its top-level key `path` (a name, not a dotted path). An entry without the key, or
+/// whose value is not a string, is skipped and counted. The document is fetched with the
+/// transport given, within [`MAX_INDEX_BYTES`], into a temporary name of `tools/.downloads/`
+/// that is removed before the call returns.
+///
+/// # Errors
+///
+/// The request fails (the code of `codebase-fetch`; over [`MAX_INDEX_BYTES`],
+/// `codebase_fetch::codes::LIMIT_DOWNLOAD` naming the constant); the document is not a JSON
+/// array of objects ([`codes::RELEASE_UNREADABLE`]); no entry is a release
+/// ([`codes::NO_RELEASE`]). Each names `url`.
+pub fn latest_in_index(
+    home: &Path,
+    url: &str,
+    path: &str,
+    transport: &dyn Transport,
+    options: &Options,
+) -> Result<IndexAnswer, StoreError> {
+    check_home(home)?;
+    let scratch = layout::downloads(home).join(unique("tmp-index-"));
+    let fetch_options = codebase_fetch::Options {
+        limits: options.limits.clone(),
+        offline: options.offline,
+    };
+    let fetched = fetch_limited(
+        url,
+        &scratch,
+        &fetch_options,
+        transport,
+        MAX_INDEX_BYTES,
+        "MAX_INDEX_BYTES",
+    );
+    let bytes = fetched
+        .map_err(|error| fetch_failed(&error, home, url))
+        .and_then(|file| fs::read(&file.path).map_err(|e| io_error(home, "read", &file.path, &e)));
+    if scratch.exists() {
+        drop(fs::remove_dir_all(&scratch));
+    }
+    read_index(&bytes?, url, path)
+}
+
+/// [`latest_in_index`], from an answer kept under `cache/releases/` of the home when it is
+/// younger than `max_age`, keeping the answer it asks for, as
+/// [`crate::latest_release_cached`] does. The second value says whether the answer came from
+/// the cache.
+///
+/// # Errors
+///
+/// Those of [`latest_in_index`].
+pub fn latest_in_index_cached(
+    home: &Path,
+    url: &str,
+    path: &str,
+    transport: &dyn Transport,
+    options: &Options,
+    max_age: Duration,
+) -> Result<(Release, bool), StoreError> {
+    check_home(home)?;
+    let file = cache_path(home, &format!("json-index\n{url}\n{path}"));
+    let now = now();
+    if let Some(name) = kept(&file, now, max_age)
+        && let Some(release) = newest_release([name.as_str()], None)
+    {
+        return Ok((release, true));
+    }
+    let answer = latest_in_index(home, url, path, transport, options)?;
+    keep(&file, now, &answer.release.tag);
+    Ok((answer.release, false))
+}
+
+/// The newest release of the index `bytes`.
+fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreError> {
+    let value: Value = serde_json::from_slice(bytes).map_err(|error| {
+        index_unreadable(
+            url,
+            format!(
+                "the index {url} is not JSON: {}",
+                escape_control(&error.to_string())
+            ),
+        )
+    })?;
+    let Value::Array(entries) = value else {
+        return Err(index_unreadable(
+            url,
+            format!("the index {url} is not a JSON array"),
+        ));
+    };
+    let mut versions = Vec::new();
+    let mut skipped = 0_usize;
+    for (at, entry) in entries.iter().enumerate() {
+        let Value::Object(object) = entry else {
+            return Err(index_unreadable(
+                url,
+                format!(
+                    "the index {url} is not an array of objects: its entry {at} is not an object"
+                ),
+            ));
+        };
+        match object.get(path) {
+            Some(Value::String(version)) => versions.push(version.as_str()),
+            Some(_) | None => skipped += 1,
+        }
+    }
+    let release = newest_release(versions.iter().copied(), None).ok_or_else(|| {
+        let skipped_note = if skipped == 0 {
+            String::new()
+        } else {
+            format!("; {skipped} of them have no string `{path}`")
+        };
+        StoreError::new(
+            codes::NO_RELEASE,
+            format!(
+                "the index {url} lists no release among its {} entries{skipped_note}",
+                entries.len()
+            ),
+            "`latest` is the highest version `X.Y.Z` of the source without a pre-release part (docs/tools.md); an empty source, or one of pre-releases only, has none",
+            "pin an exact version, or check `versions.url` and `versions.path` of the manifest",
+            url,
+            "versions.url",
+        )
+    })?;
+    Ok(IndexAnswer { release, skipped })
+}
+
+fn index_unreadable(url: &str, what: String) -> StoreError {
+    StoreError::new(
+        codes::RELEASE_UNREADABLE,
+        what,
+        "the versions of a `json-index` source are the strings under `versions.path` in the objects of a JSON array",
+        "check `versions.url` and `versions.path` of the manifest, or pin an exact version",
+        url,
+        "versions",
+    )
+}
+
+/// An error of the request of an index; over [`MAX_INDEX_BYTES`], one that names the constant.
+fn fetch_failed(error: &codebase_fetch::FetchError, home: &Path, url: &str) -> StoreError {
+    if error.code() == codebase_fetch::codes::LIMIT_DOWNLOAD {
+        return StoreError::new(
+            codebase_fetch::codes::LIMIT_DOWNLOAD,
+            format!(
+                "the index {url} is over {MAX_INDEX_BYTES} bytes (limit `codebase_store::MAX_INDEX_BYTES`)"
+            ),
+            "an index is read whole into memory, so its size is limited, so that a hostile or broken server cannot exhaust it",
+            "the limit is a constant of this version of Codebase: pin an exact version, or check `versions.url` of the manifest",
+            url,
+            "MAX_INDEX_BYTES",
+        );
+    }
+    StoreError::from_fetch(error, home)
+}
+
+/// The latest release among the tags of the git repository at `url` (by [`newest_release`]
+/// with the manifest's tag `template`, if it has one), which `list` lists: the caller runs `git
+/// ls-remote` (`codebase-vcs`, which this crate does not reach). Offline, `list` is not called.
+///
+/// # Errors
+///
+/// Offline (`codebase_fetch::codes::OFFLINE`); the error of `list`, as it is; no tag is a
+/// release ([`codes::NO_RELEASE`], naming `url`).
+pub fn latest_in_tags(
+    url: &str,
+    template: Option<&str>,
+    options: &Options,
+    list: impl FnOnce() -> Result<Vec<String>, StoreError>,
+) -> Result<Release, StoreError> {
+    if options.offline {
+        return Err(StoreError::new(
+            codebase_fetch::codes::OFFLINE,
+            format!("not listing the tags of {url}: the network is off"),
+            "`CODEBASE_OFFLINE=1`, or an offline call, forbids any network access",
+            "unset `CODEBASE_OFFLINE`, or pin an exact version",
+            url,
+            "CODEBASE_OFFLINE",
+        ));
+    }
+    let names = list()?;
+    newest_release(names.iter().map(String::as_str), template).ok_or_else(|| {
+        let made = template.map_or_else(String::new, |template| {
+            format!(" made by `{template}`")
+        });
+        StoreError::new(
+            codes::NO_RELEASE,
+            format!(
+                "the repository {url} has no tag{made} that is a release among its {} tags",
+                names.len()
+            ),
+            "`latest` is the highest version `X.Y.Z` of the source without a pre-release part (docs/tools.md); a repository without tags, or with pre-releases only, has none",
+            "pin an exact version, or check `versions.url` of the manifest",
+            url,
+            "versions.url",
+        )
+    })
+}
+
+/// [`latest_in_tags`], from an answer kept under `cache/releases/` of the home when it is
+/// younger than `max_age` (then `list` is not called, offline included), keeping the answer
+/// it asks for, as [`crate::latest_release_cached`] does. The second value says whether the
+/// answer came from the cache.
+///
+/// # Errors
+///
+/// Those of [`latest_in_tags`].
+pub fn latest_in_tags_cached(
+    home: &Path,
+    url: &str,
+    template: Option<&str>,
+    options: &Options,
+    max_age: Duration,
+    list: impl FnOnce() -> Result<Vec<String>, StoreError>,
+) -> Result<(Release, bool), StoreError> {
+    check_home(home)?;
+    let file = cache_path(home, &format!("git-tags\n{url}"));
+    let now = now();
+    // The template may have changed since: the version is read from the tag again.
+    if let Some(name) = kept(&file, now, max_age)
+        && let Some(release) = newest_release([name.as_str()], template)
+    {
+        return Ok((release, true));
+    }
+    let release = latest_in_tags(url, template, options, list)?;
+    keep(&file, now, &release.tag);
+    Ok((release, false))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::{latest_in_tags, latest_in_tags_cached, newest_release, read_index};
+    use crate::error::{StoreError, codes};
+    use crate::install::Options;
+
+    fn newest(names: &[&str], template: Option<&str>) -> Option<(String, String)> {
+        newest_release(names.iter().copied(), template).map(|r| (r.tag, r.version))
+    }
+
+    fn pair(tag: &str, version: &str) -> Option<(String, String)> {
+        Some((tag.to_owned(), version.to_owned()))
+    }
+
+    #[test]
+    fn the_newest_stable_version_wins_whatever_the_order_of_the_source() {
+        let names = [
+            "v27.0.0-alpha.0.2.0",
+            "v26.0.0-rc.1",
+            "v25.2.0",
+            "v24.22.3",
+            "v25.10.0",
+            "v25.9.1",
+        ];
+        assert_eq!(newest(&names, None), pair("v25.10.0", "25.10.0"));
+        // Numbers are compared as numbers, not as text.
+        assert_eq!(
+            newest(&["1.9.0", "1.10.0", "1.2.0"], None),
+            pair("1.10.0", "1.10.0")
+        );
+        assert_eq!(newest(&["9.0.0", "10.0.0"], None), pair("10.0.0", "10.0.0"));
+    }
+
+    #[test]
+    fn a_leading_v_is_removed_and_nothing_else_is_rewritten() {
+        assert_eq!(newest(&["v1.2.3"], None), pair("v1.2.3", "1.2.3"));
+        assert_eq!(newest(&["1.2.3"], None), pair("1.2.3", "1.2.3"));
+        for not_a_release in [
+            "V1.2.3",
+            "vv1.2.3",
+            "release-1.2.3",
+            "1.2",
+            "1.2.3.4",
+            "01.2.3",
+            "1.02.3",
+            "1.2.x",
+            "1..2",
+            "1.2.3.",
+            "latest",
+            "",
+            "v",
+        ] {
+            assert_eq!(newest(&[not_a_release], None), None, "{not_a_release:?}");
+        }
+    }
+
+    #[test]
+    fn a_pre_release_is_never_chosen() {
+        assert_eq!(
+            newest(&["2.0.0-rc.1", "2.0.0-alpha", "1.9.9"], None),
+            pair("1.9.9", "1.9.9")
+        );
+        // A `-` after the core numbers, in the build metadata too, is not a release.
+        assert_eq!(
+            newest(&["2.0.0+build-1", "1.0.0"], None),
+            pair("1.0.0", "1.0.0")
+        );
+        assert_eq!(newest(&["v2.0.0-rc.1", "v2.0.0-beta"], None), None);
+    }
+
+    #[test]
+    fn build_metadata_is_ignored_for_order_and_loses_to_the_same_version_without_it() {
+        assert_eq!(
+            newest(&["1.2.3+b.2", "1.2.3", "1.2.3+b.1"], None),
+            pair("1.2.3", "1.2.3")
+        );
+        assert_eq!(
+            newest(&["1.2.3", "1.2.3+b.1"], None),
+            pair("1.2.3", "1.2.3")
+        );
+        // A higher version with build metadata beats a lower one without.
+        assert_eq!(
+            newest(&["1.2.3", "1.2.4+b.1"], None),
+            pair("1.2.4+b.1", "1.2.4+b.1")
+        );
+        // Between two equal versions that both have it, the first by byte order: the choice
+        // does not depend on the order of the source.
+        assert_eq!(
+            newest(&["1.2.3+b.2", "1.2.3+b.1"], None),
+            pair("1.2.3+b.1", "1.2.3+b.1")
+        );
+        assert_eq!(
+            newest(&["1.2.3+b.1", "1.2.3+b.2"], None),
+            pair("1.2.3+b.1", "1.2.3+b.1")
+        );
+    }
+
+    #[test]
+    fn an_empty_or_all_pre_release_source_has_no_latest() {
+        assert_eq!(newest(&[], None), None);
+        assert_eq!(
+            newest(&["1.0.0-rc.1", "v2.0.0-alpha.1", "next"], None),
+            None
+        );
+    }
+
+    #[test]
+    fn a_template_keeps_only_its_own_tags() {
+        let tags = [
+            "bun-v1.1.0",
+            "bun-v1.2.0",
+            "bun-v1.3.0-canary.1",
+            "v9.9.9",
+            "9.9.9",
+            "bun-v1.2.0^{}",
+            "bun-1.5.0",
+        ];
+        assert_eq!(
+            newest(&tags, Some("bun-v{version}")),
+            pair("bun-v1.2.0", "1.2.0")
+        );
+        assert_eq!(
+            newest(&["acme-1.0.0-final"], Some("acme-{version}-final")),
+            pair("acme-1.0.0-final", "1.0.0")
+        );
+        assert_eq!(newest(&tags, Some("none-{version}")), None);
+        // A template without `{version}` matches nothing.
+        assert_eq!(newest(&tags, Some("bun-v")), None);
+    }
+
+    #[test]
+    fn an_index_is_an_array_of_objects_whose_key_holds_the_version() {
+        let index = br#"[
+            {"version": "v3.0.0-alpha.1", "lts": false},
+            {"version": "v2.10.0+build.7"},
+            {"version": "v2.10.0"},
+            {"date": "2026-11-30"},
+            {"version": 2},
+            {"version": "v2.9.1", "lts": "Argon"},
+            {"version": null}
+        ]"#;
+        let Ok(answer) = read_index(index, "https://acme.example/index.json", "version") else {
+            panic!("the index was not read");
+        };
+        assert_eq!(answer.release.tag, "v2.10.0");
+        assert_eq!(answer.release.version, "2.10.0");
+        assert_eq!(
+            answer.skipped, 3,
+            "a missing key or a value that is not a string"
+        );
+        // The key is a name, not a path: a dotted name is looked up as it is written.
+        let dotted = br#"[{"a": {"b": "1.0.0"}, "a.b": "2.0.0"}]"#;
+        let read = read_index(dotted, "https://acme.example/i.json", "a.b");
+        assert_eq!(
+            read.ok().map(|a| a.release.version),
+            Some("2.0.0".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_index_that_is_not_an_array_of_objects_or_has_no_release_is_an_error_naming_it() {
+        let url = "https://acme.example/index.json";
+        for (bytes, code) in [
+            (&b"{}"[..], "CBK-0501"),
+            (&b"not json"[..], "CBK-0501"),
+            (&b"[1, 2]"[..], "CBK-0501"),
+            (&br#"[{"version": "1.0.0"}, "2.0.0"]"#[..], "CBK-0501"),
+            (&b"[]"[..], "CBK-0502"),
+            (
+                &br#"[{"version": "v1.0.0-rc.1"}, {"version": "2.0.0-alpha"}]"#[..],
+                "CBK-0502",
+            ),
+            (&br#"[{"other": "1.0.0"}]"#[..], "CBK-0502"),
+        ] {
+            let Err(error) = read_index(bytes, url, "version") else {
+                panic!("{:?} was read", String::from_utf8_lossy(bytes));
+            };
+            assert_eq!(error.code(), code, "{}", error.render());
+            assert!(error.diagnostic().what.contains(url), "{}", error.render());
+        }
+    }
+
+    const GIT_URL: &str = "https://git.acme.example/acme.git";
+
+    fn listed(names: &[&str]) -> Vec<String> {
+        names.iter().map(|name| (*name).to_owned()).collect()
+    }
+
+    #[test]
+    fn the_tags_of_a_repository_give_their_newest_stable_version() {
+        let options = Options::default();
+        let tags = listed(&["bun-v1.1.0", "bun-v1.2.0", "bun-v1.3.0-canary.1", "v9.9.9"]);
+        let release = latest_in_tags(GIT_URL, Some("bun-v{version}"), &options, || {
+            Ok(tags.clone())
+        });
+        assert_eq!(
+            release.ok().map(|r| (r.tag, r.version)),
+            Some(("bun-v1.2.0".to_owned(), "1.2.0".to_owned()))
+        );
+        // Without a template a tag is taken whole, its `v` removed.
+        let release = latest_in_tags(GIT_URL, None, &options, || Ok(tags.clone()));
+        assert_eq!(
+            release.ok().map(|r| (r.tag, r.version)),
+            Some(("v9.9.9".to_owned(), "9.9.9".to_owned()))
+        );
+        // No release among the tags: an error naming the repository.
+        for none in [
+            listed(&[]),
+            listed(&["v2.0.0-rc.1", "latest", "bun-v1.0.0"]),
+        ] {
+            let Err(error) = latest_in_tags(GIT_URL, None, &options, || Ok(none.clone())) else {
+                panic!("{none:?} has a release");
+            };
+            assert_eq!(error.code(), codes::NO_RELEASE, "{}", error.render());
+            assert!(
+                error.diagnostic().what.contains(GIT_URL),
+                "{}",
+                error.render()
+            );
+        }
+        // An error of the listing is returned as it is.
+        let failed = StoreError::new(codes::IO, "listing failed", "", "", GIT_URL, "");
+        let Err(error) = latest_in_tags(GIT_URL, None, &options, || Err(failed.clone())) else {
+            panic!("the listing failed");
+        };
+        assert_eq!(error, failed);
+    }
+
+    #[test]
+    fn offline_the_tags_are_not_listed() {
+        let options = Options {
+            offline: true,
+            ..Options::default()
+        };
+        let mut called = false;
+        let result = latest_in_tags(GIT_URL, None, &options, || {
+            called = true;
+            Ok(listed(&["1.0.0"]))
+        });
+        assert!(!called, "offline, `git ls-remote` is not run");
+        assert_eq!(
+            result.err().map(|e| e.code()),
+            Some(codebase_fetch::codes::OFFLINE)
+        );
+    }
+
+    #[test]
+    fn the_answer_of_the_tags_is_kept_and_used_offline() {
+        let home = std::env::temp_dir().join(format!("cbk-tags-cache-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&home));
+        let day = Duration::from_secs(86_400);
+        let online = Options::default();
+        let first = latest_in_tags_cached(&home, GIT_URL, None, &online, day, || {
+            Ok(listed(&["v1.0.0", "v1.1.0"]))
+        });
+        assert_eq!(
+            first.ok().map(|(r, cached)| (r.version, cached)),
+            Some(("1.1.0".to_owned(), false))
+        );
+        let mut called = false;
+        let offline = Options {
+            offline: true,
+            ..Options::default()
+        };
+        let second = latest_in_tags_cached(&home, GIT_URL, None, &offline, day, || {
+            called = true;
+            Ok(listed(&["v2.0.0"]))
+        });
+        assert!(!called, "a kept answer is used");
+        assert_eq!(
+            second.ok().map(|(r, cached)| (r.tag, r.version, cached)),
+            Some(("v1.1.0".to_owned(), "1.1.0".to_owned(), true))
+        );
+        // Another repository has its own answer.
+        let other = latest_in_tags_cached(
+            &home,
+            "https://git.acme.example/other.git",
+            None,
+            &online,
+            day,
+            || Ok(listed(&["3.0.0"])),
+        );
+        assert_eq!(
+            other.ok().map(|(r, cached)| (r.version, cached)),
+            Some(("3.0.0".to_owned(), false))
+        );
+        drop(std::fs::remove_dir_all(&home));
+    }
+}

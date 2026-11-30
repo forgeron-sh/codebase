@@ -8,16 +8,21 @@
 
 use std::fs;
 use std::io::ErrorKind;
+use std::path::Path;
 use std::process::ExitCode;
+use std::time::Duration;
 
 use codebase_contract::{
     Contract, Diagnostic as ContractDiagnostic, codes as contract_codes, parse,
 };
 use codebase_fetch::{HttpTransport, Transport};
 use codebase_model::CONTRACT_FILE;
-use codebase_store::escape_control;
+use codebase_store::{
+    Release, StoreError, escape_control, latest_in_index, latest_in_index_cached, latest_in_tags,
+    latest_in_tags_cached, latest_release, latest_release_cached,
+};
 use codebase_template::Lock;
-use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, manifest_digest};
+use codebase_tools::{Diagnostic, LOCK_FILE, Manifest, Platform, Versions, manifest_digest};
 
 use crate::tool_check::{MANIFESTS, is_plain};
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail};
@@ -109,6 +114,68 @@ pub(crate) fn tofu_refused(read: &Read, allow_tofu: bool) -> Option<Diagnostic> 
             "verify",
         )
     })
+}
+
+/// One refusal for each platform of `platforms` whose artifact is of a kind `codebase setup`
+/// cannot extract (`codebase_fetch::EXTRACTABLE`): a lock entry is never made that no machine can
+/// install from. Made before any download, by `tool add` and by `setup` (MIS-0029, MIS-0031).
+pub(crate) fn unextractable(
+    read: &Read,
+    version: &str,
+    platforms: &[Platform],
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let kinds: Vec<&str> = codebase_fetch::EXTRACTABLE
+        .iter()
+        .map(|kind| kind.id())
+        .collect();
+    let archives: Vec<&str> = codebase_fetch::EXTRACTABLE
+        .iter()
+        .filter(|kind| kind.ext().is_some())
+        .map(|kind| kind.id())
+        .collect();
+    let name = &read.manifest.name;
+    let mut refused = Vec::new();
+    for platform in platforms {
+        let Some(artifact) = read
+            .manifest
+            .artifact(*platform, version)
+            .map_err(|diagnostic| vec![*diagnostic])?
+        else {
+            continue;
+        };
+        if codebase_fetch::can_extract(artifact.archive) {
+            continue;
+        }
+        let id = platform.id();
+        refused.push(problem(
+            codebase_fetch::codes::NOT_EXTRACTABLE,
+            format!(
+                "`{name}` cannot be locked for {id}: its artifact is a `{}` archive, which `codebase setup` cannot extract",
+                artifact.archive.id()
+            ),
+            format!(
+                "a lock entry is made only for an archive that can be installed from it, and this version extracts {}",
+                and_list(&kinds)
+            ),
+            format!(
+                "use another archive the vendor publishes for {id} ({}) in `{}`, or leave {id} out of `[toolchain] platforms`",
+                archives.join(" or "),
+                read.path
+            ),
+            &read.path,
+            "artifact.archive",
+        ));
+    }
+    Ok(refused)
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn and_list(items: &[&str]) -> String {
+    match items.split_last() {
+        None => String::new(),
+        Some((last, [])) => (*last).to_owned(),
+        Some((last, rest)) => format!("{} and {last}", rest.join(", ")),
+    }
 }
 
 /// `codebase.toml` as it is written, and the contract with its layers.
@@ -214,6 +281,163 @@ pub(crate) fn read_manifest(name: &str) -> Result<Read, Vec<Diagnostic>> {
         digest: manifest_digest(&bytes),
         path,
     })
+}
+
+/// What `latest` is for a tool, and where it was read.
+pub(crate) struct Latest {
+    pub(crate) release: Release,
+    /// Where the version was read, for the output of `tool add`: `release v1.3.0 of acme/acme`.
+    pub(crate) from: String,
+    /// The answer was kept under `cache/releases/` of the home.
+    pub(crate) cached: bool,
+}
+
+/// Where `latest` is asked: the home of the store, the base URL of the releases API, the
+/// transport and the options of the store.
+pub(crate) struct Sources<'a> {
+    pub(crate) home: &'a Path,
+    pub(crate) api: &'a str,
+    pub(crate) transport: &'a dyn Transport,
+    pub(crate) options: &'a codebase_store::Options,
+}
+
+/// `latest` of the tool of `read`, from the source of its manifest, by the rule of
+/// `docs/tools.md`; with `cache`, from an answer younger than it when one is kept (`tool
+/// outdated`), else always asked (`tool add`).
+pub(crate) fn latest(
+    read: &Read,
+    sources: &Sources<'_>,
+    cache: Option<Duration>,
+) -> Result<Latest, StoreError> {
+    let Sources {
+        home,
+        api,
+        transport,
+        options,
+    } = *sources;
+    match &read.manifest.versions {
+        Versions::GithubReleases { repo, tag } => {
+            let (release, cached) = match cache {
+                Some(age) => latest_release_cached(home, api, repo, tag, transport, options, age)?,
+                None => (
+                    latest_release(home, api, repo, tag, transport, options)?,
+                    false,
+                ),
+            };
+            let from = format!("release {} of {repo}", release.tag);
+            Ok(Latest {
+                release,
+                from,
+                cached,
+            })
+        }
+        Versions::JsonIndex { url, path } => {
+            let (release, skipped, cached) = match cache {
+                Some(age) => {
+                    let (release, cached) =
+                        latest_in_index_cached(home, url, path, transport, options, age)?;
+                    (release, 0, cached)
+                }
+                None => {
+                    let answer = latest_in_index(home, url, path, transport, options)?;
+                    (answer.release, answer.skipped, false)
+                }
+            };
+            let mut from = format!("`{}` in {url}", release.tag);
+            match skipped {
+                0 => {}
+                1 => from.push_str(&format!("; 1 entry without a string `{path}` was skipped")),
+                n => from.push_str(&format!(
+                    "; {n} entries without a string `{path}` were skipped"
+                )),
+            }
+            Ok(Latest {
+                release,
+                from,
+                cached,
+            })
+        }
+        Versions::GitTags { url } => {
+            // The manifest format has no tag template for `git-tags` yet: tags are taken whole.
+            let template = None;
+            let target = git_url(url)?;
+            let list = || {
+                codebase_vcs::list_tag_names(&target).map_err(|error| tags_unreachable(url, &error))
+            };
+            let (release, cached) = match cache {
+                Some(age) => latest_in_tags_cached(home, url, template, options, age, list)?,
+                None => (latest_in_tags(url, template, options, list)?, false),
+            };
+            let from = format!("tag `{}` of {url}", release.tag);
+            Ok(Latest {
+                release,
+                from,
+                cached,
+            })
+        }
+    }
+}
+
+/// The error of a listing of tags that failed: the repository cannot be reached, or `git` is
+/// not installed. An environment failure, as a download that fails is.
+fn tags_unreachable(url: &str, error: &codebase_vcs::GitError) -> StoreError {
+    let fix = match error.kind {
+        codebase_vcs::GitErrorKind::NotInstalled => {
+            "install `git` and put it on the PATH, or pin an exact version"
+        }
+        codebase_vcs::GitErrorKind::NotARepository | codebase_vcs::GitErrorKind::Failed => {
+            "check the network and `versions.url` of the manifest, or pin an exact version"
+        }
+    };
+    StoreError::from_diagnostic(problem(
+        codebase_fetch::codes::NETWORK,
+        format!(
+            "the tags of {url} cannot be listed: {}",
+            escape_control(&error.message)
+        ),
+        "the versions of a `git-tags` source are the tags `git ls-remote --tags --refs` lists",
+        fix,
+        url,
+        "versions.url",
+    ))
+}
+
+/// The variable that moves the repositories of `git-tags` sources to a directory, for the tests
+/// of the commands. Read by debug builds only, and only with [`LOOPBACK_VARIABLE`].
+#[cfg(debug_assertions)]
+const GIT_ROOT_VARIABLE: &str = "CODEBASE_TEST_GIT_ROOT";
+
+/// What `git ls-remote` is given for the `git-tags` source `url`: `url`, which must be
+/// `https://` (the manifest is checked so). In a debug build, with both
+/// `CODEBASE_TEST_LOOPBACK` and `CODEBASE_TEST_GIT_ROOT` set, `https://<host>/<path>` is
+/// `file://<root>/<host>/<path>`: a local bare repository of the tests, the one place a
+/// `file://` URL is used.
+fn git_url(url: &str) -> Result<String, StoreError> {
+    let Some(rest) = url.strip_prefix("https://") else {
+        return Err(StoreError::from_diagnostic(problem(
+            codebase_fetch::codes::URL_REFUSED,
+            format!("the tags of {url} are not listed: only an `https://` repository is"),
+            "a `git-tags` source is read over HTTPS, as every URL of a manifest is",
+            "write an `https://` URL in `versions.url` of the manifest",
+            url,
+            "versions.url",
+        )));
+    };
+    #[cfg(debug_assertions)]
+    if let (Some(_), Some(root)) = (
+        std::env::var(LOOPBACK_VARIABLE)
+            .ok()
+            .and_then(|value| value.parse::<u16>().ok()),
+        std::env::var(GIT_ROOT_VARIABLE)
+            .ok()
+            .filter(|value| !value.is_empty()),
+    ) {
+        let root = root.replace('\\', "/");
+        let root = root.trim_end_matches('/');
+        let slash = if root.starts_with('/') { "" } else { "/" };
+        return Ok(format!("file://{slash}{root}/{rest}"));
+    }
+    Ok(url.to_owned())
 }
 
 /// The variable that sends every request to a server on the loopback, for the tests of the

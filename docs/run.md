@@ -55,13 +55,23 @@ A process that outlives Codebase when Codebase itself is killed (`kill -9`, a po
 
 The environment of a task is strict: `[env] mode = "loose"`, in the contract or in a task's `env`, is refused (CBK-0527), since the waiver that must justify it is not enforced yet. A task's environment is, in this order, a later value replacing an earlier one of the same name:
 
-1. the allowlist of `codebase exec --strict` (`docs/exec.md`): `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP`, `LANG`, `TERM`, `CI`, the proxy variables and every `CODEBASE_*` variable, when set in Codebase's environment; the same list, the same code;
+1. the allowlist of `codebase exec --strict` (`docs/exec.md`): `HOME`, `USERPROFILE`, `TMPDIR`, `TEMP`, `LANG`, `TERM`, `CI`, the proxy variables and every `CODEBASE_*` variable, and on Windows only the Windows names below, when set in Codebase's environment; the same list, the same code;
 2. the names of `pass` and `hashed` of `[env]`, then of the task's `env`, taken from Codebase's environment when they are set there;
 3. the variables of the files of `files` of `[env]`, then of the task's `env`;
 4. for a `run`, the `NAME=value` words before its command;
 5. `PATH`, and `GOTOOLCHAIN=local` when the contract has a `go` entry, as `exec` sets them: a `pass` name, a file or a word cannot change them (`pass = ["PATH"]` has no effect).
 
 Nothing else is inherited. On Windows, names are compared without case.
+
+On Windows, a task also keeps what Windows needs to start a program (MIS-0030), the list of `docs/exec.md`, which gives the evidence for each name:
+
+| Name | Why |
+| --- | --- |
+| `SystemRoot` | without it Node (and so npm and npx) aborts at start-up, exit 134: the system cannot load its cryptography provider (Windows CI runner, job 142008774371) |
+| `WINDIR`, `PATHEXT` | kept so that the delegate rules keep what they passed before MIS-0030 (owner decision, 2026-11-30); not shown to be needed by Node or npm (diagnostic job 142008774371) |
+| `TEMP`, `TMP` | the temporary directory of a Windows program is the first of `TMP`, `TEMP`, `USERPROFILE` and the Windows directory that is set (Microsoft, GetTempPath) |
+
+On Unix (Linux, macOS) the environment of a task is unchanged: these names are not kept there (`TEMP` excepted, which the allowlist of every system has). Like the rest of the allowlist they are passed, not hashed.
 
 An environment file is a path relative to the root of the repository (a leading `/` also means the root; `..` and absolute paths are refused), read when the run starts. It is `KEY=VALUE` per line: `KEY` is letters, digits and `_`, not starting with a digit; `VALUE` is everything after the first `=`, as written, with no quoting rules and no expansion. Empty lines and lines starting with `#` are skipped, and a CR before the end of a line is dropped. A line holding a NUL character is not a valid line: no environment can hold one. A file that does not exist or cannot be read is CBK-0531; a line that is not that is CBK-0532, with its number.
 

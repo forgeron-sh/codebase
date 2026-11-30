@@ -1,3 +1,3 @@
 acme 1.2.0: latest release 1.3.0, differs from the pin
-acme-b 2.0.0: not checked: source not supported yet (json-index)
+acme-b 2.0.0: latest release 2.0.0, same as the pin
 acme-c 3.1.0: latest release 3.1.0, same as the pin

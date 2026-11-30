@@ -53,6 +53,8 @@ A limit that is hit names itself, its value and how to raise it.
 
 `extract(archive_file, kind, bin_path, destination, limits)` reads `tar.gz` and `zip` itself, entry by entry, and writes each one: no library's own unpack is called. `Archive::None` copies the file to `bin_path`. **`tar.xz` is not supported yet.** `extract` refuses `Archive::TarXz` before it opens the file or touches the destination (CBK-0490): the only xz decoder available holds a whole block in memory, a block of a few kilobytes can unpack to gigabytes, and no scan of the stream was found that reads it the way the decoder does (a reviewer built a 61 KB file that a scanner of the chunk headers measured as 512 bytes and the decoder expanded to 400 MiB). A streaming xz decoder with a limit on its output is needed first. The manifest still accepts `archive = "tar.xz"`; use the `tar.gz` or `zip` artifact of the tool, where the vendor publishes one.
 
+The kinds `extract` reads are one list, `codebase_fetch::EXTRACTABLE` (`tar.gz`, `zip`, `none`; `can_extract(kind)` tells whether a kind is in it), and supporting `tar.xz` later is adding it there. The commands use the same list before they lock anything: `codebase tool add` and `codebase setup` (without `--frozen`, for a tool or a platform the lock lacks) refuse, before any download and with `codebase.toml` and `codebase.lock` as they were, a platform whose artifact is of a kind outside it, with CBK-0490 naming the tool, the platform and the archive kind (`docs/cli.md`). A lock entry is therefore never made that no machine can install from. The constant of the code is `codes::NOT_EXTRACTABLE` (it was `XZ_UNSUPPORTED` before MIS-0031; the code did not change).
+
 The destination must be an empty directory or absent (a symlink is not followed); on any error what was written is removed, so it is empty or absent again, and nothing is written beside it.
 
 Refused, each with its own code and the path of the entry as the archive spells it:
@@ -136,7 +138,7 @@ Each error has a code, what, why, fix, a docs link and a location (the URL or fi
 - CBK-0487: an archive that cannot be read: truncated, corrupt, an entry that ends early, a pax `size` record, a zip whose end has more than one meaning or whose entries overlap, a second gzip member.
 - CBK-0488: `bin_path` is not a path inside the archive, is missing, is not a regular file, or goes through a link. Fix `bin_path` in the manifest.
 - CBK-0489: the destination of an extraction is not an empty directory or an absent path.
-- CBK-0490: a `tar.xz` archive: not supported yet. Use the `tar.gz` or `zip` artifact of the tool.
+- CBK-0490: an archive of a kind outside `EXTRACTABLE` (today `tar.xz`, not supported yet): `extract` refuses it, and `codebase tool add` and `codebase setup` refuse to lock it. Use the `tar.gz` or `zip` artifact of the tool.
 - CBK-0491: a tar GNU long-name, long-link or pax record over `max_record_bytes` (raise the limit if the archive is trusted), or a pax header of more than 64 records.
 - CBK-0492: what an extraction keeps in memory about an archive is over its limit: names and link targets, or pax records, over `max_names_bytes`, or a zip central directory over `max_central_directory_bytes`. Raise the limit if the archive is trusted.
 

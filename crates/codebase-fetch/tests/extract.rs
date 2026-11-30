@@ -2140,7 +2140,7 @@ mod memory {
         let error = extract(&xz, Archive::TarXz, BIN, &dest, &Limits::default())
             .err()
             .ok_or("a tar.xz was extracted")?;
-        assert_eq!(error.code(), codes::XZ_UNSUPPORTED, "{error}");
+        assert_eq!(error.code(), codes::NOT_EXTRACTABLE, "{error}");
         let text = error.to_string();
         for part in ["tar.xz is not supported yet", "tar.gz", "zip"] {
             assert!(text.contains(part), "{part} is not in {text}");
@@ -2156,14 +2156,14 @@ mod memory {
         )
         .err()
         .ok_or("accepted")?;
-        assert_eq!(error.code(), codes::XZ_UNSUPPORTED, "{error}");
+        assert_eq!(error.code(), codes::NOT_EXTRACTABLE, "{error}");
         // And a destination that is in use is left alone.
         fs::create_dir(&dest)?;
         fs::write(dest.join("mine"), b"x")?;
         let error = extract(&xz, Archive::TarXz, BIN, &dest, &Limits::default())
             .err()
             .ok_or("accepted")?;
-        assert_eq!(error.code(), codes::XZ_UNSUPPORTED, "{error}");
+        assert_eq!(error.code(), codes::NOT_EXTRACTABLE, "{error}");
         assert_eq!(fs::read(dest.join("mine"))?, b"x");
         Ok(())
     }

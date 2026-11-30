@@ -24,3 +24,7 @@ The toolchain half is cut in `design/12` §3.3: MIS-0018 (tool manifest), MIS-00
 2026-11-28: the toolchain half is done (MIS-0018 to MIS-0023). The engine half is cut in `design/12` §3.4 as MIS-0024 to MIS-0027; workflows are deliberately not cut.
 
 2026-11-30: MIS-0029 (the Node.js manifest) is done. What is left of the exit criteria: Bun (waits for access to its GitHub releases from the agents' environment), `exec --strict` and `run` on Windows (NB-0045: Node aborts without `SystemRoot`), workflows (not cut), and Forgeron's switch (a Forgeron mission).
+
+2026-11-30: MIS-0030 is done: `exec --strict` and `codebase run` start Node, npm and npx on Windows. Left: Bun (its releases are reachable; MIS-0031 gives it `git-tags`), workflows, Forgeron's switch (not started on the owner's call).
+
+2026-11-30: MIS-0031 is done: `latest` and `tool outdated` for every version source. Next: the Bun manifest (with the tag template of NB-0048/NB-0049), then workflows.

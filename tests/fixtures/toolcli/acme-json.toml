@@ -1,0 +1,19 @@
+# A made-up tool of the command tests (MIS-0031) whose versions are listed by a JSON index, as
+# Node's `index.json` lists its own: `tool add acme-json@latest` and `tool outdated` read the
+# index the loopback server serves. Its archive is the one of acme-b, trusted on first use.
+schema = 1
+name = "acme-json"
+homepage = "https://acme.example/json/"
+licence = "MIT"
+bins = ["acme-b"]
+
+[versions]
+source = "json-index"
+url = "https://acme.example/json/index.json"
+path = "version"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl", "windows-x64", "windows-arm64"]
+url = "https://downloads.acme.example/acme-json/{version}/acme-b.zip"
+archive = "zip"
+bin_path = "acme-b/acme-b.exe"

@@ -11,7 +11,7 @@
 //!   `script` task needs a shell and is not supported.
 //! - The environment of the process is the allow-list: `PATH`, the variables named by `pass` or
 //!   `hashed` in `[env]` and in the task, and on Windows the few the system needs to start a
-//!   program. The rest of the environment of Codebase is not inherited.
+//!   program ([`WINDOWS_SYSTEM_VARIABLES`]). The rest of the environment of Codebase is not inherited.
 //! - The program is found on the `PATH` of the host (with the `PATHEXT` extensions on Windows,
 //!   so that `.cmd` shims are found). A program that is not there is
 //!   [`Failure::Environment`] with the command that installs it, never a pass.
@@ -181,8 +181,22 @@ fn lookup<'a>(environment: &'a BTreeMap<OsString, OsString>, name: &str) -> Opti
     }
 }
 
-/// What the system itself needs to start a program on Windows.
-const SYSTEM_VARIABLES: &[&str] = &["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
+/// What Windows itself needs to start a program: the one list of the variables kept on Windows
+/// besides an allow-list, by the delegate rules, `codebase exec --strict` and the tasks of
+/// `codebase run` (MIS-0030, `docs/exec.md`, which gives the evidence for each name). Unused on
+/// Unix. Nothing that holds a credential is ever added.
+pub const WINDOWS_SYSTEM_VARIABLES: [&str; 5] = [
+    // Without it Node, npm and npx abort at start-up (CSPRNG assertion, exit 134).
+    "SystemRoot",
+    // Kept so the delegate rules keep what they passed before MIS-0030 (owner, 2026-11-30).
+    "WINDIR",
+    // Kept so the delegate rules keep what they passed before MIS-0030 (owner, 2026-11-30).
+    "PATHEXT",
+    // Without TMP and TEMP, GetTempPath falls back to USERPROFILE, then the Windows directory.
+    "TEMP",
+    // Read first by GetTempPath: keeping it keeps the temporary directory the user chose.
+    "TMP",
+];
 
 /// The environment of the process of a task: the allow-list, taken from `environment`.
 fn child_environment(
@@ -199,7 +213,11 @@ fn child_environment(
         names.extend(env.hashed.iter().cloned());
     }
     if cfg!(windows) {
-        names.extend(SYSTEM_VARIABLES.iter().map(|name| (*name).to_owned()));
+        names.extend(
+            WINDOWS_SYSTEM_VARIABLES
+                .iter()
+                .map(|name| (*name).to_owned()),
+        );
     }
     names.sort();
     names.dedup();

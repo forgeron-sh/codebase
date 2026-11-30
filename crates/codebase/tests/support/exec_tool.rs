@@ -29,6 +29,8 @@ pub const MARK_VARIABLE: &str = "CODEBASE_EXEC_FIXTURE_MARK";
 pub const EXIT_VARIABLE: &str = "CODEBASE_EXEC_FIXTURE_EXIT";
 /// When set, the fixture tool aborts (a signal on Unix).
 pub const ABORT_VARIABLE: &str = "CODEBASE_EXEC_FIXTURE_ABORT";
+/// Names, separated by commas, whose values the fixture tool prints (`tool-var NAME=value`).
+pub const SHOW_VARIABLE: &str = "CODEBASE_EXEC_FIXTURE_SHOW";
 
 /// The codes of `docs/exec.md` the tests look for.
 pub const TREE_NOT_LOCKED: &str = "CBK-0507";
@@ -66,6 +68,11 @@ pub fn act_as_tool() {
             .unwrap_or_default()
     );
     println!("tool-env={}", names.join(","));
+    for name in std::env::var(SHOW_VARIABLE).unwrap_or_default().split(',') {
+        if let Some(value) = std::env::var_os(name).filter(|_| !name.is_empty()) {
+            println!("tool-var {name}={}", value.to_string_lossy());
+        }
+    }
     println!(
         "tool-gotoolchain={}",
         std::env::var("GOTOOLCHAIN").unwrap_or_else(|_| "<unset>".to_owned())

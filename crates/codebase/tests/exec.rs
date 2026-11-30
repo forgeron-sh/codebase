@@ -12,7 +12,8 @@ use std::path::Path;
 
 use codebase_tools::Platform;
 use exec_tool::{
-    EXIT_VARIABLE, Entry, ExecRepo, TOOL_ARGS, TOOL_VARIABLE, bin_path, lock_text, printed,
+    EXIT_VARIABLE, Entry, ExecRepo, SHOW_VARIABLE, TOOL_ARGS, TOOL_VARIABLE, bin_path, lock_text,
+    printed,
 };
 use support::{Test, code, err, out};
 
@@ -156,6 +157,9 @@ fn a_tool_of_the_store_wins_over_one_of_the_same_name_on_the_inherited_path() ->
     Ok(())
 }
 
+/// The names `docs/exec.md` lists for the environment of `--strict` on Windows only (MIS-0030).
+const WINDOWS_NAMES: [&str; 5] = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
+
 /// The names `docs/exec.md` lists for the environment of `--strict`.
 fn allowed(name: &str) -> bool {
     const NAMES: [&str; 15] = [
@@ -183,6 +187,7 @@ fn allowed(name: &str) -> bool {
         }
     };
     NAMES.iter().any(|known| same(known, name))
+        || (cfg!(windows) && WINDOWS_NAMES.iter().any(|known| same(known, name)))
         || name.starts_with("CODEBASE_")
         || (cfg!(windows) && name.to_ascii_uppercase().starts_with("CODEBASE_"))
 }
@@ -210,6 +215,7 @@ fn strict_reduces_path_and_the_environment_to_the_allowlist() -> Test {
         ("CODEBASE_EXEC_EXTRA", "kept"),
         ("SECRET_OF_THE_TEST", "not kept"),
         ("RUSTUP_TOOLCHAIN", "nightly"),
+        ("CANARY_OF_THE_TEST", "canary"),
     ];
     let output = repo.run(&exec_args(&["--strict"], "acme"), &env, &["GOTOOLCHAIN"])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
@@ -257,6 +263,73 @@ fn strict_reduces_path_and_the_environment_to_the_allowlist() -> Test {
     assert_eq!(names, wanted, "{stdout}");
     assert!(!names.contains("SECRET_OF_THE_TEST"));
     assert!(!names.contains("RUSTUP_TOOLCHAIN"));
+    assert!(!names.contains(&normal("CANARY_OF_THE_TEST")));
+    Ok(())
+}
+
+/// The value of `name` in the environment of this test, the case of the name ignored on Windows.
+fn own_value(name: &str) -> Option<String> {
+    std::env::vars_os()
+        .find(|(key, _)| {
+            let key = key.to_string_lossy();
+            if cfg!(windows) {
+                key.eq_ignore_ascii_case(name)
+            } else {
+                key == name
+            }
+        })
+        .map(|(_, value)| value.to_string_lossy().into_owned())
+}
+
+#[test]
+fn strict_keeps_the_windows_names_with_their_values_on_windows_only() -> Test {
+    let Some(platform) = current() else {
+        return Ok(());
+    };
+    let repo = installed("strict-windows", CONTRACT, platform)?;
+    let show = WINDOWS_NAMES.join(",");
+    let mut env = vec![
+        (TOOL_VARIABLE, "1"),
+        (SHOW_VARIABLE, show.as_str()),
+        ("CANARY_OF_THE_TEST", "canary"),
+    ];
+    // On Unix, the Windows names set in Codebase's environment are decoys that must not reach
+    // the child (TEMP excepted, which the allowlist of every system keeps). On Windows they are
+    // the runner's own, which the child needs to start.
+    if !cfg!(windows) {
+        env.extend(WINDOWS_NAMES.map(|name| (name, "decoy-of-the-test")));
+    }
+    let output = repo.run(&exec_args(&["--strict"], "acme"), &env, &[])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let stdout = out(&output);
+    let names: BTreeSet<String> = printed(&stdout, "tool-env")
+        .unwrap_or_default()
+        .split(',')
+        .map(str::to_ascii_uppercase)
+        .collect();
+    assert!(!names.contains("CANARY_OF_THE_TEST"), "{stdout}");
+    for name in WINDOWS_NAMES {
+        let shown = stdout
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("tool-var {name}=")));
+        if cfg!(windows) {
+            let own = own_value(name);
+            assert!(own.is_some(), "{name} is not set on this Windows machine");
+            assert!(
+                names.contains(&name.to_ascii_uppercase()),
+                "{name}: {stdout}"
+            );
+            assert_eq!(shown, own.as_deref(), "{name}: {stdout}");
+        } else if name == "TEMP" {
+            assert_eq!(shown, Some("decoy-of-the-test"), "{stdout}");
+        } else {
+            assert!(
+                !names.contains(name),
+                "{name} reached the child on Unix: {stdout}"
+            );
+            assert_eq!(shown, None, "{stdout}");
+        }
+    }
     Ok(())
 }
 

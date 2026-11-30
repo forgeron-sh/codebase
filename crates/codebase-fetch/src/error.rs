@@ -77,8 +77,9 @@ pub mod codes {
     pub const BIN_MISSING: &str = "CBK-0488";
     /// The destination of an extraction is not an empty directory or an absent path.
     pub const DESTINATION: &str = "CBK-0489";
-    /// A `tar.xz` archive: not supported yet.
-    pub const XZ_UNSUPPORTED: &str = "CBK-0490";
+    /// An archive of a kind outside `EXTRACTABLE` (today `tar.xz`): `extract` refuses it, and
+    /// `codebase tool add` and `codebase setup` refuse to lock it.
+    pub const NOT_EXTRACTABLE: &str = "CBK-0490";
     /// A tar long-name, long-link or pax record over the record limit.
     pub const LIMIT_RECORD: &str = "CBK-0491";
     /// What an extraction keeps in memory about an archive is over its limit: the names and
@@ -122,7 +123,7 @@ pub mod codes {
         ARCHIVE_UNREADABLE,
         BIN_MISSING,
         DESTINATION,
-        XZ_UNSUPPORTED,
+        NOT_EXTRACTABLE,
         LIMIT_RECORD,
         LIMIT_INDEX,
     ];
