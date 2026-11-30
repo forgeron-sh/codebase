@@ -1,0 +1,304 @@
+//! Milestone J1 acceptance check (MIS-0029): the manifests of `registry/tools/` parse, and the
+//! Node.js manifest gives, at 24.22.3, the URL, the archive and the `bin_path` that the table
+//! `tests/expect/registry/node-24.22.3.txt` says for each platform. That table is written by hand
+//! from the evidence of `registry/tools/README.md`, never generated from the code. The checksum
+//! file is a copy of the real `SHASUMS256.txt` of 24.22.3 (`tests/fixtures/registry/`): the
+//! reader of `codebase-fetch` finds in it, once, the line of each artifact. No network.
+
+mod support;
+
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fs;
+use std::io::Cursor;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use codebase_fetch::{Limits, Response, Transport, TransportError, UrlPolicy, create_entry};
+use codebase_tools::{ChecksumFormat, Manifest, Platform, Versions};
+use support::toolcli::ToolRepo;
+use support::{Test, code, err, repo_root};
+
+const VERSION: &str = "24.22.3";
+const SUMS_URL: &str = "https://nodejs.org/dist/v24.22.3/SHASUMS256.txt";
+
+/// A row of the hand-written table: `None` for a platform the manifest must not list.
+#[derive(Debug)]
+struct Row {
+    archive: String,
+    url: String,
+    bin_path: String,
+    sha256: String,
+}
+
+fn table() -> Result<BTreeMap<Platform, Option<Row>>, Box<dyn Error>> {
+    let text = fs::read_to_string(repo_root().join("tests/expect/registry/node-24.22.3.txt"))?;
+    let mut rows = BTreeMap::new();
+    for line in text.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        let row = match fields.as_slice() {
+            [platform, "none"] => (*platform, None),
+            [platform, archive, url, bin_path, sha256] => (
+                *platform,
+                Some(Row {
+                    archive: (*archive).to_owned(),
+                    url: (*url).to_owned(),
+                    bin_path: (*bin_path).to_owned(),
+                    sha256: (*sha256).to_owned(),
+                }),
+            ),
+            _ => return Err(format!("a line of the table is not understood: {line}").into()),
+        };
+        let platform =
+            Platform::from_id(row.0).ok_or_else(|| format!("not a platform: {}", row.0))?;
+        if rows.insert(platform, row.1).is_some() {
+            return Err(format!("{} is twice in the table", row.0).into());
+        }
+    }
+    Ok(rows)
+}
+
+fn manifest_files() -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    let mut files = Vec::new();
+    for entry in fs::read_dir(repo_root().join("registry/tools"))? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|ext| ext == "toml") {
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn node() -> Result<Manifest, Box<dyn Error>> {
+    let text = fs::read_to_string(repo_root().join("registry/tools/node.toml"))?;
+    codebase_tools::parse("registry/tools/node.toml", &text)
+        .map_err(|diagnostics| format!("node.toml does not parse: {diagnostics:?}").into())
+}
+
+/// The fixture copy of the real `SHASUMS256.txt` of 24.22.3.
+fn sums() -> Result<String, Box<dyn Error>> {
+    Ok(fs::read_to_string(
+        repo_root().join("tests/fixtures/registry/node-v24.22.3-SHASUMS256.txt"),
+    )?)
+}
+
+fn file_name(url: &str) -> &str {
+    url.rsplit('/').next().unwrap_or(url)
+}
+
+#[test]
+fn every_manifest_of_the_registry_parses() -> Test {
+    let files = manifest_files()?;
+    assert!(
+        files.iter().any(|file| file.ends_with("node.toml")),
+        "{files:?}"
+    );
+    for file in &files {
+        let text = fs::read_to_string(file)?;
+        let shown = file.display().to_string();
+        let parsed = codebase_tools::parse(&shown, &text);
+        assert!(parsed.is_ok(), "{shown}: {parsed:?}");
+        if let Ok(manifest) = parsed {
+            assert_eq!(
+                Some(manifest.name.as_str()),
+                file.file_stem().and_then(|stem| stem.to_str()),
+                "{shown}: the file is named after the tool"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn node_gives_the_hand_written_url_archive_and_bin_path_of_each_platform() -> Test {
+    let manifest = node()?;
+    let table = table()?;
+    // Every concrete platform is in the table: listed, or said to be absent.
+    for platform in Platform::ALL.into_iter().take(8) {
+        assert!(table.contains_key(&platform), "{} lacks a row", platform.id());
+    }
+    for (platform, row) in &table {
+        let resolved = manifest.artifact(*platform, VERSION).map_err(|d| d.what)?;
+        match (row, resolved) {
+            (None, None) => {}
+            (Some(row), Some(resolved)) => {
+                assert_eq!(resolved.url, row.url, "{}", platform.id());
+                assert_eq!(resolved.archive.id(), row.archive, "{}", platform.id());
+                assert_eq!(resolved.bin_path, row.bin_path, "{}", platform.id());
+            }
+            (row, resolved) => panic!(
+                "{}: the table says {row:?}, the manifest gives {resolved:?}",
+                platform.id()
+            ),
+        }
+    }
+    // The manifest names only the platforms of the table, never an "either libc" one.
+    let mut listed: Vec<Platform> = manifest
+        .artifact
+        .iter()
+        .flat_map(|artifact| artifact.platforms.iter().copied())
+        .collect();
+    listed.sort();
+    let expected: Vec<Platform> = table
+        .iter()
+        .filter(|(_, row)| row.is_some())
+        .map(|(platform, _)| *platform)
+        .collect();
+    assert_eq!(listed, expected);
+    // Neither tar.xz, 7z, msi nor pkg: the archives `codebase setup` extracts.
+    for artifact in &manifest.artifact {
+        assert!(
+            matches!(artifact.archive.id(), "tar.gz" | "zip"),
+            "{artifact:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn node_lists_its_versions_from_index_json_and_verifies_with_shasums256() -> Test {
+    let manifest = node()?;
+    assert_eq!(manifest.name, "node");
+    assert_eq!(manifest.licence, "MIT");
+    assert_eq!(
+        manifest.versions,
+        Versions::JsonIndex {
+            url: "https://nodejs.org/dist/index.json".to_owned(),
+            path: "version".to_owned(),
+        }
+    );
+    let verify = manifest.verify.ok_or("node.toml has no [verify]")?;
+    let checksums = verify.checksums.ok_or("node.toml has no checksum file")?;
+    assert_eq!(checksums.url, "https://nodejs.org/dist/v{version}/SHASUMS256.txt");
+    assert_eq!(checksums.format, ChecksumFormat::Sha256sum);
+    // The PGP signature of SHASUMS256.txt is not checked yet (NB-0018): no provenance declared.
+    assert_eq!(verify.provenance, None);
+    Ok(())
+}
+
+#[test]
+fn the_checksum_file_of_24_22_3_has_one_line_per_artifact_with_the_table_digest() -> Test {
+    let sums = sums()?;
+    let mut names: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for line in sums.lines() {
+        // `<64 lowercase hex>  <name>`, the format `sha256sum` writes.
+        let (digest, name) = line
+            .split_once("  ")
+            .ok_or_else(|| format!("not a sha256sum line: {line:?}"))?;
+        assert_eq!(digest.len(), 64, "{line:?}");
+        assert!(
+            digest
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+            "{line:?}"
+        );
+        assert!(!name.is_empty() && !name.contains(' '), "{line:?}");
+        names.entry(name).or_default().push(digest);
+    }
+    for (platform, row) in table()? {
+        let Some(row) = row else { continue };
+        assert_eq!(
+            names.get(file_name(&row.url)),
+            Some(&vec![row.sha256.as_str()]),
+            "{}",
+            platform.id()
+        );
+    }
+    Ok(())
+}
+
+/// Serves fixed bodies by URL, `https://` only, as `nodejs.org` would.
+struct Fixed(BTreeMap<String, Vec<u8>>);
+
+impl Transport for Fixed {
+    fn policy(&self) -> UrlPolicy {
+        UrlPolicy::HttpsOnly
+    }
+
+    fn get(&self, url: &str, _limits: &Limits) -> Result<Response, TransportError> {
+        let body = self
+            .0
+            .get(url)
+            .cloned()
+            .ok_or_else(|| TransportError::Other(format!("no route for {url}")))?;
+        Ok(Response {
+            status: 200,
+            location: None,
+            content_length: u64::try_from(body.len()).ok(),
+            body: Box::new(Cursor::new(body)),
+        })
+    }
+}
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+#[test]
+fn the_reader_of_codebase_fetch_finds_the_table_digest_of_each_platform() -> Test {
+    let manifest = node()?;
+    let sums = sums()?.into_bytes();
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!(
+        "registry-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    fs::create_dir_all(&dir)?;
+    let options = codebase_fetch::Options {
+        limits: Limits::default(),
+        offline: false,
+    };
+    for (platform, row) in table()? {
+        let Some(row) = row else { continue };
+        // Not the archive: the checksum file must then say which digest it expected, which is
+        // the one of its single line for the artifact.
+        let transport = Fixed(BTreeMap::from([
+            (row.url.clone(), b"not the archive".to_vec()),
+            (SUMS_URL.to_owned(), sums.clone()),
+        ]));
+        let outcome = create_entry(&manifest, VERSION, platform, &transport, &dir, &options);
+        let error = outcome.err().ok_or("a made-up archive was accepted")?;
+        assert_eq!(
+            error.code(),
+            codebase_fetch::codes::CHECKSUMS_MISMATCH,
+            "{}: {}",
+            platform.id(),
+            error.diagnostic().what
+        );
+        assert!(
+            error
+                .diagnostic()
+                .what
+                .ends_with(&format!("the checksum file {SUMS_URL} says {}", row.sha256)),
+            "{}: {}",
+            platform.id(),
+            error.diagnostic().what
+        );
+    }
+    drop(fs::remove_dir_all(&dir));
+    Ok(())
+}
+
+#[test]
+fn a_v_prefixed_version_is_refused_before_any_request_with_nothing_written() -> Test {
+    let contract = "schema = 1\n\n[toolchain]\nplatforms = [\"linux-x64-gnu\"]\n";
+    let repo = ToolRepo::new("node-v", contract, &[])?;
+    repo.write(
+        "tools/node.toml",
+        &fs::read_to_string(repo_root().join("registry/tools/node.toml"))?,
+    )?;
+    // No server: a request would fail with exit 4, not 1.
+    let output = repo.run(None, &["tool", "add", "node@v24.22.3"], &[])?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    assert!(
+        err(&output).contains("`v24.22.3` is not an exact version of `node`"),
+        "{}",
+        err(&output)
+    );
+    assert_eq!(repo.read("codebase.toml").as_deref(), Some(contract));
+    assert_eq!(repo.read("codebase.lock"), None);
+    Ok(())
+}

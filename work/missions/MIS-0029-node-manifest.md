@@ -2,7 +2,7 @@
 id = "MIS-0029"
 title = "The first real tool manifest: Node.js, checked against its primary source"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0028"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0035", "DEC-0039"]
 touches = ["registry/", "crates/codebase/", "crates/codebase-tools/", "crates/codebase-fetch/", "tests/fixtures/", "tests/expect/", ".github/workflows/", "docs/tools.md", "docs/cli.md", "docs/store.md"]
@@ -63,3 +63,4 @@ None beyond the orchestrator's (Why). If the macOS or Windows archive layout mak
 nodejs.org does not publish a `tar.gz` or `zip` for a platform the README must list as supported; the archive of a platform puts `node` where one `bin_path` cannot name it; nodejs.org cannot be reached from the coder's environment; N4 needs the manifest schema to change.
 
 ## Log
+- 2026-11-30, coder: started on `claude/mis-0029-node-manifest` from 05a82a5. No spike of its own (the orchestrator's is in Why); the primary sources were read first: `https://nodejs.org/dist/index.json` (newest LTS that day: v26.13.1 "Lithium", 2026-11-10), `SHASUMS256.txt` of v24.22.3 and v26.13.1, and the 14 `tar.gz`/`zip` archives of the seven platforms nodejs.org/dist publishes (`linux-x64-musl` included, no `linux-arm64-musl`), each checked against its line with `sha256sum -c` and listed. One `bin_path` per artifact names `node` on every platform (`node-v<version>-<os>-<arch>/bin/node`, `.../node.exe` at the top of the Windows folder): no stop condition met.
