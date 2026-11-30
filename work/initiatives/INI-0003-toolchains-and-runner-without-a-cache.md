@@ -22,3 +22,5 @@ INI-0001 done.
 The toolchain half is cut in `design/12` §3.3: MIS-0018 (tool manifest), MIS-0019 to MIS-0023 as the table says. Only MIS-0018 has a contract; the next ones are written when the one before is done, so that they follow what was built. The engine half (task graph, strict environment, resource broker, workflows, `codebase run`) is cut after MIS-0023.
 
 2026-11-28: the toolchain half is done (MIS-0018 to MIS-0023). The engine half is cut in `design/12` §3.4 as MIS-0024 to MIS-0027; workflows are deliberately not cut.
+
+2026-11-30: MIS-0029 (the Node.js manifest) is done. What is left of the exit criteria: Bun (waits for access to its GitHub releases from the agents' environment), `exec --strict` and `run` on Windows (NB-0045: Node aborts without `SystemRoot`), workflows (not cut), and Forgeron's switch (a Forgeron mission).

@@ -1,0 +1,28 @@
+# A made-up tool whose macOS and Linux artifact is a tar.xz (MIS-0029): `codebase setup` cannot
+# extract it, so `codebase tool add` must not lock it. The loopback server serves the tar.gz of
+# tests/fixtures/store under the tar.xz name: before the refusal existed, the lock was written.
+schema = 1
+name = "acme-xz"
+homepage = "https://acme.example/"
+licence = "MIT"
+bins = ["acme"]
+
+[versions]
+source = "github-releases"
+repo = "acme/acme"
+tag = "v{version}"
+
+[[artifact]]
+platforms = ["darwin-arm64", "linux-x64-gnu"]
+url = "https://downloads.acme.example/acme-xz/v{version}/acme-{version}.tar.xz"
+archive = "tar.xz"
+bin_path = "acme-hello/bin/acme-hello"
+
+[[artifact]]
+platforms = ["windows-x64"]
+url = "https://downloads.acme.example/acme-xz/v{version}/acme-{version}-windows.zip"
+archive = "zip"
+bin_path = "acme-hello/bin/acme-hello.exe"
+
+[verify]
+checksums = { url = "https://downloads.acme.example/acme-xz/v{version}/checksums.txt", format = "sha256sum" }

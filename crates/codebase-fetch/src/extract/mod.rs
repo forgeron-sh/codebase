@@ -20,6 +20,17 @@ use crate::error::{FetchError, codes, io_error};
 use crate::limits::Limits;
 use state::{Extractor, Failure};
 
+/// The kinds of download [`extract`] reads: the one list of them, which `codebase tool add`
+/// also reads so that it never locks an artifact `codebase setup` cannot install. `tar.xz` is
+/// not in it (NB-0022): supporting it adds it here.
+pub const EXTRACTABLE: [Archive; 3] = [Archive::TarGz, Archive::Zip, Archive::None];
+
+/// Whether [`extract`] reads a download of this kind.
+#[must_use]
+pub fn can_extract(kind: Archive) -> bool {
+    EXTRACTABLE.contains(&kind)
+}
+
 /// Extracts `archive_file` of `kind` into `destination`, which must be an empty directory or
 /// absent, and checks that `bin_path` is a regular file there, which is made executable on Unix.
 /// For `Archive::None` the file is copied to `bin_path`. A leading top folder is not stripped:
@@ -45,8 +56,8 @@ pub fn extract(
         |n| n.to_string_lossy().into_owned(),
     );
     // Before anything is looked at, opened or created.
-    if kind == Archive::TarXz {
-        return Err(xz_unsupported(&name));
+    if !can_extract(kind) {
+        return Err(unsupported(&name, kind));
     }
     // `bin_path` comes from a manifest that was checked, and is checked again: it is joined to
     // a directory that holds files of an attacker.
@@ -60,13 +71,16 @@ pub fn extract(
     outcome
 }
 
-/// `tar.xz` is not read: the xz decoder available holds a whole block in memory, and a block of a
-/// few kilobytes can unpack to gigabytes, so no limit of this crate can bound it. A streaming
-/// decoder with a limit on its output is needed first.
-fn xz_unsupported(archive: &str) -> FetchError {
+/// A kind that is not [`EXTRACTABLE`]. Today `tar.xz` only: the xz decoder available holds a
+/// whole block in memory, and a block of a few kilobytes can unpack to gigabytes, so no limit of
+/// this crate can bound it. A streaming decoder with a limit on its output is needed first.
+fn unsupported(archive: &str, kind: Archive) -> FetchError {
     FetchError::new(
         codes::XZ_UNSUPPORTED,
-        format!("cannot extract {archive}: tar.xz is not supported yet"),
+        format!(
+            "cannot extract {archive}: {} is not supported yet",
+            kind.id()
+        ),
         "reading an xz stream needs a streaming xz decoder with a limit on its output, and the one available holds a whole block in memory, which a hostile archive can make gigabytes",
         "use the tar.gz or zip artifact of the tool, if the vendor publishes one for this platform",
         archive,
@@ -162,7 +176,7 @@ fn unpack(
     match kind {
         Archive::None => copy_single(archive_file, bin, destination, limits, name),
         Archive::TarGz => formats::tar_gz(open()?, limits, name, extractor(), &failure),
-        Archive::TarXz => Err(xz_unsupported(name)),
+        Archive::TarXz => Err(unsupported(name, kind)),
         Archive::Zip => formats::zip(open()?, limits, name, extractor()),
     }
 }
