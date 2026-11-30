@@ -1,0 +1,4 @@
+codebase:check
+lib#build
+ui#build  needs lib#build
+ui#test  needs ui#build

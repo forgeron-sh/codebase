@@ -550,3 +550,156 @@ fn a_rule_selector_too_deep_is_an_invalid_contract_not_an_abort() -> Test {
     assert_eq!(code(&output), 0, "at the limit: {}", err(&output));
     Ok(())
 }
+
+// ------------------------------------------------- MIS-0033 J1: workflows
+
+/// `codebase plan <workflow>`: the union of its steps, as one graph. Before MIS-0033 a
+/// workflow was read as a task name: `check` selected no task (CBK-0522, exit 1).
+#[test]
+fn a_workflow_is_planned_as_the_union_of_its_steps() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("workflow")?;
+    let output = plan(&repo.0, &["check"])?;
+    assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+    assert_eq!(out(&output), expected("workflow-check.txt")?);
+    assert!(err(&output).is_empty(), "{}", err(&output));
+
+    let output = plan(&repo.0, &["ci"])?;
+    assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+    assert_eq!(out(&output), expected("workflow-ci.txt")?);
+
+    // The JSON validates against the committed schema and names the steps of each task.
+    let output = plan(&repo.0, &["check", "ci", "--format", "json"])?;
+    assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+    let text = out(&output);
+    assert!(valid(&text)?, "{text}");
+    let json: Value = serde_json::from_str(&text)?;
+    assert_eq!(json["targets"], serde_json::json!(["check", "ci"]));
+    let tasks = json["tasks"].as_array().ok_or("no tasks")?;
+    let lint = tasks
+        .iter()
+        .find(|t| t["id"] == "lib#lint")
+        .ok_or("no lib#lint")?;
+    assert_eq!(
+        lint["workflow_steps"],
+        serde_json::json!([
+            {"workflow": "check", "position": 1, "step": "lint"},
+            {"workflow": "check", "position": 4, "step": "lib#lint"},
+        ])
+    );
+    assert_eq!(
+        json["builtins"],
+        serde_json::json!([{
+            "id": "codebase:check",
+            "workflow_steps": [{"workflow": "ci", "position": 1, "step": "codebase:check"}],
+        }])
+    );
+    // Each task once.
+    let mut ids: Vec<&str> = tasks.iter().filter_map(|t| t["id"].as_str()).collect();
+    let count = ids.len();
+    ids.sort_unstable();
+    ids.dedup();
+    assert_eq!(ids.len(), count);
+    Ok(())
+}
+
+#[test]
+fn workflows_and_tasks_mix_on_the_command_line() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("workflow")?;
+    let output = plan(&repo.0, &["ci", "lint"])?;
+    assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+    assert_eq!(
+        out(&output),
+        "codebase:check\napp#lint\nlib#build\nlib#lint\nui#build  needs lib#build\nui#lint\nui#test  needs ui#build\n"
+    );
+    Ok(())
+}
+
+/// Appends `more` to the contract of the repository and commits.
+fn append(repo: &Path, more: &str) -> Test {
+    let path = repo.join("codebase.toml");
+    let mut text = fs::read_to_string(&path)?;
+    text.push_str(more);
+    fs::write(&path, text)?;
+    git(repo, &["commit", "-q", "-am", "append"])
+}
+
+/// A step that selects nothing: the error of its target, with the workflow, the step's
+/// position and where it is written.
+#[test]
+fn a_step_that_selects_nothing_exits_1_with_the_step() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("workflow")?;
+    append(
+        &repo.0,
+        "\n[workflows.bad]\nsteps = [\"lint\",\n  \"nothing\"]\n",
+    )?;
+    let output = plan(&repo.0, &["bad"])?;
+    assert_eq!(code(&output), 1, "stderr: {}", err(&output));
+    let stderr = err(&output);
+    assert!(
+        stderr.contains(
+            "error[CBK-0522]: workflow `bad`, step 2 (`nothing`): target `nothing` selects no task"
+        ),
+        "{stderr}"
+    );
+    assert!(stderr.contains("  --> codebase.toml:32\n"), "{stderr}");
+    assert!(out(&output).is_empty());
+    Ok(())
+}
+
+/// The problems a contract alone shows are contract errors: CBK-0539, exit 2, for
+/// `codebase plan` whatever its targets and for `codebase check`.
+#[test]
+fn the_problems_of_a_workflow_are_contract_errors() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let cases = [
+        ("\n[workflows.empty]\n", "workflow `empty` has no steps", 30),
+        (
+            "\n[workflows.lint]\nsteps = [\"build\"]\n",
+            "workflow `lint` has the name of a task",
+            30,
+        ),
+        (
+            "\n[workflows.all]\nsteps = [\"check\"]\n",
+            "workflow `all`, step 1 (`check`) names a workflow",
+            31,
+        ),
+        (
+            "\n[workflows.other]\nsteps = [\"codebase:lock\"]\n",
+            "workflow `other`, step 1 (`codebase:lock`) is no built-in step; the built-ins are `codebase:check`",
+            31,
+        ),
+    ];
+    for (more, what, line) in cases {
+        let repo = repository("workflow")?;
+        append(&repo.0, more)?;
+        for args in [&["plan", "build"][..], &["check"]] {
+            let output = codebase(&repo.0, args)?;
+            assert_eq!(code(&output), 2, "{args:?} {more}: {}", err(&output));
+            let shown = format!("{}{}", out(&output), err(&output));
+            assert!(
+                shown.contains(&format!("error[CBK-0539]: {what}")),
+                "{args:?}: {shown}"
+            );
+            assert!(
+                shown.contains(&format!("--> codebase.toml:{line}:")),
+                "{args:?}: {shown}"
+            );
+        }
+    }
+    Ok(())
+}

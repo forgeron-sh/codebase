@@ -2,7 +2,7 @@
 id = "MIS-0033"
 title = "Workflows: `codebase run check` runs the steps of `[workflows.check]` as one graph"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0032"]
 decided = ["DEC-0021", "DEC-0039"]
 touches = ["crates/codebase-plan/", "crates/codebase-contract/", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "crates/codebase-plan/tests/", "tests/fixtures/", "tests/expect/", "schema/", "docs/plan.md", "docs/run.md", "docs/cli.md"]

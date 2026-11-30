@@ -1,0 +1,7 @@
+app#lint
+lib#build
+lib#lint
+ui#build  needs lib#build
+app#build  needs lib#build, ui#build
+app#test  needs app#build
+ui#lint

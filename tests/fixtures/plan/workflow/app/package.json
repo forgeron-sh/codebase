@@ -1,0 +1,8 @@
+{
+  "name": "@workflow/app",
+  "version": "1.0.0",
+  "dependencies": {
+    "@workflow/lib": "workspace:*",
+    "@workflow/ui": "workspace:*"
+  }
+}
