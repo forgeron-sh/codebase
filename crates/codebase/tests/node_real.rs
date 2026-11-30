@@ -6,6 +6,9 @@
 //! The repository and the store home (`CODEBASE_HOME`) are both inside the test's own temporary
 //! directory, removed at the end. `tool add` downloads the archive of each of the seven
 //! platforms (about 360 MB) to hash it; `setup` downloads the one of the host again.
+//!
+//! Milestone J2 (MIS-0030): `exec --strict` runs `node` (with its cryptography), `npm` and `npx`,
+//! and a task of `codebase run` runs `node`, on the three systems.
 
 mod support;
 
@@ -38,10 +41,13 @@ fn network() -> bool {
     false
 }
 
+/// A task of `codebase run` (always a strict environment) that runs the node of the store.
+const TASK: &str = "[tasks.uuid]\nfor = \"*\"\nrun = '''node -e \"process.stdout.write(require('crypto').randomUUID())\"'''\n";
+
 fn contract() -> String {
     let platforms: Vec<String> = PLATFORMS.iter().map(|p| format!("\"{p}\"")).collect();
     format!(
-        "schema = 1\n\n[toolchain]\nplatforms = [{}]\n\n[policy.tools]\nallow_tofu = true\n",
+        "schema = 1\n\n[toolchain]\nplatforms = [{}]\n\n[policy.tools]\nallow_tofu = true\n\n{TASK}",
         platforms.join(", ")
     )
 }
@@ -93,6 +99,16 @@ fn node_npm_and_npx_install_and_run_from_the_real_downloads() -> Test {
         return Ok(());
     }
     let repo = ToolRepo::new("node", &contract(), &[])?;
+    // One project, `packages/a`, for the task of `codebase run`.
+    repo.write(
+        "package.json",
+        "{\n  \"name\": \"node-real\",\n  \"private\": true,\n  \"workspaces\": [\"packages/*\"]\n}\n",
+    )?;
+    fs::create_dir_all(repo.dir.join("packages/a"))?;
+    repo.write(
+        "packages/a/package.json",
+        "{\n  \"name\": \"a\",\n  \"version\": \"1.0.0\"\n}\n",
+    )?;
     init_repository(&repo.dir)?;
     repo.write(
         "tools/node.toml",
@@ -154,28 +170,34 @@ fn node_npm_and_npx_install_and_run_from_the_real_downloads() -> Test {
     ok(&plain, "exec node -e")?;
     assert_in_store(&out(&plain), &store)?;
 
-    // TEMPORARY DIAGNOSTIC (MIS-0030): which variables Node and npm need on Windows.
-    if cfg!(windows) {
-        diagnose(&out(&plain))?;
-    }
+    // The strict environment, on every system (MIS-0030: on Windows it keeps `SystemRoot`,
+    // without which Node aborts at start-up): node starts, has its cryptography, and is the one
+    // of the store; npm and npx start.
+    let script = "process.stdout.write(process.execPath + '\\n' + require('crypto').randomUUID())";
     let strict = exec(&repo, &["--strict", "--", "node", "-e", script])?;
-    if cfg!(windows) {
-        // MIS-0029 finding (NB-0033, NB-0045): the environment of `--strict` has no `SystemRoot`
-        // on Windows (its allowlist is the same on every system, `docs/exec.md`), and Node aborts, most likely for that reason,
-        // at start-up when it cannot seed its random generator: "Assertion failed:
-        // ncrypto::CSPRNG(nullptr, 0)", exit 134. Changing the allowlist of `exec` is outside
-        // this mission (N5). This asserts the failure as it is, so that the test fails, and the
-        // check above is restored here, the day `--strict` keeps what Windows needs.
-        assert_ne!(
-            code(&strict),
-            0,
-            "exec --strict node now starts on Windows: restore the check"
-        );
-        assert!(err(&strict).contains("CSPRNG"), "{}", err(&strict));
-    } else {
-        ok(&strict, "exec --strict node")?;
-        assert_in_store(&out(&strict), &store)?;
-    }
+    ok(&strict, "exec --strict node")?;
+    let printed = out(&strict);
+    let mut lines = printed.lines();
+    assert_in_store(lines.next().unwrap_or_default(), &store)?;
+    let uuid = lines.next().unwrap_or_default();
+    assert!(is_uuid(uuid), "not a UUID: {printed}");
+    let npm = exec(&repo, &["--strict", "--", "npm", "--version"])?;
+    ok(&npm, "exec --strict npm --version")?;
+    assert_eq!(out(&npm).trim(), NPM);
+    let npx = exec(&repo, &["--strict", "--", "npx", "--version"])?;
+    ok(&npx, "exec --strict npx --version")?;
+    assert_eq!(out(&npx).trim(), NPM);
+
+    // A task of `codebase run`, whose environment is always strict, runs node.
+    let run = repo.run(None, &["run", "uuid"], &[])?;
+    ok(&run, "codebase run uuid")?;
+    let printed = out(&run);
+    let task_uuid = printed
+        .lines()
+        .find_map(|line| line.strip_prefix("packages/a#uuid | "))
+        .unwrap_or_default()
+        .trim();
+    assert!(is_uuid(task_uuid), "no UUID from the task: {printed}");
 
     // Frozen and offline: everything is there, nothing is downloaded. A proxy that refuses every
     // connection stands behind `--offline`, so that a request would fail the run.
@@ -195,116 +217,11 @@ fn node_npm_and_npx_install_and_run_from_the_real_downloads() -> Test {
     Ok(())
 }
 
-/// TEMPORARY DIAGNOSTIC (MIS-0030): runs the store's node and npm with reduced environments and
-/// prints what happens. Names only, never values.
-fn diagnose(node: &str) -> Test {
-    use std::process::Command;
-    let node = PathBuf::from(node.trim());
-    let dir = node.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut names: Vec<String> = std::env::vars_os()
-        .map(|(k, _)| k.to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    eprintln!("DIAG runner names: {}", names.join(","));
-    const KEPT: [&str; 15] = [
-        "HOME",
-        "USERPROFILE",
-        "TMPDIR",
-        "TEMP",
-        "LANG",
-        "TERM",
-        "CI",
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "NO_PROXY",
-        "ALL_PROXY",
-        "http_proxy",
-        "https_proxy",
-        "no_proxy",
-        "all_proxy",
-    ];
-    let get = |name: &str| {
-        std::env::vars_os()
-            .find(|(k, _)| k.to_string_lossy().eq_ignore_ascii_case(name))
-            .map(|(_, v)| v)
-    };
-    let root = get("SystemRoot").unwrap_or_default();
-    let mut path = dir.clone().into_os_string();
-    path.push(";");
-    path.push(&root);
-    path.push("\\System32");
-    let base: Vec<(String, std::ffi::OsString)> = std::env::vars_os()
-        .map(|(k, v)| (k.to_string_lossy().into_owned(), v))
-        .filter(|(k, _)| {
-            KEPT.iter().any(|n| n.eq_ignore_ascii_case(k))
-                || k.to_ascii_uppercase().starts_with("CODEBASE_")
-        })
-        .collect();
-    let five = ["SystemRoot", "WINDIR", "PATHEXT", "TEMP", "TMP"];
-    let more = [
-        "ComSpec",
-        "APPDATA",
-        "LOCALAPPDATA",
-        "PROCESSOR_ARCHITECTURE",
-        "NUMBER_OF_PROCESSORS",
-    ];
-    let mut variants: Vec<(String, Vec<&str>)> = vec![
-        ("base".into(), vec![]),
-        ("SystemRoot".into(), vec!["SystemRoot"]),
-        ("WINDIR".into(), vec!["WINDIR"]),
-        ("SystemRoot+WINDIR".into(), vec!["SystemRoot", "WINDIR"]),
-        ("five".into(), five.to_vec()),
-    ];
-    for skip in five {
-        variants.push((
-            format!("five-minus-{skip}"),
-            five.iter().copied().filter(|n| *n != skip).collect(),
-        ));
-    }
-    let mut all = five.to_vec();
-    all.extend(more);
-    variants.push(("five+more".into(), all));
-    let programs: [(&str, PathBuf, Vec<&str>); 4] = [
-        (
-            "node-uuid",
-            node.clone(),
-            vec!["-e", "console.log(require('crypto').randomUUID())"],
-        ),
-        ("npm-version", dir.join("npm.cmd"), vec!["--version"]),
-        ("npx-version", dir.join("npx.cmd"), vec!["--version"]),
-        (
-            "npm-cache",
-            dir.join("npm.cmd"),
-            vec!["config", "get", "cache"],
-        ),
-    ];
-    for (label, extra) in &variants {
-        for (what, program, args) in &programs {
-            let mut command = Command::new(program);
-            command.args(args).env_clear();
-            for (k, v) in &base {
-                command.env(k, v);
-            }
-            for name in extra {
-                if let Some(value) = get(name) {
-                    command.env(name, value);
-                }
-            }
-            command.env("PATH", &path);
-            match command.output() {
-                Ok(output) => {
-                    let stderr = String::from_utf8_lossy(&output.stderr);
-                    let stdout = String::from_utf8_lossy(&output.stdout);
-                    eprintln!(
-                        "DIAG {label} {what}: status={:?} stdout={:?} stderr={:?}",
-                        output.status.code(),
-                        stdout.chars().take(200).collect::<String>(),
-                        stderr.chars().take(300).collect::<String>()
-                    );
-                }
-                Err(error) => eprintln!("DIAG {label} {what}: spawn error {error}"),
-            }
-        }
-    }
-    Ok(())
+/// True when `text` is a UUID as `crypto.randomUUID()` writes it: 8-4-4-4-12 hexadecimal digits.
+fn is_uuid(text: &str) -> bool {
+    let groups: Vec<&str> = text.split('-').collect();
+    groups.iter().map(|group| group.len()).eq([8, 4, 4, 4, 12])
+        && groups
+            .iter()
+            .all(|group| group.chars().all(|c| c.is_ascii_hexdigit()))
 }
