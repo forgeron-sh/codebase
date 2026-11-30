@@ -5,7 +5,7 @@ initiative = "INI-0003"
 status = "ready"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0019", "DEC-0032", "DEC-0039", "DEC-0046"]
-touches = ["crates/codebase/src/tool_add.rs", "crates/codebase/src/tool_outdated.rs", "crates/codebase/src/tool_common.rs", "crates/codebase/src/setup.rs", "crates/codebase/tests/", "crates/codebase-fetch/", "crates/codebase-store/", "crates/codebase-tools/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/store.md", "docs/tools.md", "docs/fetch.md"]
+touches = ["crates/codebase/src/tool_add.rs", "crates/codebase/src/tool_outdated.rs", "crates/codebase/src/tool_common.rs", "crates/codebase/src/setup.rs", "crates/codebase/tests/", "crates/codebase-fetch/", "crates/codebase-store/", "crates/codebase-tools/", "crates/codebase-vcs/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/store.md", "docs/tools.md", "docs/fetch.md"]
 risk = "T1"
 needs_owner = []
 +++
@@ -37,7 +37,7 @@ The Bun manifest (the next mission, which uses V3). `tar.xz` extraction (NB-0022
 
 ## Context
 
-NB-0045, NB-0046, NB-0022; `docs/cli.md`, `docs/tools.md`, `docs/store.md`, `docs/fetch.md`; `crates/codebase/src/tool_add.rs`, `tool_outdated.rs`, `tool_common.rs`, `setup.rs`; `crates/codebase-tools/src/model.rs` (`Versions`); the git subprocess helper of DEC-0046 (grep `ls-remote` and `Command::new("git")`); `registry/tools/node.toml`; MIS-0022 and MIS-0029 (Logs and reviews).
+NB-0045, NB-0046, NB-0022; `docs/cli.md`, `docs/tools.md`, `docs/store.md`, `docs/fetch.md`; `crates/codebase/src/tool_add.rs`, `tool_outdated.rs`, `tool_common.rs`, `setup.rs`; `crates/codebase-tools/src/model.rs` (`Versions`); the git subprocess helper of DEC-0046, `crates/codebase-vcs/src/tags.rs` (`ls-remote`); `registry/tools/node.toml`; MIS-0022 and MIS-0029 (Logs and reviews).
 
 ## Milestones and acceptance checks
 
@@ -49,6 +49,6 @@ NB-0045, NB-0046, NB-0022; `docs/cli.md`, `docs/tools.md`, `docs/store.md`, `doc
 
 ## Stop when
 
-Ordering versions needs a new dependency; `git ls-remote` cannot be run through the DEC-0046 helper without changing it beyond its own crate's touches; the cache of `tool outdated` needs a format change of `state`.
+Ordering versions needs a new dependency; `git ls-remote` cannot be run through `codebase-vcs` (DEC-0046) without changing its public behaviour for its existing callers; the cache of `tool outdated` needs a format change of `state`.
 
 ## Log
