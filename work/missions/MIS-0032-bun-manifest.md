@@ -2,7 +2,7 @@
 id = "MIS-0032"
 title = "The Bun manifest, its versions read from tags `bun-v<version>`"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0031"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0035", "DEC-0039", "DEC-0046"]
 touches = ["registry/", "schema/codebase-tool-manifest-1.json", "crates/codebase-tools/", "crates/codebase-store/", "crates/codebase/src/tool_common.rs", "crates/codebase/src/tool_add.rs", "crates/codebase/src/tool_outdated.rs", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", ".github/workflows/tools-real.yml", "docs/tools.md", "docs/cli.md"]
@@ -53,3 +53,5 @@ NB-0018, NB-0048, NB-0049; `registry/tools/node.toml` and `README.md` (MIS-0029,
 Bun publishes no zip for a platform the README must list; the archive of a platform puts `bun` where one `bin_path` cannot name it; adding `tag` needs a key removed or renamed in the schema; `exec --strict -- bun` fails on a system and the cause is outside the touches (record it as a finding, as MIS-0029 did, and ask).
 
 ## Log
+
+- 2026-11-30, coder: started on `claude/mis-0032-bun`. No spike. Facts re-read from the primary sources: `git ls-remote --tags --refs https://github.com/oven-sh/bun` lists 268 tags, the newest release `bun-v1.4.5`, besides `v0.1.1`, `canary`, `bun-build-8` and others; `SHASUMS256.txt` of `bun-v1.4.5` and `bun-v1.3.14` read; the archives of both checked (README).
