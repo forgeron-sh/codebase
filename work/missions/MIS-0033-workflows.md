@@ -2,7 +2,7 @@
 id = "MIS-0033"
 title = "Workflows: `codebase run check` runs the steps of `[workflows.check]` as one graph"
 initiative = "INI-0003"
-status = "running"
+status = "review"
 depends_on = ["MIS-0032"]
 decided = ["DEC-0021", "DEC-0039"]
 touches = ["crates/codebase-plan/", "crates/codebase-contract/", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "crates/codebase-plan/tests/", "tests/fixtures/", "tests/expect/", "schema/", "docs/plan.md", "docs/run.md", "docs/cli.md"]
@@ -53,3 +53,6 @@ None.
 Expanding a workflow needs the contract schema to change (it already has `steps`); `codebase:check` cannot run as a task without a second binary or a shell; the plan's JSON needs a field removed or renamed.
 
 ## Log
+
+- 2026-11-30, coder: started on `claude/mis-0033-workflows`. No spike.
+- 2026-11-30, coder: J1, J2, J3 done; new code CBK-0539 (contract). `codebase:check` fails on Windows for want of `git` on the strict PATH (checked by the tests, documented). Findings in NB-0051. Report in `work/runs/MIS-0033/report.md`. Status `review`.
