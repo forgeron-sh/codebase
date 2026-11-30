@@ -96,6 +96,16 @@ A program written as a path (it holds `/`, or `\` on Windows) is run from the pr
 
 A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not evaluated, and a template would be run as its text.
 
+## Workflows
+
+`codebase run <workflow>` runs the plan of the workflow (`docs/plan.md`): every task its steps select, each once, and the tasks they need, as one graph, with everything above (the strict environment, the slots, `--continue`, `--fail-fast`, the timeouts and retries, the output and the summary). A step is not run before or after another: only the `needs` of the tasks order them, and a failing step fails the run as any failed task does. Targets may mix workflows and tasks.
+
+The built-in step `codebase:check` is a task with no project, id `codebase:check`: the running `codebase` binary itself (the path the system gives for this process, not a `codebase` looked for on the PATH), with the one argument `check`, no shell, at the root of the repository. Its environment is that of a task that adds nothing to `[env]`: the allowlist, the `pass`, `hashed` and `files` of `[env]`, and the strict PATH. It has no timeout, no retry and no class, takes one slot, needs nothing and nothing needs it; its lines are prefixed `codebase:check | `, and `codebase check`'s exit code is its own (1 when the repository does not conform, 2 an invalid contract, 4 the environment), so it fails like a task that exits with that code. Among the tasks ready at the start with chains of the same length, it starts first (it has no project).
+
+`codebase check` needs `git`. On Linux and macOS the strict PATH has `/usr/bin` and `/bin`, where the system's `git` usually is. On Windows it has `%SystemRoot%\System32` only, where `git` is not: there `codebase:check` fails with `` `git` is not installed or not on the PATH `` (exit 4 of `codebase check`, so the run exits 1). The PATH is not widened for it: the strict environment is the same for every task.
+
+Ordering between steps, `matrix`, `when` and the other forms of `design/06` section 14 are not supported; `codebase:check` is the only built-in step.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
@@ -130,7 +140,7 @@ timed out   packages/a#slow  1 attempt  0.2s
 5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted
 ```
 
-The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
+The built-in steps of a workflow come first, then the tasks. The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
 
 ## Exit codes
 
@@ -160,4 +170,5 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 
 - No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
+- Workflows: the form of `design/02` only (a list of string steps, one graph); on Windows `codebase:check` fails for want of `git` on the strict PATH (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

@@ -312,13 +312,13 @@ fn command() -> Command {
         .subcommand(
             Command::new("plan")
                 .about("Print the tasks the targets need, in the order they can run; runs nothing")
-                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`.\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target that selects nothing; 2 codebase.toml is invalid; 4 no git repository.")
+                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing; 2 codebase.toml is invalid; 4 no git repository.")
                 .arg(
                     Arg::new("targets")
                         .value_name("TARGET")
                         .required(true)
                         .num_args(1..)
-                        .help("`name`, `project#name` or `selector#name`"),
+                        .help("`name`, `project#name`, `selector#name` or a workflow"),
                 )
                 .arg(
                     Arg::new("format")
@@ -408,13 +408,13 @@ fn exec_command() -> Command {
 fn run_command() -> Command {
     Command::new("run")
         .about("Run the tasks the targets need, in the order of the plan, in parallel, with a strict environment")
-        .after_help("Targets: as `codebase plan` reads them.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error; 4 the environment (a tool not installed, a command not found); 130 interrupted.")
+        .after_help("Targets: as `codebase plan` reads them, workflows included; the built-in step `codebase:check` runs this binary's `codebase check`.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error; 4 the environment (a tool not installed, a command not found); 130 interrupted.")
         .arg(
             Arg::new("targets")
                 .value_name("TARGET")
                 .required(true)
                 .num_args(1..)
-                .help("`name`, `project#name` or `selector#name`"),
+                .help("`name`, `project#name`, `selector#name` or a workflow"),
         )
         .arg(
             Arg::new("jobs")
