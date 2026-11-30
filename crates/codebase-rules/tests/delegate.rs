@@ -295,6 +295,46 @@ fn the_environment_is_strict() -> Test {
     Ok(())
 }
 
+/// The names `docs/exec.md` lists for Windows (MIS-0030): the delegate rules keep the same.
+const WINDOWS_NAMES: [&str; 3] = ["SystemRoot", "TEMP", "TMP"];
+
+#[test]
+fn the_windows_names_reach_a_task_on_windows_only() -> Test {
+    let repo = Scratch::new()?;
+    let contract = contract_of("run = \"fake-delegate env\"", "", "");
+    // On Windows the values are the machine's own, which a program needs to start; on Unix
+    // they are decoys that no task may see.
+    let values: Vec<(&str, String)> = WINDOWS_NAMES
+        .iter()
+        .map(|name| {
+            let value = if cfg!(windows) {
+                std::env::var(name).unwrap_or_default()
+            } else {
+                "decoy-of-the-test".to_owned()
+            };
+            (*name, value)
+        })
+        .collect();
+    let mut vars: Vec<(&str, &str)> = values.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    vars.push(("CANARY_OF_THE_TEST", "canary"));
+    let host = host(&repo.0, &vars)?;
+    let finding = one(findings_of(&contract, &host)?)?;
+    let detail = finding.detail.ok_or("a detail")?;
+    let names: Vec<String> = detail.lines().map(str::to_ascii_uppercase).collect();
+    assert!(
+        !names.contains(&"CANARY_OF_THE_TEST".to_owned()),
+        "{detail}"
+    );
+    for name in WINDOWS_NAMES {
+        assert_eq!(
+            names.contains(&name.to_ascii_uppercase()),
+            cfg!(windows),
+            "{name}: {detail}"
+        );
+    }
+    Ok(())
+}
+
 // ----------------------------------------------------------------- a tool that is not there
 
 #[test]

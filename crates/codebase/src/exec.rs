@@ -781,7 +781,7 @@ mod tests {
         let child = child_environment(&inherited, "C:\\b".into(), true, false, System::Windows);
         assert_eq!(
             names(&child),
-            ["PATH", "Temp", "UserProfile", "codebase_home"]
+            ["PATH", "SystemRoot", "Temp", "UserProfile", "codebase_home"]
         );
         let loose = child_path(
             &[PathBuf::from("C:\\b")],
@@ -802,6 +802,54 @@ mod tests {
             path_value(&[PathBuf::from("C:\\b")], &trailing, true, System::Windows),
             Ok(OsString::from("C:\\b;D:\\Win\\System32"))
         );
+    }
+
+    /// The Windows names of `docs/exec.md` (MIS-0030), kept besides the allowlist on Windows.
+    const WINDOWS_NAMES: [&str; 3] = ["SystemRoot", "TEMP", "TMP"];
+
+    #[test]
+    fn strict_keeps_the_windows_names_on_windows_only_and_nothing_else() {
+        for name in WINDOWS_NAMES {
+            assert!(is_kept(name, System::Windows), "{name}");
+            assert!(
+                is_kept(&name.to_ascii_lowercase(), System::Windows),
+                "{name} without case"
+            );
+        }
+        // On Unix the strict environment is what it was: of these names, only TEMP.
+        for name in WINDOWS_NAMES {
+            assert_eq!(is_kept(name, System::Unix), KEPT.contains(&name), "{name}");
+        }
+        for name in [
+            "ComSpec",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "CANARY_OF_THE_TEST",
+            "GITHUB_TOKEN",
+            "WINDIR",
+            "PATHEXT",
+            "PROCESSOR_ARCHITECTURE",
+            "NUMBER_OF_PROCESSORS",
+            "SystemRootX",
+        ] {
+            assert!(!is_kept(name, System::Windows), "{name}");
+            assert!(!is_kept(name, System::Unix), "{name}");
+        }
+        let inherited = env(&[
+            ("SystemRoot", "D:\\Win"),
+            ("windir", "D:\\Win"),
+            ("PathExt", ".EXE;.CMD"),
+            ("TMP", "C:\\t"),
+            ("CANARY_OF_THE_TEST", "no"),
+        ]);
+        let windows = child_environment(&inherited, "C:\\b".into(), true, false, System::Windows);
+        assert_eq!(names(&windows), ["PATH", "SystemRoot", "TMP"]);
+        assert_eq!(
+            lookup(&windows, "SYSTEMROOT", System::Windows),
+            Some(&OsString::from("D:\\Win"))
+        );
+        let unix = child_environment(&inherited, "/b".into(), true, false, System::Unix);
+        assert_eq!(names(&unix), ["PATH"]);
     }
 
     #[test]

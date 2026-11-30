@@ -24,6 +24,9 @@ fn fixture_tool() {
     run_fixture::act_as_tool();
 }
 
+/// The names `docs/exec.md` lists for the environment of `--strict` on Windows only (MIS-0030).
+const WINDOWS_NAMES: [&str; 3] = ["SystemRoot", "TEMP", "TMP"];
+
 /// The names `docs/exec.md` lists for the environment of `--strict`.
 fn allowed(name: &str) -> bool {
     const NAMES: [&str; 15] = [
@@ -45,6 +48,7 @@ fn allowed(name: &str) -> bool {
     ];
     if cfg!(windows) {
         NAMES.iter().any(|n| n.eq_ignore_ascii_case(name))
+            || WINDOWS_NAMES.iter().any(|n| n.eq_ignore_ascii_case(name))
             || name.to_ascii_uppercase().starts_with("CODEBASE_")
     } else {
         NAMES.contains(&name) || name.starts_with("CODEBASE_")
@@ -119,7 +123,13 @@ fn a_task_sees_exactly_its_allowlist_names_and_files() -> Test {
     repo.write("ci.env.example", "# the CI file\nFROM_CI=ci\nSHARED=ci\n")?;
     repo.write("task.env.example", "FROM_TASK_FILE=task\r\nSHARED=task\n")?;
     repo.write("script.env.example", "CODEBASE_RUN_FX=env\n")?;
-    let output = repo.run(&["run", "show", "shell", "--jobs", "1"], &PARENT)?;
+    // On Unix the Windows names are decoys of the parent that no task may see (TEMP excepted,
+    // which the allowlist of every system keeps); on Windows they are the runner's own.
+    let mut parent = PARENT.to_vec();
+    if !cfg!(windows) {
+        parent.extend(WINDOWS_NAMES.map(|name| (name, "decoy-of-the-test")));
+    }
+    let output = repo.run(&["run", "show", "shell", "--jobs", "1"], &parent)?;
     let stdout = out(&output);
     assert_eq!(code(&output), 0, "{stdout}{}", err(&output));
 
@@ -127,6 +137,12 @@ fn a_task_sees_exactly_its_allowlist_names_and_files() -> Test {
         .map(|(k, _)| k.to_string_lossy().into_owned())
         .filter(|k| k != run_fixture::ACTIONS)
         .chain(["CODEBASE_HOME".to_owned()])
+        .chain(
+            parent
+                .iter()
+                .filter(|_| !cfg!(windows))
+                .map(|(name, _)| (*name).to_owned()),
+        )
         .collect();
     let mut expected: BTreeSet<String> = codebase_env
         .iter()
@@ -161,6 +177,23 @@ fn a_task_sees_exactly_its_allowlist_names_and_files() -> Test {
             values.contains(&(norm(name), value.to_owned())),
             "{name}={value} in {values:?}"
         );
+    }
+    // On Windows each Windows name reaches the task with the value of Codebase's environment.
+    if cfg!(windows) {
+        for name in WINDOWS_NAMES {
+            let own = std::env::vars_os()
+                .find(|(key, _)| key.to_string_lossy().eq_ignore_ascii_case(name))
+                .map(|(_, value)| value.to_string_lossy().into_owned())
+                .ok_or_else(|| format!("{name} is not set on this Windows machine"))?;
+            assert!(
+                values.contains(&(norm(name), own.clone())),
+                "{name}={own} in {values:?}"
+            );
+        }
+    } else {
+        for name in WINDOWS_NAMES.iter().filter(|name| **name != "TEMP") {
+            assert!(!names.contains(*name), "{name} reached a task on Unix");
+        }
     }
 
     // The script's shell may add its own variables, nothing of the parent.
