@@ -2,7 +2,7 @@
 id = "MIS-0031"
 title = "Every version source resolves `latest`; `setup` never locks what it cannot install"
 initiative = "INI-0003"
-status = "running"
+status = "review"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0019", "DEC-0032", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase/src/tool_add.rs", "crates/codebase/src/tool_outdated.rs", "crates/codebase/src/tool_common.rs", "crates/codebase/src/setup.rs", "crates/codebase/tests/", "crates/codebase-fetch/", "crates/codebase-store/", "crates/codebase-tools/", "crates/codebase-vcs/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/store.md", "docs/tools.md", "docs/fetch.md"]
@@ -52,3 +52,5 @@ NB-0045, NB-0046, NB-0022; `docs/cli.md`, `docs/tools.md`, `docs/store.md`, `doc
 Ordering versions needs a new dependency; `git ls-remote` cannot be run through `codebase-vcs` (DEC-0046) without changing its public behaviour for its existing callers; the cache of `tool outdated` needs a format change of `state`.
 
 ## Log
+- 2026-11-30, coder: started on `claude/mis-0031-version-sources` from 23beeac. No spike. The model has no tag template for `git-tags` (`Versions::GitTags { url }`, the parser and the committed `schema/codebase-tool-manifest-1.json`), and adding one changes the schema, outside `touches`: the template is implemented and tested where the contract allows (`codebase_store::newest_release`, `latest_in_tags`), the command passes none, so a `git-tags` tag is taken whole; the manifest key is left to the Bun mission (NB-0047). The git helper of DEC-0046 applies no timeout; none was added. No stop condition met: no new dependency (versions ordered by hand in `codebase-store`), `list_tags` unchanged (a new `list_tag_names`), the cache format unchanged (same two lines, another key).
+- 2026-11-30, coder: J1 (18f4966 tests, dca95b4), J2 (4ed1c08 tests, 895a511), J3 (3217777 tests, 340daed). No new error code (CBK-0501, CBK-0502, CBK-0463, CBK-0460, CBK-0457 reused); `XZ_UNSUPPORTED` renamed `NOT_EXTRACTABLE`. Closes the `latest`/`outdated` and `setup` items of NB-0045 and the lock-stability and exit-code items of NB-0046. Report in `work/runs/MIS-0031/report.md`, notebook NB-0047. Status `review`.
