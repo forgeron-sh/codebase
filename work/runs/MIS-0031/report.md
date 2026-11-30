@@ -47,18 +47,18 @@ Branch `claude/mis-0031-version-sources`, from the contract at 23beeac.
 
 ## Decisions where the contract left room
 
-- **Template of `git-tags`.** The manifest format has no `tag` for `git-tags`, and adding one changes `schema/codebase-tool-manifest-1.json`, which is not in `touches` (generated, kept in step by a test). The template is implemented and unit-tested in the store, the command passes `None`, and tags are taken whole. The Bun mission adds the key (NB-0047). Judged a gap of the contract to note, not a stop: no stop condition names it, and J2 holds for the rest.
+- **Template of `git-tags`.** The manifest format has no `tag` for `git-tags`, and adding one changes `schema/codebase-tool-manifest-1.json`, which is not in `touches` (generated, kept in step by a test). The template is implemented and unit-tested in the store, the command passes `None`, and tags are taken whole. The Bun mission adds the key (NB-0048). Judged a gap of the contract to note, not a stop: no stop condition names it, and J2 holds for the rest.
 - **The version rule.** "Exact by the rule of the lock" plus a core of exactly three numbers without leading zeros, because semantic-version precedence is defined for `X.Y.Z` only (`1.2`, `1.2.3.4`, `01.2.3` are not candidates); "no `-` after the core numbers" read literally, so a `-` inside build metadata (`2.0.0+build-1`) excludes the version too; ties between equal build-only versions broken by byte order.
 - **Error codes.** No new code (the codes of the store must follow CBK-0493 without a gap, and CBK-0507 onwards are taken): CBK-0501 (index unreadable), CBK-0502 (no release, any source), CBK-0463 (index over the limit, its text naming the constant), CBK-0456 (a `git-tags` URL that is not `https`), CBK-0460 (`git` failed or missing, exit 4), CBK-0457 (offline). `exit_of` unchanged.
 - **Caching.** `git-tags` answers are cached as the others (design/05 section 4 says the three sources are cached 24 h), though V3 does not ask for it. `tool add` asks every time, as for GitHub.
 - **`tool outdated` wording.** The existing "latest release X, same as the pin" is kept for every source rather than a new "up to date".
 - **`setup` checks every tool first.** V4 asks for no download before the refusal; with several tools that means a first pass over all of them, so the tofu and changed-manifest refusals now also come before any download of another tool. All CBK-0490 refusals of all tools are printed.
 - **The test transport for git.** `CODEBASE_TEST_GIT_ROOT`, read by debug builds only and only when `CODEBASE_TEST_LOOPBACK` is set, rewrites `https://<host>/<path>` to `file://<root>/<host>/<path>`; that is the only place a `file://` URL reaches `git`.
-- **Timeout.** The DEC-0046 helper applies none; none was added (it would change the helper, or need a decision). Said in `docs/cli.md` and NB-0047.
+- **Timeout.** The DEC-0046 helper applies none; none was added (it would change the helper, or need a decision). Said in `docs/cli.md` and NB-0048.
 - The count of skipped index entries is printed by `tool add` only (the cache keeps the name, not the count).
 
 ## Not done, findings
 
-- NB-0047 (new): the missing `tag` of `git-tags`; no `git` timeout; `registry/tools/README.md` (outside the paths) still says `latest` is not supported for `index.json`; the skipped count not in `outdated`; the `file:///C:/` URL of the Windows tests, checked by CI only.
+- NB-0048 (new): the missing `tag` of `git-tags`; no `git` timeout; `registry/tools/README.md` (outside the paths) still says `latest` is not supported for `index.json`; the skipped count not in `outdated`; the `file:///C:/` URL of the Windows tests, checked by CI only.
 - Windows and macOS are checked by CI only.
 - Nothing set `blocked`.

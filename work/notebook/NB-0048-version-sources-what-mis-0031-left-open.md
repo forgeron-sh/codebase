@@ -1,5 +1,5 @@
 +++
-id = "NB-0047"
+id = "NB-0048"
 title = "Version sources: what MIS-0031 left open (a git-tags template, no git timeout, the registry README)"
 status = "open"
 +++

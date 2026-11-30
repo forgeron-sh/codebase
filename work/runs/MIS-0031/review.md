@@ -32,7 +32,7 @@ No blocking finding. Every milestone line has a check that can fail and fails on
 
 The contract assumed a manifest key (`tag = "bun-v{version}"`) that does not exist. `Versions::GitTags` has only `url`, and `schema/codebase-tool-manifest-1.json` is generated and kept in step by `crates/codebase-tools/tests/schema.rs`. Adding the key would have changed `schema/`, which is outside `touches`. The template is implemented and tested in `codebase_store::newest_release` and `latest_in_tags`. `crates/codebase/src/tool_common.rs:362` passes `None`, so a tag is taken whole.
 
-Judgement: the J2 line is **not false**. V3 reads "matched against the manifest's tag template *if it has one*, else taken whole". No manifest can have one, and taking the tag whole is the behaviour tested end to end. V1 asks for the rule to be written and tested once in the store, and there the template branch is tested. But the line is **hollow at the command level**: no command test can exercise the template, and the Objective's motivation (Bun) is not met. The coder did not set the mission `blocked` (AGENTS.md: a wrong contract means blocked). Instead the coder disclosed the gap in the Log, in `docs/tools.md:70` ("`bun-v1.2.3` is not") and in NB-0047. Given that the Bun manifest is explicitly out of scope, I accept that choice and classify it as non-blocking. It is a must-do for the next mission.
+Judgement: the J2 line is **not false**. V3 reads "matched against the manifest's tag template *if it has one*, else taken whole". No manifest can have one, and taking the tag whole is the behaviour tested end to end. V1 asks for the rule to be written and tested once in the store, and there the template branch is tested. But the line is **hollow at the command level**: no command test can exercise the template, and the Objective's motivation (Bun) is not met. The coder did not set the mission `blocked` (AGENTS.md: a wrong contract means blocked). Instead the coder disclosed the gap in the Log, in `docs/tools.md:70` ("`bun-v1.2.3` is not") and in NB-0048. Given that the Bun manifest is explicitly out of scope, I accept that choice and classify it as non-blocking. It is a must-do for the next mission.
 
 A test outside the repository makes the gap concrete: the debug binary with no loopback, `acme-git.toml` with `url = "https://github.com/oven-sh/bun.git"`, then `tool add acme-git@latest`. It printed ``latest is 0.1.1 (tag `v0.1.1` ...)``. The command does not report "no release". It quietly picks a stale tag that happens to be `v`-prefixed. With `https://github.com/BurntSushi/ripgrep.git` it gave `16.0.0` (correct). The Bun mission must add the key before any manifest uses `git-tags` for Bun, and its tests should include a repository that mixes `v*` and `bun-v*` tags.
 
@@ -68,7 +68,7 @@ In every case where a platform being locked was `tar.xz`, the result was exit 1,
 
 ## Point 4: no timeout on `git ls-remote`
 
-`crates/codebase-vcs/src/tags.rs:57` runs `ls-remote` through `run_bytes` with no deadline. DEC-0046 does not mention a timeout, and V3 asked for "the timeout that helper already applies", which is none. No milestone requires one, so this is **not blocking**. It is recorded in NB-0047 and `docs/cli.md`.
+`crates/codebase-vcs/src/tags.rs:57` runs `ls-remote` through `run_bytes` with no deadline. DEC-0046 does not mention a timeout, and V3 asked for "the timeout that helper already applies", which is none. No milestone requires one, so this is **not blocking**. It is recorded in NB-0048 and `docs/cli.md`.
 
 ## Process checks
 
@@ -79,14 +79,14 @@ In every case where a platform being locked was `tar.xz`, the result was exit 1,
   - In `extract.rs`: the constant rename.
 
   No assertion was removed or weakened. The store's unit tests did not change between the tests commit and the code commits.
-- Every touched file is inside `touches`, plus `work/` (Log, report, NB-0047).
+- Every touched file is inside `touches`, plus `work/` (Log, report, NB-0048).
 - The mission changed only in `status` and the Log, and no decision was edited.
 - `Cargo.toml`, `Cargo.lock`, `examples/` and `schema/` are unchanged, and no dependency was added.
 - No secret appears in the diff.
 
 ## Notebook candidates
 
-1. **Bun trap (for the Bun mission's contract):** without a `git-tags` `tag` template, `https://github.com/oven-sh/bun.git` resolves to `0.1.1`. Make the template key the first milestone, and test a repository that mixes `v*` and `bun-v*` tags. This extends NB-0047.
+1. **Bun trap (for the Bun mission's contract):** without a `git-tags` `tag` template, `https://github.com/oven-sh/bun.git` resolves to `0.1.1`. Make the template key the first milestone, and test a repository that mixes `v*` and `bun-v*` tags. This extends NB-0048.
 2. Memory amplification of `read_index` (`crates/codebase-store/src/latest.rs:182`): about 730 MB peak for an 8 MiB index. A visitor that keeps only the `path` string of each entry (and `IgnoredAny` for the rest) would bound memory to roughly the document size.
 3. Version numbers above `u64::MAX` are dropped instead of ranked highest (`latest.rs:90`). Either compare numeric strings by length then bytes, or document the bound in `docs/tools.md`.
 4. `2.0.0+a+b`, and build metadata outside `[0-9A-Za-z.-]`, are accepted as releases. This comes from the lock's exactness rule, not semver.
