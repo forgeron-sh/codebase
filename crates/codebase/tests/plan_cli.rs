@@ -622,6 +622,32 @@ fn workflows_and_tasks_mix_on_the_command_line() -> Test {
     Ok(())
 }
 
+/// MIS-0033 J3: the code of the workflows is a code of the contract, described once in
+/// `docs/plan.md` (outside its list of the plan's own codes), and the three documents say what
+/// a workflow does not support yet.
+#[test]
+fn the_workflows_are_documented() -> Test {
+    let plan_doc = fs::read_to_string(root().join("docs/plan.md"))?;
+    let code = codebase_model::contract::codes::WORKFLOW;
+    let described = plan_doc
+        .lines()
+        .filter(|line| line.starts_with(&format!("{code}: ")))
+        .count();
+    assert_eq!(described, 1, "{code} is described {described} times");
+    for doc in ["docs/plan.md", "docs/run.md", "docs/cli.md"] {
+        let text = fs::read_to_string(root().join(doc))?;
+        for needed in [
+            "codebase:check",
+            "`matrix`",
+            "`when`",
+            "`design/06` section 14",
+        ] {
+            assert!(text.contains(needed), "{doc} does not say {needed}");
+        }
+    }
+    Ok(())
+}
+
 /// Appends `more` to the contract of the repository and commits.
 fn append(repo: &Path, more: &str) -> Test {
     let path = repo.join("codebase.toml");
