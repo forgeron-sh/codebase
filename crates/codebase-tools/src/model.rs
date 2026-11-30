@@ -61,6 +61,10 @@ pub enum Versions {
     GitTags {
         /// The repository, `https://` only.
         url: String,
+        /// The tag of a version, with exactly one `{version}`: `bun-v{version}`. A tag the
+        /// template does not make is not a version. Without it, a tag is taken whole.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tag: Option<String>,
     },
 }
 

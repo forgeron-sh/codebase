@@ -1,0 +1,20 @@
+# A made-up tool of the command tests (MIS-0032) whose versions are the tags of a git
+# repository made by a tag template, as Bun's are (`bun-v<version>`): the repository is the one
+# of acme-git, which also holds tags of other schemes. Its archive is the one of acme-b,
+# trusted on first use.
+schema = 1
+name = "acme-bun"
+homepage = "https://acme.example/bun/"
+licence = "MIT"
+bins = ["acme-b"]
+
+[versions]
+source = "git-tags"
+url = "https://git.acme.example/acme-git.git"
+tag = "bun-v{version}"
+
+[[artifact]]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "linux-x64-musl", "linux-arm64-gnu", "linux-arm64-musl", "windows-x64", "windows-arm64"]
+url = "https://downloads.acme.example/acme-bun/{version}/acme-b.zip"
+archive = "zip"
+bin_path = "acme-b/acme-b.exe"

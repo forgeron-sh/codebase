@@ -357,9 +357,10 @@ pub(crate) fn latest(
                 cached,
             })
         }
-        Versions::GitTags { url } => {
-            // The manifest format has no tag template for `git-tags` yet: tags are taken whole.
-            let template = None;
+        Versions::GitTags { url, tag } => {
+            // Without a template, a tag is taken whole (MIS-0031); with one, only the tags it
+            // makes are versions (MIS-0032).
+            let template = tag.as_deref();
             let target = git_url(url)?;
             let list = || {
                 codebase_vcs::list_tag_names(&target).map_err(|error| tags_unreachable(url, &error))

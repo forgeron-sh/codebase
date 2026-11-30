@@ -1,0 +1,6 @@
+error[CBK-0434]: `versions.tag` is `acme-release`, which has no `{version}`
+  --> invalid/git-tag-no-version.toml:10
+   = key: versions.tag
+   = why: the tag of a version is built from the version
+   = fix: write the tag as a template such as `v{version}`
+   = docs: https://docs.codebase.invalid/e/CBK-0434

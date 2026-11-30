@@ -1,0 +1,18 @@
+# A made-up tool whose versions are the tags of a git repository that also holds tags of
+# other schemes: the tag template keeps only `acme-v<version>` (MIS-0032).
+schema = 1
+name = "acme-tagged"
+homepage = "https://acme-tagged.example/"
+licence = "MIT"
+bins = ["acme-tagged"]
+
+[versions]
+source = "git-tags"
+url = "https://git.acme.example/acme/acme-tagged.git"
+tag = "acme-v{version}"
+
+[[artifact]]
+platforms = ["linux-x64", "darwin-arm64"]
+url = "https://downloads.acme.example/tagged/acme-v{version}/acme-tagged-{os}-{arch}.zip"
+archive = "zip"
+bin_path = "acme-tagged-{os}-{arch}/acme-tagged"

@@ -59,6 +59,14 @@ const INVALID: &[(&str, &[Problem])] = &[
         &[(codes::INSECURE_URL, "versions.url", Some(9))],
     ),
     (
+        "git-tag-no-version",
+        &[(codes::INVALID_VALUE, "versions.tag", Some(10))],
+    ),
+    (
+        "git-tag-two-versions",
+        &[(codes::INVALID_VALUE, "versions.tag", Some(10))],
+    ),
+    (
         "http-url",
         &[(codes::INSECURE_URL, "verify.checksums.url", Some(19))],
     ),
@@ -159,7 +167,65 @@ fn the_valid_manifests_say_what_the_fixtures_say() -> Test {
     let single = parse("single", &source("valid", "acme-single")?).map_err(|d| format!("{d:?}"))?;
     assert!(single.artifact.iter().all(|a| a.archive == Archive::None));
     assert!(matches!(single.versions, Versions::GitTags { .. }));
+    // MIS-0032: without `tag`, a `git-tags` source has none (its tags are taken whole). The
+    // model is read through JSON so that the check compiles before the key exists.
+    let versions = serde_json::to_value(&single.versions)?;
+    assert_eq!(versions.get("tag"), None, "{versions}");
+
+    // MIS-0032: a `git-tags` source names its tag template.
+    let tagged = parse("tagged", &source("valid", "acme-tagged")?).map_err(|d| format!("{d:?}"))?;
+    let versions = serde_json::to_value(&tagged.versions)?;
+    assert_eq!(
+        versions,
+        serde_json::json!({
+            "source": "git-tags",
+            "url": "https://git.acme.example/acme/acme-tagged.git",
+            "tag": "acme-v{version}",
+        })
+    );
     Ok(())
+}
+
+/// MIS-0032: the tag template of a `git-tags` source is checked as the one of
+/// `github-releases` is (placeholders, ranges), and has exactly one `{version}`.
+#[test]
+fn the_tag_of_git_tags_is_checked() {
+    let text = |tag: &str| {
+        format!(
+            "schema = 1\nname = \"acme-t\"\nhomepage = \"https://acme-t.example/\"\nlicence = \"MIT\"\nbins = [\"acme-t\"]\n\n[versions]\nsource = \"git-tags\"\nurl = \"https://git.acme.example/t.git\"\ntag = \"{tag}\"\n\n[[artifact]]\nplatforms = [\"linux-x64\"]\nurl = \"https://downloads.acme.example/t-{{version}}\"\narchive = \"none\"\nbin_path = \"acme-t\"\n"
+        )
+    };
+    let problems = |tag: &str| -> Vec<(&'static str, String)> {
+        match parse("t", &text(tag)) {
+            Ok(_) => Vec::new(),
+            Err(diagnostics) => diagnostics
+                .iter()
+                .map(|d| (d.code, d.key.clone()))
+                .collect(),
+        }
+    };
+    for ok in [
+        "v{version}",
+        "bun-v{version}",
+        "{version}",
+        "release-{version}-final",
+    ] {
+        assert_eq!(problems(ok), Vec::new(), "{ok}");
+    }
+    for (bad, code) in [
+        ("bun-v", codes::INVALID_VALUE),
+        ("{version}.{version}", codes::INVALID_VALUE),
+        ("v{os}-{version}", codes::TEMPLATE),
+        ("v{nope}", codes::TEMPLATE),
+        ("v^{version}", codes::RANGED_VERSION),
+        (">={version}", codes::RANGED_VERSION),
+    ] {
+        assert_eq!(
+            problems(bad),
+            vec![(code, "versions.tag".to_owned())],
+            "{bad}"
+        );
+    }
 }
 
 #[test]

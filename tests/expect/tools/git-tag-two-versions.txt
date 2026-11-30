@@ -1,0 +1,6 @@
+error[CBK-0434]: `versions.tag` is `v{version}-{version}`, which has `{version}` more than once
+  --> invalid/git-tag-two-versions.toml:10
+   = key: versions.tag
+   = why: the version of a `git-tags` source is read back from each tag through the template, and one `{version}` says where it is
+   = fix: write `{version}` once, as in `v{version}`
+   = docs: https://docs.codebase.invalid/e/CBK-0434
