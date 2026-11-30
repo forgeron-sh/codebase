@@ -4,8 +4,7 @@
 //! files), its PATH (the tools of the contract, then the system directories, with the code of
 //! `exec`), the program of each command, looked up on that PATH, and the class of each task
 //! with the configuration of the classes (`docs/resources.md`). A built-in step of a workflow
-//! (`codebase:check`) is this binary, run at the root with the environment of a task that adds
-//! nothing to `[env]`.
+//! (`codebase:check`) is this binary, run at the root with the environment Codebase received.
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -59,6 +58,9 @@ pub(super) struct Prepared {
     pub(super) timeout: Option<String>,
     /// `resources.class`: the machine-wide class whose slot it holds while it runs.
     pub(super) class: Option<ClassName>,
+    /// Whether PATH and `GOTOOLCHAIN` of the run are set over `env`: every task of the
+    /// repository; not a built-in step, which runs with Codebase's own environment.
+    pub(super) strict: bool,
 }
 
 /// What the slots of the classes need, when a task names one.
@@ -556,17 +558,16 @@ pub(super) fn prepare(
     for builtin in &plan.builtins {
         tasks.push(Prepared {
             id: escape_control(&builtin.id),
-            env: task_environment(
-                &base,
-                &inherited,
-                [contract.env.as_ref(), None],
-                &files,
-                system,
-            ),
+            // Codebase's own subcommand, not a task of the repository: the environment and
+            // PATH this `codebase run` received, as a `codebase check` typed in its place
+            // would have (orchestrator decision, 2026-11-30: under the strict PATH, Windows
+            // has no `git`).
+            env: inherited.clone(),
             cwd: root.clone(),
             steps: vec![builtin_step(&builtin.id)?],
             timeout: None,
             class: None,
+            strict: false,
         });
     }
     let mut problems = Vec::new();
@@ -586,6 +587,7 @@ pub(super) fn prepare(
                 steps,
                 timeout: task.timeout.clone(),
                 class: class_name(task).and_then(Result::ok),
+                strict: true,
             }),
             Err(problem) => problems.push(*problem),
         }

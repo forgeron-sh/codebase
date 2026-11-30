@@ -81,7 +81,7 @@ The tasks that targets need, in the order they can run, from the `[tasks]` of th
 
 ## `codebase run`
 
-Runs the tasks the targets need, in the order of the plan, in parallel up to `--jobs`, each in its own process group with a strict environment and the PATH of `codebase exec`, with timeouts, retries, Ctrl-C and a summary; a task of a `resources.class` holds a slot of that class shared by every run of the machine (`docs/resources.md`); there is no cache: `docs/run.md`. `codebase run <workflow>` runs the tasks of the workflow's steps as one graph, and its built-in step `codebase:check` runs this binary's own `codebase check` at the root of the repository as a task with no project, under the same strict environment; `matrix`, `when` and ordering between steps (`design/06` section 14) are not supported.
+Runs the tasks the targets need, in the order of the plan, in parallel up to `--jobs`, each in its own process group with a strict environment and the PATH of `codebase exec`, with timeouts, retries, Ctrl-C and a summary; a task of a `resources.class` holds a slot of that class shared by every run of the machine (`docs/resources.md`); there is no cache: `docs/run.md`. `codebase run <workflow>` runs the tasks of the workflow's steps as one graph, and its built-in step `codebase:check` runs this binary's own `codebase check` at the root of the repository as a task with no project, with the environment `codebase run` received (not the strict one of the tasks); `matrix`, `when` and ordering between steps (`design/06` section 14) are not supported.
 
 ## Tests
 

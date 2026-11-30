@@ -46,7 +46,7 @@ steps = ["codebase:check", "lint", "app#test", "tag:ui#build"]
 
 A target that is the name of a workflow stands for its steps. Each step is a target as above (`name`, `project#name`, `selector#name`), or a built-in step. The plan of a workflow is the union of the tasks its steps select, each once, closed over `needs` and ordered as for any list of targets: there is no order between the steps beyond the `needs` of their tasks, and a step that comes first in the list does not run first. Several targets may mix workflows and tasks (`codebase plan check build`): the union again. A workflow that is not among the targets is not planned, and its steps are not resolved.
 
-The built-in step `codebase:check` is the repository's own `codebase check`, run by `codebase run` as a task with no project (`docs/run.md`). It needs nothing and nothing needs it. It is a step of a workflow only: as a target on the command line it is a task name like any other, which no project has. `codebase:check` is the only built-in.
+The built-in step `codebase:check` is the repository's own `codebase check`, run by `codebase run` as a task with no project, with the environment `codebase run` received (`docs/run.md`). It needs nothing and nothing needs it. It is a step of a workflow only: as a target on the command line it is a task name like any other, which no project has. `codebase:check` is the only built-in.
 
 A step that selects nothing (a task no project has, a project that does not exist, a selector that matches no project) is the error that target gives (CBK-0517 to CBK-0522), its message starting with the workflow and the step's 1-based position (``workflow `check`, step 2 (`nothing`): target `nothing` selects no task: ...``), and pointing at the line of the step.
 
