@@ -68,6 +68,7 @@ On Windows, a task also keeps what Windows needs to start a program (MIS-0030), 
 | Name | Why |
 | --- | --- |
 | `SystemRoot` | without it Node (and so npm and npx) aborts at start-up, exit 134: the system cannot load its cryptography provider (Windows CI runner, job 142008774371) |
+| `WINDIR`, `PATHEXT` | kept so that the delegate rules keep what they passed before MIS-0030 (owner decision, 2026-11-30); not shown to be needed by Node or npm (diagnostic job 142008774371) |
 | `TEMP`, `TMP` | the temporary directory of a Windows program is the first of `TMP`, `TEMP`, `USERPROFILE` and the Windows directory that is set (Microsoft, GetTempPath) |
 
 On Unix (Linux, macOS) the environment of a task is unchanged: these names are not kept there (`TEMP` excepted, which the allowlist of every system has). Like the rest of the allowlist they are passed, not hashed.
