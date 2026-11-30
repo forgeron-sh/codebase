@@ -183,16 +183,18 @@ fn lookup<'a>(environment: &'a BTreeMap<OsString, OsString>, name: &str) -> Opti
 
 /// What Windows itself needs to start a program: the one list of the variables kept on Windows
 /// besides an allow-list, by the delegate rules, `codebase exec --strict` and the tasks of
-/// `codebase run` (MIS-0030, `docs/exec.md`). Unused on Unix. Each name is there because a check
-/// on the Windows CI runner fails without it or a primary source cited in `docs/exec.md` says a
-/// program reads it; nothing that holds a credential is ever added.
-pub const WINDOWS_SYSTEM_VARIABLES: [&str; 3] = [
-    // Without it Node aborts at start-up ("Assertion failed: ncrypto::CSPRNG(nullptr, 0)",
-    // exit 134): the system cannot load its cryptography provider.
+/// `codebase run` (MIS-0030, `docs/exec.md`, which gives the evidence for each name). Unused on
+/// Unix. Nothing that holds a credential is ever added.
+pub const WINDOWS_SYSTEM_VARIABLES: [&str; 5] = [
+    // Without it Node, npm and npx abort at start-up (CSPRNG assertion, exit 134).
     "SystemRoot",
-    // GetTempPath reads TMP, then TEMP, then USERPROFILE, then the Windows directory: without
-    // them a program writes its temporary files where a user cannot, or elsewhere than asked.
+    // Kept so the delegate rules keep what they passed before MIS-0030 (owner, 2026-11-30).
+    "WINDIR",
+    // Kept so the delegate rules keep what they passed before MIS-0030 (owner, 2026-11-30).
+    "PATHEXT",
+    // Without TMP and TEMP, GetTempPath falls back to USERPROFILE, then the Windows directory.
     "TEMP",
+    // Read first by GetTempPath: keeping it keeps the temporary directory the user chose.
     "TMP",
 ];
 
