@@ -2,12 +2,8 @@
 //! steps of the workflow, each once, as one graph, with the summary, the prefixes and the exit
 //! codes of `codebase run`; `--continue` and `--fail-fast` act as for tasks; the built-in step
 //! `codebase:check` runs this binary's own `codebase check` at the root of the repository,
-//! under the strict environment of the run.
-//!
-//! The strict environment gives a task the system directories of `exec --strict` as its PATH
-//! (`/usr/bin`, `/bin`; Windows: `%SystemRoot%\System32`). `codebase check` needs `git`, which
-//! is there on Linux and macOS and not on Windows: there `codebase:check` fails, saying that
-//! `git` is not on its PATH, and these tests check that it does (`docs/run.md`).
+//! with the environment and the PATH that `codebase run` received (orchestrator decision,
+//! 2026-11-30, over W3's "strict environment": under the strict PATH, Windows has no `git`).
 
 #[path = "support/run_fixture.rs"]
 mod run_fixture;
@@ -44,9 +40,6 @@ fn summary_line(stdout: &str, task: &str) -> Option<String> {
         .map(|line| line.split_whitespace().next().unwrap_or("").to_owned())
 }
 
-/// The message of `codebase check` when it finds no `git` (Windows, under the strict PATH).
-const NO_GIT: &str = "`git` is not installed or not on the PATH";
-
 #[test]
 fn a_workflow_runs_each_of_its_tasks_once_and_codebase_check() -> Test {
     if !has_git() {
@@ -80,29 +73,17 @@ fn a_workflow_runs_each_of_its_tasks_once_and_codebase_check() -> Test {
             "{stdout}"
         );
     }
-    if cfg!(windows) {
-        assert_eq!(code(&output), 1, "{stdout}{stderr}");
-        assert_eq!(
-            summary_line(&stdout, "codebase:check").as_deref(),
-            Some("failed"),
-            "{stdout}"
-        );
-        assert!(
-            stderr.contains("codebase:check | ") && stderr.contains(NO_GIT),
-            "{stderr}"
-        );
-    } else {
-        assert_eq!(code(&output), 0, "{stdout}{stderr}");
-        assert_eq!(
-            summary_line(&stdout, "codebase:check").as_deref(),
-            Some("ok"),
-            "{stdout}"
-        );
-        assert!(
-            stdout.contains("5 tasks: 5 ok, 0 flaky, 0 failed"),
-            "{stdout}"
-        );
-    }
+    // On every system, Windows included, where the strict PATH has no `git`.
+    assert_eq!(code(&output), 0, "{stdout}{stderr}");
+    assert_eq!(
+        summary_line(&stdout, "codebase:check").as_deref(),
+        Some("ok"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("5 tasks: 5 ok, 0 flaky, 0 failed"),
+        "{stdout}"
+    );
     // The workflow ran nothing of its own in the repository.
     assert!(!repo.dir.join("codebase:check").exists());
     Ok(())
@@ -141,14 +122,12 @@ fn a_failing_codebase_check_fails_the_run() -> Test {
         stderr.contains("codebase: codebase:check: failed: exit "),
         "{stderr}"
     );
-    if !cfg!(windows) {
-        // What `codebase check` says, with the prefix of the task.
-        assert!(
-            format!("{stdout}{stderr}").contains("codebase:check | ")
-                && format!("{stdout}{stderr}").contains("readme"),
-            "{stdout}{stderr}"
-        );
-    }
+    // What `codebase check` says, with the prefix of the task.
+    assert!(
+        format!("{stdout}{stderr}").contains("codebase:check | ")
+            && format!("{stdout}{stderr}").contains("readme"),
+        "{stdout}{stderr}"
+    );
 
     let output = repo.run(&["run", "check", "--jobs", "1", "--continue"], &[])?;
     let stdout = out(&output);
@@ -226,58 +205,65 @@ fn continue_and_fail_fast_act_on_the_tasks_of_a_workflow() -> Test {
     Ok(())
 }
 
-/// The real `git` the strict PATH of a task finds on this system, when there is one.
+/// The `git` the PATH of the test finds, when there is one.
 #[cfg(unix)]
-fn strict_git() -> Option<&'static str> {
-    ["/usr/bin/git", "/bin/git"]
-        .into_iter()
-        .find(|path| std::path::Path::new(path).is_file())
+fn path_git() -> Option<std::path::PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH")?)
+        .map(|dir| dir.join("git"))
+        .find(|path| path.is_file())
 }
 
-/// `codebase:check` runs under the strict environment of the run: a `git` placed first on the
-/// PATH of `codebase run` is not the one it runs. The decoy, in the test's own directory, runs
-/// the real `git` for `codebase run` itself (which has `CBWF_PARENT` in its environment) and
-/// writes `leaked` otherwise: under a PATH or an environment that is not the strict one,
-/// `codebase check` would reach it.
+/// `codebase:check` runs with the environment and the PATH that `codebase run` received, as a
+/// `codebase check` typed in its place would. A `git` shim placed first on the PATH, in the
+/// test's own directory, logs the process that started it (`$PPID`) and the canary variable
+/// `CBWF_CANARY`, which the strict allowlist drops, then runs the real `git`. A line with a
+/// parent other than `codebase run` itself, carrying the canary, is the child `codebase check`.
+/// Before the orchestrator decision of 2026-11-30 the child had the strict PATH and never ran
+/// the shim.
 #[cfg(unix)]
 #[test]
-fn codebase_check_runs_under_the_strict_environment() -> Test {
+fn codebase_check_runs_with_the_environment_of_codebase_run() -> Test {
     use std::os::unix::fs::PermissionsExt;
 
     if !has_git() {
         eprintln!("skipped: git is not available");
         return Ok(());
     }
-    let Some(real) = strict_git() else {
-        eprintln!("skipped: no git in the system directories of the strict PATH");
+    let Some(real) = path_git() else {
+        eprintln!("skipped: no git on the PATH of the test");
         return Ok(());
     };
     let repo = RunRepo::new(
-        "strict-check",
+        "inherited-check",
         &contract("\n[workflows.check]\nsteps = [\"codebase:check\"]\n"),
         &["a"],
     )?;
-    let decoys = repo.root.join("decoys");
-    std::fs::create_dir_all(&decoys)?;
-    let leaked = repo.root.join("leaked");
-    let decoy = decoys.join("git");
+    let shims = repo.root.join("shims");
+    std::fs::create_dir_all(&shims)?;
+    let log = repo.root.join("git.log");
+    let shim = shims.join("git");
     std::fs::write(
-        &decoy,
+        &shim,
         format!(
-            "#!/bin/sh\nif [ -n \"$CBWF_PARENT\" ]; then exec '{real}' \"$@\"; fi\necho leaked > '{}'\nexit 97\n",
-            leaked.display()
+            "#!/bin/sh\necho \"$PPID $CBWF_CANARY\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.display()
         ),
     )?;
-    std::fs::set_permissions(&decoy, std::fs::Permissions::from_mode(0o755))?;
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))?;
     let path = format!(
         "{}:{}",
-        decoys.display(),
+        shims.display(),
         std::env::var("PATH").unwrap_or_default()
     );
-    let output = repo.run(
-        &["run", "check", "--jobs", "1"],
-        &[("PATH", &path), ("CBWF_PARENT", "1")],
-    )?;
+    let child = repo
+        .command(
+            &["run", "check", "--jobs", "1"],
+            &[("PATH", &path), ("CBWF_CANARY", "seen")],
+        )
+        .spawn()?;
+    let run_pid = child.id().to_string();
+    let output = child.wait_with_output()?;
     let (stdout, stderr) = (out(&output), err(&output));
     assert_eq!(code(&output), 0, "{stdout}{stderr}");
     assert_eq!(
@@ -285,6 +271,16 @@ fn codebase_check_runs_under_the_strict_environment() -> Test {
         Some("ok"),
         "{stdout}"
     );
-    assert!(!leaked.exists(), "the decoy git was run: {stdout}{stderr}");
+    let lines = std::fs::read_to_string(&log)?;
+    assert!(
+        lines.lines().any(|line| line == format!("{run_pid} seen")),
+        "codebase run itself ran the shim: {lines}"
+    );
+    assert!(
+        lines
+            .lines()
+            .any(|line| !line.starts_with(&format!("{run_pid} ")) && line.ends_with(" seen")),
+        "codebase check did not run the shim with the canary: {lines}"
+    );
     Ok(())
 }
