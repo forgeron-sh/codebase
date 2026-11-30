@@ -53,7 +53,7 @@ fn a_workflow_with_no_steps_is_refused() -> Test {
 fn a_workflow_named_like_a_task_is_refused() -> Test {
     // A task of `[tasks]`, and one that only an override of a project defines.
     for name in ["lint", "e2e"] {
-        let diagnostic = only(&format!("\n[workflows.{name}]\nsteps = [\"lint\"]\n"))?;
+        let diagnostic = only(&format!("\n[workflows.{name}]\nsteps = [\"app#e2e\"]\n"))?;
         assert_eq!(
             diagnostic.what,
             format!("workflow `{name}` has the name of a task")

@@ -108,6 +108,35 @@ pub struct Task {
     /// For each field a contract states, where: the one that sets a scalar, every one that
     /// adds to a list or a table.
     pub provenance: BTreeMap<String, Vec<Origin>>,
+    /// The steps of the workflows of the targets that select this task, sorted; absent when
+    /// none does (a task of a target that is no workflow, or that only a `needs` brings).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workflow_steps: Vec<WorkflowStep>,
+}
+
+/// One step of a workflow, `[workflows.<name>] steps = [...]`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct WorkflowStep {
+    /// The name of the workflow.
+    pub workflow: String,
+    /// The 1-based position of the step in the workflow's `steps`.
+    #[schemars(range(min = 1))]
+    pub position: u32,
+    /// The step as written.
+    pub step: String,
+}
+
+/// A built-in step of a workflow: a command of Codebase itself, run as a task with no project
+/// that needs nothing and that nothing needs. `codebase:check` runs `codebase check` at the
+/// root of the repository.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct Builtin {
+    /// `codebase:<name>`.
+    pub id: String,
+    /// The steps that select it, sorted.
+    pub workflow_steps: Vec<WorkflowStep>,
 }
 
 /// One edge of the graph: `from` needs `to`.
@@ -136,6 +165,10 @@ pub struct Plan {
     pub tasks: Vec<Task>,
     /// Sorted by the position of `from`, then of `to`.
     pub edges: Vec<Edge>,
+    /// The built-in steps of the workflows of the targets, sorted by id; absent when there is
+    /// none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub builtins: Vec<Builtin>,
 }
 
 impl Plan {
@@ -145,10 +178,14 @@ impl Plan {
         serde_json::to_string_pretty(self).map_or_else(|_| String::new(), |text| text + "\n")
     }
 
-    /// One line per task, in order, with what it needs.
+    /// One line per built-in step, then one per task, in order, with what it needs.
     #[must_use]
     pub fn to_text(&self) -> String {
         let mut out = String::new();
+        for builtin in &self.builtins {
+            out.push_str(&escape(&builtin.id));
+            out.push('\n');
+        }
         for task in &self.tasks {
             out.push_str(&escape(&task.id));
             if !task.needs.is_empty() {

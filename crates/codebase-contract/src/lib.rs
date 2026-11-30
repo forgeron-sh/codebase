@@ -13,6 +13,7 @@ mod parse;
 mod schema;
 mod suggest;
 mod validate;
+mod workflow;
 
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
@@ -23,6 +24,9 @@ pub use schema::{
     LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck, Policy,
     PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity,
     Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+};
+pub use workflow::{
+    BUILTIN_PREFIX, BUILTINS, Step, WorkflowProblem, builtins_shown, workflow_problems,
 };
 
 /// Parses and validates a contract. Everything that does not need today's date is checked;

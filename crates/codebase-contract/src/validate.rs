@@ -44,6 +44,7 @@ pub(crate) fn validate(
     checker.rules();
     checker.deps_rules();
     checker.tasks();
+    checker.workflows();
     checker.envs();
     checker.toolchain();
     checker.waivers();
@@ -396,6 +397,21 @@ impl Checker<'_, '_, '_> {
                 env_path.push(key("env"));
                 self.env_files(env, &env_path);
             }
+        }
+    }
+
+    fn workflows(&mut self) {
+        for problem in crate::workflow::workflow_problems(self.contract) {
+            let mut path = vec![key("workflows"), key(&problem.workflow)];
+            let at = match problem.step {
+                Some(index) => {
+                    path.push(key("steps"));
+                    path.push(Seg::Index(index));
+                    self.at_value(&path)
+                }
+                None => self.at(self.locator.span(&path)),
+            };
+            self.push(codes::WORKFLOW, problem.what, problem.why, problem.fix, at);
         }
     }
 

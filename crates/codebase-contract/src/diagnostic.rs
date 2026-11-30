@@ -3,7 +3,7 @@
 
 use std::ops::Range;
 
-/// The error codes of the contract (`CBK-01xx`).
+/// The error codes of the contract (`CBK-01xx`, and `CBK-0539` for the workflows).
 pub mod codes {
     /// The contract file cannot be read (reported by the caller, which does the I/O).
     pub const UNREADABLE: &str = "CBK-0100";
@@ -41,6 +41,9 @@ pub mod codes {
     pub const LOCKED: &str = "CBK-0120";
     /// A locked rule was waived.
     pub const LOCKED_WAIVER: &str = "CBK-0121";
+    /// A workflow with no steps, named like a task, with a step that names a workflow or a
+    /// `codebase:` step that is no built-in (MIS-0033, `docs/plan.md`).
+    pub const WORKFLOW: &str = "CBK-0539";
 }
 
 /// Where the documentation of the codes will live. A placeholder host until the product

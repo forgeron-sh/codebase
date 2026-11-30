@@ -286,7 +286,7 @@ fn a_step_that_selects_nothing_is_the_error_of_its_target_with_the_step() -> Tes
 #[test]
 fn the_problems_of_a_workflow_in_the_merged_contract_are_refused() -> Test {
     let cases: [(&str, &[&str], &str); 4] = [
-        ("lint", &["build"], "workflow `lint` has the name of a task"),
+        ("test", &["build"], "workflow `test` has the name of a task"),
         (
             "all",
             &["check"],

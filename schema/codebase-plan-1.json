@@ -5,6 +5,13 @@
   "description": "The tasks a list of targets needs, in the order they can run.",
   "type": "object",
   "properties": {
+    "builtins": {
+      "description": "The built-in steps of the workflows of the targets, sorted by id; absent when there is\nnone.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Builtin"
+      }
+    },
     "edges": {
       "description": "Sorted by the position of `from`, then of `to`.",
       "type": "array",
@@ -40,6 +47,28 @@
     "edges"
   ],
   "$defs": {
+    "Builtin": {
+      "description": "A built-in step of a workflow: a command of Codebase itself, run as a task with no project\nthat needs nothing and that nothing needs. `codebase:check` runs `codebase check` at the\nroot of the repository.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "`codebase:<name>`.",
+          "type": "string"
+        },
+        "workflow_steps": {
+          "description": "The steps that select it, sorted.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkflowStep"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "workflow_steps"
+      ]
+    },
     "Command": {
       "description": "What a task runs, as the contract gives it: the text is not parsed and `{{ ... }}` is\nnot evaluated here.",
       "oneOf": [
@@ -332,6 +361,13 @@
             "string",
             "null"
           ]
+        },
+        "workflow_steps": {
+          "description": "The steps of the workflows of the targets that select this task, sorted; absent when\nnone does (a task of a target that is no workflow, or that only a `needs` brings).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WorkflowStep"
+          }
         }
       },
       "additionalProperties": false,
@@ -347,6 +383,32 @@
         "protected",
         "defined",
         "provenance"
+      ]
+    },
+    "WorkflowStep": {
+      "description": "One step of a workflow, `[workflows.<name>] steps = [...]`.",
+      "type": "object",
+      "properties": {
+        "position": {
+          "description": "The 1-based position of the step in the workflow's `steps`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "step": {
+          "description": "The step as written.",
+          "type": "string"
+        },
+        "workflow": {
+          "description": "The name of the workflow.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "workflow",
+        "position",
+        "step"
       ]
     }
   }
