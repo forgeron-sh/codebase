@@ -12,7 +12,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use codebase_fetch::{Transport, fetch_limited};
-use serde_json::Value;
+use serde::Deserializer;
+use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 
 use crate::error::{StoreError, codes, io_error};
 use crate::home::check_home;
@@ -201,40 +202,49 @@ pub fn latest_in_index_cached(
     Ok((answer.release, false))
 }
 
-/// The newest release of the index `bytes`.
+/// The newest release of the index `bytes`. The document is read as it is parsed, keeping
+/// only the string under `path` of each entry (MIS-0034, NB-0049): no tree of the whole
+/// document is built, so memory stays near the size of the document. Every value is still
+/// parsed as JSON (numbers in range, strings valid), so what is not JSON is refused as before,
+/// and a document that is not an array of objects is said so only once it is known to be JSON.
 fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|error| {
-        index_unreadable(
-            url,
-            format!(
-                "the index {url} is not JSON: {}",
-                escape_control(&error.to_string())
-            ),
-        )
-    })?;
-    let Value::Array(entries) = value else {
-        return Err(index_unreadable(
-            url,
-            format!("the index {url} is not a JSON array"),
-        ));
-    };
-    let mut versions = Vec::new();
-    let mut skipped = 0_usize;
-    for (at, entry) in entries.iter().enumerate() {
-        let Value::Object(object) = entry else {
+    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
+    let index = IndexSeed { path }
+        .deserialize(&mut deserializer)
+        .and_then(|index| deserializer.end().map(|()| index))
+        .map_err(|error| {
+            index_unreadable(
+                url,
+                format!(
+                    "the index {url} is not JSON: {}",
+                    escape_control(&error.to_string())
+                ),
+            )
+        })?;
+    let Index {
+        versions,
+        entries,
+        skipped,
+        shape,
+    } = index;
+    match shape {
+        Some(Shape::NotArray) => {
+            return Err(index_unreadable(
+                url,
+                format!("the index {url} is not a JSON array"),
+            ));
+        }
+        Some(Shape::NotObject(at)) => {
             return Err(index_unreadable(
                 url,
                 format!(
                     "the index {url} is not an array of objects: its entry {at} is not an object"
                 ),
             ));
-        };
-        match object.get(path) {
-            Some(Value::String(version)) => versions.push(version.as_str()),
-            Some(_) | None => skipped += 1,
         }
+        None => {}
     }
-    let release = newest_release(versions.iter().copied(), None).ok_or_else(|| {
+    let release = newest_release(versions.iter().map(String::as_str), None).ok_or_else(|| {
         let skipped_note = if skipped == 0 {
             String::new()
         } else {
@@ -242,10 +252,7 @@ fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreE
         };
         StoreError::new(
             codes::NO_RELEASE,
-            format!(
-                "the index {url} lists no release among its {} entries{skipped_note}",
-                entries.len()
-            ),
+            format!("the index {url} lists no release among its {entries} entries{skipped_note}"),
             "`latest` is the highest version `X.Y.Z` of the source without a pre-release part (docs/tools.md); an empty source, or one of pre-releases only, has none",
             "pin an exact version, or check `versions.url` and `versions.path` of the manifest",
             url,
@@ -253,6 +260,318 @@ fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreE
         )
     })?;
     Ok(IndexAnswer { release, skipped })
+}
+
+/// What [`read_index`] keeps of a document that is JSON.
+struct Index {
+    /// The strings under `path`, in the order of the entries.
+    versions: Vec<String>,
+    /// The number of entries of the array.
+    entries: usize,
+    /// The objects without a string under `path`.
+    skipped: usize,
+    /// The first reason the document is not an array of objects, if any.
+    shape: Option<Shape>,
+}
+
+/// Why a JSON document is not an array of objects.
+enum Shape {
+    NotArray,
+    /// The position of the first entry that is not an object.
+    NotObject(usize),
+}
+
+/// Reads a document as [`Index`].
+struct IndexSeed<'p> {
+    path: &'p str,
+}
+
+impl<'de> DeserializeSeed<'de> for IndexSeed<'_> {
+    type Value = Index;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Index, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl IndexSeed<'_> {
+    fn not_array() -> Index {
+        Index {
+            versions: Vec::new(),
+            entries: 0,
+            skipped: 0,
+            shape: Some(Shape::NotArray),
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for IndexSeed<'_> {
+    type Value = Index;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON document")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Index, A::Error> {
+        let mut index = Index {
+            versions: Vec::new(),
+            entries: 0,
+            skipped: 0,
+            shape: None,
+        };
+        while let Some(entry) = seq.next_element_seed(EntrySeed { path: self.path })? {
+            match entry {
+                Entry::Version(version) => index.versions.push(version),
+                Entry::Skipped => index.skipped += 1,
+                Entry::NotObject => {
+                    if index.shape.is_none() {
+                        index.shape = Some(Shape::NotObject(index.entries));
+                    }
+                }
+            }
+            index.entries += 1;
+        }
+        Ok(index)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Index, A::Error> {
+        AnyValue.visit_map(map)?;
+        Ok(Self::not_array())
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+}
+
+/// What [`read_index`] keeps of an entry.
+enum Entry {
+    /// An object with a string under `path` (the last one, when the key is given twice).
+    Version(String),
+    /// An object without a string under `path`.
+    Skipped,
+    /// Not an object.
+    NotObject,
+}
+
+/// Reads an entry as [`Entry`].
+struct EntrySeed<'p> {
+    path: &'p str,
+}
+
+impl<'de> DeserializeSeed<'de> for EntrySeed<'_> {
+    type Value = Entry;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Entry, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for EntrySeed<'_> {
+    type Value = Entry;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entry, A::Error> {
+        // A key given twice keeps its last value, as a whole-document parse does.
+        let mut found = None;
+        while let Some(is_path) = map.next_key_seed(KeySeed { path: self.path })? {
+            if is_path {
+                found = Some(map.next_value_seed(StringSeed)?);
+            } else {
+                map.next_value_seed(AnyValue)?;
+            }
+        }
+        Ok(found.flatten().map_or(Entry::Skipped, Entry::Version))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Entry, A::Error> {
+        AnyValue.visit_seq(seq)?;
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+}
+
+/// Reads a key of an entry: whether it is `path`, compared after its escapes are decoded.
+struct KeySeed<'p> {
+    path: &'p str,
+}
+
+impl<'de> DeserializeSeed<'de> for KeySeed<'_> {
+    type Value = bool;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<bool, D::Error> {
+        deserializer.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for KeySeed<'_> {
+    type Value = bool;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a key")
+    }
+
+    fn visit_str<E: de::Error>(self, key: &str) -> Result<bool, E> {
+        Ok(key == self.path)
+    }
+}
+
+/// Reads the value under `path`: the string, or `None` for any other value, read whole.
+struct StringSeed;
+
+impl<'de> DeserializeSeed<'de> for StringSeed {
+    type Value = Option<String>;
+
+    fn deserialize<D: Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<Option<String>, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for StringSeed {
+    type Value = Option<String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Option<String>, E> {
+        Ok(Some(text.to_owned()))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Option<String>, A::Error> {
+        AnyValue.visit_map(map).map(|()| None)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Option<String>, A::Error> {
+        AnyValue.visit_seq(seq).map(|()| None)
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+}
+
+/// Reads any JSON value and keeps nothing of it. Unlike `serde::de::IgnoredAny`, which
+/// `serde_json` skips without checking its numbers, it parses every value as a whole-document
+/// parse does (a number out of range is an error), so the same documents are JSON.
+#[derive(Clone, Copy)]
+struct AnyValue;
+
+impl<'de> DeserializeSeed<'de> for AnyValue {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for AnyValue {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while map.next_key_seed(AnyValue)?.is_some() {
+            map.next_value_seed(AnyValue)?;
+        }
+        Ok(())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while seq.next_element_seed(AnyValue)?.is_some() {}
+        Ok(())
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
 }
 
 fn index_unreadable(url: &str, what: String) -> StoreError {
