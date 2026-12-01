@@ -480,13 +480,26 @@ pub(crate) fn workflow_errors(
     problems: Vec<WorkflowProblem>,
     sources: &Sources<'_>,
 ) -> Vec<Error> {
+    // The lines of the steps of a workflow, found once for all its problems.
+    let mut lines: HashMap<String, Vec<Option<Origin>>> = HashMap::new();
     problems
         .into_iter()
         .map(|problem| {
-            let step = problem
-                .step
-                .and_then(|index| contract.workflows.get(&problem.workflow)?.steps.get(index));
-            let origin = sources.workflow(&problem.workflow, step.map(String::as_str));
+            let origin = match problem.step {
+                None => sources.workflow(&problem.workflow),
+                Some(index) => lines
+                    .entry(problem.workflow.clone())
+                    .or_insert_with(|| {
+                        contract
+                            .workflows
+                            .get(&problem.workflow)
+                            .map(|w| sources.steps(&problem.workflow, &w.steps))
+                            .unwrap_or_default()
+                    })
+                    .get(index)
+                    .cloned()
+                    .flatten(),
+            };
             Error::new(
                 contract_codes::WORKFLOW,
                 problem.what,
@@ -523,6 +536,8 @@ fn select_target(
         }
         return;
     };
+    // The lines of the steps, found once, at the first step that fails.
+    let mut lines: Option<Vec<Option<Origin>>> = None;
     for (index, raw) in workflow.steps.iter().enumerate() {
         let at = WorkflowStep {
             workflow: text.to_owned(),
@@ -558,7 +573,11 @@ fn select_target(
                         "workflow `{text}`, step {} (`{step}`): {}",
                         at.position, error.what
                     );
-                    error.origin = resolved.sources.workflow(text, Some(step));
+                    error.origin = lines
+                        .get_or_insert_with(|| resolved.sources.steps(text, &workflow.steps))
+                        .get(index)
+                        .cloned()
+                        .flatten();
                     errors.push(error);
                 }
             },

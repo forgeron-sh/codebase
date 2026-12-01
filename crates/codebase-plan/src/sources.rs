@@ -182,23 +182,68 @@ impl<'a> Sources<'a> {
         })
     }
 
-    /// The last text whose workflow `workflow` has the step `value`, at the line of the step;
-    /// for no `value`, the last text that states the workflow, at the line of its key.
-    pub(crate) fn workflow(&self, workflow: &str, value: Option<&str>) -> Option<Origin> {
-        let base = vec![
+    /// The last text that states the workflow `workflow`, at the line of its key.
+    pub(crate) fn workflow(&self, workflow: &str) -> Option<Origin> {
+        let path = vec![
             Seg::Key("workflows".to_owned()),
             Seg::Key(workflow.to_owned()),
         ];
-        self.items.iter().rev().find_map(|item| {
-            let mut path = base.clone();
-            if let Some(value) = value {
-                let steps = &item.contract.as_ref()?.workflows.get(workflow)?.steps;
-                let index = steps.iter().position(|v| v == value)?;
-                path.push(Seg::Key("steps".to_owned()));
-                path.push(Seg::Index(index));
-            }
+        self.items
+            .iter()
+            .rev()
+            .find_map(|item| item.lines.get(&path).map(|line| item.origin(*line)))
+    }
+
+    /// Where each of `steps`, the steps of the workflow `workflow` in the merged contract, is
+    /// written: the n-th occurrence of a value is the n-th occurrence of it in the last text
+    /// whose list holds it that many times (a step written twice points at each of its two
+    /// entries), else its last occurrence in the last text that holds it. Each text's list is
+    /// read once, so that the lines of thousands of steps cost no more than the steps.
+    pub(crate) fn steps(&self, workflow: &str, steps: &[String]) -> Vec<Option<Origin>> {
+        // For each text, the positions of each value in its list of steps, in order.
+        let positions: Vec<HashMap<&str, Vec<usize>>> = self
+            .items
+            .iter()
+            .map(|item| {
+                let mut found: HashMap<&str, Vec<usize>> = HashMap::new();
+                let listed = item
+                    .contract
+                    .as_ref()
+                    .and_then(|contract| contract.workflows.get(workflow));
+                for (index, step) in listed.into_iter().flat_map(|w| w.steps.iter()).enumerate() {
+                    found.entry(step.as_str()).or_default().push(index);
+                }
+                found
+            })
+            .collect();
+        let line = |item: &Item<'_>, index: usize| {
+            let path = vec![
+                Seg::Key("workflows".to_owned()),
+                Seg::Key(workflow.to_owned()),
+                Seg::Key("steps".to_owned()),
+                Seg::Index(index),
+            ];
             item.lines.get(&path).map(|line| item.origin(*line))
-        })
+        };
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        steps
+            .iter()
+            .map(|value| {
+                let count = seen.entry(value.as_str()).or_default();
+                let occurrence = *count;
+                *count += 1;
+                let texts = || self.items.iter().zip(&positions).rev();
+                texts()
+                    .find_map(|(item, found)| {
+                        line(item, *found.get(value.as_str())?.get(occurrence)?)
+                    })
+                    .or_else(|| {
+                        texts().find_map(|(item, found)| {
+                            line(item, *found.get(value.as_str())?.last()?)
+                        })
+                    })
+            })
+            .collect()
     }
 
     /// Whether the last text that states `inputs` of `scope` starts it with `"!replace"`.
