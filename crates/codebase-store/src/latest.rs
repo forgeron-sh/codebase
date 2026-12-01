@@ -935,6 +935,11 @@ mod tests {
             (&b"[1, "[..], "is not JSON"),
             (&br#"[{"version": "1.0.0", "x": 1e400}]"#[..], "is not JSON"),
             (&br#"[{"version": "1.0.0"}, 2] x"#[..], "is not JSON"),
+            // A byte-order mark is not removed (docs/tools.md, MIS-0034 H5).
+            (
+                &b"\xef\xbb\xbf[{\"version\": \"1.0.0\"}]"[..],
+                "is not JSON",
+            ),
             (
                 &br#"[{"version": "1.0.0"}, 2]"#[..],
                 "its entry 1 is not an object",

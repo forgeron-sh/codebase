@@ -298,7 +298,7 @@ fn command() -> Command {
                             Arg::new("tool")
                                 .value_name("NAME@VERSION")
                                 .required(true)
-                                .help("The tool and an exact version, or `latest` for a tool whose versions come from GitHub releases"),
+                                .help("The tool and an exact version, or `latest`: the newest release of the source of the tool's versions, whatever the source (GitHub releases, a JSON index or git tags)"),
                         )
                         .arg(github_api_arg()),
                 )
