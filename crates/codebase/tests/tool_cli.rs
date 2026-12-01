@@ -1022,3 +1022,78 @@ fn outdated_reads_git_tags_through_the_template() -> Test {
     assert_eq!(server.total(), 0);
     Ok(())
 }
+
+/// MIS-0034 H2 (NB-0049): a version whose core number is above `u64::MAX` is ranked by its
+/// value, in an index and among tags: `tool outdated` reports it as the latest release of a
+/// tool pinned at 1.0.0. Before MIS-0034 it was dropped without a trace and 1.0.0 was "same as
+/// the pin".
+#[test]
+fn outdated_ranks_a_version_above_u64_by_its_value() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let huge = "99999999999999999999.0.0";
+    let server = Server::start(acme_json_routes(
+        format!(r#"[{{"version": "v1.0.0"}}, {{"version": "v{huge}"}}]"#).into_bytes(),
+        &[],
+    )?)?;
+    let pinned = "schema = 1\n\n[toolchain.tools]\nacme-json = \"1.0.0\"\n";
+    let repo = json_repo("json-huge", pinned)?;
+    let output = repo.run(Some(&server), &["tool", "outdated"], &[])?;
+    assert_eq!(code(&output), 10, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        format!("acme-json 1.0.0: latest release {huge}, differs from the pin\n")
+    );
+
+    let server = Server::start(Vec::new())?;
+    let pinned = "schema = 1\n\n[toolchain.tools]\nacme-git = \"1.0.0\"\n";
+    let repo = git_repo("git-huge", pinned)?;
+    let tag = format!("v{huge}");
+    let root = tags_server(&repo, &[("v1.0.0", true), (tag.as_str(), false)])?;
+    let env = [("CODEBASE_TEST_GIT_ROOT", root.as_str())];
+    let output = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&output), 10, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        format!("acme-git 1.0.0: latest release {huge}, differs from the pin\n")
+    );
+    assert_eq!(server.total(), 0);
+    Ok(())
+}
+
+/// MIS-0034 H4 (NB-0050): with `tag = "bun-v{version}"`, a tag `bun-vv9.9.9` is not a
+/// candidate: `tool add acme-bun@latest` pins 1.4.5 and `tool outdated` finds the pin current.
+/// Before MIS-0034 its `v` was removed after the template and `9.9.9` won.
+#[test]
+fn a_v_after_the_template_is_not_removed() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let server = Server::start(vec![(
+        "/downloads.acme.example/acme-bun/1.4.5/acme-b.zip".to_owned(),
+        fixture("acme-b.zip")?,
+    )])?;
+    let repo = tagged_repo("git-template-vv", &contract()?)?;
+    let mut tags = BUN_LIKE_TAGS.to_vec();
+    tags.push(("bun-vv9.9.9", false));
+    let root = tags_server(&repo, &tags)?;
+    let env = [("CODEBASE_TEST_GIT_ROOT", root.as_str())];
+    let output = repo.run(Some(&server), &["tool", "add", "acme-bun@latest"], &env)?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output).lines().next().unwrap_or_default(),
+        format!("acme-bun: `latest` is 1.4.5 (tag `bun-v1.4.5` of {ACME_GIT_URL})")
+    );
+    assert_eq!(
+        repo.read("codebase.toml"),
+        Some(expected("add-exact.toml")?.replace("acme = \"1.2.0\"", "acme-bun = \"1.4.5\""))
+    );
+    let output = repo.run(Some(&server), &["tool", "outdated"], &env)?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        "acme-bun 1.4.5: latest release 1.4.5, same as the pin\n"
+    );
+    check_is_clean(&repo)
+}

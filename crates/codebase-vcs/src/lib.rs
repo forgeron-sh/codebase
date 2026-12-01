@@ -24,7 +24,7 @@ mod worktree;
 
 pub use fetch::{FetchedTree, Fetcher};
 pub use status::dirty_paths;
-pub use tags::{Tag, list_tag_names, list_tags};
+pub use tags::{LS_REMOTE_LOW_SPEED_SECONDS, Tag, list_tag_names, list_tags};
 pub use worktree::{CommittedFile, file_at, head_commit, stage_all, unstage_all};
 
 /// Why a repository cannot be opened.
