@@ -77,7 +77,7 @@ Run a command with the tools of the contract first on its PATH, and say what in 
 
 ## `codebase plan`
 
-The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`. A target may be a workflow, `[workflows.<name>] steps = [...]`: its steps (task targets, and the built-in step `codebase:check`) are planned as one graph, the union of their tasks. Ordering between steps, `matrix` and `when` (`design/06` section 14) are not supported.
+The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`. A target may be a workflow, `[workflows.<name>] steps = [...]`: its steps (task targets, and the built-in step `codebase:check`) are planned as one graph, the union of their tasks. A problem of a workflow (CBK-0539), in one text or only once the layers of `extends` are merged with the repository's contract, is a contract error that `codebase check`, `codebase plan` and `codebase run` report alike, exit 2. Ordering between steps, `matrix` and `when` (`design/06` section 14) are not supported.
 
 ## `codebase run`
 

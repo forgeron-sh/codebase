@@ -14,7 +14,7 @@ mod sources;
 mod types;
 
 use codebase_model::Workspace;
-use codebase_model::contract::Contract;
+use codebase_model::contract::{Contract, workflow_problems};
 
 pub use types::{
     Builtin, Command, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, WorkflowStep, json_schema,
@@ -62,4 +62,19 @@ pub fn resolve(repository: &Repository<'_>) -> Result<Vec<Task>, Vec<Error>> {
 pub fn plan(repository: &Repository<'_>, targets: &[&str]) -> Result<Plan, Vec<Error>> {
     let resolved = resolve::tasks(repository);
     graph::plan(repository, resolved, targets)
+}
+
+/// The problems of the workflows of the merged contract `contract` (CBK-0539), each with the
+/// text and line of its workflow or step among `sources` (the texts of the merge, in its
+/// order): a workflow of a layer named like a task of the repository, or the reverse, though
+/// each text is valid alone. The same errors that [`plan`] refuses; `codebase check` reports
+/// them once the layers are merged. Empty for a contract with no such problem, whose `sources`
+/// are then not read.
+#[must_use]
+pub fn workflow_errors(contract: &Contract, sources: &[Source<'_>]) -> Vec<Error> {
+    let problems = workflow_problems(contract);
+    if problems.is_empty() {
+        return Vec::new();
+    }
+    graph::workflow_errors(contract, problems, &sources::Sources::new(sources))
 }

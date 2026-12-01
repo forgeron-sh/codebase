@@ -146,7 +146,7 @@ The built-in steps of a workflow come first, then the tasks. The state (`ok`, `f
 | --- | --- |
 | 0 | every task succeeded (a flaky one included) |
 | 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
-| 2 | `codebase.toml` or `codebase.lock` is invalid, the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), or a usage error |
+| 2 | `codebase.toml` or `codebase.lock` is invalid (a problem of a workflow, CBK-0539, included, also one that only the merge of the layers of `extends` shows), the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), or a usage error |
 | 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
 | 130 | interrupted by Ctrl-C, or (Unix) by `SIGTERM` or `SIGHUP` |
 
