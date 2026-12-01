@@ -34,7 +34,9 @@ pub const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 ///   without a template, a leading `v` is removed; nothing else is rewritten;
 /// - a candidate is an exact version (the test of the lock, no empty part between dots) whose
 ///   core is three numbers `X.Y.Z` without a leading zero, with no `-` after the core (no
-///   pre-release; a `-` in the build metadata counts too), and optional build metadata (`+...`);
+///   pre-release; a `-` in the build metadata counts too), and optional build metadata (`+...`)
+///   of semantic versioning: dot-separated identifiers, none empty, of `[0-9A-Za-z-]`
+///   (`2.0.0+a+b` is not a candidate);
 /// - the highest core wins, each number compared by its value, however large (by its length,
 ///   then its digits: a leading zero is refused); build metadata is ignored for the order, and a version that has it
 ///   loses to the same core without it; between equal cores that all have it, the first by
@@ -102,7 +104,7 @@ fn candidate<'a>(name: &'a str, template: Option<&str>) -> Option<(Key<'a>, Stri
         Some((core, build)) => (core, Some(build)),
         None => (version, None),
     };
-    if version.contains('-') || build.is_some_and(str::is_empty) {
+    if version.contains('-') || build.is_some_and(|build| !is_semver_build(build)) {
         return None;
     }
     let mut parts = core.split('.');
@@ -119,6 +121,19 @@ fn candidate<'a>(name: &'a str, template: Option<&str>) -> Option<(Key<'a>, Stri
         return None;
     }
     Some(((numbers, build.is_none()), version.to_owned()))
+}
+
+/// Whether `build`, what follows the `+` of a version, is semantic versioning's build metadata:
+/// dot-separated identifiers, none empty, each of `[0-9A-Za-z-]` (MIS-0036, NB-0049). A
+/// version with other build metadata (`2.0.0+a+b`) is not a candidate for `latest`; the lock
+/// and an explicit pin do not apply this rule.
+fn is_semver_build(build: &str) -> bool {
+    build.split('.').all(|identifier| {
+        !identifier.is_empty()
+            && identifier
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
 }
 
 /// The latest release of a JSON index, and how many of its entries had no string version.

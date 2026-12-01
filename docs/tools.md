@@ -61,7 +61,7 @@ When `linux-x64` is asked, the artifact listed for `linux-x64` is used, else the
 
 ## Versions
 
-A version is exact. `tag` is a template of `{version}`; a range in it (`v^{version}`, `>=1`) is an error. `tag` is required for `github-releases` and optional for `git-tags`, where it must hold `{version}` exactly once, since the version is read back from each tag through it (`bun-v{version}`; no `{version}`, or two, is an invalid value). The version given to `Manifest::artifact` starts with a letter or a digit and has only letters, digits, `.`, `+`, `_` and `-`.
+A version is exact. `tag` is a template of `{version}`; a range in it (`v^{version}`, `>=1`) is an error. `tag` is required for `github-releases` and optional for `git-tags`. It holds `{version}` exactly once, for both sources, since the version is read back from each tag through it (`bun-v{version}`; no `{version}`, or two, is an invalid value). A `github-releases` tag with two (`v{version}-{version}`) was accepted before MIS-0036 and never resolved `latest`: the release's tag never matched it. The version given to `Manifest::artifact` starts with a letter or a digit and has only letters, digits, `.`, `+`, `_` and `-`.
 
 ### Which version is `latest`
 
@@ -69,7 +69,7 @@ A version is exact. `tag` is a template of `{version}`; a range in it (`v^{versi
 
 - Without a `tag` template (a `json-index`, a `git-tags` source without `tag`), a leading `v` of what the source wrote is removed (`v24.22.3` is `24.22.3`); nothing else is rewritten. A `git-tags` source without `tag` takes its tags whole (`v1.2.3` is a version, `bun-v1.2.3` is not).
 - With a `tag` template, the version is what `{version}` matched in the name, as it is: no `v` is removed after the template, which already says where the version starts, and a name the template does not make is not a candidate. With `tag = "bun-v{version}"` only the tags it makes are candidates (`bun-v1.2.3` is `1.2.3`; `v0.1.1` and `canary` are passed over; `bun-vv9.9.9` is not a candidate, since `v9.9.9` is not a version). Bun needs it: its repository also holds an old `v0.1.1` (MIS-0032). Before MIS-0034 a `v` was removed after the template too.
-- A candidate is a version that is exact by the rule of the lock (`docs/cli.md`: a digit first, no range, no wildcard, no alias, no empty part between dots), whose core is three numbers `X.Y.Z` (no leading zero), and that has no pre-release part: no `-` after the core numbers, in build metadata included. Build metadata (`+...`) is allowed.
+- A candidate is a version that is exact by the rule of the lock (`docs/cli.md`: a digit first, no range, no wildcard, no alias, no empty part between dots), whose core is three numbers `X.Y.Z` (no leading zero), and that has no pre-release part: no `-` after the core numbers, in build metadata included. Build metadata (`+...`) is allowed when it is semantic versioning's: dot-separated identifiers, none empty, each of `[0-9A-Za-z-]` (`1.0.0+build.7` is a candidate). A version with other build metadata (`2.0.0+a+b`, `2.0.0+a_b`) is not a candidate, and is passed over like a pre-release (MIS-0036). This narrows `latest` only: the lock's rule of exact versions and an explicit pin are unchanged, so a pin `2.0.0+a+b` still passes the rule of the lock.
 - The highest core by semantic-version precedence wins (numbers compared as numbers: `2.10.0` is above `2.9.1`). A number has no upper bound: one above `u64::MAX` (`99999999999999999999.0.0`) is compared by its value like any other (a longer number is larger, leading zeros being refused), never dropped (MIS-0034). Build metadata is ignored for the order, and a version that has it is not chosen when the same core without it is listed; between equal cores that all have it, the first by byte order is chosen, so the order of the source never decides.
 - A source with no candidate (empty, pre-releases only) is an error that names the source (its code is in `docs/store.md`), never a silent "same as the pin".
 
@@ -82,6 +82,8 @@ A `json-index` source is a JSON document at `url`, fetched within `codebase_stor
 ## Licence
 
 `licence` is an SPDX expression and is required. A GPL, AGPL or LGPL identifier (any version, with or without `+`) is refused, as no such dependency is accepted in this repository. In `A OR B` one acceptable side is enough (`Apache-2.0 OR GPL-3.0-only` is accepted); in `A AND B` every side must be acceptable.
+
+The rule "no GPL, AGPL or LGPL" of `AGENTS.md` covers the dependencies built into Codebase, not the tools a repository downloads and runs: for a tool, `licence` names the tool's own licence, and the libraries its binary links are not read (Bun is MIT and its binary links LGPL libraries, `registry/tools/README.md`; the owner's delegated decision of 2026-12-01, MIS-0036).
 
 ## The lock
 

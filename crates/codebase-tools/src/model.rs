@@ -47,7 +47,7 @@ pub enum Versions {
     GithubReleases {
         /// `owner/name`.
         repo: String,
-        /// The tag of a version, with `{version}`: `v{version}`.
+        /// The tag of a version, with exactly one `{version}`: `v{version}`.
         tag: String,
     },
     /// A JSON document that lists the versions.
