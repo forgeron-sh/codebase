@@ -1097,23 +1097,3 @@ fn a_v_after_the_template_is_not_removed() -> Test {
     );
     check_is_clean(&repo)
 }
-
-/// MIS-0034 H5 (NB-0050): the help of `tool add` says `latest` is the newest release of the
-/// tool's source of versions, whatever the source; before MIS-0034 it named GitHub releases
-/// only.
-#[test]
-fn the_help_of_tool_add_says_latest_is_for_every_source() -> Test {
-    let repo = ToolRepo::new("help", &contract()?, &[])?;
-    let output = repo.run(None, &["tool", "add", "--help"], &[])?;
-    assert_eq!(code(&output), 0, "{}", err(&output));
-    let help = out(&output);
-    assert!(
-        help.contains("whatever the source (GitHub releases, a JSON index or git tags)"),
-        "{help}"
-    );
-    assert!(
-        !help.contains("versions come from GitHub releases"),
-        "{help}"
-    );
-    Ok(())
-}

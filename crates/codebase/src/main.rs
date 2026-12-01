@@ -707,3 +707,32 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::command;
+
+    /// MIS-0034 H5 (NB-0050): the help of `tool add` says `latest` is the newest release of
+    /// the tool's source of versions, whatever the source; before MIS-0034 it named GitHub
+    /// releases only. (The binary is built without clap's `help` feature, so the text is read
+    /// from the command, not from `--help`.)
+    #[test]
+    fn the_help_of_tool_add_says_latest_is_for_every_source() {
+        let command = command();
+        let help = command
+            .find_subcommand("tool")
+            .and_then(|tool| tool.find_subcommand("add"))
+            .and_then(|add| add.get_arguments().find(|arg| arg.get_id() == "tool"))
+            .and_then(|arg| arg.get_help())
+            .map(ToString::to_string)
+            .unwrap_or_default();
+        assert!(
+            help.contains("whatever the source (GitHub releases, a JSON index or git tags)"),
+            "{help}"
+        );
+        assert!(
+            !help.contains("versions come from GitHub releases"),
+            "{help}"
+        );
+    }
+}
