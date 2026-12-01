@@ -36,3 +36,5 @@ The toolchain half is cut in `design/12` §3.3: MIS-0018 (tool manifest), MIS-00
 2026-12-01: MIS-0034 is done: the version sources are hardened (bounded `git ls-remote`, no silent drop of a large version, index read in near its size, no `v` after a tag template).
 
 2026-12-01: MIS-0035 is done: `codebase check` reports the workflow problems that only the merge of `extends` shows (exit 2), and the review leftovers of MIS-0033 are closed. The Codebase side of INI-0003 stays complete; Forgeron's switch is still not started (owner's call).
+
+2026-12-01: MIS-0036 is done: every command that loads the contract refuses a workflow problem of the merged contract (exit 2); the owner's delegated decisions on the Bun licence, `LOCALAPPDATA`, build metadata and `github-releases` templates are recorded in the docs and the code.

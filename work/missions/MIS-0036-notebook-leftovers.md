@@ -2,7 +2,7 @@
 id = "MIS-0036"
 title = "Leftovers of NB-0053 to NB-0056: the tool commands refuse a merged workflow problem, exact step lines across layers, two tests that can fail"
 initiative = "INI-0003"
-status = "running"
+status = "done"
 depends_on = ["MIS-0034", "MIS-0035"]
 decided = ["DEC-0039"]
 touches = ["crates/codebase/src/tool_common.rs", "crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase-plan/src/sources.rs", "crates/codebase-plan/tests/", "crates/codebase-store/src/latest.rs", "crates/codebase-store/tests/", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/tools.md", "docs/plan.md", "docs/store.md", "docs/exec.md", "crates/codebase-tools/", "schema/codebase-tool-manifest-1.json", "registry/tools/README.md", "Cargo.lock"]
@@ -59,3 +59,6 @@ L1 needs the merge of `extends` to change, the network to be reached where it wa
 
 - 2026-12-01, coder: started on `claude/mis-0036-notebook-leftovers` from 0ae7cea. No spike.
 - 2026-12-01, coder: J1 to J4 pass locally (nextest 1173 passed, 9 skipped; clippy, fmt, deny, lint-selftest, shop --check). L1: the merged workflow check is in `extends::load`, called by both loaders (`check.rs`, `tool_common.rs`): `tool add`, `tool outdated`, `setup`, `exec` and `doctor` now exit 2 on CBK-0539 (there is no `tool check` command). L3 mutations shown in a scratch copy. L5: no manifest of `registry/tools/` or the fixtures has two `{version}` in a `github-releases` tag. No stop condition met. Findings in NB-0057. The harness refused the coder writing `work/runs/MIS-0036/report.md`: its text is in the coder's reply. CI pending: it runs on the pull request the orchestrator opens; status stays `running`.
+- 2026-12-01, orchestrator: CI green on the three systems at fee2a38 (`ci` 46635808296; `tools-real` 46635808333, real Node and Bun). Status `review`.
+- 2026-12-01, reviewer (fresh, light lane, `work/runs/MIS-0036/review.md`, 78ed38b): valid, no blocking finding. fmt, clippy clean; nextest 1173 passed, 9 skipped. L1: 19 fixture repositories × 10 commands against `main`, 185 of 190 byte-identical, the 5 others the intended `workflow-layered` refusals. L2's replay matched the real merge on 118 012 random layouts of 1 to 4 texts, 0 mismatches. Both L3 mutations reproduced.
+- 2026-12-01, orchestrator: done. The contract named a `tool check` command that does not exist (orchestrator defect); the coder tested `tool add`, `tool outdated`, `setup`, `exec` and `doctor`. The coder's report was refused to the coder by the harness and committed by the orchestrator from its text. The decisions of L4 to L6 were the owner's delegation of 2026-12-01 ("the most conservative"). Review candidates in NB-0058.
