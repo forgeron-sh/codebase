@@ -38,15 +38,25 @@ pub fn list_tags(url: &str) -> Result<Vec<Tag>, GitError> {
     Ok(parse_tags(&String::from_utf8_lossy(&output)))
 }
 
-/// The names of the tags of the repository at `url`, as `git ls-remote --tags --refs` lists
-/// them (sorted by name), each once: a peeled `^{}` line is not a name. It runs `git` as
-/// [`list_tags`] does, with the same environment (no prompt for credentials, no optional lock)
-/// and no timeout of its own. The caller decides which URLs it may be given.
+/// How long, in seconds, [`list_tag_names`] lets an HTTP transfer of `git ls-remote` stay below
+/// one byte per second before git ends it (`http.lowSpeedTime`, with `http.lowSpeedLimit=1`):
+/// 60. A server that accepts the connection and never answers is given up after it, with the
+/// error of a repository that cannot be reached (MIS-0034, `docs/tools.md`).
+pub const LS_REMOTE_LOW_SPEED_SECONDS: u64 = 60;
+
+/// The names of the tags of the repository at `url`, in the order `git ls-remote --tags
+/// --refs` writes them, none removed but the lines that are not names (a peeled `^{}` line is
+/// not a name): this function neither sorts them nor removes a name given twice. It runs
+/// `git` as [`list_tags`] does, with the same environment (no prompt for credentials, no
+/// optional lock), and gives `git` the options `-c http.lowSpeedLimit=1 -c
+/// http.lowSpeedTime=<`[`LS_REMOTE_LOW_SPEED_SECONDS`]`>`: an HTTP transfer slower than one
+/// byte per second for that long ends with an error. There is no other deadline. The caller
+/// decides which URLs it may be given.
 ///
 /// # Errors
 ///
 /// `git` is missing (`GitErrorKind::NotInstalled`), `url` starts with `-` or is empty, or the
-/// repository cannot be reached (`GitErrorKind::Failed`).
+/// repository cannot be reached or the transfer stays too slow (`GitErrorKind::Failed`).
 pub fn list_tag_names(url: &str) -> Result<Vec<String>, GitError> {
     if url.starts_with('-') || url.is_empty() {
         return Err(GitError {
@@ -54,16 +64,33 @@ pub fn list_tag_names(url: &str) -> Result<Vec<String>, GitError> {
             message: format!("`{url}` is not a repository"),
         });
     }
-    let output = run_bytes(&names_arguments(url), Stdio::null()).map_err(|error| GitError {
+    let arguments = names_arguments(url);
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    let output = run_bytes(&arguments, Stdio::null()).map_err(|error| GitError {
         kind: error.kind,
         message: format!("cannot list the tags of `{url}`: {}", error.message),
     })?;
     Ok(parse_names(&String::from_utf8_lossy(&output)))
 }
 
-/// The arguments of `git` for [`list_tag_names`].
-fn names_arguments(url: &str) -> Vec<&str> {
-    vec!["ls-remote", "--tags", "--refs", "--", url]
+/// The arguments of `git` for [`list_tag_names`]: the low-speed limit is an option of `git`,
+/// given before `ls-remote`.
+fn names_arguments(url: &str) -> Vec<String> {
+    let low_speed_time = format!("http.lowSpeedTime={LS_REMOTE_LOW_SPEED_SECONDS}");
+    [
+        "-c",
+        "http.lowSpeedLimit=1",
+        "-c",
+        &low_speed_time,
+        "ls-remote",
+        "--tags",
+        "--refs",
+        "--",
+        url,
+    ]
+    .iter()
+    .map(|argument| (*argument).to_owned())
+    .collect()
 }
 
 /// The names of `<oid>\trefs/tags/<name>` lines, in their order; a line of another reference, a

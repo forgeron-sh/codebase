@@ -1093,7 +1093,7 @@ fn a_v_after_the_template_is_not_removed() -> Test {
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert_eq!(
         out(&output),
-        "acme-bun 1.4.5: latest release 1.4.5, same as the pin (cached answer)\n"
+        "acme-bun 1.4.5: latest release 1.4.5, same as the pin\n"
     );
     check_is_clean(&repo)
 }

@@ -28,12 +28,14 @@ pub const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 /// The newest release among `names`, as the source wrote them, by the rule of `docs/tools.md`:
 ///
 /// - with a `template` (`bun-v{version}`), a name is what the template leaves of it, and a name
-///   the template does not make is not a candidate; then a leading `v` is removed, and nothing
-///   else is rewritten;
+///   the template does not make is not a candidate, and the version is what `{version}`
+///   matched, with no `v` removed (`bun-vv9.9.9` is not a candidate of `bun-v{version}`);
+///   without a template, a leading `v` is removed; nothing else is rewritten;
 /// - a candidate is an exact version (the test of the lock, no empty part between dots) whose
 ///   core is three numbers `X.Y.Z` without a leading zero, with no `-` after the core (no
 ///   pre-release; a `-` in the build metadata counts too), and optional build metadata (`+...`);
-/// - the highest core wins; build metadata is ignored for the order, and a version that has it
+/// - the highest core wins, each number compared by its value, however large (by its length,
+///   then its digits: a leading zero is refused); build metadata is ignored for the order, and a version that has it
 ///   loses to the same core without it; between equal cores that all have it, the first by
 ///   byte order wins, so the order of the source never decides.
 ///
@@ -58,18 +60,40 @@ pub fn newest_release<'a>(
 }
 
 /// The order of a candidate: its core, then `true` when it has no build metadata.
-type Key = ((u64, u64, u64), bool);
+type Key<'a> = ((Number<'a>, Number<'a>, Number<'a>), bool);
+
+/// A number of a core, as its decimal digits without a leading zero: ordered by its value,
+/// however large, since a longer number is a larger one (MIS-0034: no number above
+/// `u64::MAX` is dropped).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Number<'a>(&'a str);
+
+impl Ord for Number<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0
+            .len()
+            .cmp(&other.0.len())
+            .then_with(|| self.0.as_bytes().cmp(other.0.as_bytes()))
+    }
+}
+
+impl PartialOrd for Number<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 /// The key and the version of `name`, when it is a candidate.
-fn candidate(name: &str, template: Option<&str>) -> Option<(Key, String)> {
-    let inner = match template {
+fn candidate<'a>(name: &'a str, template: Option<&str>) -> Option<(Key<'a>, String)> {
+    // With a template, the template says where the version starts: no `v` is removed after
+    // it (MIS-0034, NB-0050).
+    let version = match template {
         Some(template) => {
             let (prefix, suffix) = template.split_once("{version}")?;
             name.strip_prefix(prefix)?.strip_suffix(suffix)?
         }
-        None => name,
+        None => name.strip_prefix('v').unwrap_or(name),
     };
-    let version = inner.strip_prefix('v').unwrap_or(inner);
     if !is_plain_version(version) {
         return None;
     }
@@ -81,13 +105,13 @@ fn candidate(name: &str, template: Option<&str>) -> Option<(Key, String)> {
         return None;
     }
     let mut parts = core.split('.');
-    let mut number = || -> Option<u64> {
+    let mut number = || -> Option<Number<'a>> {
         let part = parts.next()?;
         let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
         if !digits || (part.len() > 1 && part.starts_with('0')) {
             return None;
         }
-        part.parse().ok()
+        Some(Number(part))
     };
     let numbers = (number()?, number()?, number()?);
     if parts.next().is_some() {
