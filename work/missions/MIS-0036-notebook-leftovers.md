@@ -5,14 +5,14 @@ initiative = "INI-0003"
 status = "ready"
 depends_on = ["MIS-0034", "MIS-0035"]
 decided = ["DEC-0039"]
-touches = ["crates/codebase/src/tool_common.rs", "crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase-plan/src/sources.rs", "crates/codebase-plan/tests/", "crates/codebase-store/src/latest.rs", "crates/codebase-store/tests/", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/tools.md", "docs/plan.md", "docs/store.md", "Cargo.lock"]
+touches = ["crates/codebase/src/tool_common.rs", "crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase-plan/src/sources.rs", "crates/codebase-plan/tests/", "crates/codebase-store/src/latest.rs", "crates/codebase-store/tests/", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/tools.md", "docs/plan.md", "docs/store.md", "docs/exec.md", "crates/codebase-tools/", "schema/codebase-tool-manifest-1.json", "registry/tools/README.md", "Cargo.lock"]
 risk = "T1"
 needs_owner = []
 +++
 
 ## Objective
 
-The commands that load the contract through `tool_common::load_contract` (`tool add`, `tool check`, `tool outdated`, `setup`, `exec`, `doctor` where it loads it) refuse a workflow problem of the merged contract (CBK-0539) with exit 2, as `check`, `commit-msg`, `plan` and `run` do since MIS-0035. A step repeated inside a layer and again in a later layer points at its own line. Two tests that cannot fail today are made able to fail. The docs say what `commit-msg` does.
+The commands that load the contract through `tool_common::load_contract` (`tool add`, `tool check`, `tool outdated`, `setup`, `exec`, `doctor` where it loads it) refuse a workflow problem of the merged contract (CBK-0539) with exit 2, as `check`, `commit-msg`, `plan` and `run` do since MIS-0035. A step repeated inside a layer and again in a later layer points at its own line. Two tests that cannot fail today are made able to fail. The docs say what `commit-msg` does. Four questions the owner delegated on 2026-12-01 ("the most conservative") are settled as below (L4 to L6).
 
 ## Why
 
@@ -25,6 +25,10 @@ NB-0053 (the tool commands accept a merged workflow problem that `check` refuses
 - **L3, two tests that can fail.** In `crates/codebase-store/src/latest.rs`, the "escaped key" case holds a real JSON escape in the key (for example `"version"`), and fails if keys were compared before their escapes are decoded (show it by a temporary mutation, named in the report). A test fails if `serde_json`'s `arbitrary_precision` feature is turned on for the workspace (for example: a number in an index entry is passed over and `1e400` is still refused, or a check of the resolved features; pick the one that fails under the feature, and show it by turning the feature on in a scratch copy, not committed).
 - Out of scope, left in the notebook: the help texts (`--help` absent, NB-0054), a deadline for a stalled handshake (NB-0055), steps on one line without a column (NB-0056), the Windows half of the K2 test (NB-0053), the licence, `LOCALAPPDATA` and the build-metadata questions.
 - The rules of `AGENTS.md`; no new third-party dependency; no `unsafe`. The CI portability lessons of MIS-0026 to MIS-0035 (gated items, temporary directories only, decoys only there, never a real system path); `cargo fmt --all` before every push. CI runs only on pull requests: push, then say so; the orchestrator opens the PR.
+
+- **L4, build metadata (NB-0049), decided: narrow `latest` only.** A version whose build metadata is not semantic-versioning build metadata (dot-separated, non-empty identifiers of `[0-9A-Za-z-]`) is not a candidate for `latest` (`candidate` in `crates/codebase-store/src/latest.rs`); it is skipped like a pre-release. The lock rule of exact versions (`docs/cli.md`) and explicit pins are unchanged, so no lock or contract valid today is refused. `docs/tools.md` states it. Test: `2.0.0+a+b` beside `1.0.0` gives `1.0.0`; `1.0.0+build.7` is still a candidate.
+- **L5, two `{version}` in a `github-releases` tag (NB-0050), decided: refuse it as `git-tags` does.** The check of `crates/codebase-tools/src/parse.rs` that refuses more than one `{version}` for `git-tags` applies to `github-releases` too, with the same code and wording adapted; the schema regenerated, not edited by hand, if it expresses it. No manifest of `registry/tools/` or of the fixtures uses two (check and say so in the report); such a tag never resolved `latest`. Test: a `github-releases` manifest with `v{version}-{version}` is refused (fails before).
+- **L6, two decisions recorded in the docs, no code.** Licence (NB-0050): the rule "no GPL, AGPL or LGPL" of `AGENTS.md` and `docs/tools.md` covers the dependencies built into Codebase, not the tools a repository downloads and runs; Bun stays, `licence` names Bun's own licence, and `registry/tools/README.md` says the binary links LGPL libraries (it already lists them) and that this was the owner's delegated decision of 2026-12-01. `docs/tools.md` states the scope of the rule in one sentence. `LOCALAPPDATA` (NB-0047): not kept under `--strict` on Windows (the smallest environment; npm works with its cache in `%USERPROFILE%\npm-cache`); `docs/exec.md` says it is a decision, not an oversight.
 
 ## Spikes
 
@@ -44,7 +48,8 @@ NB-0053, NB-0054, NB-0055, NB-0056; MIS-0034 and MIS-0035 (Logs, `work/runs/`); 
 | --- | --- | --- |
 | J1 | the tool commands refuse a merged workflow problem | L1 tests (fail before), the existing tool, setup, exec and doctor tests unchanged and green, `docs/cli.md` |
 | J2 | exact step lines across layers | L2 test (fails before) |
-| J3 | two tests that can fail; nothing else changed | L3 with both mutations shown in the report; `cargo nextest run --workspace --locked`, clippy, `cargo deny check`, `cargo xtask lint-selftest`, `cargo xtask shop --check` clean; CI green on the three systems |
+| J3 | the four decisions | L4 and L5 tests (fail before), L6 docs |
+| J4 | two tests that can fail; nothing else changed | L3 with both mutations shown in the report; `cargo nextest run --workspace --locked`, clippy, `cargo deny check`, `cargo xtask lint-selftest`, `cargo xtask shop --check` clean; CI green on the three systems |
 
 ## Stop when
 
