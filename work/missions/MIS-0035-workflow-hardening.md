@@ -2,7 +2,7 @@
 id = "MIS-0035"
 title = "Hardening the workflows: `codebase check` reports the merged contract's workflow problems, and the leftovers of MIS-0033"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0033"]
 decided = ["DEC-0021", "DEC-0039"]
 touches = ["crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase-plan/", "crates/codebase-contract/", "crates/codebase/tests/", "crates/codebase-plan/tests/", "tests/fixtures/", "tests/expect/", "docs/plan.md", "docs/run.md", "docs/cli.md"]
@@ -51,3 +51,6 @@ NB-0051, NB-0052; `crates/codebase/src/check.rs`, `extends.rs`; `crates/codebase
 K1 needs the merge of `extends` to change, or `check` to reach the network where it did not; the shared function cannot be reached from `check` without a dependency cycle between crates.
 
 ## Log
+
+- 2026-12-01, coder: started on `claude/mis-0035-workflow-hardening` from 95ed663. No spike.
+- 2026-12-01, coder: J1 and J2 done, J3 clean locally (nextest 1160 passed, 9 skipped; clippy, fmt, deny, lint-selftest, shop --check). The merged workflow problems are checked in `check.rs` `load_contract_with_fragments` by `codebase_plan::workflow_errors`: `check`, `commit-msg`, `plan` and `run` exit 2 (`plan` and `run` gave 1). No stop condition met. Findings in NB-0053, report in `work/runs/MIS-0035/report.md`. CI runs on pull requests only: status stays `running` until the pull request's CI is green on the three systems.
