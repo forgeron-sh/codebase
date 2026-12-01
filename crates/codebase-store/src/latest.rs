@@ -921,13 +921,15 @@ mod tests {
         };
         assert_eq!(answer.release.tag, "v2.0.0");
         assert_eq!(answer.skipped, 2);
-        // An escaped key is the key it names.
-        let escaped = br#"[{"version": "3.0.0"}]"#;
+        // An escaped key is the key it names, compared once its escapes are decoded: `\u006e`
+        // is `n` (MIS-0036 L3, NB-0055). The same entry with the key written plainly ranks
+        // lower, so only the escaped key can give `3.0.0`.
+        let escaped = br#"[{"versio\u006e": "3.0.0"}, {"version": "1.0.0"}]"#;
         assert_eq!(
             read_index(escaped, url, "version")
                 .ok()
-                .map(|a| a.release.version),
-            Some("3.0.0".to_owned())
+                .map(|a| (a.release.version, a.skipped)),
+            Some(("3.0.0".to_owned(), 0))
         );
         // JSON that is not valid after a non-object entry is said to be not JSON, as the
         // whole-document parse said; so is a number out of range in a value passed over.
@@ -951,6 +953,83 @@ mod tests {
             assert_eq!(error.code(), "CBK-0501", "{}", error.render());
             assert!(error.diagnostic().what.contains(what), "{}", error.render());
         }
+    }
+
+    /// MIS-0036 L3 (NB-0055): the index reader passes numbers over through `deserialize_any`,
+    /// which gives the same answers as a whole-document parse only while `serde_json`'s
+    /// `arbitrary_precision` feature is off in the workspace. With it on, a number reaches the
+    /// visitors as a map: an entry that is a number would be read as an object, and a number
+    /// out of range would be accepted. This test fails if the feature is ever turned on.
+    #[test]
+    fn the_index_reader_needs_serde_json_without_arbitrary_precision() {
+        let url = "https://acme.example/index.json";
+        // A number out of range anywhere is not JSON; an entry that is a number is not an
+        // object.
+        for (bytes, what) in [
+            (&br#"[{"version": "1.0.0", "x": 1e400}]"#[..], "is not JSON"),
+            (
+                &br#"[{"version": "1.0.0", "x": [-1e400]}]"#[..],
+                "is not JSON",
+            ),
+            (
+                &br#"[{"version": "1.0.0"}, 7]"#[..],
+                "its entry 1 is not an object",
+            ),
+            (
+                &br#"[{"version": "1.0.0"}, 1.5]"#[..],
+                "its entry 1 is not an object",
+            ),
+        ] {
+            let Err(error) = read_index(bytes, url, "version") else {
+                panic!("{:?} was read", String::from_utf8_lossy(bytes));
+            };
+            assert_eq!(error.code(), "CBK-0501", "{}", error.render());
+            assert!(error.diagnostic().what.contains(what), "{}", error.render());
+        }
+        // A number under the key is not a string version: skipped and counted, never read as
+        // the text of the number.
+        let Ok(answer) = read_index(
+            br#"[{"version": 3.0}, {"version": 12345678901234567890123}, {"version": "1.0.0"}]"#,
+            url,
+            "version",
+        ) else {
+            panic!("the index was not read");
+        };
+        assert_eq!(answer.release.version, "1.0.0");
+        assert_eq!(answer.skipped, 2);
+    }
+
+    /// MIS-0036 L4 (NB-0049): build metadata that is not semantic versioning's (dot-separated,
+    /// non-empty identifiers of `[0-9A-Za-z-]`) is not a candidate, like a pre-release.
+    #[test]
+    fn build_metadata_outside_semver_is_not_a_candidate() {
+        for odd in [
+            "2.0.0+a+b",
+            "2.0.0+a_b",
+            "2.0.0+a b",
+            "2.0.0+\u{e9}",
+            "v2.0.0+a+b",
+        ] {
+            assert_eq!(
+                newest(&[odd, "1.0.0"], None),
+                pair("1.0.0", "1.0.0"),
+                "{odd}"
+            );
+            assert_eq!(newest(&[odd], None), None, "{odd}");
+        }
+        assert_eq!(
+            newest(&["bun-v2.0.0+a+b", "bun-v1.0.0"], Some("bun-v{version}")),
+            pair("bun-v1.0.0", "1.0.0")
+        );
+        // Semantic versioning's build metadata is still a candidate.
+        assert_eq!(
+            newest(&["1.0.0+build.7", "0.9.0"], None),
+            pair("1.0.0+build.7", "1.0.0+build.7")
+        );
+        assert_eq!(
+            newest(&["1.0.0+Build.07.x9Z", "0.9.0"], None),
+            pair("1.0.0+Build.07.x9Z", "1.0.0+Build.07.x9Z")
+        );
     }
 
     #[test]
