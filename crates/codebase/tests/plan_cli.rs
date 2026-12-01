@@ -648,6 +648,20 @@ fn the_workflows_are_documented() -> Test {
     Ok(())
 }
 
+/// MIS-0035 K3: a consumer of the plan JSON learns that the built-in steps are under
+/// `builtins`, not `tasks`, and that running a plan means running both.
+#[test]
+fn the_plan_json_tells_consumers_to_run_the_builtins_too() -> Test {
+    let docs = fs::read_to_string(root().join("docs/plan.md"))?;
+    for needed in [
+        "The built-in steps are listed under `builtins`, not under `tasks`",
+        "a consumer that runs a plan must run both",
+    ] {
+        assert!(docs.contains(needed), "docs/plan.md does not say: {needed}");
+    }
+    Ok(())
+}
+
 /// Appends `more` to the contract of the repository and commits.
 fn append(repo: &Path, more: &str) -> Test {
     let path = repo.join("codebase.toml");
