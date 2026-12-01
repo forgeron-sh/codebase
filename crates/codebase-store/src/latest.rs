@@ -12,7 +12,8 @@ use std::path::Path;
 use std::time::Duration;
 
 use codebase_fetch::{Transport, fetch_limited};
-use serde_json::Value;
+use serde::Deserializer;
+use serde::de::{self, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 
 use crate::error::{StoreError, codes, io_error};
 use crate::home::check_home;
@@ -28,12 +29,14 @@ pub const MAX_INDEX_BYTES: u64 = 8 * 1024 * 1024;
 /// The newest release among `names`, as the source wrote them, by the rule of `docs/tools.md`:
 ///
 /// - with a `template` (`bun-v{version}`), a name is what the template leaves of it, and a name
-///   the template does not make is not a candidate; then a leading `v` is removed, and nothing
-///   else is rewritten;
+///   the template does not make is not a candidate, and the version is what `{version}`
+///   matched, with no `v` removed (`bun-vv9.9.9` is not a candidate of `bun-v{version}`);
+///   without a template, a leading `v` is removed; nothing else is rewritten;
 /// - a candidate is an exact version (the test of the lock, no empty part between dots) whose
 ///   core is three numbers `X.Y.Z` without a leading zero, with no `-` after the core (no
 ///   pre-release; a `-` in the build metadata counts too), and optional build metadata (`+...`);
-/// - the highest core wins; build metadata is ignored for the order, and a version that has it
+/// - the highest core wins, each number compared by its value, however large (by its length,
+///   then its digits: a leading zero is refused); build metadata is ignored for the order, and a version that has it
 ///   loses to the same core without it; between equal cores that all have it, the first by
 ///   byte order wins, so the order of the source never decides.
 ///
@@ -58,18 +61,40 @@ pub fn newest_release<'a>(
 }
 
 /// The order of a candidate: its core, then `true` when it has no build metadata.
-type Key = ((u64, u64, u64), bool);
+type Key<'a> = ((Number<'a>, Number<'a>, Number<'a>), bool);
+
+/// A number of a core, as its decimal digits without a leading zero: ordered by its value,
+/// however large, since a longer number is a larger one (MIS-0034: no number above
+/// `u64::MAX` is dropped).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Number<'a>(&'a str);
+
+impl Ord for Number<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        self.0
+            .len()
+            .cmp(&other.0.len())
+            .then_with(|| self.0.as_bytes().cmp(other.0.as_bytes()))
+    }
+}
+
+impl PartialOrd for Number<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
 
 /// The key and the version of `name`, when it is a candidate.
-fn candidate(name: &str, template: Option<&str>) -> Option<(Key, String)> {
-    let inner = match template {
+fn candidate<'a>(name: &'a str, template: Option<&str>) -> Option<(Key<'a>, String)> {
+    // With a template, the template says where the version starts: no `v` is removed after
+    // it (MIS-0034, NB-0050).
+    let version = match template {
         Some(template) => {
             let (prefix, suffix) = template.split_once("{version}")?;
             name.strip_prefix(prefix)?.strip_suffix(suffix)?
         }
-        None => name,
+        None => name.strip_prefix('v').unwrap_or(name),
     };
-    let version = inner.strip_prefix('v').unwrap_or(inner);
     if !is_plain_version(version) {
         return None;
     }
@@ -81,13 +106,13 @@ fn candidate(name: &str, template: Option<&str>) -> Option<(Key, String)> {
         return None;
     }
     let mut parts = core.split('.');
-    let mut number = || -> Option<u64> {
+    let mut number = || -> Option<Number<'a>> {
         let part = parts.next()?;
         let digits = !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
         if !digits || (part.len() > 1 && part.starts_with('0')) {
             return None;
         }
-        part.parse().ok()
+        Some(Number(part))
     };
     let numbers = (number()?, number()?, number()?);
     if parts.next().is_some() {
@@ -177,40 +202,49 @@ pub fn latest_in_index_cached(
     Ok((answer.release, false))
 }
 
-/// The newest release of the index `bytes`.
+/// The newest release of the index `bytes`. The document is read as it is parsed, keeping
+/// only the string under `path` of each entry (MIS-0034, NB-0049): no tree of the whole
+/// document is built, so memory stays near the size of the document. Every value is still
+/// parsed as JSON (numbers in range, strings valid), so what is not JSON is refused as before,
+/// and a document that is not an array of objects is said so only once it is known to be JSON.
 fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreError> {
-    let value: Value = serde_json::from_slice(bytes).map_err(|error| {
-        index_unreadable(
-            url,
-            format!(
-                "the index {url} is not JSON: {}",
-                escape_control(&error.to_string())
-            ),
-        )
-    })?;
-    let Value::Array(entries) = value else {
-        return Err(index_unreadable(
-            url,
-            format!("the index {url} is not a JSON array"),
-        ));
-    };
-    let mut versions = Vec::new();
-    let mut skipped = 0_usize;
-    for (at, entry) in entries.iter().enumerate() {
-        let Value::Object(object) = entry else {
+    let mut deserializer = serde_json::Deserializer::from_slice(bytes);
+    let index = IndexSeed { path }
+        .deserialize(&mut deserializer)
+        .and_then(|index| deserializer.end().map(|()| index))
+        .map_err(|error| {
+            index_unreadable(
+                url,
+                format!(
+                    "the index {url} is not JSON: {}",
+                    escape_control(&error.to_string())
+                ),
+            )
+        })?;
+    let Index {
+        versions,
+        entries,
+        skipped,
+        shape,
+    } = index;
+    match shape {
+        Some(Shape::NotArray) => {
+            return Err(index_unreadable(
+                url,
+                format!("the index {url} is not a JSON array"),
+            ));
+        }
+        Some(Shape::NotObject(at)) => {
             return Err(index_unreadable(
                 url,
                 format!(
                     "the index {url} is not an array of objects: its entry {at} is not an object"
                 ),
             ));
-        };
-        match object.get(path) {
-            Some(Value::String(version)) => versions.push(version.as_str()),
-            Some(_) | None => skipped += 1,
         }
+        None => {}
     }
-    let release = newest_release(versions.iter().copied(), None).ok_or_else(|| {
+    let release = newest_release(versions.iter().map(String::as_str), None).ok_or_else(|| {
         let skipped_note = if skipped == 0 {
             String::new()
         } else {
@@ -218,10 +252,7 @@ fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreE
         };
         StoreError::new(
             codes::NO_RELEASE,
-            format!(
-                "the index {url} lists no release among its {} entries{skipped_note}",
-                entries.len()
-            ),
+            format!("the index {url} lists no release among its {entries} entries{skipped_note}"),
             "`latest` is the highest version `X.Y.Z` of the source without a pre-release part (docs/tools.md); an empty source, or one of pre-releases only, has none",
             "pin an exact version, or check `versions.url` and `versions.path` of the manifest",
             url,
@@ -229,6 +260,318 @@ fn read_index(bytes: &[u8], url: &str, path: &str) -> Result<IndexAnswer, StoreE
         )
     })?;
     Ok(IndexAnswer { release, skipped })
+}
+
+/// What [`read_index`] keeps of a document that is JSON.
+struct Index {
+    /// The strings under `path`, in the order of the entries.
+    versions: Vec<String>,
+    /// The number of entries of the array.
+    entries: usize,
+    /// The objects without a string under `path`.
+    skipped: usize,
+    /// The first reason the document is not an array of objects, if any.
+    shape: Option<Shape>,
+}
+
+/// Why a JSON document is not an array of objects.
+enum Shape {
+    NotArray,
+    /// The position of the first entry that is not an object.
+    NotObject(usize),
+}
+
+/// Reads a document as [`Index`].
+struct IndexSeed<'p> {
+    path: &'p str,
+}
+
+impl<'de> DeserializeSeed<'de> for IndexSeed<'_> {
+    type Value = Index;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Index, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl IndexSeed<'_> {
+    fn not_array() -> Index {
+        Index {
+            versions: Vec::new(),
+            entries: 0,
+            skipped: 0,
+            shape: Some(Shape::NotArray),
+        }
+    }
+}
+
+impl<'de> Visitor<'de> for IndexSeed<'_> {
+    type Value = Index;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON document")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Index, A::Error> {
+        let mut index = Index {
+            versions: Vec::new(),
+            entries: 0,
+            skipped: 0,
+            shape: None,
+        };
+        while let Some(entry) = seq.next_element_seed(EntrySeed { path: self.path })? {
+            match entry {
+                Entry::Version(version) => index.versions.push(version),
+                Entry::Skipped => index.skipped += 1,
+                Entry::NotObject => {
+                    if index.shape.is_none() {
+                        index.shape = Some(Shape::NotObject(index.entries));
+                    }
+                }
+            }
+            index.entries += 1;
+        }
+        Ok(index)
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Index, A::Error> {
+        AnyValue.visit_map(map)?;
+        Ok(Self::not_array())
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Index, E> {
+        Ok(Self::not_array())
+    }
+}
+
+/// What [`read_index`] keeps of an entry.
+enum Entry {
+    /// An object with a string under `path` (the last one, when the key is given twice).
+    Version(String),
+    /// An object without a string under `path`.
+    Skipped,
+    /// Not an object.
+    NotObject,
+}
+
+/// Reads an entry as [`Entry`].
+struct EntrySeed<'p> {
+    path: &'p str,
+}
+
+impl<'de> DeserializeSeed<'de> for EntrySeed<'_> {
+    type Value = Entry;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Entry, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for EntrySeed<'_> {
+    type Value = Entry;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Entry, A::Error> {
+        // A key given twice keeps its last value, as a whole-document parse does.
+        let mut found = None;
+        while let Some(is_path) = map.next_key_seed(KeySeed { path: self.path })? {
+            if is_path {
+                found = Some(map.next_value_seed(StringSeed)?);
+            } else {
+                map.next_value_seed(AnyValue)?;
+            }
+        }
+        Ok(found.flatten().map_or(Entry::Skipped, Entry::Version))
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Entry, A::Error> {
+        AnyValue.visit_seq(seq)?;
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Entry, E> {
+        Ok(Entry::NotObject)
+    }
+}
+
+/// Reads a key of an entry: whether it is `path`, compared after its escapes are decoded.
+struct KeySeed<'p> {
+    path: &'p str,
+}
+
+impl<'de> DeserializeSeed<'de> for KeySeed<'_> {
+    type Value = bool;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<bool, D::Error> {
+        deserializer.deserialize_str(self)
+    }
+}
+
+impl<'de> Visitor<'de> for KeySeed<'_> {
+    type Value = bool;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a key")
+    }
+
+    fn visit_str<E: de::Error>(self, key: &str) -> Result<bool, E> {
+        Ok(key == self.path)
+    }
+}
+
+/// Reads the value under `path`: the string, or `None` for any other value, read whole.
+struct StringSeed;
+
+impl<'de> DeserializeSeed<'de> for StringSeed {
+    type Value = Option<String>;
+
+    fn deserialize<D: Deserializer<'de>>(
+        self,
+        deserializer: D,
+    ) -> Result<Option<String>, D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for StringSeed {
+    type Value = Option<String>;
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_str<E: de::Error>(self, text: &str) -> Result<Option<String>, E> {
+        Ok(Some(text.to_owned()))
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Option<String>, A::Error> {
+        AnyValue.visit_map(map).map(|()| None)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, seq: A) -> Result<Option<String>, A::Error> {
+        AnyValue.visit_seq(seq).map(|()| None)
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<Option<String>, E> {
+        Ok(None)
+    }
+}
+
+/// Reads any JSON value and keeps nothing of it. Unlike `serde::de::IgnoredAny`, which
+/// `serde_json` skips without checking its numbers, it parses every value as a whole-document
+/// parse does (a number out of range is an error), so the same documents are JSON.
+#[derive(Clone, Copy)]
+struct AnyValue;
+
+impl<'de> DeserializeSeed<'de> for AnyValue {
+    type Value = ();
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<(), D::Error> {
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for AnyValue {
+    type Value = ();
+
+    fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("a JSON value")
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<(), A::Error> {
+        while map.next_key_seed(AnyValue)?.is_some() {
+            map.next_value_seed(AnyValue)?;
+        }
+        Ok(())
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        while seq.next_element_seed(AnyValue)?.is_some() {}
+        Ok(())
+    }
+
+    fn visit_bool<E: de::Error>(self, _: bool) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_i64<E: de::Error>(self, _: i64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_u64<E: de::Error>(self, _: u64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_f64<E: de::Error>(self, _: f64) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_str<E: de::Error>(self, _: &str) -> Result<(), E> {
+        Ok(())
+    }
+
+    fn visit_unit<E: de::Error>(self) -> Result<(), E> {
+        Ok(())
+    }
 }
 
 fn index_unreadable(url: &str, what: String) -> StoreError {
@@ -483,6 +826,133 @@ mod tests {
         assert_eq!(newest(&tags, None), pair("v0.1.1", "0.1.1"));
     }
 
+    /// MIS-0034 H2 (NB-0049): a core number above `u64::MAX` is ranked by its value, not
+    /// dropped: by its length, then its bytes (a leading zero is refused, so a longer number is
+    /// a larger one).
+    #[test]
+    fn a_core_number_above_u64_is_ranked_by_its_value() {
+        let huge = "99999999999999999999.0.0";
+        assert_eq!(newest(&[huge, "1.0.0"], None), pair(huge, huge));
+        assert_eq!(newest(&["1.0.0", huge], None), pair(huge, huge));
+        assert_eq!(
+            newest(&["v99999999999999999999.0.0", "v1.0.0"], None),
+            pair("v99999999999999999999.0.0", huge)
+        );
+        // Just above `u64::MAX` against `u64::MAX`, and against a longer number.
+        assert_eq!(
+            newest(
+                &["18446744073709551616.0.0", "18446744073709551615.0.0"],
+                None
+            ),
+            pair("18446744073709551616.0.0", "18446744073709551616.0.0")
+        );
+        assert_eq!(
+            newest(&["18446744073709551616.0.0", huge], None),
+            pair(huge, huge)
+        );
+        // In the minor and the patch numbers too.
+        assert_eq!(
+            newest(&["1.99999999999999999999.0", "1.2.0"], None),
+            pair("1.99999999999999999999.0", "1.99999999999999999999.0")
+        );
+        assert_eq!(
+            newest(&["1.2.3", "1.2.99999999999999999999"], None),
+            pair("1.2.99999999999999999999", "1.2.99999999999999999999")
+        );
+        // A leading zero is still refused, whatever the length.
+        assert_eq!(
+            newest(&["099999999999999999999.0.0", "1.0.0"], None),
+            pair("1.0.0", "1.0.0")
+        );
+        // Through a template, and in an index.
+        assert_eq!(
+            newest(
+                &["bun-v1.4.5", "bun-v99999999999999999999.0.0"],
+                Some("bun-v{version}")
+            ),
+            pair("bun-v99999999999999999999.0.0", huge)
+        );
+        let index = br#"[{"version": "v1.0.0"}, {"version": "v99999999999999999999.0.0"}]"#;
+        let read = read_index(index, "https://acme.example/index.json", "version");
+        assert_eq!(read.ok().map(|a| a.release.version), Some(huge.to_owned()));
+    }
+
+    /// MIS-0034 H4 (NB-0050): with a template, the version is what `{version}` matched, no `v`
+    /// removed; without one, a leading `v` is removed as before.
+    #[test]
+    fn a_template_says_where_the_version_starts_and_no_v_is_removed_after_it() {
+        let template = Some("bun-v{version}");
+        assert_eq!(
+            newest(&["bun-v1.4.5", "bun-vv9.9.9"], template),
+            pair("bun-v1.4.5", "1.4.5")
+        );
+        assert_eq!(newest(&["bun-vv9.9.9"], template), None);
+        assert_eq!(newest(&["v1.2.3"], Some("{version}")), None);
+        assert_eq!(
+            newest(&["v1.2.3"], Some("v{version}")),
+            pair("v1.2.3", "1.2.3")
+        );
+        // Without a template the leading `v` is removed, in tags and in an index.
+        assert_eq!(newest(&["v24.22.3"], None), pair("v24.22.3", "24.22.3"));
+        let index = br#"[{"version": "v24.22.3"}, {"version": "v24.22.3-rc.1"}]"#;
+        let read = read_index(index, "https://acme.example/index.json", "version");
+        assert_eq!(
+            read.ok().map(|a| (a.release.tag, a.release.version)),
+            Some(("v24.22.3".to_owned(), "24.22.3".to_owned()))
+        );
+    }
+
+    /// MIS-0034 H3: what the index reader keeps of an entry is the string under `path`; the
+    /// other values, however nested, are read and passed over, and a value under `path` that is
+    /// not a string (an object, an array) is skipped and counted. A key given twice keeps its
+    /// last value, as the whole-document parse did.
+    #[test]
+    fn an_index_entry_keeps_only_the_string_under_its_key() {
+        let url = "https://acme.example/index.json";
+        let index = br#"[
+            {"files": ["a", {"b": [1, 2.5, null, true]}], "version": "v1.0.0", "lts": {"x": "9.9.9"}},
+            {"version": {"inner": "v8.0.0"}},
+            {"version": ["v7.0.0"]},
+            {"version": "v6.0.0", "version": "v2.0.0"},
+            {"version": "v1.5.0"}
+        ]"#;
+        let Ok(answer) = read_index(index, url, "version") else {
+            panic!("the index was not read");
+        };
+        assert_eq!(answer.release.tag, "v2.0.0");
+        assert_eq!(answer.skipped, 2);
+        // An escaped key is the key it names.
+        let escaped = br#"[{"version": "3.0.0"}]"#;
+        assert_eq!(
+            read_index(escaped, url, "version")
+                .ok()
+                .map(|a| a.release.version),
+            Some("3.0.0".to_owned())
+        );
+        // JSON that is not valid after a non-object entry is said to be not JSON, as the
+        // whole-document parse said; so is a number out of range in a value passed over.
+        for (bytes, what) in [
+            (&b"[1, "[..], "is not JSON"),
+            (&br#"[{"version": "1.0.0", "x": 1e400}]"#[..], "is not JSON"),
+            (&br#"[{"version": "1.0.0"}, 2] x"#[..], "is not JSON"),
+            // A byte-order mark is not removed (docs/tools.md, MIS-0034 H5).
+            (
+                &b"\xef\xbb\xbf[{\"version\": \"1.0.0\"}]"[..],
+                "is not JSON",
+            ),
+            (
+                &br#"[{"version": "1.0.0"}, 2]"#[..],
+                "its entry 1 is not an object",
+            ),
+        ] {
+            let Err(error) = read_index(bytes, url, "version") else {
+                panic!("{:?} was read", String::from_utf8_lossy(bytes));
+            };
+            assert_eq!(error.code(), "CBK-0501", "{}", error.render());
+            assert!(error.diagnostic().what.contains(what), "{}", error.render());
+        }
+    }
+
     #[test]
     fn an_index_is_an_array_of_objects_whose_key_holds_the_version() {
         let index = br#"[
@@ -558,6 +1028,19 @@ mod tests {
             release.ok().map(|r| (r.tag, r.version)),
             Some(("v9.9.9".to_owned(), "9.9.9".to_owned()))
         );
+        // MIS-0034: a version above `u64::MAX` among the tags is ranked by its value, and a
+        // `v` after the template is not removed.
+        let more = listed(&["v1.0.0", "v99999999999999999999.0.0"]);
+        let release = latest_in_tags(GIT_URL, None, &options, || Ok(more.clone()));
+        assert_eq!(
+            release.ok().map(|r| r.version),
+            Some("99999999999999999999.0.0".to_owned())
+        );
+        let doubled = listed(&["bun-v1.4.5", "bun-vv9.9.9"]);
+        let release = latest_in_tags(GIT_URL, Some("bun-v{version}"), &options, || {
+            Ok(doubled.clone())
+        });
+        assert_eq!(release.ok().map(|r| r.version), Some("1.4.5".to_owned()));
         // No release among the tags: an error naming the repository.
         for none in [
             listed(&[]),
