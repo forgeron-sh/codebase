@@ -1,0 +1,5 @@
+{
+  "name": "workflow-layered",
+  "private": true,
+  "workspaces": ["packages/*"]
+}

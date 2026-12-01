@@ -1,0 +1,7 @@
+schema = 1
+extends = ["path:layer"]
+
+# A task named like the workflow of the layer: each text is valid alone.
+[tasks.check]
+for = "*"
+run = "check"

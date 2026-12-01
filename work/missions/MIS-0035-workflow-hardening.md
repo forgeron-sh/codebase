@@ -2,7 +2,7 @@
 id = "MIS-0035"
 title = "Hardening the workflows: `codebase check` reports the merged contract's workflow problems, and the leftovers of MIS-0033"
 initiative = "INI-0003"
-status = "ready"
+status = "done"
 depends_on = ["MIS-0033"]
 decided = ["DEC-0021", "DEC-0039"]
 touches = ["crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase-plan/", "crates/codebase-contract/", "crates/codebase/tests/", "crates/codebase-plan/tests/", "tests/fixtures/", "tests/expect/", "docs/plan.md", "docs/run.md", "docs/cli.md"]
@@ -51,3 +51,9 @@ NB-0051, NB-0052; `crates/codebase/src/check.rs`, `extends.rs`; `crates/codebase
 K1 needs the merge of `extends` to change, or `check` to reach the network where it did not; the shared function cannot be reached from `check` without a dependency cycle between crates.
 
 ## Log
+
+- 2026-12-01, coder: started on `claude/mis-0035-workflow-hardening` from 95ed663. No spike.
+- 2026-12-01, coder: J1 and J2 done, J3 clean locally (nextest 1160 passed, 9 skipped; clippy, fmt, deny, lint-selftest, shop --check). The merged workflow problems are checked in `check.rs` `load_contract_with_fragments` by `codebase_plan::workflow_errors`: `check`, `commit-msg`, `plan` and `run` exit 2 (`plan` and `run` gave 1). No stop condition met. Findings in NB-0053, report in `work/runs/MIS-0035/report.md`. CI runs on pull requests only: status stays `running` until the pull request's CI is green on the three systems.
+- 2026-12-01, orchestrator: CI green on the three systems at 2bce5f6 (`ci` 46612802621). Status `review`.
+- 2026-12-01, reviewer (fresh, light lane, `work/runs/MIS-0035/review.md`, a2d348c): valid, no blocking finding. fmt, clippy clean; nextest 1160 passed, 9 skipped. K1 held through five layouts of `extends` (layer against repository both ways, layer against layer, a duplicated step across two layers, three problems at once) for `check`, `check --format json`, `plan`, `run` and `commit-msg`; a valid merged contract gives byte-identical output and exit codes against `main`. The K2 test fails under the mutation; the K4 tests fail on the old code. Exit 2 for `plan` and `run` agrees with `design/03` §6 and the exit table of `docs/plan.md`.
+- 2026-12-01, orchestrator: done. `plan`, `run` and `commit-msg` now exit 2 (not 1) for a workflow problem of the merged contract, through the loader they share with `check`; accepted as the reading of DEC-0039 the contract asked for. `main` (MIS-0034) merged into the branch before the merge. Review candidates in NB-0056.

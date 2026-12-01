@@ -315,3 +315,142 @@ fn the_problems_of_a_workflow_in_the_merged_contract_are_refused() -> Test {
     }
     Ok(())
 }
+
+// ------------------------------------------------- MIS-0035 K4: the lines of the steps
+
+/// The lines of the origins of `errors`, in order.
+fn lines(errors: &[codebase_plan::Error]) -> Vec<u32> {
+    errors
+        .iter()
+        .map(|e| e.origin.as_ref().map_or(0, |o| o.line))
+        .collect()
+}
+
+/// Each error at the line that follows the line of the one before, from `first`; on a
+/// failure, the count of the errors elsewhere and the first of them, not the whole list.
+fn assert_consecutive(errors: &[codebase_plan::Error], first: u32) {
+    let got = lines(errors);
+    let wrong: Vec<(usize, u32)> = got
+        .iter()
+        .enumerate()
+        .filter(|(i, line)| u32::try_from(*i).ok().is_none_or(|i| **line != first + i))
+        .map(|(i, line)| (i, *line))
+        .collect();
+    assert!(
+        wrong.is_empty(),
+        "{} of {} errors are not at their own line; the first (index, line): {:?}",
+        wrong.len(),
+        got.len(),
+        wrong.iter().take(3).collect::<Vec<_>>()
+    );
+}
+
+/// A step written twice that selects nothing: each error points at its own entry, not both at
+/// the first (before MIS-0035, the two errors named the same line).
+#[test]
+fn a_duplicated_failing_step_points_at_its_own_line() -> Test {
+    let base = fs::read_to_string(fixture_dir().join("codebase.toml"))?;
+    let first = u32::try_from(base.lines().count())? + 4;
+    let fixture =
+        Fixture::with_more("\n[workflows.bad]\nsteps = [\n  \"nothing\",\n  \"nothing\",\n]\n")?;
+    let errors = fixture.errors(&["bad"])?;
+    let codes: Vec<&str> = errors.iter().map(|e| e.code).collect();
+    assert_eq!(codes, ["CBK-0522", "CBK-0522"], "{}", rendered(&errors));
+    let text = rendered(&errors);
+    assert!(
+        text.contains("workflow `bad`, step 1 (`nothing`)"),
+        "{text}"
+    );
+    assert!(
+        text.contains("workflow `bad`, step 2 (`nothing`)"),
+        "{text}"
+    );
+    assert_eq!(lines(&errors), [first, first + 1], "{text}");
+    Ok(())
+}
+
+/// The layer `path:layer` and the repository's own contract, each valid alone, merged: the
+/// layer's `ci` holds `layer_steps`, the repository's `all` is a workflow.
+fn merged(layer_steps: &str) -> Result<(String, String, Contract), Box<dyn Error>> {
+    let layer = format!("schema = 1\n\n[workflows.ci]\nsteps = [\n{layer_steps}]\n");
+    let own = "schema = 1\n\n[workflows.all]\nsteps = [\"lint\"]\n".to_owned();
+    let mut contract = parse(&layer).map_err(|d| format!("{d:?}"))?;
+    let repository = parse(&own).map_err(|d| format!("{d:?}"))?;
+    contract.workflows.extend(repository.workflows);
+    Ok((layer, own, contract))
+}
+
+fn merged_errors(layer: &str, own: &str, contract: &Contract) -> Vec<codebase_plan::Error> {
+    let sources = [
+        Source {
+            layer: Some("path:layer"),
+            file: "rules/flow/rule.toml",
+            text: layer,
+        },
+        Source {
+            layer: None,
+            file: "codebase.toml",
+            text: own,
+        },
+    ];
+    codebase_plan::workflow_errors(contract, &sources)
+}
+
+/// The same for a workflow problem of the merged contract (CBK-0539): a step of a layer
+/// written twice that names a workflow of the repository.
+#[test]
+fn a_duplicated_step_of_the_merged_contract_points_at_its_own_line() -> Test {
+    let (layer, own, contract) = merged("  \"all\",\n  \"all\",\n")?;
+    let errors = merged_errors(&layer, &own, &contract);
+    let text = rendered(&errors);
+    let codes: Vec<&str> = errors.iter().map(|e| e.code).collect();
+    assert_eq!(codes, ["CBK-0539", "CBK-0539"], "{text}");
+    assert!(
+        text.contains(
+            "error[CBK-0539]: workflow `ci`, step 1 (`all`) names a workflow\n  --> rules/flow/rule.toml:5 (layer path:layer)\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "error[CBK-0539]: workflow `ci`, step 2 (`all`) names a workflow\n  --> rules/flow/rule.toml:6 (layer path:layer)\n"
+        ),
+        "{text}"
+    );
+    // A valid merged contract has no workflow error.
+    let (layer, own, contract) = merged("  \"lint\",\n")?;
+    assert!(merged_errors(&layer, &own, &contract).is_empty());
+    Ok(())
+}
+
+/// The steps of a workflow that fail, in their thousands, are each found at their line in a
+/// time linear in their number, and every error is kept (no cap). The bound is generous: a
+/// quadratic search took seconds here before MIS-0035 in a debug build.
+#[test]
+fn ten_thousand_failing_steps_finish_quickly_each_at_its_line() -> Test {
+    const STEPS: usize = 10_000;
+    let started = std::time::Instant::now();
+
+    // Steps that select nothing, planned.
+    let base = fs::read_to_string(fixture_dir().join("codebase.toml"))?;
+    let first = u32::try_from(base.lines().count())? + 4;
+    let steps: String = (0..STEPS).map(|i| format!("  \"nothing{i}\",\n")).collect();
+    let fixture = Fixture::with_more(&format!("\n[workflows.bad]\nsteps = [\n{steps}]\n"))?;
+    let errors = fixture.errors(&["bad"])?;
+    assert_eq!(errors.len(), STEPS);
+    assert_consecutive(&errors, first);
+
+    // Steps that name a workflow, in the merged contract.
+    let steps: String = (0..STEPS).map(|_| "  \"all\",\n").collect();
+    let (layer, own, contract) = merged(&steps)?;
+    let errors = merged_errors(&layer, &own, &contract);
+    assert_eq!(errors.len(), STEPS);
+    assert_consecutive(&errors, 5);
+
+    let elapsed = started.elapsed();
+    assert!(
+        elapsed < std::time::Duration::from_secs(60),
+        "{STEPS} failing steps took {elapsed:?}"
+    );
+    Ok(())
+}

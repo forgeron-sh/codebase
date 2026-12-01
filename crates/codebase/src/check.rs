@@ -12,6 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codebase_contract::{Contract, Date, Diagnostic, check, codes as contract_codes, parse};
 use codebase_model::CONTRACT_FILE;
+use codebase_plan::{Source, workflow_errors};
 use codebase_report::{to_github, to_json, to_sarif, to_text};
 use codebase_rules::{Evaluation, Failure, Host, Input, evaluate_with, exit_code};
 
@@ -72,7 +73,10 @@ pub(crate) fn load_contract_with_fragments(
     };
     let extended =
         |contract: Contract, text: String| match crate::extends::resolve_with_fragments(contract) {
-            Ok((contract, fragments)) => Ok((contract, text, fragments)),
+            Ok((contract, fragments)) => {
+                merged_workflows(&contract, &text, &fragments)?;
+                Ok((contract, text, fragments))
+            }
             Err(diagnostics) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
         };
     match check(&text, now) {
@@ -88,6 +92,42 @@ pub(crate) fn load_contract_with_fragments(
             }
         }
     }
+}
+
+/// The workflow problems (CBK-0539) of the merged contract, which each text alone may not show:
+/// a workflow of a layer named like a task of the repository, or the reverse. They are found by
+/// the function `codebase plan` uses, reported as it reports them (the text and line of the
+/// workflow or step), and are contract errors: exit 2 (DEC-0039), for every command that loads
+/// the contract here (`check`, `commit-msg`, `plan`, `run`).
+fn merged_workflows(
+    contract: &Contract,
+    text: &str,
+    fragments: &[Fragment],
+) -> Result<(), ExitCode> {
+    let mut sources: Vec<Source<'_>> = fragments
+        .iter()
+        .map(|fragment| Source {
+            layer: Some(fragment.layer.as_str()),
+            file: fragment.path.as_str(),
+            text: fragment.text.as_str(),
+        })
+        .collect();
+    sources.push(Source {
+        layer: None,
+        file: CONTRACT_FILE,
+        text,
+    });
+    let errors = workflow_errors(contract, &sources);
+    if errors.is_empty() {
+        return Ok(());
+    }
+    for error in &errors {
+        crate::print::stderr(&error.render());
+    }
+    if errors.len() > 1 {
+        crate::print::stderr(&format!("error: {} problems\n", errors.len()));
+    }
+    Err(ExitCode::from(EXIT_CONTRACT))
 }
 
 pub(crate) fn clock(today: Option<Date>) -> Result<Date, ExitCode> {

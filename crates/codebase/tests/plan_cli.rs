@@ -648,6 +648,20 @@ fn the_workflows_are_documented() -> Test {
     Ok(())
 }
 
+/// MIS-0035 K3: a consumer of the plan JSON learns that the built-in steps are under
+/// `builtins`, not `tasks`, and that running a plan means running both.
+#[test]
+fn the_plan_json_tells_consumers_to_run_the_builtins_too() -> Test {
+    let docs = fs::read_to_string(root().join("docs/plan.md"))?;
+    for needed in [
+        "The built-in steps are listed under `builtins`, not under `tasks`",
+        "a consumer that runs a plan must run both",
+    ] {
+        assert!(docs.contains(needed), "docs/plan.md does not say: {needed}");
+    }
+    Ok(())
+}
+
 /// Appends `more` to the contract of the repository and commits.
 fn append(repo: &Path, more: &str) -> Test {
     let path = repo.join("codebase.toml");
@@ -727,5 +741,125 @@ fn the_problems_of_a_workflow_are_contract_errors() -> Test {
             );
         }
     }
+    Ok(())
+}
+
+// ------------------------------------------------- MIS-0035 J1: the merged contract
+
+/// Writes `files` (path, text) in the repository, locks its layers and commits.
+fn rewrite(repo: &Path, files: &[(&str, &str)]) -> Test {
+    for (path, text) in files {
+        fs::write(repo.join(path), text)?;
+    }
+    let output = codebase(repo, &["lock"])?;
+    assert_eq!(code(&output), 0, "codebase lock: {}", err(&output));
+    git(repo, &["add", "-A"])?;
+    git(repo, &["commit", "-q", "-m", "lock"])
+}
+
+const RULE: &str = "layer/rules/flow/rule.toml";
+
+/// A case of the merged contract: its name, the files written over the fixture (path, text),
+/// what the error says and where.
+type Case<'a> = (&'a str, &'a [(&'a str, &'a str)], &'a str, &'a str);
+
+/// A workflow problem that only the merge of the layers of `extends` with the repository's
+/// contract shows is a contract error: `codebase check` reports it with CBK-0539, exit 2, and
+/// the text and line of the workflow or step, as `codebase plan` does; `codebase plan` and
+/// `codebase run` meet it in the same loading of the contract, with the same exit code. Before
+/// MIS-0035 `codebase check` passed (exit 0) and `codebase plan` refused the plan with exit 1.
+#[test]
+fn a_workflow_problem_of_the_merged_contract_is_a_contract_error() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let task_check = "schema = 1\n\n[tasks.check]\nfor = \"*\"\nrun = \"check\"\n";
+    let cases: [Case<'_>; 3] = [
+        // The layer's workflow `check`, the repository's task `check`: the fixture as it is.
+        (
+            "layer workflow, repository task",
+            &[],
+            "workflow `check` has the name of a task",
+            "  --> rules/flow/rule.toml:8 (layer path:layer)\n",
+        ),
+        // The reverse: the layer's task `check`, the repository's workflow `check`.
+        (
+            "layer task, repository workflow",
+            &[
+                (RULE, task_check),
+                (
+                    "codebase.toml",
+                    "schema = 1\nextends = [\"path:layer\"]\n\n[tasks.lint]\nfor = \"*\"\nrun = \"lint\"\n\n[workflows.check]\nsteps = [\"lint\"]\n",
+                ),
+            ],
+            "workflow `check` has the name of a task",
+            "  --> codebase.toml:8\n",
+        ),
+        // A step of the layer's workflow that names a workflow of the repository: the line of
+        // the step in the layer.
+        (
+            "layer step names a repository workflow",
+            &[
+                (
+                    RULE,
+                    "schema = 1\n\n[tasks.lint]\nfor = \"*\"\nrun = \"lint\"\n\n[workflows.ci]\nsteps = [\n  \"lint\",\n  \"all\",\n]\n",
+                ),
+                (
+                    "codebase.toml",
+                    "schema = 1\nextends = [\"path:layer\"]\n\n[workflows.all]\nsteps = [\"lint\"]\n",
+                ),
+            ],
+            "workflow `ci`, step 2 (`all`) names a workflow",
+            "  --> rules/flow/rule.toml:10 (layer path:layer)\n",
+        ),
+    ];
+    for (case, files, what, origin) in cases {
+        let repo = repository("workflow-layered")?;
+        rewrite(&repo.0, files)?;
+        for args in [&["check"][..], &["plan", "lint"], &["run", "lint"]] {
+            let output = codebase(&repo.0, args)?;
+            let stderr = err(&output);
+            assert_eq!(code(&output), 2, "{case}, {args:?}: {stderr}");
+            assert!(
+                stderr.contains(&format!("error[CBK-0539]: {what}\n{origin}")),
+                "{case}, {args:?}: {stderr}"
+            );
+            assert!(
+                stderr.contains("   = docs: https://"),
+                "{case}, {args:?}: {stderr}"
+            );
+            assert!(
+                out(&output).is_empty(),
+                "{case}, {args:?}: {}",
+                out(&output)
+            );
+        }
+    }
+    Ok(())
+}
+
+/// A merged contract with a workflow and no problem is unchanged: `codebase check` passes, and
+/// the workflow of the layer is planned.
+#[test]
+fn a_valid_merged_contract_with_a_workflow_passes_check() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("workflow-layered")?;
+    rewrite(
+        &repo.0,
+        &[(
+            "codebase.toml",
+            "schema = 1\nextends = [\"path:layer\"]\n\n[tasks.verify]\nfor = \"*\"\nrun = \"verify\"\n",
+        )],
+    )?;
+    let output = codebase(&repo.0, &["check"])?;
+    assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
+    assert!(err(&output).is_empty(), "{}", err(&output));
+    let output = plan(&repo.0, &["check"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), "packages/a#lint\n");
     Ok(())
 }

@@ -1,0 +1,9 @@
+schema = 1
+
+[tasks.lint]
+for = "*"
+run = "lint"
+
+# A workflow named like a task of the repository.
+[workflows.check]
+steps = ["lint"]

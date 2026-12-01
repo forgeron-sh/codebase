@@ -5,13 +5,15 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use codebase_model::Workspace;
 use codebase_model::contract::{
-    BUILTIN_PREFIX, BUILTINS, Step, codes as contract_codes, workflow_problems,
+    BUILTIN_PREFIX, BUILTINS, Contract, Step, WorkflowProblem, codes as contract_codes,
+    workflow_problems,
 };
 
 use crate::Repository;
 use crate::codes;
 use crate::reference::{Parsed, Selected, names as project_names, parse, select};
 use crate::resolve::Resolved;
+use crate::sources::Sources;
 use crate::types::{Builtin, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, WorkflowStep};
 
 /// A task, as the graph orders it: project, then name.
@@ -469,23 +471,35 @@ pub(crate) fn check(
     Ok(finish(resolved, &graph).into_values().collect())
 }
 
-/// The problems of the workflows of the merged contract, as the contract refuses them in one
-/// text (CBK-0539): a layer and the repository may each be valid alone.
-fn workflow_errors(repository: &Repository<'_>, resolved: &Resolved<'_>) -> Vec<Error> {
-    workflow_problems(repository.contract)
+/// The problems of the workflows of the merged contract `contract`, as the contract refuses
+/// them in one text (CBK-0539), each where `sources` write it: a layer and the repository may
+/// each be valid alone. The one implementation, for `codebase plan` and for the loading of the
+/// contract that `codebase check` shares ([`crate::workflow_errors`]).
+pub(crate) fn workflow_errors(
+    contract: &Contract,
+    problems: Vec<WorkflowProblem>,
+    sources: &Sources<'_>,
+) -> Vec<Error> {
+    // The lines of the steps of a workflow, found once for all its problems.
+    let mut lines: HashMap<String, Vec<Option<Origin>>> = HashMap::new();
+    problems
         .into_iter()
         .map(|problem| {
-            let step = problem.step.and_then(|index| {
-                repository
-                    .contract
-                    .workflows
-                    .get(&problem.workflow)?
-                    .steps
+            let origin = match problem.step {
+                None => sources.workflow(&problem.workflow),
+                Some(index) => lines
+                    .entry(problem.workflow.clone())
+                    .or_insert_with(|| {
+                        contract
+                            .workflows
+                            .get(&problem.workflow)
+                            .map(|w| sources.steps(&problem.workflow, &w.steps))
+                            .unwrap_or_default()
+                    })
                     .get(index)
-            });
-            let origin = resolved
-                .sources
-                .workflow(&problem.workflow, step.map(String::as_str));
+                    .cloned()
+                    .flatten(),
+            };
             Error::new(
                 contract_codes::WORKFLOW,
                 problem.what,
@@ -522,6 +536,8 @@ fn select_target(
         }
         return;
     };
+    // The lines of the steps, found once, at the first step that fails.
+    let mut lines: Option<Vec<Option<Origin>>> = None;
     for (index, raw) in workflow.steps.iter().enumerate() {
         let at = WorkflowStep {
             workflow: text.to_owned(),
@@ -557,7 +573,11 @@ fn select_target(
                         "workflow `{text}`, step {} (`{step}`): {}",
                         at.position, error.what
                     );
-                    error.origin = resolved.sources.workflow(text, Some(step));
+                    error.origin = lines
+                        .get_or_insert_with(|| resolved.sources.steps(text, &workflow.steps))
+                        .get(index)
+                        .cloned()
+                        .flatten();
                     errors.push(error);
                 }
             },
@@ -572,7 +592,11 @@ pub(crate) fn plan(
 ) -> Result<Plan, Vec<Error>> {
     let projects = Projects::new(repository.workspace);
     let (graph, mut errors) = checked(&projects, &resolved);
-    errors.extend(workflow_errors(repository, &resolved));
+    errors.extend(workflow_errors(
+        repository.contract,
+        workflow_problems(repository.contract),
+        &resolved.sources,
+    ));
     let mut selection = Selection::default();
     for text in targets {
         select_target(

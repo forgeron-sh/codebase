@@ -284,3 +284,128 @@ fn codebase_check_runs_with_the_environment_of_codebase_run() -> Test {
     );
     Ok(())
 }
+
+/// The canary of [`the_other_tasks_of_a_workflow_keep_the_strict_environment`]: no allowlist
+/// lets it through.
+const STRICT_CANARY: &str = "CBWF_STRICT_CANARY";
+
+/// On Unix, a `git` shim first on a PATH, in the test's own directory, that logs the process
+/// that started it and [`STRICT_CANARY`], then runs the real `git`: the PATH to give the run
+/// and the log. `None` without a `git` on the PATH of the test, or on another system.
+#[cfg(unix)]
+fn canary_shim(
+    repo: &run_fixture::RunRepo,
+) -> Result<Option<(String, std::path::PathBuf)>, Box<dyn std::error::Error>> {
+    use std::os::unix::fs::PermissionsExt;
+
+    let Some(real) = path_git() else {
+        return Ok(None);
+    };
+    let shims = repo.root.join("canary-shims");
+    std::fs::create_dir_all(&shims)?;
+    let log = repo.root.join("canary.log");
+    let shim = shims.join("git");
+    std::fs::write(
+        &shim,
+        format!(
+            "#!/bin/sh\necho \"$PPID ${STRICT_CANARY}\" >> '{}'\nexec '{}' \"$@\"\n",
+            log.display(),
+            real.display()
+        ),
+    )?;
+    std::fs::set_permissions(&shim, std::fs::Permissions::from_mode(0o755))?;
+    let path = format!(
+        "{}:{}",
+        shims.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    Ok(Some((path, log)))
+}
+
+#[cfg(not(unix))]
+fn canary_shim(
+    _repo: &run_fixture::RunRepo,
+) -> Result<Option<(String, std::path::PathBuf)>, Box<dyn std::error::Error>> {
+    Ok(None)
+}
+
+/// MIS-0035 K2: in a workflow that holds `codebase:check`, only `codebase:check` runs with the
+/// environment `codebase run` received; the other tasks keep the strict one, at `--jobs 1` and
+/// `--jobs 4`. The tasks print the names of their variables: a canary set in the environment
+/// of the run is not among them. On Unix the `git` shim of [`canary_shim`] shows that the same
+/// canary reached `codebase check`, the child of `codebase run` that ran `git` with it. Run
+/// against a `codebase run` that gave every task the environment it received, the test fails
+/// (MIS-0035 report).
+#[test]
+fn the_other_tasks_of_a_workflow_keep_the_strict_environment() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let repo = RunRepo::new(
+        "strict-others",
+        &contract(&format!(
+            "\n[tasks.show]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.check]\nsteps = [\"codebase:check\", \"show\"]\n",
+            fx("env")
+        )),
+        &["a", "b"],
+    )?;
+    let shim = canary_shim(&repo)?;
+    for jobs in ["1", "4"] {
+        if let Some((_, log)) = &shim {
+            std::fs::remove_file(log).ok();
+        }
+        let mut env = vec![(STRICT_CANARY, "seen")];
+        if let Some((path, _)) = &shim {
+            env.push(("PATH", path.as_str()));
+        }
+        let child = repo
+            .command(&["run", "check", "--jobs", jobs], &env)
+            .spawn()?;
+        let run_pid = child.id().to_string();
+        let output = child.wait_with_output()?;
+        let (stdout, stderr) = (out(&output), err(&output));
+        // What a failure shows: the tasks print the values of their variables, which are not
+        // repeated in the test's output.
+        let shown: String = stdout
+            .lines()
+            .filter(|line| !line.contains(" | var "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        assert_eq!(code(&output), 0, "--jobs {jobs}: {shown}{stderr}");
+        assert_eq!(
+            summary_line(&stdout, "codebase:check").as_deref(),
+            Some("ok"),
+            "--jobs {jobs}: {shown}"
+        );
+        for project in ["a", "b"] {
+            let prefix = format!("packages/{project}#show | ");
+            let names = stdout
+                .lines()
+                .find_map(|line| line.strip_prefix(&prefix)?.strip_prefix("env="))
+                .ok_or_else(|| format!("--jobs {jobs}: no variables of {prefix}: {shown}"))?;
+            assert!(
+                !names
+                    .split(',')
+                    .any(|name| name.eq_ignore_ascii_case(STRICT_CANARY)),
+                "--jobs {jobs}: the task {prefix}inherited {STRICT_CANARY}"
+            );
+        }
+        assert!(
+            !stdout
+                .lines()
+                .any(|line| line.starts_with("packages/") && line.contains(STRICT_CANARY)),
+            "--jobs {jobs}: a task printed {STRICT_CANARY}"
+        );
+        if let Some((_, log)) = &shim {
+            let lines = std::fs::read_to_string(log)?;
+            assert!(
+                lines.lines().any(
+                    |line| !line.starts_with(&format!("{run_pid} ")) && line.ends_with(" seen")
+                ),
+                "--jobs {jobs}: codebase check did not run git with the canary: {lines}"
+            );
+        }
+    }
+    Ok(())
+}
