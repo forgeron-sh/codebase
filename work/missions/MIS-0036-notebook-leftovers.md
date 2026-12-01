@@ -58,3 +58,4 @@ L1 needs the merge of `extends` to change, the network to be reached where it wa
 ## Log
 
 - 2026-12-01, coder: started on `claude/mis-0036-notebook-leftovers` from 0ae7cea. No spike.
+- 2026-12-01, coder: J1 to J4 pass locally (nextest 1173 passed, 9 skipped; clippy, fmt, deny, lint-selftest, shop --check). L1: the merged workflow check is in `extends::load`, called by both loaders (`check.rs`, `tool_common.rs`): `tool add`, `tool outdated`, `setup`, `exec` and `doctor` now exit 2 on CBK-0539 (there is no `tool check` command). L3 mutations shown in a scratch copy. L5: no manifest of `registry/tools/` or the fixtures has two `{version}` in a `github-releases` tag. No stop condition met. Findings in NB-0057. The harness refused the coder writing `work/runs/MIS-0036/report.md`: its text is in the coder's reply. CI pending: it runs on the pull request the orchestrator opens; status stays `running`.
