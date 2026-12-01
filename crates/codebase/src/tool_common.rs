@@ -204,8 +204,9 @@ pub(crate) fn load_contract() -> Result<Loaded, ExitCode> {
     };
     let own = parse(&text)
         .map_err(|diagnostics| fail(CONTRACT_FILE, &text, &diagnostics, EXIT_CONTRACT))?;
-    let merged = crate::extends::resolve(own.clone())
-        .map_err(|diagnostics| fail(CONTRACT_FILE, &text, &diagnostics, EXIT_CONTRACT))?;
+    // The layers, and the workflow problems of the merged contract, checked as `codebase
+    // check` checks them (MIS-0036): exit 2.
+    let (merged, _) = crate::extends::load(own.clone(), &text)?;
     Ok(Loaded { text, own, merged })
 }
 

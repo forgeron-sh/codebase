@@ -2,7 +2,7 @@
 id = "MIS-0036"
 title = "Leftovers of NB-0053 to NB-0056: the tool commands refuse a merged workflow problem, exact step lines across layers, two tests that can fail"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0034", "MIS-0035"]
 decided = ["DEC-0039"]
 touches = ["crates/codebase/src/tool_common.rs", "crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase-plan/src/sources.rs", "crates/codebase-plan/tests/", "crates/codebase-store/src/latest.rs", "crates/codebase-store/tests/", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", "docs/cli.md", "docs/tools.md", "docs/plan.md", "docs/store.md", "docs/exec.md", "crates/codebase-tools/", "schema/codebase-tool-manifest-1.json", "registry/tools/README.md", "Cargo.lock"]
@@ -56,3 +56,5 @@ NB-0053, NB-0054, NB-0055, NB-0056; MIS-0034 and MIS-0035 (Logs, `work/runs/`); 
 L1 needs the merge of `extends` to change, the network to be reached where it was not, or a dependency cycle between crates; a tool command's existing test must change its expected exit code for a contract with no workflow problem.
 
 ## Log
+
+- 2026-12-01, coder: started on `claude/mis-0036-notebook-leftovers` from 0ae7cea. No spike.
