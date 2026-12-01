@@ -483,6 +483,128 @@ mod tests {
         assert_eq!(newest(&tags, None), pair("v0.1.1", "0.1.1"));
     }
 
+    /// MIS-0034 H2 (NB-0049): a core number above `u64::MAX` is ranked by its value, not
+    /// dropped: by its length, then its bytes (a leading zero is refused, so a longer number is
+    /// a larger one).
+    #[test]
+    fn a_core_number_above_u64_is_ranked_by_its_value() {
+        let huge = "99999999999999999999.0.0";
+        assert_eq!(newest(&[huge, "1.0.0"], None), pair(huge, huge));
+        assert_eq!(newest(&["1.0.0", huge], None), pair(huge, huge));
+        assert_eq!(
+            newest(&["v99999999999999999999.0.0", "v1.0.0"], None),
+            pair("v99999999999999999999.0.0", huge)
+        );
+        // Just above `u64::MAX` against `u64::MAX`, and against a longer number.
+        assert_eq!(
+            newest(
+                &["18446744073709551616.0.0", "18446744073709551615.0.0"],
+                None
+            ),
+            pair("18446744073709551616.0.0", "18446744073709551616.0.0")
+        );
+        assert_eq!(
+            newest(&["18446744073709551616.0.0", huge], None),
+            pair(huge, huge)
+        );
+        // In the minor and the patch numbers too.
+        assert_eq!(
+            newest(&["1.99999999999999999999.0", "1.2.0"], None),
+            pair("1.99999999999999999999.0", "1.99999999999999999999.0")
+        );
+        assert_eq!(
+            newest(&["1.2.3", "1.2.99999999999999999999"], None),
+            pair("1.2.99999999999999999999", "1.2.99999999999999999999")
+        );
+        // A leading zero is still refused, whatever the length.
+        assert_eq!(
+            newest(&["099999999999999999999.0.0", "1.0.0"], None),
+            pair("1.0.0", "1.0.0")
+        );
+        // Through a template, and in an index.
+        assert_eq!(
+            newest(
+                &["bun-v1.4.5", "bun-v99999999999999999999.0.0"],
+                Some("bun-v{version}")
+            ),
+            pair("bun-v99999999999999999999.0.0", huge)
+        );
+        let index = br#"[{"version": "v1.0.0"}, {"version": "v99999999999999999999.0.0"}]"#;
+        let read = read_index(index, "https://acme.example/index.json", "version");
+        assert_eq!(read.ok().map(|a| a.release.version), Some(huge.to_owned()));
+    }
+
+    /// MIS-0034 H4 (NB-0050): with a template, the version is what `{version}` matched, no `v`
+    /// removed; without one, a leading `v` is removed as before.
+    #[test]
+    fn a_template_says_where_the_version_starts_and_no_v_is_removed_after_it() {
+        let template = Some("bun-v{version}");
+        assert_eq!(
+            newest(&["bun-v1.4.5", "bun-vv9.9.9"], template),
+            pair("bun-v1.4.5", "1.4.5")
+        );
+        assert_eq!(newest(&["bun-vv9.9.9"], template), None);
+        assert_eq!(newest(&["v1.2.3"], Some("{version}")), None);
+        assert_eq!(
+            newest(&["v1.2.3"], Some("v{version}")),
+            pair("v1.2.3", "1.2.3")
+        );
+        // Without a template the leading `v` is removed, in tags and in an index.
+        assert_eq!(newest(&["v24.22.3"], None), pair("v24.22.3", "24.22.3"));
+        let index = br#"[{"version": "v24.22.3"}, {"version": "v24.22.3-rc.1"}]"#;
+        let read = read_index(index, "https://acme.example/index.json", "version");
+        assert_eq!(
+            read.ok().map(|a| (a.release.tag, a.release.version)),
+            Some(("v24.22.3".to_owned(), "24.22.3".to_owned()))
+        );
+    }
+
+    /// MIS-0034 H3: what the index reader keeps of an entry is the string under `path`; the
+    /// other values, however nested, are read and passed over, and a value under `path` that is
+    /// not a string (an object, an array) is skipped and counted. A key given twice keeps its
+    /// last value, as the whole-document parse did.
+    #[test]
+    fn an_index_entry_keeps_only_the_string_under_its_key() {
+        let url = "https://acme.example/index.json";
+        let index = br#"[
+            {"files": ["a", {"b": [1, 2.5, null, true]}], "version": "v1.0.0", "lts": {"x": "9.9.9"}},
+            {"version": {"inner": "v8.0.0"}},
+            {"version": ["v7.0.0"]},
+            {"version": "v6.0.0", "version": "v2.0.0"},
+            {"version": "v1.5.0"}
+        ]"#;
+        let Ok(answer) = read_index(index, url, "version") else {
+            panic!("the index was not read");
+        };
+        assert_eq!(answer.release.tag, "v2.0.0");
+        assert_eq!(answer.skipped, 2);
+        // An escaped key is the key it names.
+        let escaped = br#"[{"version": "3.0.0"}]"#;
+        assert_eq!(
+            read_index(escaped, url, "version")
+                .ok()
+                .map(|a| a.release.version),
+            Some("3.0.0".to_owned())
+        );
+        // JSON that is not valid after a non-object entry is said to be not JSON, as the
+        // whole-document parse said; so is a number out of range in a value passed over.
+        for (bytes, what) in [
+            (&b"[1, "[..], "is not JSON"),
+            (&br#"[{"version": "1.0.0", "x": 1e400}]"#[..], "is not JSON"),
+            (&br#"[{"version": "1.0.0"}, 2] x"#[..], "is not JSON"),
+            (
+                &br#"[{"version": "1.0.0"}, 2]"#[..],
+                "its entry 1 is not an object",
+            ),
+        ] {
+            let Err(error) = read_index(bytes, url, "version") else {
+                panic!("{:?} was read", String::from_utf8_lossy(bytes));
+            };
+            assert_eq!(error.code(), "CBK-0501", "{}", error.render());
+            assert!(error.diagnostic().what.contains(what), "{}", error.render());
+        }
+    }
+
     #[test]
     fn an_index_is_an_array_of_objects_whose_key_holds_the_version() {
         let index = br#"[
@@ -558,6 +680,19 @@ mod tests {
             release.ok().map(|r| (r.tag, r.version)),
             Some(("v9.9.9".to_owned(), "9.9.9".to_owned()))
         );
+        // MIS-0034: a version above `u64::MAX` among the tags is ranked by its value, and a
+        // `v` after the template is not removed.
+        let more = listed(&["v1.0.0", "v99999999999999999999.0.0"]);
+        let release = latest_in_tags(GIT_URL, None, &options, || Ok(more.clone()));
+        assert_eq!(
+            release.ok().map(|r| r.version),
+            Some("99999999999999999999.0.0".to_owned())
+        );
+        let doubled = listed(&["bun-v1.4.5", "bun-vv9.9.9"]);
+        let release = latest_in_tags(GIT_URL, Some("bun-v{version}"), &options, || {
+            Ok(doubled.clone())
+        });
+        assert_eq!(release.ok().map(|r| r.version), Some("1.4.5".to_owned()));
         // No release among the tags: an error naming the repository.
         for none in [
             listed(&[]),

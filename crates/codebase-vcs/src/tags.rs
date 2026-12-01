@@ -54,13 +54,16 @@ pub fn list_tag_names(url: &str) -> Result<Vec<String>, GitError> {
             message: format!("`{url}` is not a repository"),
         });
     }
-    let output = run_bytes(&["ls-remote", "--tags", "--refs", "--", url], Stdio::null()).map_err(
-        |error| GitError {
-            kind: error.kind,
-            message: format!("cannot list the tags of `{url}`: {}", error.message),
-        },
-    )?;
+    let output = run_bytes(&names_arguments(url), Stdio::null()).map_err(|error| GitError {
+        kind: error.kind,
+        message: format!("cannot list the tags of `{url}`: {}", error.message),
+    })?;
     Ok(parse_names(&String::from_utf8_lossy(&output)))
+}
+
+/// The arguments of `git` for [`list_tag_names`].
+fn names_arguments(url: &str) -> Vec<&str> {
+    vec!["ls-remote", "--tags", "--refs", "--", url]
 }
 
 /// The names of `<oid>\trefs/tags/<name>` lines, in their order; a line of another reference, a
@@ -104,7 +107,27 @@ fn parse_tags(listing: &str) -> Vec<Tag> {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_names, parse_tags};
+    use super::{names_arguments, parse_names, parse_tags};
+
+    /// MIS-0034 H1 (NB-0048): the listing of the names is bounded by git's own low-speed
+    /// limit, given before `ls-remote` (a `-c` is an option of `git`, not of the command).
+    #[test]
+    fn the_listing_of_names_is_bounded_by_a_low_speed_limit() {
+        assert_eq!(
+            names_arguments("https://git.acme.example/acme.git"),
+            [
+                "-c",
+                "http.lowSpeedLimit=1",
+                "-c",
+                "http.lowSpeedTime=60",
+                "ls-remote",
+                "--tags",
+                "--refs",
+                "--",
+                "https://git.acme.example/acme.git",
+            ]
+        );
+    }
 
     #[test]
     fn names_are_read_from_the_tag_lines_and_peeled_lines_are_not_names() {
