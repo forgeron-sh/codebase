@@ -2,7 +2,7 @@
 id = "MIS-0034"
 title = "Hardening the version sources: bounded `git ls-remote`, no silent drop, index memory, template `v`"
 initiative = "INI-0003"
-status = "running"
+status = "done"
 depends_on = ["MIS-0033"]
 decided = ["DEC-0019", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase-store/", "crates/codebase-vcs/", "crates/codebase/src/main.rs", "crates/codebase/src/tool_common.rs", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", "docs/tools.md", "docs/cli.md", "docs/store.md"]
@@ -55,3 +55,6 @@ H3 needs a new dependency or changes an error code; H1 needs a change of `run_by
 ## Log
 
 - 2026-12-01, coder: started on `claude/mis-0034-version-sources-hardening` from 95ed663. No spike. J1, J2, J3 pass locally (workspace nextest, clippy, deny, lint-selftest, shop --check). H2: ranked by value. H3 peak for the 8 MiB `{"a":1}` index: 739 528 kB before, 18 804 kB after. No stop condition met. Findings in NB-0054. CI runs on the pull request the orchestrator opens; status stays `running` until it is green on the three systems.
+- 2026-12-01, orchestrator: CI green on the three systems at bfe0cf3 (`ci` 46613192934; `tools-real` 46613192977, real Node and Bun). Status `review`.
+- 2026-12-01, reviewer (fresh, light lane, `work/runs/MIS-0034/review.md`, f35b1bf): valid, no blocking finding. fmt, clippy clean; nextest 1160 passed, 9 skipped. The H3 visitor matched the old `Value` reader on 600 237 results (200 079 documents, three keys each: nesting, duplicate and escaped keys, surrogates, invalid UTF-8, `1e400`, BOM, random mutations), error messages included; 8 MiB peak 731 MB before, 10 MB after. The real Bun tags and Node index give the same answers.
+- 2026-12-01, orchestrator: done. The coder's report was refused to the coder by the harness and committed by the orchestrator from its text (bfe0cf3). H5's wording (name CBK-0501 in `docs/tools.md`) conflicts with an existing test; the constant is named there and the code in `docs/store.md`, accepted. `Cargo.lock` gained one line for the allowed workspace `serde`, outside the touches, accepted. Review candidates in NB-0055.
