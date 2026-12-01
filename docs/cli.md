@@ -11,6 +11,8 @@ Each error has a code, what, why, fix and a docs link (DEC-0039); the codes are 
 | 2 | `codebase.toml` or `codebase.lock` is invalid or cannot be read |
 | 4 | the environment: the network (an answer with an error status included), the tool store, the platform of the machine |
 
+A workflow problem of the merged contract (CBK-0539: a workflow of a layer named like a task of the repository, or the reverse; a step that names a workflow) is a contract error for every command that loads the contract: `codebase check`, `codebase commit-msg`, `codebase plan`, `codebase run`, `codebase tool add`, `codebase tool outdated`, `codebase setup` (and `codebase install`), `codebase exec` and `codebase doctor` print the same diagnostic (the text and line of the workflow or step, with its layer) and exit 2, before anything is downloaded, run or written. They check it at the one place they all reach after the merge of `extends` (MIS-0035, MIS-0036). `codebase check --contract` reads `codebase.toml` alone and does not merge the layers.
+
 A text a server sent (a tag, an error) is shown with its control characters escaped as `\u{..}`: it never reaches the terminal as an escape sequence or a line of its own.
 
 `tool outdated` adds 10, as `codebase check-update` does.
@@ -77,7 +79,7 @@ Run a command with the tools of the contract first on its PATH, and say what in 
 
 ## `codebase plan`
 
-The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`. A target may be a workflow, `[workflows.<name>] steps = [...]`: its steps (task targets, and the built-in step `codebase:check`) are planned as one graph, the union of their tasks. A problem of a workflow (CBK-0539), in one text or only once the layers of `extends` are merged with the repository's contract, is a contract error that `codebase check`, `codebase plan` and `codebase run` report alike, exit 2. Ordering between steps, `matrix` and `when` (`design/06` section 14) are not supported.
+The tasks that targets need, in the order they can run, from the `[tasks]` of the contract and the projects of the model; nothing is run or written: `docs/plan.md`. A target may be a workflow, `[workflows.<name>] steps = [...]`: its steps (task targets, and the built-in step `codebase:check`) are planned as one graph, the union of their tasks. A problem of a workflow (CBK-0539), in one text or only once the layers of `extends` are merged with the repository's contract, is a contract error that `codebase check`, `codebase commit-msg`, `codebase plan`, `codebase run` and the commands of the tools above report alike, exit 2. Ordering between steps, `matrix` and `when` (`design/06` section 14) are not supported.
 
 ## `codebase run`
 

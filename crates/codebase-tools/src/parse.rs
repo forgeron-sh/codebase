@@ -604,7 +604,7 @@ impl Cx<'_> {
                 }
                 let tag = self.string(table, "tag", "versions", Some(line), true);
                 if let Some(tag) = &tag {
-                    self.tag(tag);
+                    self.read_back_tag(tag, "github-releases");
                 }
                 Some(Versions::GithubReleases {
                     repo: repo?.value,
@@ -642,7 +642,7 @@ impl Cx<'_> {
                 // Optional: without it, a tag is taken whole.
                 let tag = self.string(table, "tag", "versions", Some(line), false);
                 if let Some(tag) = &tag {
-                    self.read_back_tag(tag);
+                    self.read_back_tag(tag, "git-tags");
                 }
                 Some(Versions::GitTags {
                     url: url?.value,
@@ -675,17 +675,26 @@ impl Cx<'_> {
         }
     }
 
-    /// The tag template of a `git-tags` source: the rule of [`Self::tag`], and exactly one
-    /// `{version}`, since the version is read back from each tag through it (MIS-0032).
-    fn read_back_tag(&mut self, tag: &Text) {
+    /// The tag template of a `source` (`git-tags` since MIS-0032, `github-releases` since
+    /// MIS-0036): the rule of [`Self::tag`], and exactly one `{version}`, since the version is
+    /// read back from each tag through it.
+    fn read_back_tag(&mut self, tag: &Text, source: &str) {
         if self.tag(tag) && tag.value.matches("{version}").count() > 1 {
+            let why = match source {
+                "git-tags" => {
+                    "the version of a `git-tags` source is read back from each tag through the template, and one `{version}` says where it is"
+                }
+                _ => {
+                    "the version of a `github-releases` source is read back from its tag through the template, and one `{version}` says where it is"
+                }
+            };
             self.invalid(
                 tag,
                 format!(
                     "`{}` is `{}`, which has `{{version}}` more than once",
                     tag.key, tag.value
                 ),
-                "the version of a `git-tags` source is read back from each tag through the template, and one `{version}` says where it is",
+                why,
                 "write `{version}` once, as in `v{version}`".to_owned(),
             );
         }

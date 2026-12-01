@@ -13,6 +13,7 @@ use std::process::ExitCode;
 
 use codebase_contract::{Contract, Diagnostic, merge, parse};
 use codebase_model::CONTRACT_FILE;
+use codebase_plan::{Source, workflow_errors};
 use codebase_template::{LayerSource, Lock, LockedLayer, codes, write_atomic};
 
 use crate::layers::{Failure, Resolved, Resolver};
@@ -71,14 +72,60 @@ pub(crate) struct Fragment {
     pub(crate) text: String,
 }
 
-/// The contract with the rules of its layers, and no `extends` left to resolve.
-pub(crate) fn resolve(contract: Contract) -> Result<Contract, Vec<Diagnostic>> {
-    resolve_with_fragments(contract).map(|(contract, _)| contract)
+/// The contract of `codebase.toml` (`contract`, read from `text`) with the rules of its layers,
+/// and the fragments of the layers in the order they were merged, as a command loads it: a
+/// layer that cannot be resolved, and a workflow problem of the merged contract, are printed
+/// and give exit 2.
+///
+/// Every command that loads the contract comes here after its own parse: `check`,
+/// `commit-msg`, `plan` and `run` through `check.rs`, and `tool add`, `tool outdated`,
+/// `setup`, `exec`, `doctor` and the tools step of `run` through `tool_common.rs` (MIS-0036), so
+/// none of them accepts a merged contract another refuses.
+pub(crate) fn load(contract: Contract, text: &str) -> Result<(Contract, Vec<Fragment>), ExitCode> {
+    let (contract, fragments) = resolve_with_fragments(contract)
+        .map_err(|diagnostics| fail(CONTRACT_FILE, text, &diagnostics, EXIT_CONTRACT))?;
+    merged_workflows(&contract, text, &fragments)?;
+    Ok((contract, fragments))
 }
 
-/// [`resolve`], and the fragments of the layers in the order they were merged, for the
-/// provenance of what they set.
-pub(crate) fn resolve_with_fragments(
+/// The workflow problems (CBK-0539) of the merged contract, which each text alone may not show:
+/// a workflow of a layer named like a task of the repository, or the reverse. They are found by
+/// the function `codebase plan` uses, reported as it reports them (the text and line of the
+/// workflow or step), and are contract errors: exit 2 (DEC-0039).
+fn merged_workflows(
+    contract: &Contract,
+    text: &str,
+    fragments: &[Fragment],
+) -> Result<(), ExitCode> {
+    let mut sources: Vec<Source<'_>> = fragments
+        .iter()
+        .map(|fragment| Source {
+            layer: Some(fragment.layer.as_str()),
+            file: fragment.path.as_str(),
+            text: fragment.text.as_str(),
+        })
+        .collect();
+    sources.push(Source {
+        layer: None,
+        file: CONTRACT_FILE,
+        text,
+    });
+    let errors = workflow_errors(contract, &sources);
+    if errors.is_empty() {
+        return Ok(());
+    }
+    for error in &errors {
+        crate::print::stderr(&error.render());
+    }
+    if errors.len() > 1 {
+        crate::print::stderr(&format!("error: {} problems\n", errors.len()));
+    }
+    Err(ExitCode::from(EXIT_CONTRACT))
+}
+
+/// The contract with the rules of its layers, and the fragments of the layers in the order
+/// they were merged, for the provenance of what they set.
+fn resolve_with_fragments(
     contract: Contract,
 ) -> Result<(Contract, Vec<Fragment>), Vec<Diagnostic>> {
     if contract.extends.is_empty() {

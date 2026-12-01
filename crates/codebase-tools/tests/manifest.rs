@@ -84,6 +84,10 @@ const INVALID: &[(&str, &[Problem])] = &[
         &[(codes::RANGED_VERSION, "versions.tag", Some(10))],
     ),
     (
+        "release-tag-two-versions",
+        &[(codes::INVALID_VALUE, "versions.tag", Some(10))],
+    ),
+    (
         "schema-2",
         &[(codes::UNSUPPORTED_SCHEMA, "schema", Some(1))],
     ),
@@ -219,6 +223,48 @@ fn the_tag_of_git_tags_is_checked() {
         ("v{nope}", codes::TEMPLATE),
         ("v^{version}", codes::RANGED_VERSION),
         (">={version}", codes::RANGED_VERSION),
+    ] {
+        assert_eq!(
+            problems(bad),
+            vec![(code, "versions.tag".to_owned())],
+            "{bad}"
+        );
+    }
+}
+
+/// MIS-0036 L5 (NB-0050): the tag template of a `github-releases` source has exactly one
+/// `{version}`, as the one of `git-tags` does: the version of a release is read back from its
+/// tag through the template, and a tag with two never matched.
+#[test]
+fn the_tag_of_github_releases_has_one_version() {
+    let text = |tag: &str| {
+        format!(
+            "schema = 1\nname = \"acme-r\"\nhomepage = \"https://acme-r.example/\"\nlicence = \"MIT\"\nbins = [\"acme-r\"]\n\n[versions]\nsource = \"github-releases\"\nrepo = \"acme/acme-r\"\ntag = \"{tag}\"\n\n[[artifact]]\nplatforms = [\"linux-x64\"]\nurl = \"https://downloads.acme.example/r-{{version}}\"\narchive = \"none\"\nbin_path = \"acme-r\"\n"
+        )
+    };
+    let problems = |tag: &str| -> Vec<(&'static str, String)> {
+        match parse("r", &text(tag)) {
+            Ok(_) => Vec::new(),
+            Err(diagnostics) => diagnostics
+                .iter()
+                .map(|d| (d.code, d.key.clone()))
+                .collect(),
+        }
+    };
+    for ok in [
+        "v{version}",
+        "bun-v{version}",
+        "{version}",
+        "release-{version}-final",
+    ] {
+        assert_eq!(problems(ok), Vec::new(), "{ok}");
+    }
+    for (bad, code) in [
+        ("v{version}-{version}", codes::INVALID_VALUE),
+        ("{version}.{version}", codes::INVALID_VALUE),
+        ("bun-v", codes::INVALID_VALUE),
+        ("v{os}-{version}", codes::TEMPLATE),
+        ("v^{version}", codes::RANGED_VERSION),
     ] {
         assert_eq!(
             problems(bad),

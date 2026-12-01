@@ -423,6 +423,75 @@ fn a_duplicated_step_of_the_merged_contract_points_at_its_own_line() -> Test {
     Ok(())
 }
 
+/// MIS-0036 L2: a step written twice in a layer and again in a later layer. The merge keeps
+/// the first layer's list as it is and adds only the later layer's steps it does not hold yet,
+/// so with layer one `ci = ["all", "all"]` and layer two `ci = ["x", "all"]` the merged steps
+/// are `["all", "all", "x"]`: both `all` come from layer one, each at its own line. Before
+/// MIS-0036, step 1 pointed at the `all` of layer two.
+#[test]
+fn a_step_repeated_in_a_layer_and_in_a_later_layer_points_at_the_entry_it_comes_from() -> Test {
+    let one = "schema = 1\n\n[workflows.ci]\nsteps = [\n  \"all\",\n  \"all\",\n]\n";
+    let own = "schema = 1\n\n[workflows.all]\nsteps = [\"lint\"]\n";
+    let errors = |two: &str| -> Result<Vec<codebase_plan::Error>, Box<dyn Error>> {
+        let mut contract = Contract::default();
+        for text in [one, two, own] {
+            let fragment = parse(text).map_err(|d| format!("{d:?}"))?;
+            contract = codebase_model::contract::merge(&contract, &fragment)
+                .map_err(|d| format!("{d:?}"))?;
+        }
+        let sources = [
+            Source {
+                layer: Some("path:one"),
+                file: "rules/one/rule.toml",
+                text: one,
+            },
+            Source {
+                layer: Some("path:two"),
+                file: "rules/two/rule.toml",
+                text: two,
+            },
+            Source {
+                layer: None,
+                file: "codebase.toml",
+                text: own,
+            },
+        ];
+        Ok(codebase_plan::workflow_errors(&contract, &sources))
+    };
+
+    let two = "schema = 1\n\n[workflows.ci]\nsteps = [\n  \"x\",\n  \"all\",\n]\n";
+    let found = errors(two)?;
+    let text = rendered(&found);
+    let codes: Vec<&str> = found.iter().map(|e| e.code).collect();
+    assert_eq!(codes, ["CBK-0539", "CBK-0539"], "{text}");
+    assert!(
+        text.contains(
+            "error[CBK-0539]: workflow `ci`, step 1 (`all`) names a workflow\n  --> rules/one/rule.toml:5 (layer path:one)\n"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "error[CBK-0539]: workflow `ci`, step 2 (`all`) names a workflow\n  --> rules/one/rule.toml:6 (layer path:one)\n"
+        ),
+        "{text}"
+    );
+
+    // A later layer that removes the step and adds it again: the one merged step is the later
+    // layer's.
+    let two = "schema = 1\n\n[workflows.ci]\nsteps = [\n  \"!all\",\n  \"all\",\n]\n";
+    let found = errors(two)?;
+    let text = rendered(&found);
+    assert_eq!(found.len(), 1, "{text}");
+    assert!(
+        text.contains(
+            "error[CBK-0539]: workflow `ci`, step 1 (`all`) names a workflow\n  --> rules/two/rule.toml:6 (layer path:two)\n"
+        ),
+        "{text}"
+    );
+    Ok(())
+}
+
 /// The steps of a workflow that fail, in their thousands, are each found at their line in a
 /// time linear in their number, and every error is kept (no cap). The bound is generous: a
 /// quadratic search took seconds here before MIS-0035 in a debug build.
