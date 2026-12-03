@@ -963,3 +963,33 @@ fn the_binary_gives_the_pure_function_s_plan_on_generated_repositories() -> Test
     assert_eq!(compared, GENERATED, "only {compared} plannable cases");
     Ok(())
 }
+
+// ------------------------------------------------- J4: the documents and the help
+
+#[test]
+fn the_options_are_in_the_documents() -> Test {
+    // The binary is built without clap's `help` feature: no command prints a `--help`. The
+    // options' help strings are in `main.rs`; the documents are checked here.
+    let plan = fs::read_to_string(root().join("docs/plan.md"))?;
+    for needed in [
+        "## Affected tasks",
+        "--affected --base <rev>",
+        "never a subset",
+        "The working tree is always included",
+        "`--include-uncommitted`",
+        "no pruning of lockfile entries",
+        "`^:outputs`",
+        "Environment values are not seen",
+        "`affected_by`",
+        "`fetch-depth: 0`",
+    ] {
+        assert!(plan.contains(needed), "docs/plan.md does not say {needed}");
+    }
+    for doc in ["docs/run.md", "docs/cli.md"] {
+        let text = fs::read_to_string(root().join(doc))?;
+        for needed in ["--affected --base <rev>", "the tasks they need"] {
+            assert!(text.contains(needed), "{doc} does not say {needed}");
+        }
+    }
+    Ok(())
+}
