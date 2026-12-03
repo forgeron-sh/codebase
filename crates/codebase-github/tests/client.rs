@@ -484,6 +484,35 @@ fn a_repository_that_is_not_owner_slash_name_sends_nothing() -> Test {
     Ok(())
 }
 
+/// Fix round 1 (B1): a refused base URL that carries the token (or any secret) is not quoted
+/// back. Each URL below is refused; neither its error, nor its `Debug`, holds the canary.
+#[test]
+fn a_refused_base_url_does_not_show_the_secret_it_carries() -> Test {
+    for bad in [
+        format!("https://x-access-token:{CANARY}@ghe.example/api/v3"),
+        format!("https://{CANARY}@ghe.example/api/v3"),
+        format!("https://ghe.example/api/v3?access_token={CANARY}"),
+        format!("https://ghe.example/api/v3#{CANARY}"),
+        format!("http://{CANARY}@ghe.example"),
+        format!("http://ghe.example/api?token={CANARY}"),
+        format!("ftp://ghe.example/{CANARY}"),
+        CANARY.to_owned(),
+        format!("https://ghe.example/{CANARY}/../x"),
+    ] {
+        for error in [
+            Client::new(&bad, token()?, Box::new(Recorder::default())).err(),
+            Client::loopback_for_tests(&bad, token()?, Box::new(Recorder::default()), 1).err(),
+        ] {
+            let error = error.ok_or(format!("a URL with the canary is refused: {bad}"))?;
+            assert_eq!(error.code, codes::BASE_URL);
+            assert_no_canary(&format!("{error:?} {error} {}", error.message));
+            // Not even a piece of it.
+            assert!(!error.message.contains("canary"), "{}", error.message);
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn the_production_constructor_takes_https_urls_only() -> Test {
     assert_eq!(DEFAULT_API_URL, "https://api.github.com");
