@@ -2,7 +2,7 @@
 id = "MIS-0048"
 title = "The `base` layer is released as 1.1.0 with its changelog, so repositories made from 1.0.0 can update to the new README, licence choice and socle"
 initiative = "INI-0011"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0030"]
 touches = ["layers/base/", "layers/rust/", "examples/", "xtask/", "tests/", "crates/codebase/tests/", "docs/update.md", "codebase.lock", "work/notebook/"]
