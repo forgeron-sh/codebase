@@ -1,0 +1,5 @@
+## Rust
+
+- No `unsafe`, `unwrap`, `expect`, `panic` or indexing in library code: the workspace lints say so.
+- Run `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo deny check`.
+- Add a crate with `codebase add crate <name> --lang rust`.
