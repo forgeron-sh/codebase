@@ -144,12 +144,13 @@ struct BaseUrl {
     path: String,
 }
 
+/// The base URL `text`, checked. A refusal never quotes `text`: a refused URL may carry the
+/// token or another secret (credentials, a query, a fragment), so only the reason is said.
 fn parse_base_url(text: &str) -> Result<BaseUrl, ClientError> {
     let refuse = |why: &str| ClientError {
         code: codes::BASE_URL,
         message: format!(
-            "`{}` cannot be the base URL of the GitHub API: {why}; set `GITHUB_API_URL` to an `https://` URL such as {DEFAULT_API_URL}, or unset it (docs/ci.md)",
-            text.escape_default()
+            "`GITHUB_API_URL` cannot be the base URL of the GitHub API: {why} (the URL is not shown: it may carry a secret); set it to an `https://` URL such as {DEFAULT_API_URL}, or unset it (docs/ci.md)"
         ),
     };
     let rest = text
@@ -333,7 +334,11 @@ impl Client {
         sleeper: Box<dyn Sleeper>,
         route: Route,
     ) -> Result<Self, ClientError> {
-        let base = parse_base_url(base_url)?;
+        // The token is scrubbed from the refusal too, whatever its text becomes.
+        let base = parse_base_url(base_url).map_err(|error| ClientError {
+            code: error.code,
+            message: token.scrub(&error.message),
+        })?;
         let loopback = matches!(route, Route::Loopback(_));
         let mut config = ureq::Agent::config_builder()
             .https_only(!loopback)

@@ -56,6 +56,7 @@ Because the fallback is printed on standard output, `--annotate github` with `--
 - It is held in a type of `codebase-github` with no `Display` and whose `Debug` prints `Token(<redacted>)`, and is turned into the `Authorization` header in one function only.
 - It is read from `GITHUB_TOKEN` only (`design/07` section 7): never from `codebase.toml`, a file, an argument or `$CODEBASE_HOME/config.toml`. It is never written to a file, a log, an error, a panic message or the output of a test.
 - It is sent to the base URL and nowhere else: `https://` only, no redirect followed. `codebase-fetch`, which downloads tools, still sends no credential.
+- A refused `GITHUB_API_URL` is never quoted (it may carry the token in its credentials, query or fragment): the message says why it is refused, and the token is scrubbed from it as well (MIS-0040, fix round 1).
 - Every text Codebase prints that comes from a response (the `message` of an error body) has each occurrence of the token replaced by `***`, its control characters escaped, and is cut to 200 characters.
 - The tests use the canary `codebase-canary-token-not-a-secret-7f3a`, never a value shaped like a real token, so that secret scanning (DEC-0033) stays clean. They run against a server on `127.0.0.1`: a debug build reads `CODEBASE_TEST_LOOPBACK=<port>` and sends each request, once its URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it.
 

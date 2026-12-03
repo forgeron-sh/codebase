@@ -551,28 +551,63 @@ fn a_base_url_that_is_not_https_sends_nothing() -> Test {
     Ok(())
 }
 
+/// Fix round 1 (B1): the token written in `GITHUB_API_URL` (credentials, query, fragment, an
+/// `http://` URL) is refused without being printed: not on stdout, not on stderr, not in a file.
+#[test]
+fn a_token_in_the_api_url_is_never_printed() -> Test {
+    let repo = repository(true)?;
+    let events = scratch("events")?;
+    let server = accepting()?;
+    for url in [
+        format!("https://x-access-token:{CANARY}@ghe.example/api/v3"),
+        format!("https://ghe.example/api/v3?access_token={CANARY}"),
+        format!("https://ghe.example/api/v3#{CANARY}"),
+        format!("http://{CANARY}@ghe.example"),
+    ] {
+        let mut env = pull_request(&server, &events.0)?;
+        env.retain(|(name, _)| *name != "GITHUB_API_URL");
+        env.push(("GITHUB_API_URL", url.clone()));
+        let output = check(&repo.0, &["--annotate", "github"], &env)?;
+        assert_eq!(output.status.code(), Some(1), "{url}");
+        assert!(text(&output.stderr).contains("CBK-0546"), "{url}");
+        assert!(text(&output.stdout).ends_with(WORKFLOW_COMMAND));
+        assert_no_canary(&[&output], &[&repo.0, &events.0])?;
+    }
+    assert_eq!(server.connections(), 0);
+    Ok(())
+}
+
 #[test]
 fn usage_errors_exit_2() -> Test {
     let repo = repository(true)?;
-    for args in [
-        &["--format", "github", "--annotate", "github"][..],
-        &["--format", "json", "--annotate", "github"],
-        &["--format", "sarif", "--annotate", "github"],
-        &["--annotate", "gitlab"],
-        &["--format", "sarif", "--sarif-category", "/lead"],
-        &["--format", "sarif", "--sarif-category", "a b"],
-        &["--format", "sarif", "--sarif-category", ""],
-        &["--sarif-category", "fine/one"],
+    // Each with the code that names it (fix round 1, N2): exit 2 alone is also what an unknown
+    // flag gives.
+    for (args, code) in [
+        (
+            &["--format", "github", "--annotate", "github"][..],
+            "CBK-0547",
+        ),
+        (&["--format", "json", "--annotate", "github"], "CBK-0547"),
+        (&["--format", "sarif", "--annotate", "github"], "CBK-0547"),
+        (
+            &["--format", "sarif", "--sarif-category", "/lead"],
+            "CBK-0541",
+        ),
+        (
+            &["--format", "sarif", "--sarif-category", "a b"],
+            "CBK-0541",
+        ),
+        (&["--format", "sarif", "--sarif-category", ""], "CBK-0541"),
+        (&["--sarif-category", "fine/one"], "CBK-0541"),
     ] {
         let output = check(&repo.0, args, &[])?;
-        assert_eq!(
-            output.status.code(),
-            Some(2),
-            "{args:?}: {}",
-            text(&output.stderr)
-        );
+        let stderr = text(&output.stderr);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {stderr}");
+        assert!(stderr.contains(code), "{args:?}: {stderr}");
         assert!(output.stdout.is_empty(), "{args:?}");
     }
+    let output = check(&repo.0, &["--annotate", "gitlab"], &[])?;
+    assert_eq!(output.status.code(), Some(2));
     Ok(())
 }
 
