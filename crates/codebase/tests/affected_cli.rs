@@ -12,9 +12,15 @@
 //!   merge base: CBK-0701, exit 4, the fixes named, no task started; after `git fetch
 //!   --unshallow`, the plan. An unknown revision: CBK-0702, exit 2; unrelated histories:
 //!   CBK-0703, exit 4; `--affected` and `--base` alone: exit 2.
+//! - J3, end to end: repositories generated as for `crates/codebase-plan/tests/
+//!   affected_property.rs`, the base committed on `main` and the head committed (or staged)
+//!   on `feature` with real `git`: the JSON of the binary equals the pure function's.
 
 #[path = "support/run_fixture.rs"]
 mod run_fixture;
+
+#[path = "../../codebase-plan/tests/support/generate.rs"]
+mod generate;
 
 use std::error::Error;
 use std::fs;
@@ -850,5 +856,110 @@ fn affected_and_base_go_together() -> Test {
         }
     }
     assert!(!repo.project_file("a", "built.txt").exists());
+    Ok(())
+}
+
+// ------------------------------------------------- J3: the binary is the pure function
+
+/// The number of generated repositories compared.
+const GENERATED: usize = 30;
+
+/// Writes the state `files` in `dir`, removing the files of `before` it does not have.
+fn write_state(dir: &Path, before: &generate::Files, files: &generate::Files) -> Test {
+    for path in before.keys().filter(|p| !files.contains_key(*p)) {
+        fs::remove_file(dir.join(path))?;
+    }
+    for (path, bytes) in files {
+        let target = dir.join(path);
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(target, bytes)?;
+    }
+    Ok(())
+}
+
+/// The JSON of the pure function, and the targets it planned.
+type PureJson = (String, Vec<String>);
+
+/// The JSON the pure function gives for a generated case, or `None` when the head cannot be
+/// planned (the case is skipped, as in the property).
+fn pure_json(
+    case: &generate::Case,
+    merge_base: &str,
+    head_id: &str,
+) -> Result<Option<PureJson>, Box<dyn Error>> {
+    let head = generate::Side::new(&case.head)?;
+    let head_sources = head.sources();
+    let head_repository = head.repository(&head_sources);
+    let Ok(tasks) = codebase_plan::resolve(&head_repository) else {
+        return Ok(None);
+    };
+    let targets = generate::task_names(&tasks);
+    let target_refs: Vec<&str> = targets.iter().map(String::as_str).collect();
+    let base = generate::Side::new(&case.base)?;
+    let base_sources = base.sources();
+    let changed = generate::changed(&case.base, &case.head);
+    let change = codebase_plan::Change {
+        base: "main",
+        merge_base,
+        head: head_id,
+        changed: &changed,
+    };
+    let Ok(plan) = codebase_plan::plan_affected(
+        &head_repository,
+        &codebase_plan::Base::Repository(base.repository(&base_sources)),
+        &change,
+        &target_refs,
+    ) else {
+        return Ok(None);
+    };
+    Ok(Some((plan.to_json(), targets)))
+}
+
+#[test]
+fn the_binary_gives_the_pure_function_s_plan_on_generated_repositories() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let mut compared = 0;
+    let mut seed = 100_000;
+    while compared < GENERATED && seed < 100_400 {
+        let case = generate::case(seed);
+        seed += 1;
+        // Is the head plannable at all? The ids are not known yet: placeholders.
+        if pure_json(&case, "m", "h")?.is_none() {
+            continue;
+        }
+        let repo = Scratch::new("gen")?;
+        git(repo.path(), &["init", "-q"])?;
+        write_state(repo.path(), &generate::Files::new(), &case.base)?;
+        commit_all(repo.path(), "base")?;
+        git(repo.path(), &["checkout", "-q", "-b", "feature"])?;
+        write_state(repo.path(), &case.base, &case.head)?;
+        // Half the cases committed, half staged only.
+        git(repo.path(), &["add", "-A"])?;
+        if seed % 2 == 0 {
+            git(
+                repo.path(),
+                &["commit", "-q", "--allow-empty", "-m", "head"],
+            )?;
+        }
+        let merge_base = git(repo.path(), &["rev-parse", "main"])?;
+        let head_id = git(repo.path(), &["rev-parse", "HEAD"])?;
+        let Some((expected_json, targets)) = pure_json(&case, &merge_base, &head_id)? else {
+            continue;
+        };
+        let mut args = vec!["plan"];
+        args.extend(targets.iter().map(String::as_str));
+        args.extend_from_slice(&["--affected", "--base", "main", "--format", "json"]);
+        let output = codebase(repo.path(), &args)?;
+        assert_eq!(code(&output), 0, "seed {}: {}", case.seed, err(&output));
+        assert_eq!(out(&output), expected_json, "seed {}", case.seed);
+        assert!(valid(&out(&output))?, "seed {}", case.seed);
+        compared += 1;
+    }
+    assert_eq!(compared, GENERATED, "only {compared} plannable cases");
     Ok(())
 }
