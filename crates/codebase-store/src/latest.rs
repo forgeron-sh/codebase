@@ -935,6 +935,18 @@ mod tests {
                 .map(|a| (a.release.version, a.skipped)),
             Some(("3.0.0".to_owned(), 0))
         );
+        // A number under the key is not a string version: skipped and counted, never read as
+        // the text of the number (moved from the arbitrary_precision test by MIS-0038 J4: it
+        // gives the same answer with the feature on).
+        let Ok(answer) = read_index(
+            br#"[{"version": 3.0}, {"version": 12345678901234567890123}, {"version": "1.0.0"}]"#,
+            url,
+            "version",
+        ) else {
+            panic!("the index was not read");
+        };
+        assert_eq!(answer.release.version, "1.0.0");
+        assert_eq!(answer.skipped, 2);
         // JSON that is not valid after a non-object entry is said to be not JSON, as the
         // whole-document parse said; so is a number out of range in a value passed over.
         for (bytes, what) in [
@@ -961,23 +973,19 @@ mod tests {
 
     /// MIS-0036 L3 (NB-0055): the index reader passes numbers over through `deserialize_any`,
     /// which gives the same answers as a whole-document parse only while `serde_json`'s
-    /// `arbitrary_precision` feature is off in the workspace. With it on, a number reaches the
-    /// visitors as a map: an entry that is a number would be read as an object, and a number
-    /// out of range would be accepted. This test fails if the feature is ever turned on.
+    /// `arbitrary_precision` feature is off in the workspace. Each case below fails with the
+    /// feature on (checked by MIS-0038 J4): a number out of range passed over (`1e400`, and
+    /// `-1e400` inside an array) is then accepted, and an entry that is a float (`1.5`) is then
+    /// read as an object. An entry that is an integer and a number under the key give the same
+    /// answer either way; they are asserted by `an_index_entry_keeps_only_the_string_under_its_key`.
     #[test]
     fn the_index_reader_needs_serde_json_without_arbitrary_precision() {
         let url = "https://acme.example/index.json";
-        // A number out of range anywhere is not JSON; an entry that is a number is not an
-        // object.
         for (bytes, what) in [
             (&br#"[{"version": "1.0.0", "x": 1e400}]"#[..], "is not JSON"),
             (
                 &br#"[{"version": "1.0.0", "x": [-1e400]}]"#[..],
                 "is not JSON",
-            ),
-            (
-                &br#"[{"version": "1.0.0"}, 7]"#[..],
-                "its entry 1 is not an object",
             ),
             (
                 &br#"[{"version": "1.0.0"}, 1.5]"#[..],
@@ -990,17 +998,6 @@ mod tests {
             assert_eq!(error.code(), "CBK-0501", "{}", error.render());
             assert!(error.diagnostic().what.contains(what), "{}", error.render());
         }
-        // A number under the key is not a string version: skipped and counted, never read as
-        // the text of the number.
-        let Ok(answer) = read_index(
-            br#"[{"version": 3.0}, {"version": 12345678901234567890123}, {"version": "1.0.0"}]"#,
-            url,
-            "version",
-        ) else {
-            panic!("the index was not read");
-        };
-        assert_eq!(answer.release.version, "1.0.0");
-        assert_eq!(answer.skipped, 2);
     }
 
     /// MIS-0036 L4 (NB-0049): build metadata that is not semantic versioning's (dot-separated,
