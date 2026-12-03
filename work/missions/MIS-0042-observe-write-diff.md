@@ -2,7 +2,7 @@
 id = "MIS-0042"
 title = "`codebase run --observe`: the files a task wrote outside its declared outputs, on every system, and a weekly run on Codebase's own `check`"
 initiative = "INI-0010"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0053", "DEC-0025", "DEC-0035", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase-observe/", "crates/codebase-vcs/src/", "crates/codebase-vcs/tests/", "crates/codebase-run/src/", "crates/codebase-run/tests/", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/Cargo.toml", "crates/codebase/tests/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", "design/11-architecture-and-codebase.md", "schema/codebase-observe-1.json", "tests/fixtures/observe/", "tests/expect/observe/", "docs/observe.md", "docs/run.md", "docs/cli.md", "codebase.toml", ".github/workflows/observe.yml", ".github/workflows/ci.yml"]
