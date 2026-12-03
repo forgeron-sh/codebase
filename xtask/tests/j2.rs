@@ -16,9 +16,12 @@ fn succeeds(command: &mut Command) -> Result<()> {
     Ok(())
 }
 
-/// The directory `cargo deny` runs in.
+/// The directory `cargo deny` runs in: the root of the workspace, a virtual manifest, so that
+/// every member is a root of the graph, as the removed CI step `Licences and bans` had it.
 fn deny_dir() -> Result<&'static Path> {
-    Ok(Path::new(env!("CARGO_MANIFEST_DIR")))
+    Ok(Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .ok_or("xtask has a parent directory")?)
 }
 
 fn cargo_deny(args: &[&str]) -> Result<Command> {
