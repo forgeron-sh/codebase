@@ -124,9 +124,12 @@ update(W, L_old, A_old, L_new):
         seeded   → if o absent and w absent: create n; else leave w   (never merged)
         regions  → three_way per region; text outside regions = w
         patch    → reapply structured patch of L_new on w, key by key; conflict if the patched key was edited;
-                   a table directly under a patched key that w has and o has not is the owner's: kept whole (MIS-0043)
+                   a table directly under a patched key that w has and o has not is the owner's: kept whole (MIS-0043),
+                   reported in one line when n has it otherwise, and recorded in answers.toml [kept];
+                   a recorded table counts as absent from o, so it stays kept while w has it and n's comes
+                   back once the owner deletes it, even when n == o (MIS-0047)
   run migrations(L_old → L_new, phase = "after")
-  write answers.toml (A_new + new file hashes), codebase.lock (L_new)
+  write answers.toml (A_new + new file hashes + [kept]), codebase.lock (L_new)
   run codebase check; report
 
 three_way(o, w, n):

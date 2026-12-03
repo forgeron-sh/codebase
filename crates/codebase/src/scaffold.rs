@@ -384,6 +384,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
             .map(|(path, file)| (path.clone(), sha(&file.content)))
             .collect(),
         projects: BTreeMap::new(),
+        kept: BTreeMap::new(),
     };
 
     confined::require(&target, &[ANSWERS_FILE])?;

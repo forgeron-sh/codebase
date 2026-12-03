@@ -60,6 +60,7 @@ fn run_bytes(
             new: new.as_ref(),
             working: w,
             two_way: None,
+            kept: &[],
         },
         &options(style),
     )
@@ -285,6 +286,7 @@ fn a_managed_file_with_patches_is_merged_as_text() {
             new: Some(&n),
             working: Some(w.as_bytes()),
             two_way: None,
+            kept: &[],
         },
         &options(ConflictStyle::Markers),
     );
@@ -421,6 +423,7 @@ fn ours_and_theirs_resolve_every_conflict_kind() {
                             recorded: Some("sha256:0000"),
                             diagnostic: None,
                         }),
+                        kept: &[],
                     },
                     &options(style),
                 )
@@ -442,6 +445,7 @@ fn ours_and_theirs_resolve_every_conflict_kind() {
                         new: Some(&new),
                         working: Some(b"mine\n"),
                         two_way: None,
+                        kept: &[],
                     },
                     &options(style),
                 )
@@ -502,6 +506,7 @@ fn two_way(w: &str, recorded: &str, diagnostic: Option<&Diagnostic>) -> Outcome 
                 recorded: Some(recorded),
                 diagnostic,
             }),
+            kept: &[],
         },
         &options(ConflictStyle::Markers),
     )
@@ -637,6 +642,7 @@ fn a_change_of_ownership_is_a_conflict_and_the_file_is_kept() {
             new: Some(&new),
             working: Some(b"a\n"),
             two_way: None,
+            kept: &[],
         },
         &options(ConflictStyle::Markers),
     );
@@ -828,6 +834,7 @@ fn patch_outcome(
             new: Some(&new),
             working: Some(w.as_bytes()),
             two_way: None,
+            kept: &[],
         },
         &options(style),
     )

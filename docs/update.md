@@ -94,6 +94,15 @@ The exit code is `1`. The update wrote everything that does not conflict and lef
 
 A layer may patch several keys of one file (`patch = { toml_paths = [...] }`, MIS-0043), and a new version may patch a key the old one did not, as `rust` 1.1.0 does with `ecosystems`, `tasks` and `workflows` of `codebase.toml`. Each key is merged as above. A table directly under such a key that you wrote yourself, where the old version generated nothing (your own `[ecosystems.cargo]` or `[tasks.fmt]`), is yours: it is kept whole, nothing is added to it, and it is no conflict. The other tables of the key (a `[tasks.clippy]` you do not have) are added.
 
+When the layer would have written such a table otherwise, the update says so, one line per table, after the line of its file:
+
+```text
+merged    codebase.toml (local + upstream, no conflict)
+kept      tasks.fmt of codebase.toml: your table, the layer's was not applied
+```
+
+(A key that the new layers no longer patch and that you edited gets `kept <key> of <file>: yours, no layer patches it any more`.) The table is then recorded as yours in `.codebase/answers.toml`, under `[kept]` (`"codebase.toml" = ["tasks.fmt"]`), and every later update treats it the same way: a release that changes the layer's `fmt` keeps your table whole, is no conflict, and prints the `kept` line again. It stops being kept only when you delete the table: the next update, whatever the release changes, writes the layer's table in its place and drops it from `[kept]`. A table that is recorded and that you rewrote to equal the layer's stays recorded, and is not reported. A table the old version already generated (the layer's `[tasks.fmt]`, which you then edited) is not concerned: it is merged value by value, as any other key.
+
 ### Resolve by hand, or undo
 
 Edit the files, remove every marker, then:

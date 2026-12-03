@@ -49,7 +49,7 @@ pub use ownership::{
     FileInputs, MergeInputs, TwoWay, UpdateOptions, merge_file, merge_update, merge_update_labelled,
 };
 pub use plan::{Action, Plan, PlanEntry, PlanInputs, WorkingTree, classify, plan};
-pub use record::{Bookkeeping, bookkeeping};
+pub use record::{Bookkeeping, bookkeeping, kept_tables};
 pub use render::{Base, Entry, Rendering, render_new, render_old, render_old_moved};
 pub use state::{
     Blob, ConflictState, FindingState, KeyValues, LayerState, Marker, MarkerKind, Markers,

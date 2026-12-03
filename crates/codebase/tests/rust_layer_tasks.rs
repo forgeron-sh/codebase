@@ -699,7 +699,10 @@ fn run_check_reads_a_single_quoted_name_and_a_package_after_a_lib_name() -> Test
     let utils = dir.join("crates/utils/Cargo.toml");
     let text = fs::read_to_string(&utils)?;
     assert!(text.contains("name = \"utils\""), "{text}");
-    fs::write(&utils, text.replacen("name = \"utils\"", "name = 'utils'", 1))?;
+    fs::write(
+        &utils,
+        text.replacen("name = \"utils\"", "name = 'utils'", 1),
+    )?;
     let core = dir.join("crates/core/Cargo.toml");
     let text = fs::read_to_string(&core)?;
     fs::write(&core, format!("[lib]\nname = \"corelib\"\n\n{text}"))?;

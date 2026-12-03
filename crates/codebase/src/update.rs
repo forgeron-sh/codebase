@@ -24,8 +24,8 @@ use codebase_update::{
     Blob, ConflictKind, ConflictStyle, Content, Files, LayerChange, LayerState, LineRange,
     MergeInputs, MigrationState, Outcome, OutcomeKind, PlanInputs, Reason, ReferenceState,
     STATE_FILE, Side, Tree, UpdateOptions as MergeStyle, Versions, bookkeeping, changelog_excerpt,
-    merge_update_labelled, new_answers, parse_request, plan, render_new, render_old_moved,
-    run_migrations, select_migrations, target_reference, unified_diff,
+    kept_tables, merge_update_labelled, new_answers, parse_request, plan, render_new,
+    render_old_moved, run_migrations, select_migrations, target_reference, unified_diff,
 };
 use codebase_vcs::{GitErrorKind, dirty_paths, list_tags};
 
@@ -365,6 +365,22 @@ fn describe(outcome: &Outcome, owner: &str) -> Option<(&'static str, String)> {
         OutcomeKind::Conflict => conflict_reason(outcome),
     };
     Some((word, reason))
+}
+
+/// The line of a key that the merge of `outcome` kept (MIS-0047): a table the owner wrote under
+/// a patched key, which replaces the layer's, or a key no layer patches any more that was
+/// edited here.
+fn kept_key_line(outcome: &Outcome, key: &str) -> String {
+    let table = outcome
+        .owned_tables
+        .as_ref()
+        .is_some_and(|tables| tables.iter().any(|table| table == key));
+    let reason = if table {
+        "your table, the layer's was not applied"
+    } else {
+        "yours, no layer patches it any more"
+    };
+    format!("{:<10}{key} of {}: {reason}", "kept", outcome.path)
 }
 
 fn is_whole_file(kind: ConflictKind) -> bool {
@@ -818,6 +834,11 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                 format!("{word:<10}{} ({reason})", outcome.path),
             ));
         }
+        // One line per key the merge kept as it is in the working tree (MIS-0047), after the
+        // line of its file.
+        for key in &outcome.kept_keys {
+            lines.push((&outcome.path, 0, lines.len(), kept_key_line(outcome, key)));
+        }
     }
     // A path that is a link or below one is never written (MIS-0046): one line says so, after
     // the line of its outcome.
@@ -891,7 +912,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             });
         }
     }
-    let kept = bookkeeping(
+    let mut kept = bookkeeping(
         &new_layers,
         locked_layers.clone(),
         &answers.answers,
@@ -899,6 +920,15 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         &record_final,
         &|path| root.join(path).exists(),
     )?;
+    // The tables kept as the owner's are remembered, so that the next release that changes one
+    // keeps it again instead of calling it a conflict (MIS-0047). A skipped path is not written:
+    // what is recorded for it stays.
+    let merged: Vec<Outcome> = outcomes
+        .iter()
+        .filter(|outcome| !skipped.contains_key(&outcome.path))
+        .cloned()
+        .collect();
+    kept.record.kept = kept_tables(&record_final.kept, &merged);
 
     confined::require(&root, &[CONTRACT_FILE, LOCK_FILE, ANSWERS_FILE, STATE_FILE])?;
     let sidecars = apply(&root, &file_changes, &skipped, &outcomes, options.conflict)?;
