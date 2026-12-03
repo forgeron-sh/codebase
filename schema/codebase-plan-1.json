@@ -5,6 +5,17 @@
   "description": "The tasks a list of targets needs, in the order they can run.",
   "type": "object",
   "properties": {
+    "affected": {
+      "description": "With `--affected` (MIS-0039): what was compared; absent without it.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Affected"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "builtins": {
       "description": "The built-in steps of the workflows of the targets, sorted by id; absent when there is\nnone.",
       "type": "array",
@@ -47,6 +58,45 @@
     "edges"
   ],
   "$defs": {
+    "Affected": {
+      "description": "What `--affected` compared (MIS-0039).",
+      "type": "object",
+      "properties": {
+        "base": {
+          "description": "The revision as given to `--base`.",
+          "type": "string"
+        },
+        "changed": {
+          "description": "The changed paths, from the merge base to the working tree, sorted by bytes.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "everything": {
+          "description": "Why every task is affected, when the plan at the merge base cannot be compared.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "description": "The full id of `HEAD`.",
+          "type": "string"
+        },
+        "merge_base": {
+          "description": "The full id of the merge base of the revision and `HEAD`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "base",
+        "merge_base",
+        "head",
+        "changed"
+      ]
+    },
     "Builtin": {
       "description": "A built-in step of a workflow: a command of Codebase itself, run as a task with no project\nthat needs nothing and that nothing needs. `codebase:check` runs `codebase check` at the\nroot of the repository.",
       "type": "object",
@@ -206,6 +256,104 @@
         "line"
       ]
     },
+    "Reason": {
+      "description": "One reason a task is affected.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "description": "How many changed paths are behind the reason.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 1
+        },
+        "entry": {
+          "description": "For `unsupported-input`, the entry as written; for `global` with no changed path,\n`[env]` or `[toolchain]`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/ReasonKind"
+        },
+        "path": {
+          "description": "The first changed path behind the reason, in byte order.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "task": {
+          "description": "For `needs`: the first affected task it needs, in the order of the plan.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "ReasonKind": {
+      "description": "What makes a task affected by a change (`docs/plan.md`, \"Affected tasks\"). The order is\nthe order of the names.",
+      "oneOf": [
+        {
+          "description": "The resolved task differs from the one at the merge base, or did not exist there.",
+          "type": "string",
+          "const": "definition"
+        },
+        {
+          "description": "A changed path belongs to a project the task's project depends on, directly or not.",
+          "type": "string",
+          "const": "dependency-project"
+        },
+        {
+          "description": "Every task is affected: the plan at the merge base cannot be compared with this one.",
+          "type": "string",
+          "const": "everything"
+        },
+        {
+          "description": "`codebase.lock`, a manifest of `tools/`, an environment file, `[env]` or `[toolchain]`.",
+          "type": "string",
+          "const": "global"
+        },
+        {
+          "description": "A changed path matches an entry of `inputs`.",
+          "type": "string",
+          "const": "input"
+        },
+        {
+          "description": "A lockfile of an ecosystem of the task's project changed.",
+          "type": "string",
+          "const": "lockfile"
+        },
+        {
+          "description": "A manifest of the task's project changed.",
+          "type": "string",
+          "const": "manifest"
+        },
+        {
+          "description": "A task it needs is affected.",
+          "type": "string",
+          "const": "needs"
+        },
+        {
+          "description": "The task has no `inputs`: any changed path reaches it.",
+          "type": "string",
+          "const": "no-inputs"
+        },
+        {
+          "description": "An entry of `inputs` that the matcher cannot read: any changed path reaches it.",
+          "type": "string",
+          "const": "unsupported-input"
+        }
+      ]
+    },
     "Resources": {
       "description": "What the scheduler needs to place a task.",
       "type": "object",
@@ -237,6 +385,13 @@
       "description": "A task of one project, with every field resolved (design/06 section 2).",
       "type": "object",
       "properties": {
+        "affected_by": {
+          "description": "With `--affected` (MIS-0039): why the change reaches the task, one reason per kind,\nsorted by kind; absent for a task planned only because an affected task needs it, and\nwithout `--affected`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Reason"
+          }
+        },
         "cache": {
           "type": [
             "boolean",

@@ -72,20 +72,27 @@ pub(crate) fn load_contract_with_fragments(
     };
     // The layers, and the workflow problems of the merged contract: the one check every
     // loader of the contract shares (`extends::load`).
-    let extended = |contract: Contract, text: String| {
-        crate::extends::load(contract, &text)
-            .map(|(contract, fragments)| (contract, text, fragments))
-    };
-    match check(&text, now) {
-        Ok(contract) => extended(contract, text),
+    match contract_of(&text, now) {
+        Ok(contract) => crate::extends::load(contract, &text)
+            .map(|(contract, fragments)| (contract, text, fragments)),
+        Err(diagnostics) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
+    }
+}
+
+/// The contract of the text `text` of `codebase.toml`, validated as of `now`. An expired
+/// waiver is not a problem of the contract: it is a finding of the run. Also used for the
+/// contract at the merge base of `--affected`, which is not on disk.
+pub(crate) fn contract_of(text: &str, now: Date) -> Result<Contract, Vec<Diagnostic>> {
+    match check(text, now) {
+        Ok(contract) => Ok(contract),
         Err(diagnostics) => {
             let only_expired = diagnostics
                 .iter()
                 .all(|d| d.code == contract_codes::WAIVER_EXPIRED);
-            match (only_expired, parse(&text)) {
-                (true, Ok(contract)) => extended(contract, text),
-                (true, Err(more)) => Err(fail(file, &text, &more, EXIT_CONTRACT)),
-                (false, _) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
+            if only_expired {
+                parse(text)
+            } else {
+                Err(diagnostics)
             }
         }
     }

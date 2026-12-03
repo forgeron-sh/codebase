@@ -87,6 +87,10 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 - CBK-0524: a `[project."x".tasks.<name>]` whose key names no project.
 - CBK-0525: two `[project."x".tasks.<name>]` tables (a glob and a path, say) apply to the same task of one project.
 - CBK-0526: a `[project."x".tasks.<name>]` has a `for`, which belongs to `[tasks.<name>]`.
+- CBK-0701: `--affected` in a shallow clone (`git rev-parse --is-shallow-repository`) that does not have the revision of `--base`, or that has it and `HEAD` but not their merge base, because the history is cut. The message says which. What changed cannot be known, and neither "nothing" nor "everything" would be true, so it is an error, exit 4, never a fallback. Fix: fetch the history, `fetch-depth: 0` in the `actions/checkout` step of GitHub Actions, or `git fetch --unshallow` (or fetch the revision with enough depth, `git fetch --deepen=<n> origin <rev>`).
+- CBK-0702: `--base` names no commit of a repository that is not shallow (`git rev-parse --verify <rev>^{commit}` fails: a typo, a branch never fetched; a revision that starts with `-` names none). Exit 2, the revision quoted with its control characters escaped. Fix: correct the revision, or fetch it.
+- CBK-0703: the revision of `--base` and `HEAD` have no common ancestor in a repository that is not shallow (unrelated histories): the change is read from their merge base, and there is none. Exit 4. Fix: give a revision of the history of `HEAD`.
+- CBK-0704: the change cannot be read: `HEAD` points to no commit (a repository with no commit yet), or a `git` command of `--affected` fails (the changed paths, the files at the merge base). Exit 4. Fix: make a first commit; run `git status` and `git log -1` to see what fails.
 
 ## Limits
 

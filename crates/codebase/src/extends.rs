@@ -146,10 +146,6 @@ fn resolve_with_fragments(
             ));
         }
     };
-    let mut merged = Contract {
-        schema: contract.schema,
-        ..Contract::default()
-    };
     let mut merged_fragments = Vec::new();
     for (source, resolved) in &layers {
         let pinned = lock.layers.iter().find(|layer| &layer.source == source);
@@ -185,16 +181,6 @@ fn resolve_with_fragments(
                 .file(path)
                 .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
                 .unwrap_or_default();
-            let fragment = parse(&text).map_err(|diagnostics| {
-                let first = diagnostics
-                    .first()
-                    .map_or_else(String::new, |d| d.what.clone());
-                problem(
-                    format!("`{path}` of the layer `{source}` is not a contract fragment: {first}"),
-                    "fix the rule of the layer",
-                )
-            })?;
-            merged = merge(&merged, &fragment)?;
             merged_fragments.push(Fragment {
                 layer: source.clone(),
                 path: path.to_owned(),
@@ -202,9 +188,41 @@ fn resolve_with_fragments(
             });
         }
     }
-    let mut own = contract;
+    Ok((
+        merge_fragments(contract, &merged_fragments)?,
+        merged_fragments,
+    ))
+}
+
+/// The fragments of the layers, in order, merged, then the repository's own contract `own` on
+/// top (design/02 section 6). Also used for the contract at the merge base of `--affected`,
+/// whose layers are those of `HEAD` when `extends` and their pins are the same (MIS-0039).
+pub(crate) fn merge_fragments(
+    own: Contract,
+    fragments: &[Fragment],
+) -> Result<Contract, Vec<Diagnostic>> {
+    let mut merged = Contract {
+        schema: own.schema,
+        ..Contract::default()
+    };
+    for fragment in fragments {
+        let parsed = parse(&fragment.text).map_err(|diagnostics| {
+            let first = diagnostics
+                .first()
+                .map_or_else(String::new, |d| d.what.clone());
+            problem(
+                format!(
+                    "`{}` of the layer `{}` is not a contract fragment: {first}",
+                    fragment.path, fragment.layer
+                ),
+                "fix the rule of the layer",
+            )
+        })?;
+        merged = merge(&merged, &parsed)?;
+    }
+    let mut own = own;
     own.extends.clear();
-    Ok((merge(&merged, &own)?, merged_fragments))
+    merge(&merged, &own)
 }
 
 /// `codebase lock`: pins the layers of `extends` in `codebase.lock`.

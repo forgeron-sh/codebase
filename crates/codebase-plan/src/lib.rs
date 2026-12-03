@@ -1,11 +1,14 @@
 //! The task plan (design/06 sections 2 and 3): the resolved task of every project, the graph
 //! that targets need, and the refusal of a cycle with its path. No I/O, no process, no clock:
-//! nothing is run, hashed or cached here.
+//! nothing is run, hashed or cached here. With `--affected`, [`plan_affected`] keeps the tasks
+//! a change can reach, from the repository at the merge base and the changed paths that the
+//! binary reads with `git` (MIS-0039).
 //!
 //! The input is what `codebase check` already reads: the merged contract (the layers of
 //! `extends`, then the repository's own), the texts it was merged from (for the provenance of
 //! every field), and the workspace model (projects and project edges).
 
+mod affected;
 pub mod codes;
 mod graph;
 mod reference;
@@ -16,8 +19,10 @@ mod types;
 use codebase_model::Workspace;
 use codebase_model::contract::{Contract, workflow_problems};
 
+pub use affected::{Analysis, Base, Change, analyse, plan_affected};
 pub use types::{
-    Builtin, Command, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, WorkflowStep, json_schema,
+    Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, Reason, ReasonKind, SCHEMA,
+    Task, WorkflowStep, json_schema,
 };
 
 /// One text the contract was merged from.
@@ -61,7 +66,7 @@ pub fn resolve(repository: &Repository<'_>) -> Result<Vec<Task>, Vec<Error>> {
 /// reported, not only the first.
 pub fn plan(repository: &Repository<'_>, targets: &[&str]) -> Result<Plan, Vec<Error>> {
     let resolved = resolve::tasks(repository);
-    graph::plan(repository, resolved, targets)
+    graph::plan(repository, resolved, targets, None)
 }
 
 /// The problems of the workflows of the merged contract `contract` (CBK-0539), each with the

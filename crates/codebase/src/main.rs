@@ -1,5 +1,6 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
+mod affected;
 mod check;
 mod check_update;
 mod doctor;
@@ -312,7 +313,7 @@ fn command() -> Command {
         .subcommand(
             Command::new("plan")
                 .about("Print the tasks the targets need, in the order they can run; runs nothing")
-                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing; 2 codebase.toml is invalid; 4 no git repository.")
+                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\n--affected --base <rev>: only the tasks the change from the merge base of <rev> and HEAD to the working tree can reach, and the tasks they need (docs/plan.md, \"Affected tasks\").\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing; 2 codebase.toml is invalid, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change git cannot read (CBK-0704).")
                 .arg(
                     Arg::new("targets")
                         .value_name("TARGET")
@@ -327,7 +328,8 @@ fn command() -> Command {
                         .value_parser(["text", "json"])
                         .default_value("text")
                         .help("text (one line per task with what it needs) or json (codebase-plan/1)"),
-                ),
+                )
+                .args(affected_args()),
         )
         .subcommand(run_command())
         .subcommand(
@@ -408,7 +410,7 @@ fn exec_command() -> Command {
 fn run_command() -> Command {
     Command::new("run")
         .about("Run the tasks the targets need, in the order of the plan, in parallel, with a strict environment")
-        .after_help("Targets: as `codebase plan` reads them, workflows included; the built-in step `codebase:check` runs this binary's `codebase check` with the environment of `codebase run`.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error; 4 the environment (a tool not installed, a command not found); 130 interrupted.")
+        .after_help("Targets: as `codebase plan` reads them, workflows included; the built-in step `codebase:check` runs this binary's `codebase check` with the environment of `codebase run`.\n--affected --base <rev>: runs the plan of `codebase plan --affected --base <rev>`: the affected tasks and the tasks they need.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error, or --base names no commit (CBK-0702); 4 the environment (a tool not installed, a command not found, a shallow clone without the base: CBK-0701, CBK-0703, CBK-0704); 130 interrupted.")
         .arg(
             Arg::new("targets")
                 .value_name("TARGET")
@@ -451,6 +453,24 @@ fn run_command() -> Command {
                 .value_parser(setup::platform_ids())
                 .help("Use the tools installed for this platform instead of the machine's"),
         )
+        .args(affected_args())
+}
+
+/// `--affected` and `--base <rev>` of `plan` and `run` (MIS-0039): each requires the other, a
+/// usage error (exit 2) otherwise.
+fn affected_args() -> [Arg; 2] {
+    [
+        Arg::new("affected")
+            .long("affected")
+            .action(ArgAction::SetTrue)
+            .requires("base")
+            .help("Keep the tasks the change since --base can reach (inputs, manifests, lockfiles, dependency projects, definitions, needs), with the tasks they need; the working tree counts"),
+        Arg::new("base")
+            .long("base")
+            .value_name("REV")
+            .requires("affected")
+            .help("With --affected: the revision to compare with, through its merge base with HEAD (a sha, a branch, origin/main, a tag)"),
+    ]
 }
 
 fn parse_duration(text: &str) -> Result<u64, String> {
@@ -673,7 +693,11 @@ fn main() -> ExitCode {
                 Some("json") => plan::Format::Json,
                 Some(_) | None => plan::Format::Text,
             };
-            plan::run(&targets, format)
+            plan::run(
+                &targets,
+                plan_matches.get_one::<String>("base").map(String::as_str),
+                format,
+            )
         }
         Some(("run", run_matches)) => run::run(&run::Options {
             targets: run_matches
@@ -697,6 +721,7 @@ fn main() -> ExitCode {
             platform: run_matches
                 .get_one::<String>("platform")
                 .and_then(|id| codebase_tools::Platform::from_id(id)),
+            base: run_matches.get_one::<String>("base").cloned(),
         }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

@@ -1,5 +1,6 @@
-//! The error codes of the task plan (MIS-0025), `CBK-0517` onwards. Every code is described
-//! once in `docs/plan.md`.
+//! The error codes of the task plan (MIS-0025), `CBK-0517` onwards, and of `--affected`
+//! (MIS-0039), `CBK-0701` onwards, the `07xx` range of `design/10` section 4. Every code is
+//! described once in `docs/plan.md`.
 
 /// A `needs` entry names a task that the project it points at does not have.
 pub const UNKNOWN_TASK: &str = "CBK-0517";
@@ -22,8 +23,21 @@ pub const OVERLAPPING_OVERRIDES: &str = "CBK-0525";
 /// `for` in a `[project."x".tasks.<name>]` table.
 pub const FOR_IN_PROJECT: &str = "CBK-0526";
 
-/// Every code of `docs/plan.md`, in order.
-pub const ALL: [&str; 10] = [
+/// `--affected` in a shallow clone that lacks the base revision, or the merge base of the base
+/// and `HEAD`.
+pub const SHALLOW: &str = "CBK-0701";
+/// `--base` names no commit of a repository that is not shallow.
+pub const UNKNOWN_BASE: &str = "CBK-0702";
+/// The base and `HEAD` have no common ancestor in a repository that is not shallow.
+pub const UNRELATED: &str = "CBK-0703";
+/// The change cannot be read: `HEAD` points to no commit, or a `git` command fails.
+pub const CHANGE_UNREADABLE: &str = "CBK-0704";
+
+/// The codes of `--affected`, in order.
+pub const AFFECTED: [&str; 4] = [SHALLOW, UNKNOWN_BASE, UNRELATED, CHANGE_UNREADABLE];
+
+/// Every code of `docs/plan.md`, in order: the plan's, then `--affected`'s.
+pub const ALL: [&str; 14] = [
     UNKNOWN_TASK,
     UNKNOWN_PROJECT,
     NO_PROJECT_SELECTED,
@@ -34,4 +48,8 @@ pub const ALL: [&str; 10] = [
     ORPHAN_OVERRIDE,
     OVERLAPPING_OVERRIDES,
     FOR_IN_PROJECT,
+    SHALLOW,
+    UNKNOWN_BASE,
+    UNRELATED,
+    CHANGE_UNREADABLE,
 ];

@@ -294,6 +294,7 @@ impl Fields {
                 defined: self.defined,
                 provenance: self.provenance,
                 workflow_steps: Vec::new(),
+                affected_by: Vec::new(),
             },
             needs: self.needs,
             needs_scope: self.needs_scope,

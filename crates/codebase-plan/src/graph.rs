@@ -460,6 +460,33 @@ fn checked(projects: &Projects<'_>, resolved: &Resolved<'_>) -> (Graph, Vec<Erro
     (graph, errors)
 }
 
+/// The tasks in the order of a plan of all of them: each after every task it needs, ties by
+/// project then name.
+pub(crate) fn order_of(tasks: &[Task]) -> Vec<String> {
+    let key = |text: &str| -> Key {
+        let (project, name) = text.rsplit_once('#').unwrap_or((text, ""));
+        (project.to_owned(), name.to_owned())
+    };
+    let mut needs: BTreeMap<Key, BTreeMap<Key, Entry>> = BTreeMap::new();
+    for task in tasks {
+        let edges = needs
+            .entry((task.project.clone(), task.name.clone()))
+            .or_default();
+        for need in &task.needs {
+            edges.insert(
+                key(need),
+                Entry {
+                    raw: String::new(),
+                    origin: None,
+                },
+            );
+        }
+    }
+    let graph = Graph { needs };
+    let nodes: BTreeSet<Key> = graph.needs.keys().cloned().collect();
+    order(&graph, &nodes).iter().map(id).collect()
+}
+
 pub(crate) fn check(
     repository: &Repository<'_>,
     resolved: Resolved<'_>,
@@ -585,10 +612,19 @@ fn select_target(
     }
 }
 
+/// What `--affected` keeps of what the targets select (MIS-0039).
+pub(crate) struct Keep<'k> {
+    /// The ids of the affected tasks: the others are no roots.
+    pub(crate) affected: &'k BTreeSet<String>,
+    /// Whether the built-in steps stay: at least one path changed.
+    pub(crate) builtins: bool,
+}
+
 pub(crate) fn plan(
     repository: &Repository<'_>,
     resolved: Resolved<'_>,
     targets: &[&str],
+    keep: Option<&Keep<'_>>,
 ) -> Result<Plan, Vec<Error>> {
     let projects = Projects::new(repository.workspace);
     let (graph, mut errors) = checked(&projects, &resolved);
@@ -612,10 +648,16 @@ pub(crate) fn plan(
         return Err(errors);
     }
     let Selection {
-        roots,
+        mut roots,
         mut steps,
-        builtins,
+        mut builtins,
     } = selection;
+    if let Some(keep) = keep {
+        roots.retain(|key| keep.affected.contains(&id(key)));
+        if !keep.builtins {
+            builtins.clear();
+        }
+    }
     let nodes = closure(&graph, roots);
     let ordered = order(&graph, &nodes);
     let position: BTreeMap<&Key, usize> = ordered.iter().enumerate().map(|(i, k)| (k, i)).collect();
@@ -652,5 +694,6 @@ pub(crate) fn plan(
                 workflow_steps: steps.into_iter().collect(),
             })
             .collect(),
+        affected: None,
     })
 }

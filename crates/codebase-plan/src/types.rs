@@ -112,6 +112,123 @@ pub struct Task {
     /// none does (a task of a target that is no workflow, or that only a `needs` brings).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub workflow_steps: Vec<WorkflowStep>,
+    /// With `--affected` (MIS-0039): why the change reaches the task, one reason per kind,
+    /// sorted by kind; absent for a task planned only because an affected task needs it, and
+    /// without `--affected`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub affected_by: Vec<Reason>,
+}
+
+/// What makes a task affected by a change (`docs/plan.md`, "Affected tasks"). The order is
+/// the order of the names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum ReasonKind {
+    /// The resolved task differs from the one at the merge base, or did not exist there.
+    Definition,
+    /// A changed path belongs to a project the task's project depends on, directly or not.
+    DependencyProject,
+    /// Every task is affected: the plan at the merge base cannot be compared with this one.
+    Everything,
+    /// `codebase.lock`, a manifest of `tools/`, an environment file, `[env]` or `[toolchain]`.
+    Global,
+    /// A changed path matches an entry of `inputs`.
+    Input,
+    /// A lockfile of an ecosystem of the task's project changed.
+    Lockfile,
+    /// A manifest of the task's project changed.
+    Manifest,
+    /// A task it needs is affected.
+    Needs,
+    /// The task has no `inputs`: any changed path reaches it.
+    NoInputs,
+    /// An entry of `inputs` that the matcher cannot read: any changed path reaches it.
+    UnsupportedInput,
+}
+
+impl ReasonKind {
+    /// The name of the JSON form.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Definition => "definition",
+            Self::DependencyProject => "dependency-project",
+            Self::Everything => "everything",
+            Self::Global => "global",
+            Self::Input => "input",
+            Self::Lockfile => "lockfile",
+            Self::Manifest => "manifest",
+            Self::Needs => "needs",
+            Self::NoInputs => "no-inputs",
+            Self::UnsupportedInput => "unsupported-input",
+        }
+    }
+}
+
+/// One reason a task is affected.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct Reason {
+    pub kind: ReasonKind,
+    /// The first changed path behind the reason, in byte order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
+    /// How many changed paths are behind the reason.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub count: Option<u32>,
+    /// For `needs`: the first affected task it needs, in the order of the plan.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task: Option<String>,
+    /// For `unsupported-input`, the entry as written; for `global` with no changed path,
+    /// `[env]` or `[toolchain]`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub entry: Option<String>,
+}
+
+impl Reason {
+    /// The reason for a terminal: its kind, then what it points at.
+    #[must_use]
+    pub fn render(&self, everything: Option<&str>) -> String {
+        let mut out = self.kind.as_str().to_owned();
+        if let Some(path) = &self.path {
+            out.push(' ');
+            out.push_str(&escape(path));
+            if let Some(more) = self.count.and_then(|c| c.checked_sub(1)).filter(|m| *m > 0) {
+                out.push_str(&format!(" (+{more})"));
+            }
+        }
+        if let Some(task) = &self.task {
+            out.push(' ');
+            out.push_str(&escape(task));
+        }
+        if let Some(entry) = &self.entry {
+            out.push(' ');
+            out.push_str(&escape(entry));
+        }
+        if let (ReasonKind::Everything, Some(why)) = (self.kind, everything) {
+            out.push_str(": ");
+            out.push_str(&escape(why));
+        }
+        out
+    }
+}
+
+/// What `--affected` compared (MIS-0039).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct Affected {
+    /// The revision as given to `--base`.
+    pub base: String,
+    /// The full id of the merge base of the revision and `HEAD`.
+    pub merge_base: String,
+    /// The full id of `HEAD`.
+    pub head: String,
+    /// The changed paths, from the merge base to the working tree, sorted by bytes.
+    pub changed: Vec<String>,
+    /// Why every task is affected, when the plan at the merge base cannot be compared.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub everything: Option<String>,
 }
 
 /// One step of a workflow, `[workflows.<name>] steps = [...]`.
@@ -169,6 +286,9 @@ pub struct Plan {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub builtins: Vec<Builtin>,
+    /// With `--affected` (MIS-0039): what was compared; absent without it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affected: Option<Affected>,
 }
 
 impl Plan {
@@ -178,10 +298,21 @@ impl Plan {
         serde_json::to_string_pretty(self).map_or_else(|_| String::new(), |text| text + "\n")
     }
 
-    /// One line per built-in step, then one per task, in order, with what it needs.
+    /// One line per built-in step, then one per task, in order, with what it needs. With
+    /// `--affected`, a first line says what was compared, and each affected task ends with its
+    /// first reason.
     #[must_use]
     pub fn to_text(&self) -> String {
         let mut out = String::new();
+        if let Some(affected) = &self.affected {
+            out.push_str(&format!(
+                "affected since {} ({}): {} changed paths\n",
+                escape(&affected.merge_base),
+                escape(&affected.base),
+                affected.changed.len()
+            ));
+        }
+        let everything = self.affected.as_ref().and_then(|a| a.everything.as_deref());
         for builtin in &self.builtins {
             out.push_str(&escape(&builtin.id));
             out.push('\n');
@@ -192,6 +323,10 @@ impl Plan {
                 let needs: Vec<String> = task.needs.iter().map(|n| escape(n)).collect();
                 out.push_str("  needs ");
                 out.push_str(&needs.join(", "));
+            }
+            if let Some(reason) = task.affected_by.first() {
+                out.push_str("  affected by ");
+                out.push_str(&reason.render(everything));
             }
             out.push('\n');
         }
@@ -233,7 +368,9 @@ pub struct Error {
 }
 
 impl Error {
-    pub(crate) fn new(
+    /// An error by the standard of DEC-0039, with no cycle.
+    #[must_use]
+    pub fn new(
         code: &'static str,
         what: impl Into<String>,
         why: impl Into<String>,
