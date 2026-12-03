@@ -19,4 +19,4 @@ INI-0003 done; a corpus of at least 15 repositories assembled.
 
 ## Missions
 
-None yet.
+MIS-0039 (`--affected`, DEC-0055) may start before the corpus exists: it does not touch the key, the record or the restore. The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` records).
