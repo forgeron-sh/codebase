@@ -81,9 +81,9 @@ apps/app#test  needs apps/app#build, packages/lib#build
 
 ### What changed
 
-With `M` the merge base of `<rev>` and `HEAD` (`git merge-base`), the changed paths are the union of the paths that differ between `M` and `HEAD` (`git diff --name-only --no-renames -z`: a rename is its old and its new path, a change of mode is a change), between `HEAD` and the index, between the index and the working tree, and the untracked files that are not ignored. They are relative to the root of the repository, `/` separated, sorted by bytes, each once.
+With `M` the merge base of `<rev>` and `HEAD` (`git merge-base`), the changed paths are the union of the paths that differ between `M` and `HEAD` (`git diff --name-only --no-renames -z`: a rename is its old and its new path, a change of mode is a change), between `HEAD` and the index, between the index and the working tree, and the untracked files that are not ignored. They are the paths of the whole repository, made relative to the root of the workspace (the directory of `codebase.toml`, where `codebase plan` runs; it may be a subdirectory of the git repository, `git rev-parse --show-prefix`): a path outside the workspace starts with `../`, matches no input of a project, and reaches the tasks with no inputs or with an unsupported entry. They are `/` separated, sorted by bytes, each once.
 
-The working tree is always included: `codebase run` runs what is on disk, so a change that is not committed must count. This departs on purpose from the opt-in `--include-uncommitted` of `design/06` section 9, which would give a subset of what the run sees; there is no such flag. Every `git` command is run by `codebase-vcs` (DEC-0046), with `-z` wherever a path is printed; no network is reached. The contract and the workspace model at `M` are read from the object database (`git ls-tree`, `git cat-file --batch`), with no checkout.
+The working tree is always included: `codebase run` runs what is on disk, so a change that is not committed must count. This departs on purpose from the opt-in `--include-uncommitted` of `design/06` section 9, which would give a subset of what the run sees; there is no such flag. Every `git` command is run by `codebase-vcs` (DEC-0046), with `-z` wherever a path is printed; no network is reached. The contract and the workspace model at `M` are read from the object database (`git ls-tree`, `git cat-file --batch`), with no checkout: the files of the tree of `M` under the workspace's directory, as `codebase plan` reads the index.
 
 ### Which tasks are affected
 
@@ -125,6 +125,8 @@ Both formats are the same on every system for the same repository state: no abso
 - Environment values are not seen: `[env] pass` and `hashed` take their values from the environment, not from git, so a change of a value does not affect a task.
 - The head is always `HEAD` and the working tree; there is no `--head`. The workspace model at `HEAD` is read from the index, as for any plan: a manifest that is not added yet is not a project, but its path is a changed path, and rules 1 to 4 see it.
 - A layer is never fetched: rule 6 instead.
+- A workspace in a subdirectory of the repository is compared with its own files at `M` (fix round 1 of MIS-0039; before, the paths kept the subdirectory and no input matched them).
+- What git does not report is not seen: a file inside a submodule (the change is the submodule's path, which an input matches only as a path, `vendor/**` but not `vendor/*.ts`), a file marked `skip-worktree` or `assume-unchanged`, and an ignored file a task reads (ignored files are out of scope, as `include_ignored` is).
 
 ## Error codes
 

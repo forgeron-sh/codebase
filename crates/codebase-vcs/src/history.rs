@@ -101,6 +101,30 @@ pub fn merge_base(dir: &Path, a: &str, b: &str) -> Result<Option<String>, GitErr
     Err(failed(&args, &output))
 }
 
+/// The path of `dir` inside its repository (`git rev-parse --show-prefix`): empty at the
+/// root, `ws/` for the directory `ws`, always `/` separated and ending with `/`.
+///
+/// # Errors
+///
+/// `git` is missing or fails, or `dir` is not in a repository.
+pub fn prefix(dir: &Path) -> Result<String, GitError> {
+    let output = checked(dir, &["rev-parse", "--show-prefix"])?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    Ok(text.strip_suffix('\n').unwrap_or(&text).to_owned())
+}
+
+/// `path`, relative to the root of the repository, made relative to the directory at
+/// `prefix`: stripped of it when it is under it, else led by one `../` per level of `prefix`.
+fn relative(path: &str, prefix: &str) -> String {
+    match path.strip_prefix(prefix) {
+        Some(rest) => rest.to_owned(),
+        None => {
+            let levels = prefix.split('/').filter(|s| !s.is_empty()).count();
+            format!("{}{path}", "../".repeat(levels))
+        }
+    }
+}
+
 /// The paths of a `-z` listing.
 fn paths(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
     bytes
@@ -109,16 +133,18 @@ fn paths(bytes: &[u8]) -> impl Iterator<Item = String> + '_ {
         .map(|path| String::from_utf8_lossy(path).into_owned())
 }
 
-/// The paths the change from the commit `base` to the working tree touches, relative to the
-/// root of the repository, `/` separated, sorted by bytes, each once: the union of the paths
-/// that differ between `base` and `HEAD`, between `HEAD` and the index, between the index and
-/// the working tree, and the untracked files that are not ignored. A rename is its old and its
-/// new path; a change of mode is a change.
+/// The paths the change from the commit `base` to the working tree touches, in the whole
+/// repository, relative to `dir` (the root of the workspace, which may be a subdirectory of
+/// the repository: a path outside it starts with `../`), `/` separated, sorted by bytes, each
+/// once: the union of the paths that differ between `base` and `HEAD`, between `HEAD` and the
+/// index, between the index and the working tree, and the untracked files that are not
+/// ignored. A rename is its old and its new path; a change of mode is a change.
 ///
 /// # Errors
 ///
 /// `git` is missing or one of its commands fails.
 pub fn changed_paths(dir: &Path, base: &str) -> Result<Vec<String>, GitError> {
+    let prefix = prefix(dir)?;
     let calls: [&[&str]; 4] = [
         &[
             "diff",
@@ -145,12 +171,16 @@ pub fn changed_paths(dir: &Path, base: &str) -> Result<Vec<String>, GitError> {
             "--exclude-standard",
             "--full-name",
             "-z",
+            "--",
+            ":/",
         ],
     ];
     let mut out = Vec::new();
     for args in calls {
-        let output = checked(dir, args)?;
-        out.extend(paths(&output.stdout));
+        // `diff.relative` would print the paths relative to `dir`, and only those under it.
+        let args = [&["-c", "diff.relative=false"][..], args].concat();
+        let output = checked(dir, &args)?;
+        out.extend(paths(&output.stdout).map(|path| relative(&path, &prefix)));
     }
     out.sort();
     out.dedup();
@@ -159,7 +189,16 @@ pub fn changed_paths(dir: &Path, base: &str) -> Result<Vec<String>, GitError> {
 
 #[cfg(test)]
 mod tests {
-    use super::paths;
+    use super::{paths, relative};
+
+    #[test]
+    fn paths_relative_to_a_workspace() {
+        assert_eq!(relative("ws/src/x.ts", "ws/"), "src/x.ts");
+        assert_eq!(relative("other/x.ts", "ws/"), "../other/x.ts");
+        assert_eq!(relative("x.ts", "a/b/"), "../../x.ts");
+        assert_eq!(relative("wsx/y", "ws/"), "../wsx/y");
+        assert_eq!(relative("x.ts", ""), "x.ts");
+    }
 
     #[test]
     fn a_z_listing() {

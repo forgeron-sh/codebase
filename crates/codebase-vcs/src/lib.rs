@@ -129,14 +129,16 @@ impl GitSource {
 }
 
 impl GitSource {
-    /// The regular files of the tree of `commit` (`git ls-tree -r -z`), read from the object
-    /// database: no checkout, the working tree and the index are not looked at. The paths are
-    /// relative to the root of the repository; `dir` is its root.
+    /// The regular files of the tree of `commit` (`git ls-tree -r -z`) under `dir`, read from
+    /// the object database: no checkout, the working tree and the index are not looked at. The
+    /// paths are relative to `dir`, as for [`GitSource::open`]: when `dir` is a subdirectory of
+    /// the repository (`git rev-parse --show-prefix`), only the files under it are listed.
     ///
     /// # Errors
     ///
     /// `git` is missing or fails, or `commit` is not a commit of the repository.
     pub fn at_commit(dir: &Path, commit: &str) -> Result<Self, GitError> {
+        let prefix = history::prefix(dir)?;
         let output = git(dir)
             .args(["ls-tree", "-r", "-z", "--full-tree", commit])
             .stdin(Stdio::null())
@@ -159,7 +161,7 @@ impl GitSource {
         }
         Ok(Self {
             dir: dir.to_path_buf(),
-            entries: parse_tree(&output.stdout),
+            entries: under(parse_tree(&output.stdout), &prefix),
             reader: Mutex::new(None),
         })
     }
@@ -241,6 +243,18 @@ fn parse_index(bytes: &[u8]) -> BTreeMap<String, String> {
     entries
         .into_iter()
         .map(|(path, (_, oid))| (path, oid))
+        .collect()
+}
+
+/// The entries whose path is under `prefix` (empty, or ending with `/`), with it stripped.
+fn under(entries: BTreeMap<String, String>, prefix: &str) -> BTreeMap<String, String> {
+    entries
+        .into_iter()
+        .filter_map(|(path, oid)| {
+            path.strip_prefix(prefix)
+                .filter(|rest| !rest.is_empty())
+                .map(|rest| (rest.to_owned(), oid))
+        })
         .collect()
 }
 
@@ -363,7 +377,23 @@ impl Drop for BlobReader {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_index, parse_tree};
+    use super::{parse_index, parse_tree, under};
+
+    #[test]
+    fn the_files_under_a_prefix() {
+        let listing = [
+            "100644 blob a\ta.txt",
+            "100644 blob b\tws/b.txt",
+            "100644 blob c\twsx/c.txt",
+        ]
+        .map(|record| format!("{record}\u{0}"))
+        .concat();
+        let all = parse_tree(listing.as_bytes());
+        let ws = under(all.clone(), "ws/");
+        let paths: Vec<&str> = ws.keys().map(String::as_str).collect();
+        assert_eq!(paths, ["b.txt"]);
+        assert_eq!(under(all, "").len(), 3);
+    }
 
     #[test]
     fn the_tree_listing() {
