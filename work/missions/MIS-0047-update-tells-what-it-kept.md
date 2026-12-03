@@ -1,0 +1,46 @@
++++
+id = "MIS-0047"
+title = "`codebase update` says what it kept and remembers it, a fresh Rust repository says what to do first, and the package name is read the way cargo reads it"
+initiative = "INI-0011"
+status = "ready"
+depends_on = ["MIS-0046"]
+decided = ["DEC-0030"]
+touches = ["crates/codebase-template/", "crates/codebase-update/", "crates/codebase/src/update.rs", "crates/codebase/src/scaffold.rs", "crates/codebase/tests/", "layers/rust/", "docs/update.md", "docs/cli.md", "design/04-scaffold-and-update.md", "examples/", "xtask/", "tests/", "codebase.lock", "Cargo.lock", "work/notebook/"]
+risk = "T2"
+needs_owner = []
++++
+
+## Objective
+
+From the owner points of the MIS-0043 review (O2, O3, O4):
+
+1. **Say what was kept (O3).** When `codebase update` keeps a table the owner wrote under a newly patched key, it prints one line per kept key (`kept tasks.fmt: your table, the layer's was not applied`), in the text and in the JSON status. Today `kept_keys` is computed and never printed, and the update says "no conflict".
+2. **Remember it (O4).** A table kept as the owner's is recorded as owner's in `.codebase/answers.toml` (or the lock), so that a later release that changes that task does not turn it into a conflict (`tasks.fmt.script changed on both sides`): it stays kept, and is reported again in one line. `docs/update.md` says exactly when a kept table stops being kept (the owner deletes it).
+3. **A fresh Rust repository says what to do first (O2).** `codebase new --shape rust-workspace` ends with a `Next:` line that names `codebase add crate <name>` before `codebase run check`, and the README of `rust-workspace` says so. The engine is not changed for this.
+4. **Read the package name like cargo.** The tasks of `layers/rust` get the name through `cargo metadata --no-deps --format-version 1` (or `cargo pkgid`) instead of `sed`, so a single-quoted `name` or a `[lib] name` before `[package]` works.
+
+## Why
+
+The MIS-0043 review (valid) found that an owner's `[tasks.fmt]` silently replaces the layer's, and that the same table becomes a conflict at the next release. An owner cannot trust `update` if it says "no conflict" and then conflicts on a file it did not seem to touch.
+
+## Constraints
+
+- Tests first, the checks that guard each point run on the old code (say which fail). The reviewer replays the v1.1.0 to v1.2.0 scenario of the MIS-0043 review (a v1.2.0 that changes the `fmt` script).
+- `codebase update` stays a transaction; this mission does not fix the interrupted-write ordering (NB-0084) but must not make it worse.
+- Recorded as owner-kept state only in files Codebase already writes; no new file at the root.
+- Never edit a decision.
+
+## Acceptance checks
+
+1. Update that keeps an owner's `[tasks.fmt]` prints the kept line, exit 0, and `update --status --json` lists it.
+2. A later release changing the layer's `fmt` does not conflict and prints the line again; deleting the owner's table makes the layer's task come back at the next update.
+3. `codebase new --shape rust-workspace --defaults` prints a `Next:` line with `add crate`.
+4. A crate with `name = 'x'` and one with a `[lib] name` before `[package]` pass `run check`.
+
+## Out of scope
+
+Per-rule severity of built-ins (O1: the owner accepted error), Windows tasks, the remote cache.
+
+## Log
+
+- 2026-12-03 created from the MIS-0043 review. O1 is settled: `exact_versions` stays at error, which is the honest state of the policy of Codebase and Ward.
