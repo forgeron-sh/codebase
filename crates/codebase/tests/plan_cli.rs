@@ -876,3 +876,77 @@ fn a_valid_merged_contract_with_a_workflow_passes_check() -> Test {
     assert_eq!(out(&output), "packages/a#lint\n");
     Ok(())
 }
+
+/// MIS-0041 J3: `reports` is carried by the plan JSON when a task sets it, and the JSON still
+/// validates; a task without it has no `reports` key.
+#[test]
+fn the_plan_json_carries_reports_when_set() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("graph")?;
+    let contract = fs::read_to_string(repo.0.join("codebase.toml"))?.replace("\r\n", "\n");
+    rewrite(
+        &repo.0,
+        &[(
+            "codebase.toml",
+            &format!(
+                "{contract}\n[project.\"packages/lib\".tasks.codegen]\nreports = [\"junit:reports/*.xml\"]\n"
+            ),
+        )],
+    )?;
+    let output = plan(&repo.0, &["codegen", "--format", "json"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let text = out(&output);
+    assert!(valid(&text)?, "{text}");
+    let value: Value = serde_json::from_str(&text)?;
+    let tasks = value["tasks"].as_array().ok_or("no tasks")?;
+    let with: Vec<&Value> = tasks
+        .iter()
+        .filter(|t| t.get("reports").is_some())
+        .collect();
+    assert_eq!(with.len(), 1, "{text}");
+    assert_eq!(with[0]["id"], "packages/lib#codegen");
+    assert_eq!(
+        with[0]["reports"],
+        serde_json::json!(["junit:reports/*.xml"])
+    );
+    Ok(())
+}
+
+/// MIS-0041 J3: a `reports` entry the contract refuses is a contract error, CBK-0560, exit 2,
+/// through `codebase check` and through `codebase plan`.
+#[test]
+fn a_refused_reports_entry_is_a_contract_error() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("graph")?;
+    let contract = fs::read_to_string(repo.0.join("codebase.toml"))?.replace("\r\n", "\n");
+    for entry in ["xunit:x", "junit:", "junit:/abs", "junit:../x"] {
+        fs::write(
+            repo.0.join("codebase.toml"),
+            format!(
+                "{contract}\n[project.\"packages/lib\".tasks.codegen]\nreports = [\"{entry}\"]\n"
+            ),
+        )?;
+        for command in [&["check"][..], &["plan", "codegen"]] {
+            let output = codebase(&repo.0, command)?;
+            assert_eq!(
+                code(&output),
+                2,
+                "{entry} {command:?}: {}{}",
+                out(&output),
+                err(&output)
+            );
+            assert!(
+                err(&output).contains("CBK-0560"),
+                "{entry} {command:?}: {}",
+                err(&output)
+            );
+        }
+    }
+    Ok(())
+}

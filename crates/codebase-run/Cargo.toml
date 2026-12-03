@@ -9,3 +9,12 @@ publish.workspace = true
 
 [lints]
 workspace = true
+
+# The run as JSON (`codebase-run/1`, MIS-0041): no new third-party crate.
+[dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="4" assertions="2" failures="1" skipped="1" time="0.009712896">
+  <testsuite name="math.test.ts" file="math.test.ts" tests="4" assertions="2" failures="1" skipped="1" time="0.003355509" hostname="host">
+    <testsuite name="math" file="math.test.ts" line="6" tests="4" assertions="2" failures="1" skipped="1" time="0" hostname="host">
+      <testcase name="adds" classname="math" time="0.000015" file="math.test.ts" line="7" assertions="1" />
+      <testcase name="subtracts wrongly" classname="math" time="0.000016" file="math.test.ts" line="11" assertions="1">
+        <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: 1&#10;Received: 2&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: 1&#10;Received: 2&#10;&#10;      at math.test.ts:12:19&#10;</failure>
+      </testcase>
+      <testcase name="divides later" classname="math" time="0" file="math.test.ts" line="15" assertions="0">
+        <skipped />
+      </testcase>
+      <testcase name="fails once then passes" classname="math" time="0.000014" file="math.test.ts" line="19" assertions="0" />
+    </testsuite>
+  </testsuite>
+</testsuites>

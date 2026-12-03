@@ -1,6 +1,6 @@
 //! `codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>]
-//! [--platform <id>] [--affected --base <rev>] [--observe [--observe-report <file>]]` (MIS-0026,
-//! MIS-0039, MIS-0042): runs the tasks of the plan of the targets (`codebase plan`,
+//! [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github]
+//! [--observe [--observe-report <file>]]` (MIS-0026, MIS-0039, MIS-0041, MIS-0042): runs the tasks of the plan of the targets (`codebase plan`,
 //! a workflow expanded into its steps, its built-in steps run as tasks: MIS-0033) on this machine, in the order of the graph, in parallel up to a bound, each with a strict
 //! environment and the PATH of `codebase exec`. There is no cache: every task runs every time.
 //!
@@ -11,6 +11,10 @@
 //! the tasks run one at a time, and `observe` reports the files each wrote outside its declared
 //! outputs (`docs/observe.md`): it never changes the exit code.
 //!
+//! With `--json <file>`, the run is also written as a `codebase-run/1` document once it has
+//! started, whatever its end (`codebase_run::document`); a plan or contract error writes
+//! nothing.
+//!
 //! Exit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
 //! error; 4 the environment (a tool not installed, a command not found); 130 interrupted.
@@ -19,6 +23,7 @@ mod observe;
 mod output;
 mod prepare;
 mod process;
+mod reports;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,7 +31,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use codebase_run::{Millis, OnFailure, Task, parse_duration, summary};
+use codebase_run::document::{Seen, TestOutcome, document, to_json};
+use codebase_run::{Millis, OnFailure, Outcome, State, Task, parse_duration, summary};
 use codebase_tools::Platform;
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
@@ -46,6 +52,10 @@ pub(crate) struct Options {
     pub(crate) observe: bool,
     /// `--observe-report <file>`, relative to the current directory.
     pub(crate) observe_report: Option<PathBuf>,
+    /// `--json <file>`: where the run's `codebase-run/1` document is written (MIS-0041).
+    pub(crate) json: Option<PathBuf>,
+    /// `--annotate github`: the flaky tasks and tests as workflow commands after the summary.
+    pub(crate) annotate: bool,
 }
 
 pub(crate) fn run(options: &Options) -> ExitCode {
@@ -176,6 +186,22 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     } else {
         jobs(options.jobs)
     };
+    processes.set_reports(
+        plan.builtins
+            .iter()
+            .map(|_| None)
+            .chain(plan.tasks.iter().zip(ready.tasks.iter().skip(offset)).map(
+                |(task, prepared)| {
+                    reports::TaskReports::new(
+                        prepared.id.clone(),
+                        &task.cwd,
+                        prepared.cwd.clone(),
+                        &task.reports,
+                    )
+                },
+            ))
+            .collect(),
+    );
     let scheduling = codebase_run::Options {
         jobs,
         on_failure: options.on_failure,
@@ -193,7 +219,32 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         }
     };
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
+    let mut ends = processes.take_ends().into_iter();
+    let mut tests = processes.take_tests().into_iter();
+    let seen: Vec<Seen> = plan
+        .builtins
+        .iter()
+        .map(|builtin| (builtin.id.clone(), None, builtin.id.clone()))
+        .chain(
+            plan.tasks
+                .iter()
+                .map(|t| (t.id.clone(), Some(t.project.clone()), t.name.clone())),
+        )
+        .map(|(id, project, task)| Seen {
+            id,
+            project,
+            task,
+            ends: ends.next().unwrap_or_default(),
+            tests: tests.next().flatten(),
+        })
+        .collect();
+    if let Some(file) = &options.json {
+        write_json(&mut processes, file, &options.targets, &seen, &outcome);
+    }
     let mut text = summary(&ids, &outcome);
+    if options.annotate {
+        text.push_str(&annotations(&ids, &tasks, &seen, &outcome));
+    }
     // After the last task: the report of observe, written, then its lines after the summary.
     if let Some(observer) = processes.take_observer() {
         let report = observer.finish();
@@ -208,4 +259,69 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
     processes.finish(output::Stream::Out, text);
     Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// `--annotate github` (MIS-0041): the workflow commands of the flaky tasks, in the order of
+/// the summary, then of the flaky tests, in the order of each task's cases.
+fn annotations(ids: &[String], tasks: &[Task], seen: &[Seen], outcome: &Outcome) -> String {
+    let id = |index: usize| ids.get(index).map_or("?", String::as_str);
+    let mut items: Vec<codebase_report::Flaky<'_>> = outcome
+        .reports
+        .iter()
+        .enumerate()
+        .filter(|(_, report)| report.state == State::Flaky)
+        .map(|(index, report)| codebase_report::Flaky::Task {
+            id: id(index),
+            attempt: report.attempts,
+            of: tasks
+                .get(index)
+                .map_or(report.attempts, |t| t.retries.saturating_add(1)),
+        })
+        .collect();
+    // A test is named by its suites and its name, as `docs/run.md` says, escaped for the
+    // terminal.
+    let names: Vec<(usize, String)> = seen
+        .iter()
+        .enumerate()
+        .filter_map(|(index, seen)| seen.tests.as_ref().map(|tests| (index, tests)))
+        .flat_map(|(index, tests)| {
+            tests
+                .cases
+                .iter()
+                .filter(|case| case.outcome == TestOutcome::Flaky)
+                .map(move |case| {
+                    let mut parts: Vec<&str> = case.suites.iter().map(String::as_str).collect();
+                    parts.push(&case.name);
+                    (index, codebase_store::escape_control(&parts.join(" / ")))
+                })
+        })
+        .collect();
+    items.extend(
+        names
+            .iter()
+            .map(|(index, test)| codebase_report::Flaky::Test {
+                test,
+                id: id(*index),
+            }),
+    );
+    codebase_report::flaky_to_github(&items)
+}
+
+/// Writes the run's document atomically (`docs/store.md`); a failure is said on standard
+/// error with its code, and changes neither the summary nor the exit code of the run.
+fn write_json(
+    processes: &mut Processes<'_>,
+    file: &std::path::Path,
+    targets: &[String],
+    seen: &[Seen],
+    outcome: &Outcome,
+) {
+    let text = to_json(&document(targets, seen, outcome));
+    if let Err(error) = codebase_template::write_atomic(file, text.as_bytes()) {
+        processes.say_line(format!(
+            "codebase: error[{}]: the run cannot be written to `{}`: {error}; see docs/run.md\n",
+            codebase_run::codes::RUN_JSON,
+            codebase_store::escape_control(&file.to_string_lossy())
+        ));
+    }
 }

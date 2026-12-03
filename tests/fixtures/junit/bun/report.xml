@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="bun test" tests="4" assertions="2" failures="2" skipped="1" time="0.010575907">
+  <testsuite name="math.test.ts" file="math.test.ts" tests="4" assertions="2" failures="2" skipped="1" time="0.003933514" hostname="host">
+    <testsuite name="math" file="math.test.ts" line="6" tests="4" assertions="2" failures="2" skipped="1" time="0" hostname="host">
+      <testcase name="adds" classname="math" time="0.000028" file="math.test.ts" line="7" assertions="1" />
+      <testcase name="subtracts wrongly" classname="math" time="0.000118" file="math.test.ts" line="11" assertions="1">
+        <failure type="AssertionError" message="expect(received).toBe(expected)&#10;&#10;Expected: 1&#10;Received: 2&#10;">AssertionError: expect(received).toBe(expected)&#10;&#10;Expected: 1&#10;Received: 2&#10;&#10;      at math.test.ts:12:19&#10;</failure>
+      </testcase>
+      <testcase name="divides later" classname="math" time="0" file="math.test.ts" line="15" assertions="0">
+        <skipped />
+      </testcase>
+      <testcase name="fails once then passes" classname="math" time="0.00029" file="math.test.ts" line="19" assertions="0">
+        <failure type="Error" message="first attempt fails">Error: first attempt fails&#10;      at math.test.ts:23:44&#10;</failure>
+      </testcase>
+    </testsuite>
+  </testsuite>
+</testsuites>

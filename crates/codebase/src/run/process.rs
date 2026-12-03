@@ -28,9 +28,10 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use codebase_broker::{Holder, Slot, Taken, try_take};
+use codebase_run::document::Tests;
 use codebase_run::{
     Admission, AttemptEnd, Event, Executor, Exit, Millis, Stop, Wake, codes, duration_text,
     escape_output,
@@ -41,6 +42,7 @@ use codebase_tools::Diagnostic;
 use super::observe::Observer;
 use super::output::{Activity, Output, Stream};
 use super::prepare::{Broker, Prepared, Step};
+use super::reports::TaskReports;
 use crate::tool_common::rendered;
 
 /// What the threads send to the scheduler's thread: few messages, never a line.
@@ -102,6 +104,10 @@ pub(super) struct Processes<'a> {
     kill_grace: Millis,
     last_stop: Vec<Option<Stop>>,
     last_end: Vec<Option<AttemptEnd>>,
+    /// How each attempt of each task ended, in order: for the run's JSON (MIS-0041).
+    ends: Vec<Vec<AttemptEnd>>,
+    /// The JUnit reports of each task that has `reports` (MIS-0041).
+    reports: Vec<Option<TaskReports>>,
     broker: Option<&'a Broker>,
     /// The slot of its class each task holds, from its admission until it finished.
     slots: Vec<Option<Slot>>,
@@ -136,6 +142,8 @@ impl<'a> Processes<'a> {
             kill_grace,
             last_stop: vec![None; tasks.len()],
             last_end: vec![None; tasks.len()],
+            ends: vec![Vec::new(); tasks.len()],
+            reports: tasks.iter().map(|_| None).collect(),
             broker,
             slots: tasks.iter().map(|_| None).collect(),
             slot_failed: vec![false; tasks.len()],
@@ -171,6 +179,24 @@ impl<'a> Processes<'a> {
     /// One of Codebase's own lines, on standard error, queued after what is queued already.
     pub(super) fn say_line(&self, text: String) {
         self.say(text);
+    }
+
+    /// How each attempt of each task ended, in order, one list per task of the plan.
+    pub(super) fn take_ends(&mut self) -> Vec<Vec<AttemptEnd>> {
+        std::mem::take(&mut self.ends)
+    }
+
+    /// The reports to read after each attempt, one entry per task of the plan.
+    pub(super) fn set_reports(&mut self, reports: Vec<Option<TaskReports>>) {
+        self.reports = reports;
+    }
+
+    /// The reports and tests of each task, one entry per task of the plan.
+    pub(super) fn take_tests(&mut self) -> Vec<Option<Tests>> {
+        std::mem::take(&mut self.reports)
+            .iter()
+            .map(|reports| reports.as_ref().map(TaskReports::tests))
+            .collect()
     }
 
     fn id(&self, task: usize) -> &str {
@@ -602,14 +628,19 @@ impl Executor for Processes<'_> {
         ));
     }
 
-    fn start(&mut self, task: usize, _attempt: u32) -> Result<Handle, String> {
+    fn start(&mut self, task: usize, attempt: u32) -> Result<Handle, String> {
         let mut handle = Handle {
             task,
             next_step: 0,
             current: None,
             stopped: false,
         };
+        // Before its first process: a report it writes at once is this attempt's.
+        let now = SystemTime::now();
         self.spawn_next(&mut handle)?;
+        if let Some(Some(reports)) = self.reports.get_mut(task) {
+            reports.start(attempt, now);
+        }
         Ok(handle)
     }
 
@@ -710,9 +741,19 @@ impl Executor for Processes<'_> {
                 self.observe(|observer| observer.after(task));
                 None
             }
-            Event::Ended { task, end, .. } => {
+            Event::Ended {
+                task, attempt, end, ..
+            } => {
+                if let Some(Some(reports)) = self.reports.get_mut(*task) {
+                    for line in reports.end(*attempt) {
+                        self.output.own(Stream::Err, line);
+                    }
+                }
                 if let Some(last) = self.last_end.get_mut(*task) {
                     *last = Some(end.clone());
+                }
+                if let Some(ends) = self.ends.get_mut(*task) {
+                    ends.push(end.clone());
                 }
                 match end {
                     AttemptEnd::Failed(text) => Some(format!("{}: failed: {text}", self.id(*task))),

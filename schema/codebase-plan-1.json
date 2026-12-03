@@ -493,6 +493,13 @@
             "null"
           ]
         },
+        "reports": {
+          "description": "`junit:<glob>` entries, as written (MIS-0041); absent when empty.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "resources": {
           "anyOf": [
             {

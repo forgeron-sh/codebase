@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="nextest-run" tests="4" skipped="1" failures="2" errors="0" uuid="e6680ca8-4933-4ee9-9927-5f20bdeca4a1" timestamp="2026-12-03T00:00:00.000+00:00" time="0.006">
+    <testsuite name="nextest" tests="4" skipped="1" errors="0" failures="2">
+        <testcase name="math::divides_later" classname="nextest" time="0.000">
+            <skipped message="Skipped: test does not match the run-ignored option"/>
+        </testcase>
+        <testcase name="math::adds" classname="nextest" timestamp="2026-12-03T00:00:00.000+00:00" time="0.005"/>
+        <testcase name="math::subtracts_wrongly" classname="nextest" timestamp="2026-12-03T00:00:00.000+00:00" time="0.005">
+            <failure message="thread &apos;math::subtracts_wrongly&apos; (29870) panicked at src/lib.rs:16:9" type="test failure with exit code 101">thread &apos;math::subtracts_wrongly&apos; (29870) panicked at src/lib.rs:16:9:
+assertion `left == right` failed: subtraction is off
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test math::subtracts_wrongly ... FAILED
+
+failures:
+
+failures:
+    math::subtracts_wrongly
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;math::subtracts_wrongly&apos; (29870) panicked at src/lib.rs:16:9:
+assertion `left == right` failed: subtraction is off
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+        <testcase name="math::fails_once_then_passes" classname="nextest" timestamp="2026-12-03T00:00:00.000+00:00" time="0.005">
+            <failure message="thread &apos;math::fails_once_then_passes&apos; (29871) panicked at src/lib.rs:31:13" type="test failure with exit code 101">thread &apos;math::fails_once_then_passes&apos; (29871) panicked at src/lib.rs:31:13:
+first attempt fails
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace</failure>
+            <system-out>
+running 1 test
+test math::fails_once_then_passes ... FAILED
+
+failures:
+
+failures:
+    math::fails_once_then_passes
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3 filtered out; finished in 0.00s
+
+</system-out>
+            <system-err>
+thread &apos;math::fails_once_then_passes&apos; (29871) panicked at src/lib.rs:31:13:
+first attempt fails
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+</system-err>
+        </testcase>
+    </testsuite>
+</testsuites>

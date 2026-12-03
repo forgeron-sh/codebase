@@ -468,6 +468,20 @@ fn run_command() -> Command {
                 .value_parser(clap::value_parser!(std::path::PathBuf))
                 .help("With --observe: also write the report as JSON (codebase-observe/1) to FILE, after the last task"),
         )
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .value_name("FILE")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Also write the run as JSON (codebase-run/1) to FILE, once it has started"),
+        )
+        .arg(
+            Arg::new("annotate")
+                .long("annotate")
+                .value_name("FORMAT")
+                .value_parser(["github"])
+                .help("After the summary, print the flaky tasks and tests as annotations: github (workflow commands)"),
+        )
 }
 
 /// `--affected` and `--base <rev>` of `plan` and `run` (MIS-0039): each requires the other, a
@@ -751,6 +765,8 @@ fn main() -> ExitCode {
             observe_report: run_matches
                 .get_one::<std::path::PathBuf>("observe-report")
                 .cloned(),
+            json: run_matches.get_one::<std::path::PathBuf>("json").cloned(),
+            annotate: run_matches.contains_id("annotate"),
         }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

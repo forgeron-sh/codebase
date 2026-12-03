@@ -1,0 +1,6 @@
+---
+source: crates/codebase-report/tests/flaky.rs
+expression: out
+---
+::warning title=flaky::flaky: packages/sdk#test passed on attempt 2 of 3
+::warning title=flaky::flaky: math / adds in packages/sdk#test failed then passed

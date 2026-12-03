@@ -82,6 +82,9 @@ pub struct Task {
     /// As written, relative to the project; globs are not expanded here.
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
+    /// `junit:<glob>` entries, as written (MIS-0041); absent when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reports: Vec<String>,
     /// The ids of the tasks this one needs, sorted.
     pub needs: Vec<String>,
     /// The task's additions over `[env]`.

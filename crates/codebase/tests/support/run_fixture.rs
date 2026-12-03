@@ -5,8 +5,8 @@
 //! separated by commas that the task sets with a `NAME=value` word before its command. It is a
 //! compiled program, so it runs on the three systems with no shell. Its actions print, sleep,
 //! exit with a code, write its process id or a file in its working directory, and start a
-//! grandchild (another copy, with its own actions) that it does not wait for, and fail on its
-//! first run only.
+//! grandchild (another copy, with its own actions) that it does not wait for, fail on its
+//! first run only, and copy files (a JUnit report, MIS-0041).
 //!
 //! A repository is a git repository of npm projects under `packages/`, with a contract the test
 //! writes, a store home beside it, and the fixture binary beside it. [`Guard`] kills, when it is
@@ -192,6 +192,30 @@ pub fn act_as_tool() {
                 let dir = Path::new(dir);
                 append(&dir.join("log"), &format!("leave {name}"));
                 fs::remove_file(dir.join(format!("{name}.run"))).ok();
+            }
+            // `copy:<to>:<from>` (MIS-0041): copies a file, making the directories of `to`;
+            // `to` first, since `from` may hold a `:` (a Windows path). `copy-new` copies only
+            // when `to` is not there yet.
+            "copy" | "copy-new" => {
+                let (to, from) = rest.split_once(':').unwrap_or((rest, ""));
+                let to = Path::new(to);
+                if verb == "copy" || !to.exists() {
+                    if let Some(parent) = to.parent() {
+                        fs::create_dir_all(parent).ok();
+                    }
+                    fs::copy(from, to).ok();
+                }
+            }
+            // `copies:<n>:<dir>:<from>`: n copies of a file, `<dir>/r<i>.xml`.
+            "copies" => {
+                let mut parts = rest.splitn(3, ':');
+                let count: usize = parts.next().and_then(|n| n.parse().ok()).unwrap_or(0);
+                let dir = Path::new(parts.next().unwrap_or("."));
+                let from = parts.next().unwrap_or("");
+                fs::create_dir_all(dir).ok();
+                for index in 0..count {
+                    fs::copy(from, dir.join(format!("r{index:03}.xml"))).ok();
+                }
             }
             "exit" => std::process::exit(rest.parse().unwrap_or(1)),
             _ => {}

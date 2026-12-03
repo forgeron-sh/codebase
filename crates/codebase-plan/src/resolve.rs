@@ -35,6 +35,7 @@ struct Fields {
     script: Option<String>,
     inputs: Vec<String>,
     outputs: Vec<String>,
+    reports: Vec<String>,
     needs: Vec<String>,
     env: Option<Env>,
     timeout: Option<String>,
@@ -63,9 +64,10 @@ const SCALARS: [&str; 8] = [
 ];
 
 /// The lists and tables: every text that states them adds to them (design/02 section 6).
-const COMPOUNDS: [&str; 6] = [
+const COMPOUNDS: [&str; 7] = [
     "inputs",
     "outputs",
+    "reports",
     "needs",
     "protected",
     "env",
@@ -131,6 +133,7 @@ impl Fields {
                 task.inputs.clone()
             },
             outputs: task.outputs.clone(),
+            reports: task.reports.clone(),
             needs: task.needs.clone(),
             env: task.env.clone(),
             timeout: task.timeout.clone(),
@@ -166,7 +169,8 @@ impl Fields {
 
     /// `[project."x".tasks.<name>]` over the inherited task: the scalars are replaced, `run`
     /// clears `script` and the reverse, `inputs` is added to unless it starts with
-    /// `"!replace"`, the other lists and the tables are replaced whole.
+    /// `"!replace"`, the other lists (`reports` among them, as `outputs`) and the tables are
+    /// replaced whole.
     fn apply(&mut self, over: Self, replaces_inputs: bool) {
         // An override that still has both (one text sets both) keeps both: CBK-0523.
         if over.run.is_some() || over.script.is_some() {
@@ -220,6 +224,10 @@ impl Fields {
         if Self::states(&over, "outputs", !over.outputs.is_empty()) {
             self.outputs.clone_from(&over.outputs);
             self.take(&over, "outputs");
+        }
+        if Self::states(&over, "reports", !over.reports.is_empty()) {
+            self.reports.clone_from(&over.reports);
+            self.take(&over, "reports");
         }
         if Self::states(&over, "needs", !over.needs.is_empty()) {
             self.needs.clone_from(&over.needs);
@@ -281,6 +289,7 @@ impl Fields {
                 cwd: project.to_owned(),
                 inputs: self.inputs,
                 outputs: self.outputs,
+                reports: self.reports,
                 needs: Vec::new(),
                 env: self.env,
                 timeout: self.timeout,
