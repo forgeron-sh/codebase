@@ -1,0 +1,7 @@
+{
+  "name": "@affected/lib",
+  "version": "1.0.0",
+  "dependencies": {
+    "@affected/core": "workspace:*"
+  }
+}

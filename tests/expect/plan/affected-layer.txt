@@ -1,0 +1,5 @@
+affected since <merge-base> (main): 2 changed paths
+apps/site#docs  affected by everything: the `[[layer]]` entries of `codebase.lock` differ between the merge base and HEAD
+apps/web#docs  affected by everything: the `[[layer]]` entries of `codebase.lock` differ between the merge base and HEAD
+packages/core#check  affected by everything: the `[[layer]]` entries of `codebase.lock` differ between the merge base and HEAD
+packages/lib#check  affected by everything: the `[[layer]]` entries of `codebase.lock` differ between the merge base and HEAD

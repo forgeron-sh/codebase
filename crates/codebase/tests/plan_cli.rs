@@ -324,12 +324,20 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
             .and_then(|digits| digits.parse().ok())
             .unwrap_or_default()
     };
-    let first = codebase_plan::codes::ALL
-        .first()
-        .map_or(0, |code| number(code));
-    assert_eq!(first, 517, "the first free code after CBK-0516 (MIS-0023)");
+    // The plan's codes from CBK-0517, the first free code after CBK-0516 (MIS-0023), then
+    // those of `--affected` from CBK-0701, the first of the `07xx` range of `design/10`
+    // section 4 (MIS-0039); each range without a gap.
+    let plan_codes = codebase_plan::codes::ALL
+        .iter()
+        .take_while(|code| number(code) < 700)
+        .count();
     for (index, code) in codebase_plan::codes::ALL.iter().enumerate() {
-        assert_eq!(number(code), first + index, "{code}");
+        let expected = if index < plan_codes {
+            517 + index
+        } else {
+            701 + index - plan_codes
+        };
+        assert_eq!(number(code), expected, "{code}");
     }
     let docs = fs::read_to_string(root().join("docs/plan.md"))?;
     let lines: Vec<&str> = docs.lines().filter(|l| l.starts_with("- CBK-")).collect();

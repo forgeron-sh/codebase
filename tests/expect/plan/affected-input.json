@@ -1,0 +1,588 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "build",
+    "test",
+    "lint",
+    "bundle",
+    "docs",
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "apps/site#bundle",
+      "project": "apps/site",
+      "name": "bundle",
+      "command": {
+        "run": "bundle"
+      },
+      "cwd": "apps/site",
+      "inputs": [
+        "^:outputs",
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 38
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 41
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 40
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "unsupported-input",
+          "entry": "^:outputs"
+        }
+      ]
+    },
+    {
+      "id": "apps/web#bundle",
+      "project": "apps/web",
+      "name": "bundle",
+      "command": {
+        "run": "bundle"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "^:outputs",
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 38
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 41
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 40
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "dependency-project",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        },
+        {
+          "kind": "unsupported-input",
+          "entry": "^:outputs"
+        }
+      ]
+    },
+    {
+      "id": "apps/web#docs",
+      "project": "apps/web",
+      "name": "docs",
+      "command": {
+        "run": "docs"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "docs/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 44
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 47
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 46
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "dependency-project",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "crates/engine#build",
+      "project": "crates/engine",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "crates/engine",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/core#build",
+      "project": "packages/core",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "packages/core",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/core#lint",
+      "project": "packages/core",
+      "name": "lint",
+      "command": {
+        "run": "lint"
+      },
+      "cwd": "packages/core",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 33
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 35
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "no-inputs",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "packages/lib#build",
+      "project": "packages/lib",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "packages/lib",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [
+        "packages/core#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "input",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "apps/web#build",
+      "project": "apps/web",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [
+        "crates/engine#build",
+        "packages/lib#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "dependency-project",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        },
+        {
+          "kind": "needs",
+          "task": "packages/lib#build"
+        }
+      ]
+    },
+    {
+      "id": "apps/web#test",
+      "project": "apps/web",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "src/**",
+        "test/**"
+      ],
+      "outputs": [],
+      "needs": [
+        "apps/web#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 26
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 29
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 30
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 28
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "dependency-project",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        },
+        {
+          "kind": "needs",
+          "task": "apps/web#build"
+        }
+      ]
+    },
+    {
+      "id": "packages/lib#check",
+      "project": "packages/lib",
+      "name": "check",
+      "command": {
+        "run": "check"
+      },
+      "cwd": "packages/lib",
+      "inputs": [
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 3
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "rules/checks/rule.toml",
+            "layer": "path:layer",
+            "line": 6
+          }
+        ],
+        "run": [
+          {
+            "file": "rules/checks/rule.toml",
+            "layer": "path:layer",
+            "line": 5
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "input",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "packages/lib#lint",
+      "project": "packages/lib",
+      "name": "lint",
+      "command": {
+        "run": "lint"
+      },
+      "cwd": "packages/lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 33
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 35
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "no-inputs",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "packages/lib#test",
+      "project": "packages/lib",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "packages/lib",
+      "inputs": [
+        "src/**",
+        "test/**"
+      ],
+      "outputs": [],
+      "needs": [
+        "packages/lib#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 26
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 29
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 30
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 28
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "input",
+          "path": "packages/lib/src/index.ts",
+          "count": 1
+        },
+        {
+          "kind": "needs",
+          "task": "packages/lib#build"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "packages/lib#build",
+      "to": "packages/core#build"
+    },
+    {
+      "from": "apps/web#build",
+      "to": "crates/engine#build"
+    },
+    {
+      "from": "apps/web#build",
+      "to": "packages/lib#build"
+    },
+    {
+      "from": "apps/web#test",
+      "to": "apps/web#build"
+    },
+    {
+      "from": "packages/lib#test",
+      "to": "packages/lib#build"
+    }
+  ],
+  "affected": {
+    "base": "main",
+    "merge_base": "<merge-base>",
+    "head": "<head>",
+    "changed": [
+      "packages/lib/src/index.ts"
+    ]
+  }
+}

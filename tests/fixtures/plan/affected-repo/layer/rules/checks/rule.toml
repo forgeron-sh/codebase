@@ -1,0 +1,6 @@
+schema = 1
+
+[tasks.check]
+for = "kind:package"
+run = "check"
+inputs = ["src/**"]
