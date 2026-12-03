@@ -2,10 +2,10 @@
 id = "MIS-0047"
 title = "`codebase update` says what it kept and remembers it, a fresh Rust repository says what to do first, and the package name is read the way cargo reads it"
 initiative = "INI-0011"
-status = "blocked"
+status = "ready"
 depends_on = ["MIS-0046"]
 decided = ["DEC-0030"]
-touches = ["crates/codebase-template/", "crates/codebase-update/", "crates/codebase/src/update.rs", "crates/codebase/src/scaffold.rs", "crates/codebase/tests/", "layers/rust/", "docs/update.md", "docs/cli.md", "design/04-scaffold-and-update.md", "examples/", "xtask/", "tests/", "codebase.lock", "Cargo.lock", "work/notebook/"]
+touches = ["crates/codebase-template/", "crates/codebase-update/", "crates/codebase/src/update.rs", "crates/codebase/src/pending.rs", "schema/codebase-update-status-1.json", "crates/codebase/src/scaffold.rs", "crates/codebase/tests/", "layers/rust/", "docs/update.md", "docs/cli.md", "design/04-scaffold-and-update.md", "examples/", "xtask/", "tests/", "codebase.lock", "Cargo.lock", "work/notebook/"]
 risk = "T2"
 needs_owner = []
 +++
@@ -45,3 +45,4 @@ Per-rule severity of built-ins (O1: the owner accepted error), Windows tasks, th
 
 - 2026-12-03 created from the MIS-0043 review. O1 is settled: `exact_versions` stays at error, which is the honest state of the policy of Codebase and Ward.
 - 2026-12-03 coder: blocked on one part of acceptance check 1. Points 1 (the `kept` line of `update`), 2 (`[kept]` in `.codebase/answers.toml`, kept at the next release, given back once deleted), 3 (`Next:` line, `AGENTS.md` of rust) and 4 (`cargo metadata`, rust 1.2.0) are built and tested (`work/runs/MIS-0047/report.md`). `update --status --json` listing the kept tables needs `schema/codebase-update-status-1.json` (the committed schema of `Status`, which denies unknown fields) and `crates/codebase/src/pending.rs` (which prints `--status`); neither is in `touches`. The owner can add both to `touches`, and the rest is a small change (NB-0095). The README of `rust-workspace` is seeded from `layers/base`, also outside `touches`: not changed, said in the report.
+- 2026-12-03 orchestrator, under the owner's delegation, after the coder's block on `update --status --json`: `crates/codebase/src/pending.rs` and `schema/codebase-update-status-1.json` are added to `touches` (the `kept` list in `Status`, its committed schema, one more assertion). The README of `rust-workspace` is NOT part of this mission any more: it is seeded from `layers/base`, finished by MIS-0044; the `Next:` line and the rust layer's `AGENTS.md` carry the message (objective 3 reads so). One more requirement from the owner's machine: the owner works on macOS, whose `awk` is BSD awk, and the tasks run under `sh`. The package-name lookup of objective 4 must use POSIX awk only (no gawk extension: no `match` with an array, no `gensub`, no `\s`, no `strftime`), be tested with `mawk`, `busybox awk` and `gawk --posix` where they can be installed here (say which), and must not depend on GNU `sed` or `grep` options either.
