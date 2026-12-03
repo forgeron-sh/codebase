@@ -428,7 +428,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     // (MIS-0047), so the first step is to add one.
     match first_kind_with_tasks(&layers, &rendered).filter(|_| !options.into_existing) {
         Some(kind) => println!(
-            "Next: cd {} && git init && git add -A && codebase add {kind} <name> && codebase run check",
+            "Next: cd {} && git init && codebase add {kind} <name> && git add -A && codebase run check",
             options.dir
         ),
         None => println!(

@@ -66,6 +66,9 @@ pub enum Reason {
     TwoWay,
     /// See the conflict.
     Conflict,
+    /// Upstream changed only tables kept as the owner's: the file stays as it is, and
+    /// `kept_keys` names them (MIS-0047).
+    KeptTables,
 }
 
 impl Reason {
@@ -84,6 +87,7 @@ impl Reason {
             Self::NotGenerated => "not-generated",
             Self::TwoWay => "two-way",
             Self::Conflict => "conflict",
+            Self::KeptTables => "kept-tables",
         }
     }
 }

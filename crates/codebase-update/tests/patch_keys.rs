@@ -295,6 +295,7 @@ fn a_recorded_table_stays_the_owners_at_the_next_release_and_is_said_again() {
         assert_eq!(outcome.kind, OutcomeKind::Kept, "{ownership:?}");
         // Upstream changed the file (only under the kept table): not `unchanged upstream` (F2).
         assert_ne!(outcome.reason, Reason::UpstreamUnchanged, "{ownership:?}");
+        assert_eq!(outcome.reason, Reason::KeptTables, "{ownership:?}");
         assert_eq!(outcome.content, Content::Leave);
         assert_eq!(outcome.kept_keys, kept);
         assert_eq!(outcome.owned_tables, Some(kept.to_vec()));

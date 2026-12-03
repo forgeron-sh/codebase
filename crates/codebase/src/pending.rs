@@ -340,11 +340,17 @@ fn kept_in(answers: &str) -> Vec<StatusKept> {
         .unwrap_or_default()
 }
 
-/// `kept      tasks.fmt of codebase.toml: your table, recorded in .codebase/answers.toml`.
-fn print_kept(kept: &[StatusKept]) {
+/// `kept      tasks.fmt of codebase.toml: your table, recorded in .codebase/answers.toml`; while
+/// an update is pending, `will be recorded` (F5 of the MIS-0047 review).
+fn print_kept(kept: &[StatusKept], pending: bool) {
+    let when = if pending {
+        "will be recorded"
+    } else {
+        "recorded"
+    };
     for entry in kept {
         println!(
-            "{:<10}{} of {}: your table, recorded in {ANSWERS_FILE}",
+            "{:<10}{} of {}: your table, {when} in {ANSWERS_FILE}",
             "kept", entry.key, entry.path
         );
     }
@@ -377,7 +383,7 @@ fn try_status(json: bool) -> Result<(), Failure> {
             );
         } else {
             println!("No update in progress.");
-            print_kept(&kept);
+            print_kept(&kept, false);
         }
         return Ok(());
     };
@@ -412,7 +418,7 @@ fn try_status(json: bool) -> Result<(), Failure> {
         }
     }
     println!("Allowed to change: {}", status.allowed.join(", "));
-    print_kept(&status.kept);
+    print_kept(&status.kept, true);
     println!("Next: codebase update --continue");
     println!("Undo everything: codebase update --abort");
     Ok(())

@@ -46,6 +46,10 @@ if [ -z "$cargo" ]; then
   exit 127
 fi
 manifest=$("$cargo" locate-project --message-format json) || exit 1
+case "$manifest" in
+  '{"root":"'*) ;;
+  *) echo "cargo locate-project gave no manifest path in $(pwd): '$manifest'" >&2; exit 1 ;;
+esac
 metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
 package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
   s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
@@ -76,6 +80,10 @@ if [ -z "$cargo" ]; then
   exit 127
 fi
 manifest=$("$cargo" locate-project --message-format json) || exit 1
+case "$manifest" in
+  '{"root":"'*) ;;
+  *) echo "cargo locate-project gave no manifest path in $(pwd): '$manifest'" >&2; exit 1 ;;
+esac
 metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
 package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
   s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
@@ -107,6 +115,10 @@ if [ -z "$cargo" ]; then
   exit 127
 fi
 manifest=$("$cargo" locate-project --message-format json) || exit 1
+case "$manifest" in
+  '{"root":"'*) ;;
+  *) echo "cargo locate-project gave no manifest path in $(pwd): '$manifest'" >&2; exit 1 ;;
+esac
 metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
 package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
   s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)

@@ -340,7 +340,8 @@ fn describe(outcome: &Outcome, owner: &str) -> Option<(&'static str, String)> {
             | Reason::LocalAndUpstream
             | Reason::DeletedLocally
             | Reason::NotGenerated
-            | Reason::Conflict => {
+            | Reason::Conflict
+            | Reason::KeptTables => {
                 if outcome.kind == OutcomeKind::Deleted {
                     "removed upstream, no local changes".to_owned()
                 } else {
@@ -350,6 +351,9 @@ fn describe(outcome: &Outcome, owner: &str) -> Option<(&'static str, String)> {
         },
         OutcomeKind::Merged => "local + upstream, no conflict".to_owned(),
         OutcomeKind::Kept => match outcome.reason {
+            // Upstream changed only the owner's kept tables: their `kept` lines say it all, a
+            // line for the file would only repeat it (F2 of the MIS-0047 review).
+            Reason::KeptTables => return None,
             Reason::Seeded => "seeded: yours since creation".to_owned(),
             Reason::DeletedLocally => "deleted here, stays deleted".to_owned(),
             Reason::NotGenerated => "yours, no layer generates it".to_owned(),

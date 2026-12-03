@@ -260,7 +260,14 @@ impl Context<'_> {
         let content = write_or_leave(merged.text.as_bytes(), self.w);
         let mut outcome = if merged.conflicts.is_empty() {
             if content == Content::Leave {
-                self.outcome(OutcomeKind::Kept, Reason::UpstreamUnchanged, content)
+                // Upstream did change the file when the only thing left out is a table kept
+                // as the owner's: that is not `unchanged upstream` (F2 of the MIS-0047 review).
+                let reason = if self.o != self.n && !merged.kept.is_empty() {
+                    Reason::KeptTables
+                } else {
+                    Reason::UpstreamUnchanged
+                };
+                self.outcome(OutcomeKind::Kept, reason, content)
             } else {
                 self.outcome(OutcomeKind::Merged, Reason::LocalAndUpstream, content)
             }
