@@ -73,6 +73,16 @@ Pins the layers of `extends` in `codebase.lock` (`docs/tools.md` says what else 
 
 Every command but `codebase update` and its migrations (which have their own transaction) writes these two files through `write_atomic`: `tool add`, `setup`, `lock`, and `new` and `add` for the lock and the contract they write. A file is written to `<name>.tmp-<pid>-<n>` next to it, synced, and renamed onto it, so a crash leaves the old file or the new one, never a part of one. A crash at the wrong moment can leave such a temporary file next to `codebase.toml` or `codebase.lock`; nothing reads it, nothing removes it, and it can be deleted.
 
+## Writes of `new`, `add` and `update` never go through a link
+
+`codebase new` (with `--into-existing` or not), `codebase add` and the writes of `codebase update` look at every component of a path below the repository root without following links (`symlink_metadata`; a Windows junction counts as a link). They never create, write or remove a file through a symbolic link, below a component that is a link or not a directory, or where a directory or a special file such as a FIFO is:
+
+- `new` keeps such a path as it is, skips it with one line on standard error (`skipped docs/assets/logo.svg (...)`, naming the path and the reason), and writes the other files. A link to a file that exists is the owner's and is reported as `kept`, as a regular file is; the blocks of the layers are merged only into a regular file. `codebase.lock` that exists in any form, a dangling link included, is a lock already there and is refused. When `.codebase/answers.toml` cannot be written (`.codebase` a link), nothing is written and the command exits 1.
+- `add` writes nothing at all and exits 1 when a file of the new project would go through a link (`crates` a link to a directory outside), naming the link. A file it inserts a line into (`docs/ARCHITECTURE.md`) that is a link is left alone with a warning, as a missing one is.
+- `update` keeps a file that became a link and prints `skipped <path> (...)` after the line of its outcome, also in `--dry-run`; it does not write a `.rej` or `.upstream` file through a link either. When `codebase.toml`, `codebase.lock` or `.codebase/answers.toml` cannot be written, it stops before writing anything.
+
+A new file is created with `create_new`, which refuses a link that appeared since the check. A process that swaps a component for a link between the check and the write of a file that already exists is not stopped (the race is inside the owner's tree). Reading through links is not changed: `check` and the merge of `update` still read what a link points to.
+
 ## `codebase exec`, `codebase doctor`
 
 Run a command with the tools of the contract first on its PATH, and say what in the machine would make an install or an exec fail: `docs/exec.md`.

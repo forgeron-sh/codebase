@@ -33,8 +33,8 @@ use crate::check::{self, system_today};
 use crate::layers::{Failure, Resolved, Resolver};
 use crate::pending::{self, Detail, Stop};
 use crate::scaffold::{
-    ANSWERS_FILE, LOCK_FILE, ask, dir_name, io_error, locked, read_answers_file, read_text,
-    write_file,
+    ANSWERS_FILE, LOCK_FILE, ask, confined, dir_name, io_error, locked, read_answers_file,
+    read_text,
 };
 use crate::workspace::{EXIT_CONTRACT, fail};
 
@@ -403,21 +403,28 @@ pub(crate) fn remove_file(root: &Path, path: &Path) -> Result<(), Failure> {
 /// Writes what the update computed: the files that differ from the disk, the removals first
 /// (a file can become a directory), and next to a conflict its `.rej` or `.upstream`. Returns
 /// the sidecars it wrote, by path.
+/// A path in `skipped` (a link, or below one: MIS-0046) is neither written nor removed, and
+/// a sidecar is never written through a link either.
 fn apply(
     root: &Path,
     changes: &BTreeMap<String, Option<Vec<u8>>>,
+    skipped: &BTreeMap<String, String>,
     outcomes: &[Outcome],
     style: ConflictStyle,
 ) -> Result<Vec<String>, Failure> {
     let mut sidecars = Vec::new();
+    let skip_line = |path: &str, reason: &str| println!("{:<10}{path} ({reason})", "skipped");
     for (path, change) in changes {
-        if change.is_none() {
+        if change.is_none() && !skipped.contains_key(path) {
             remove_file(root, &root.join(path))?;
         }
     }
     for (path, change) in changes {
-        if let Some(bytes) = change {
-            write_file(&root.join(path), bytes)?;
+        if let Some(bytes) = change
+            && !skipped.contains_key(path)
+            && let Some(reason) = confined::write(root, path, bytes, false)?
+        {
+            skip_line(path, &reason);
         }
     }
     for outcome in outcomes {
@@ -431,8 +438,10 @@ fn apply(
             && let Some(rejected) = &conflict.rejected
         {
             let name = format!("{}.rej", outcome.path);
-            write_file(&root.join(&name), rejected.as_bytes())?;
-            sidecars.push(name);
+            match confined::write(root, &name, rejected.as_bytes(), false)? {
+                None => sidecars.push(name),
+                Some(reason) => skip_line(&name, &reason),
+            }
         }
         if is_whole_file(conflict.kind)
             && let Some(sides) = &conflict.sides
@@ -440,8 +449,10 @@ fn apply(
             && sides.yours.as_ref() != Some(theirs)
         {
             let name = format!("{}.upstream", outcome.path);
-            write_file(&root.join(&name), theirs)?;
-            sidecars.push(name);
+            match confined::write(root, &name, theirs, false)? {
+                None => sidecars.push(name),
+                Some(reason) => skip_line(&name, &reason),
+            }
         }
     }
     sidecars.sort();
@@ -760,6 +771,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
     }
     migrated.extend(run_migrations(&mut tree, &selected, Phase::After)?);
     let file_changes = tree.changes().map_err(Failure::message)?;
+    let skipped = confined::blocked(&root, &file_changes);
     let record_final = record_in(&tree, &record)?;
 
     let versions: Vec<String> = lock
@@ -806,6 +818,16 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                 format!("{word:<10}{} ({reason})", outcome.path),
             ));
         }
+    }
+    // A path that is a link or below one is never written (MIS-0046): one line says so, after
+    // the line of its outcome.
+    for (path, reason) in &skipped {
+        lines.push((
+            path,
+            2,
+            lines.len(),
+            format!("{:<10}{path} ({reason})", "skipped"),
+        ));
     }
     for step in &migrated {
         lines.push((
@@ -875,7 +897,8 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         &|path| root.join(path).exists(),
     )?;
 
-    let sidecars = apply(&root, &file_changes, &outcomes, options.conflict)?;
+    confined::require(&root, &[CONTRACT_FILE, LOCK_FILE, ANSWERS_FILE])?;
+    let sidecars = apply(&root, &file_changes, &skipped, &outcomes, options.conflict)?;
     if conflicts > 0 {
         println!("{}.", plural(conflicts, "conflict"));
         let states = lock
@@ -940,11 +963,11 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
             );
         }
         if rewritten.text != text {
-            write_file(&root.join(CONTRACT_FILE), rewritten.text.as_bytes())?;
+            confined::write_required(&root, CONTRACT_FILE, rewritten.text.as_bytes(), false)?;
         }
     }
-    write_file(&root.join(LOCK_FILE), kept.lock.to_toml().as_bytes())?;
-    write_file(&root.join(ANSWERS_FILE), kept.record.to_toml().as_bytes())?;
+    confined::write_required(&root, LOCK_FILE, kept.lock.to_toml().as_bytes(), false)?;
+    confined::write_required(&root, ANSWERS_FILE, kept.record.to_toml().as_bytes(), false)?;
 
     Ok(check::run(&check::Options {
         strict: false,
