@@ -314,7 +314,10 @@ fn version_of(tag: &str, template: &str) -> Option<String> {
 mod tests {
     use std::time::Duration;
 
-    use super::{escape_control, is_plain_version, is_repo, kept, tag_of, version_of};
+    use super::{
+        Options, cache_file, escape_control, is_plain_version, is_repo, keep, kept,
+        latest_release_cached, now, tag_of, version_of,
+    };
 
     #[test]
     fn control_characters_are_escaped_and_versions_have_no_empty_part() {
@@ -360,6 +363,41 @@ mod tests {
         }
         assert_eq!(kept(&dir.join("absent"), 1000, day), None);
         drop(std::fs::remove_dir_all(&dir));
+    }
+
+    /// MIS-0038 J2: a kept tag whose version has build metadata that is not semantic
+    /// versioning's (`v2.0.0+a+b`) is not used: offline, the answer is asked for again and the
+    /// network is off. A kept `v1.0.0+build.7` is still used, read as `1.0.0+build.7`.
+    #[test]
+    fn a_kept_tag_with_build_metadata_outside_semver_is_not_used() {
+        let home = std::env::temp_dir().join(format!("cbk-releases-build-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&home));
+        let api = "https://api.acme.example";
+        let repo = "acme/acme";
+        let offline = Options {
+            offline: true,
+            ..Options::default()
+        };
+        let transport = codebase_fetch::HttpTransport::new();
+        let day = Duration::from_secs(86_400);
+        keep(&cache_file(&home, api, repo), now(), "v2.0.0+a+b");
+        let refused =
+            latest_release_cached(&home, api, repo, "v{version}", &transport, &offline, day);
+        assert_eq!(
+            refused.err().map(|e| e.code()),
+            Some(codebase_fetch::codes::OFFLINE)
+        );
+        keep(&cache_file(&home, api, repo), now(), "v1.0.0+build.7");
+        let used = latest_release_cached(&home, api, repo, "v{version}", &transport, &offline, day);
+        assert_eq!(
+            used.ok().map(|(r, cached)| (r.tag, r.version, cached)),
+            Some((
+                "v1.0.0+build.7".to_owned(),
+                "1.0.0+build.7".to_owned(),
+                true
+            ))
+        );
+        drop(std::fs::remove_dir_all(&home));
     }
 
     #[test]
