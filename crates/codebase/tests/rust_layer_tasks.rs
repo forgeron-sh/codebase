@@ -457,6 +457,26 @@ fn recorded_kept(dir: &Path) -> Result<Vec<String>, Box<dyn Error>> {
         .unwrap_or_default())
 }
 
+/// The `kept` list of `update --status --json`, as `(path, key)`; an error when it is missing.
+fn status_kept(dir: &Path) -> Result<Vec<(String, String)>, Box<dyn Error>> {
+    let output = codebase(dir, &["update", "--status", "--json"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let json: Value = serde_json::from_str(&out(&output))?;
+    let kept = json
+        .get("kept")
+        .and_then(Value::as_array)
+        .ok_or("update --status --json has no `kept` list")?;
+    Ok(kept
+        .iter()
+        .filter_map(|entry| {
+            Some((
+                entry.get("path")?.as_str()?.to_owned(),
+                entry.get("key")?.as_str()?.to_owned(),
+            ))
+        })
+        .collect())
+}
+
 const KEPT_FMT: &str =
     "kept      tasks.fmt of codebase.toml: your table, the layer's was not applied";
 const OWN_FMT: &str = "\n[tasks.fmt]\nfor = \"kind:crate\"\nrun = \"cargo fmt --all --check\"\n";
@@ -511,6 +531,17 @@ fn a_kept_table_is_said_remembered_and_given_back_when_the_owner_deletes_it() ->
         "only fmt was the owner's: {text}"
     );
     assert_eq!(recorded_kept(&dir)?, ["tasks.fmt"]);
+    // `update --status` lists it too, in text and in JSON, with no update pending.
+    assert_eq!(
+        status_kept(&dir)?,
+        [("codebase.toml".to_owned(), "tasks.fmt".to_owned())]
+    );
+    let output = codebase(&dir, &["update", "--status"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output),
+        "No update in progress.\nkept      tasks.fmt of codebase.toml: your table, recorded in .codebase/answers.toml\n"
+    );
     stage_all(&dir)?;
     git(&dir, &["commit", "-q", "-m", "chore: update"])?;
 
@@ -546,6 +577,9 @@ fn a_kept_table_is_said_remembered_and_given_back_when_the_owner_deletes_it() ->
     let script = str_at(&after, &["tasks", "fmt", "script"]).ok_or("the layer's fmt")?;
     assert!(script.contains("fmt --verbose --check"), "{script}");
     assert!(recorded_kept(&dir)?.is_empty());
+    assert!(status_kept(&dir)?.is_empty());
+    let output = codebase(&dir, &["update", "--status"])?;
+    assert_eq!(out(&output), "No update in progress.\n");
     Ok(())
 }
 
@@ -721,6 +755,237 @@ fn run_check_reads_a_single_quoted_name_and_a_package_after_a_lib_name() -> Test
                 text.contains(&format!("ok          {project}#{task}")),
                 "{text}"
             );
+        }
+    }
+    Ok(())
+}
+
+// ----- the package-name lookup under every awk (MIS-0047: macOS runs BSD awk) -----
+
+/// The lookup of the package name, from `manifest=$(` to its closing `fi`, in each script of
+/// the layer that has one; all of them must be the same text.
+#[cfg(unix)]
+fn name_lookup() -> Result<String, Box<dyn Error>> {
+    let template = fs::read_to_string(repo_root().join("layers/rust/files/codebase.toml.j2"))?;
+    let mut found: Vec<String> = Vec::new();
+    let mut rest = template.as_str();
+    while let Some(start) = rest.find("manifest=$(") {
+        let tail = rest.get(start..).ok_or("slice")?;
+        let end = tail.find("\nfi\n").ok_or("no `fi` after the lookup")? + "\nfi\n".len();
+        found.push(tail.get(..end).ok_or("slice")?.to_owned());
+        rest = tail.get(end..).ok_or("slice")?;
+    }
+    assert_eq!(found.len(), 3, "fmt, clippy and test each read the name");
+    assert!(
+        found.iter().all(|one| one == &found[0]),
+        "the three lookups differ"
+    );
+    Ok(found.swap_remove(0))
+}
+
+/// The awk program of the lookup: the text between `awk '` and the next `'`.
+#[cfg(unix)]
+fn awk_program(lookup: &str) -> Result<String, Box<dyn Error>> {
+    let start = lookup.find("awk '").ok_or("no awk in the lookup")? + "awk '".len();
+    let body = lookup.get(start..).ok_or("slice")?;
+    let end = body.find('\'').ok_or("unclosed awk program")?;
+    Ok(body.get(..end).ok_or("slice")?.to_owned())
+}
+
+/// Every awk this machine has, as (label, program, leading arguments): the BSD awk of macOS
+/// (`original-awk` on Debian and Ubuntu, `/usr/bin/awk` on macOS), mawk, busybox awk, and gawk
+/// in POSIX mode.
+#[cfg(unix)]
+fn awks() -> Vec<(String, PathBuf, Vec<&'static str>)> {
+    let dirs = ["/usr/bin", "/bin", "/usr/local/bin", "/opt/homebrew/bin"];
+    let find = |name: &str| {
+        dirs.iter()
+            .map(|dir| Path::new(dir).join(name))
+            .find(|path| path.is_file())
+    };
+    let mut out = Vec::new();
+    for (label, name, args) in [
+        ("original-awk (BSD awk)", "original-awk", vec![]),
+        ("mawk", "mawk", vec![]),
+        ("busybox awk", "busybox", vec!["awk"]),
+        ("gawk --posix", "gawk", vec!["--posix"]),
+        ("awk", "awk", vec![]),
+    ] {
+        if let Some(path) = find(name) {
+            out.push((label.to_owned(), path, args));
+        }
+    }
+    out
+}
+
+/// What `cargo metadata --no-deps --format-version 1` prints, cut down by hand: a package
+/// whose dependency and target also have a `name`, a package with a `-` in its name, paths
+/// with a space and with quotes, escaped as cargo escapes them.
+#[cfg(unix)]
+const METADATA: &str = concat!(
+    r#"{"packages":[{"name":"lib-first","version":"0.1.0","id":"path+file:///w/crates/lib%20first#0.1.0","#,
+    r#""license":null,"description":"{\"name\":\"fake\",\"version\":\"1\"}","source":null,"#,
+    r#""dependencies":[{"name":"serde","source":"registry+https://github.com/rust-lang/crates.io-index","req":"=1.0.0","kind":null},"#,
+    r#"{"name":"x-y","source":null,"req":"*","kind":null,"path":"/w/crates/it's \"q\""}],"#,
+    r#""targets":[{"kind":["lib"],"crate_types":["lib"],"name":"aaa","src_path":"/w/crates/lib first/src/lib.rs"}],"#,
+    r#""features":{},"manifest_path":"/w/crates/lib first/Cargo.toml","metadata":null},"#,
+    r#"{"name":"x-y","version":"0.2.0","id":"path+file:///w/crates/it's%20%22q%22#x-y@0.2.0","dependencies":[],"#,
+    r#""targets":[{"kind":["lib"],"crate_types":["lib"],"name":"x_y","src_path":"/w/crates/it's \"q\"/src/lib.rs"}],"#,
+    r#""features":{},"manifest_path":"/w/crates/it's \"q\"/Cargo.toml","metadata":null}],"#,
+    r#""workspace_members":[],"target_directory":"/w/target","version":1,"workspace_root":"/w"}"#,
+);
+
+#[cfg(unix)]
+fn run_awk(
+    awk: &(String, PathBuf, Vec<&'static str>),
+    program: &str,
+    manifest: &str,
+    input: &str,
+) -> Result<String, Box<dyn Error>> {
+    use std::io::Write as _;
+    let mut child = Command::new(&awk.1)
+        .args(&awk.2)
+        .arg(program)
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("MANIFEST", manifest)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("stdin")?
+        .write_all(format!("{input}\n").as_bytes())?;
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "{}: {}",
+        awk.0,
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?)
+}
+
+#[cfg(unix)]
+#[test]
+fn the_awk_program_of_the_lookup_finds_the_package_under_every_awk() -> Test {
+    let program = awk_program(&name_lookup()?)?;
+    let awks = awks();
+    if awks.is_empty() {
+        eprintln!("skipped: no awk found in /usr/bin, /bin, /usr/local/bin or /opt/homebrew/bin");
+        return Ok(());
+    }
+    for awk in &awks {
+        eprintln!("ran: {}", awk.0);
+        for (manifest, expected) in [
+            (
+                r#"{"root":"/w/crates/lib first/Cargo.toml"}"#,
+                "lib-first\n",
+            ),
+            (r#"{"root":"/w/crates/it's \"q\"/Cargo.toml"}"#, "x-y\n"),
+            (r#"{"root":"/w/crates/missing/Cargo.toml"}"#, ""),
+        ] {
+            assert_eq!(
+                run_awk(awk, &program, manifest, METADATA)?,
+                expected,
+                "{} with {manifest}",
+                awk.0
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The whole lookup, as the scripts run it under `sh`, with real cargo, with each awk first on
+/// the PATH: a single-quoted name with a `-`, a `[lib] name` before `[package]` and
+/// dependencies, a directory with a space and one with quotes.
+#[cfg(unix)]
+#[test]
+fn the_lookup_reads_each_name_with_real_cargo_under_every_awk() -> Test {
+    use std::os::unix::fs::PermissionsExt as _;
+    let Some(cargo_dir) = rustup_cargo() else {
+        eprintln!("skipped: no cargo in $CARGO_HOME/bin or ~/.cargo/bin");
+        return Ok(());
+    };
+    let awks = awks();
+    if awks.is_empty() {
+        eprintln!("skipped: no awk found in /usr/bin, /bin, /usr/local/bin or /opt/homebrew/bin");
+        return Ok(());
+    }
+    let lookup = name_lookup()?;
+    let scratch = Scratch::new("rust-layer-awk")?;
+    let root = scratch.0.join("w");
+    let crates: [(&str, &str, String); 3] = [
+        (
+            "single",
+            "x-y",
+            "[package]\nname = 'x-y'\nversion = '0.1.0'\nedition = '2021'\n".to_owned(),
+        ),
+        (
+            "lib first",
+            "lib-first",
+            concat!(
+                "[lib]\nname = \"aaa\"\n\n[package]\nname = \"lib-first\"\nversion = \"0.1.0\"\n",
+                "edition = \"2021\"\n\n[dependencies]\nserde = \"=1.0.0\"\n",
+                "x-y = { path = \"../single\" }\n",
+            )
+            .to_owned(),
+        ),
+        (
+            "it's \"q\"",
+            "quoted",
+            "[package]\nname = \"quoted\"\nversion = \"0.1.0\"\nedition = \"2021\"\n".to_owned(),
+        ),
+    ];
+    fs::create_dir_all(&root)?;
+    fs::write(
+        root.join("Cargo.toml"),
+        "[workspace]\nmembers = [\"crates/*\"]\nresolver = \"2\"\n",
+    )?;
+    for (dir, _, manifest) in &crates {
+        let dir = root.join("crates").join(dir);
+        fs::create_dir_all(dir.join("src"))?;
+        fs::write(dir.join("Cargo.toml"), manifest)?;
+        fs::write(dir.join("src/lib.rs"), "")?;
+    }
+    for awk in &awks {
+        eprintln!("ran: {}", awk.0);
+        let bin = scratch
+            .0
+            .join(format!("bin-{}", awk.1.to_string_lossy().replace('/', "_")));
+        fs::create_dir_all(&bin)?;
+        let mut wrapper = format!("#!/bin/sh\nexec '{}'", awk.1.to_string_lossy());
+        for arg in &awk.2 {
+            wrapper.push_str(&format!(" '{arg}'"));
+        }
+        wrapper.push_str(" \"$@\"\n");
+        let path = bin.join("awk");
+        fs::write(&path, wrapper)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+        for (dir, name, _) in &crates {
+            let output = Command::new("/bin/sh")
+                .arg("-c")
+                .arg(format!("{lookup}printf '%s' \"$package\"\n"))
+                .current_dir(root.join("crates").join(dir))
+                .env_clear()
+                .env("PATH", format!("{}:/usr/bin:/bin", bin.to_string_lossy()))
+                .env("cargo", cargo_dir.join("cargo"))
+                .env("CARGO_TARGET_DIR", scratch.0.join("target"))
+                .envs(
+                    ["HOME", "CARGO_HOME", "RUSTUP_HOME"]
+                        .iter()
+                        .filter_map(|key| Some((*key, std::env::var_os(key)?))),
+                )
+                .output()?;
+            assert!(
+                output.status.success(),
+                "{} in {dir}: {}",
+                awk.0,
+                err(&output)
+            );
+            assert_eq!(out(&output), *name, "{} in {dir}", awk.0);
         }
     }
     Ok(())
