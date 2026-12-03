@@ -2,7 +2,7 @@
 id = "MIS-0047"
 title = "`codebase update` says what it kept and remembers it, a fresh Rust repository says what to do first, and the package name is read the way cargo reads it"
 initiative = "INI-0011"
-status = "review"
+status = "done"
 depends_on = ["MIS-0046"]
 decided = ["DEC-0030"]
 touches = ["crates/codebase-template/", "crates/codebase-update/", "crates/codebase/src/update.rs", "crates/codebase/src/pending.rs", "schema/codebase-update-status-1.json", "crates/codebase/src/scaffold.rs", "crates/codebase/tests/", "layers/rust/", "docs/update.md", "docs/cli.md", "design/04-scaffold-and-update.md", "examples/", "xtask/", "tests/", "codebase.lock", "Cargo.lock", "work/notebook/"]
@@ -48,3 +48,4 @@ Per-rule severity of built-ins (O1: the owner accepted error), Windows tasks, th
 - 2026-12-03 orchestrator, under the owner's delegation, after the coder's block on `update --status --json`: `crates/codebase/src/pending.rs` and `schema/codebase-update-status-1.json` are added to `touches` (the `kept` list in `Status`, its committed schema, one more assertion). The README of `rust-workspace` is NOT part of this mission any more: it is seeded from `layers/base`, finished by MIS-0044; the `Next:` line and the rust layer's `AGENTS.md` carry the message (objective 3 reads so). One more requirement from the owner's machine: the owner works on macOS, whose `awk` is BSD awk, and the tasks run under `sh`. The package-name lookup of objective 4 must use POSIX awk only (no gawk extension: no `match` with an array, no `gensub`, no `\s`, no `strftime`), be tested with `mawk`, `busybox awk` and `gawk --posix` where they can be installed here (say which), and must not depend on GNU `sed` or `grep` options either.
 - 2026-12-03 coder: `update --status [--json]` lists the kept tables (`kept`, schema regenerated). The lookup was already POSIX (no change to the template); it is now tested under original-awk (BWK, the awk of macOS), mawk, busybox awk and `gawk --posix`, all four installed and run here. A mutation that uses `match` with an array fails the test under original-awk. The scripts use no `sed` or `grep`. README dropped as decided above. Status `review`.
 - 2026-12-03 coder, fix round 1 (`work/runs/MIS-0047/fix-round-1.md`): F1, F2, F5 and F12 of the review fixed, tests first; rust stays 1.2.0 (not released), lock re-pinned, examples regenerated. D1 to D4 left to the owner in NB-0095. Status stays `review`.
+- 2026-12-03 review: valid, no blocking finding (`work/runs/MIS-0047/review.md`, CI run 47218547075 green on 39e915c). Fix round 1 (F1 the `Next:` line, F2, F5, F12; `work/runs/MIS-0047/fix-round-1.md`) verified by the orchestrator, no second review (no blocking finding). Done. Owner decisions D1 to D4 are in NB-0095.
