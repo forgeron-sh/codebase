@@ -3,7 +3,8 @@
 
 use std::ops::Range;
 
-/// The error codes of the contract (`CBK-01xx`, and `CBK-0539` for the workflows).
+/// The error codes of the contract (`CBK-01xx`, `CBK-0539` for the workflows and `CBK-0560`
+/// for `reports`).
 pub mod codes {
     /// The contract file cannot be read (reported by the caller, which does the I/O).
     pub const UNREADABLE: &str = "CBK-0100";
@@ -44,6 +45,9 @@ pub mod codes {
     /// A workflow with no steps, named like a task, with a step that names a workflow or a
     /// `codebase:` step that is no built-in (MIS-0033, `docs/plan.md`).
     pub const WORKFLOW: &str = "CBK-0539";
+    /// A `reports` entry of a task that is not `junit:<glob>` with a relative glob that does
+    /// not leave the project (MIS-0041, `docs/run.md`).
+    pub const REPORTS: &str = "CBK-0560";
 }
 
 /// Where the documentation of the codes will live. A placeholder host until the product

@@ -281,6 +281,7 @@ impl Fields {
                 cwd: project.to_owned(),
                 inputs: self.inputs,
                 outputs: self.outputs,
+                reports: Vec::new(),
                 needs: Vec::new(),
                 env: self.env,
                 timeout: self.timeout,
