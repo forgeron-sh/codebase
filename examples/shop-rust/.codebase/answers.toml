@@ -32,7 +32,7 @@ security_contact = "https://shop.example.org/security"
 "SUPPORT.md" = "sha256:bd9cf95772480cfd2af11acf0f1395e74072440ee0552fdfafcaa30358f2e85d"
 "codebase.toml" = "sha256:a15716f98b9151b015af7d0025a5bd8aab9594d3e692f2919fe3143424741885"
 "crates/.gitkeep" = "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-"deny.toml" = "sha256:88e22e641468b3af67e8d5e92eca00ab6491120191b6716d0eec908d874d143e"
+"deny.toml" = "sha256:741f9f827434b2ff4e6a0d3d8940cf3cb2797999f4244116315cb3d103d51302"
 "docs/assets/logo.svg" = "sha256:506f70025c74f774b743e8daaa94a4ba84af26e7675d41b98077eae7ff9862e5"
 "rust-toolchain.toml" = "sha256:258b3f8bf8b12925c1f6be8569bc7b9557ce9fa356474e433ca8e4526be2ab24"
 

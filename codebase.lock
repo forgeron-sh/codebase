@@ -8,6 +8,6 @@ tree = "sha256:b30fdd381fa08d355136f28cf38e032cc80e515339fddff5fc2a3583b34bf347"
 
 [[layer]]
 name = "rust"
-version = "1.0.0"
+version = "1.1.0"
 source = "path:layers/rust"
-tree = "sha256:ae5595647c77e6f3b4f7a8d4ce41adcbe624287672f7827385133c74f8d2ad83"
+tree = "sha256:1d3f438ba3737ab5ebacb8faf6e58932881043d8c517970c7f71dd2dcd5668ff"

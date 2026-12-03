@@ -512,3 +512,80 @@ fn a_task_says_where_it_looked_when_there_is_no_cargo() -> Test {
     assert!(text.contains("exit 127"), "{text}");
     Ok(())
 }
+
+// ----- cargo-deny and a proprietary repository (NB-0080 of MIS-0044) -----
+
+#[test]
+fn cargo_deny_does_not_check_the_licence_of_the_workspace_own_crates() -> Test {
+    let scratch = Scratch::new("rust-layer-proprietary")?;
+    let answers = scratch.0.join("answers.toml");
+    fs::write(&answers, "licence = \"Proprietary\"\n")?;
+    let output = codebase(
+        &scratch.0,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &policy(),
+            "--answers",
+            &answers.to_string_lossy(),
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let dir = scratch.0.join("demo");
+    let deny: toml::Table = fs::read_to_string(dir.join("deny.toml"))?.parse()?;
+    assert_eq!(
+        at(&deny, &["licenses", "private", "ignore"]).and_then(toml::Value::as_bool),
+        Some(true)
+    );
+    let allowed: Vec<&str> = at(&deny, &["licenses", "allow"])
+        .and_then(toml::Value::as_array)
+        .ok_or("licenses.allow")?
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert!(
+        allowed.contains(&"Apache-2.0"),
+        "the dependency allow-list stays: {allowed:?}"
+    );
+    real_cargo_deny_licenses(&scratch, &dir)
+}
+
+/// `cargo deny check licenses` on the generated repository with a crate, when cargo-deny is
+/// installed beside rustup's cargo (no network: only the advisories would reach it).
+#[cfg(unix)]
+fn real_cargo_deny_licenses(scratch: &Scratch, dir: &Path) -> Test {
+    let Some(cargo_dir) = rustup_cargo() else {
+        eprintln!("skipped: no cargo in $CARGO_HOME/bin or ~/.cargo/bin");
+        return Ok(());
+    };
+    if !cargo_dir.join("cargo-deny").is_file() {
+        eprintln!("skipped: cargo-deny is not installed beside cargo");
+        return Ok(());
+    }
+    git(dir, &["init", "-q"])?;
+    git(dir, &["add", "-A"])?;
+    let output = codebase(dir, &["add", "crate", "core"])?;
+    assert_eq!(code(&output), 0, "add: {}", err(&output));
+    let output = Command::new(cargo_dir.join("cargo"))
+        .args(["deny", "check", "licenses"])
+        .current_dir(dir)
+        .env("CARGO_TARGET_DIR", scratch.0.join("target"))
+        .output()?;
+    assert!(
+        output.status.success(),
+        "cargo deny check licenses: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn real_cargo_deny_licenses(_scratch: &Scratch, _dir: &Path) -> Test {
+    Ok(())
+}
