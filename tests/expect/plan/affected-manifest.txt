@@ -1,0 +1,6 @@
+affected since <merge-base> (main): 1 changed paths
+apps/web#docs  affected by dependency-project packages/core/package.json
+crates/engine#build
+packages/core#build  affected by manifest packages/core/package.json
+packages/lib#build  needs packages/core#build  affected by dependency-project packages/core/package.json
+apps/web#build  needs crates/engine#build, packages/lib#build  affected by dependency-project packages/core/package.json

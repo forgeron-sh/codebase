@@ -1,0 +1,9 @@
+affected since <merge-base> (main): 1 changed paths
+codebase:check
+crates/engine#build
+packages/core#build
+packages/core#test  needs packages/core#build  affected by input packages/core/test/core.test.ts
+packages/lib#build  needs packages/core#build  affected by dependency-project packages/core/test/core.test.ts
+apps/web#build  needs crates/engine#build, packages/lib#build  affected by dependency-project packages/core/test/core.test.ts
+apps/web#test  needs apps/web#build  affected by dependency-project packages/core/test/core.test.ts
+packages/lib#test  needs packages/lib#build  affected by dependency-project packages/core/test/core.test.ts

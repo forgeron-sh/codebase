@@ -1,0 +1,5 @@
+affected since <merge-base> (main): 3 changed paths
+apps/site#docs  affected by input apps/site/docs/new.md
+apps/web#docs  affected by dependency-project packages/core/src/index.ts
+packages/core#check  affected by input packages/core/src/index.ts
+packages/lib#check  affected by dependency-project packages/core/src/index.ts
