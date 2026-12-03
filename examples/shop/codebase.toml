@@ -31,15 +31,15 @@ exact_versions = "all"
 # The tasks of the crates, declared once for the kind. `codebase run` gives a task a strict PATH
 # that holds no cargo, so each script looks for it: rustup's directories first (only rustup's
 # cargo reads rust-toolchain.toml), then the PATH of the task, then Homebrew's and
-# /usr/local/bin. The package is the one `cargo metadata` lists with the crate's Cargo.toml as
-# its manifest (the path as `cargo locate-project` writes it), so that cargo, not a pattern,
-# reads the `name` (MIS-0047).
+# /usr/local/bin; its directory goes first on the PATH, so a plain toolchain (Homebrew) finds
+# rustc, cargo-fmt and cargo-clippy (MIS-0049). The package is the one `cargo metadata` lists
+# with the crate's Cargo.toml as its manifest, as `cargo locate-project` writes it (MIS-0047).
 [tasks.fmt]
 for = "kind:crate"
 script = '''
 cargo=""
 for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
-  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
 done
 if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
@@ -73,7 +73,7 @@ for = "kind:crate"
 script = '''
 cargo=""
 for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
-  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
 done
 if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
@@ -108,7 +108,7 @@ for = "kind:crate"
 script = '''
 cargo=""
 for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
-  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
 done
 if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
@@ -146,7 +146,7 @@ for = "kind:repository"
 script = '''
 deny=""
 for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo-deny 2>/dev/null || echo /nonexistent/cargo-deny)")" /opt/homebrew/bin /usr/local/bin; do
-  if [ -x "$dir/cargo-deny" ]; then deny="$dir/cargo-deny"; break; fi
+  if [ -x "$dir/cargo-deny" ]; then deny="$dir/cargo-deny"; PATH="$dir:$PATH"; export PATH; break; fi
 done
 if [ -z "$deny" ]; then
   echo "deny skipped: cargo-deny is not installed (looked in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin and /usr/local/bin)"
@@ -154,13 +154,13 @@ if [ -z "$deny" ]; then
 fi
 cargo=""
 for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
-  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
 done
 if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
   exit 127
 fi
-exec env CARGO="$cargo" PATH="$(dirname "$cargo"):$PATH" "$deny" check
+exec env CARGO="$cargo" "$deny" check
 '''
 inputs = ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/*/Cargo.toml"]
 env = { pass = ["CARGO_HOME", "RUSTUP_HOME"] }
