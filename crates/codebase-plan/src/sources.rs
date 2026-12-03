@@ -205,7 +205,8 @@ impl<'a> Sources<'a> {
     /// - each later text first drops the entries that start with `!` and those its own `"!x"`
     ///   entries name, then appends each of its entries that does not start with `!` and is
     ///   not in the list yet (a step already there keeps the entry it came from);
-    /// - a text with no list, or an empty one, changes nothing.
+    /// - a text that does not state the workflow (or an empty list) changes nothing: the
+    ///   merge leaves an absent key alone, so a `!` entry of the first text stays.
     ///
     /// So with layer one `ci = ["all", "all"]` and layer two `ci = ["x", "all"]` the merged
     /// steps are `["all", "all", "x"]`: both `all` point at layer one, `x` at layer two.
@@ -296,6 +297,12 @@ impl<'a> Sources<'a> {
 /// The merge of the lists of steps of the texts, in order, by the rule of [`Sources::steps`]:
 /// each merged entry with the text (its position in `lists`) and the index in that text's
 /// list it comes from. Linear in the entries: membership is kept in a set of the values.
+///
+/// An empty slice stands for a text that does not state the workflow (`Sources::steps` gives
+/// one for each such text), or for an empty list, which `parse` refuses. Such a text changes
+/// nothing, as the merge leaves an absent key alone: the entries already merged stay as they
+/// are, an entry that starts with `!` included, since only a later text that states the
+/// workflow drops those (MIS-0038).
 fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
     let mut merged: Vec<(&'s str, usize, usize)> = Vec::new();
     for (text, list) in lists.iter().enumerate() {
