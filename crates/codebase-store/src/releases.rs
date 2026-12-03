@@ -61,6 +61,28 @@ pub fn is_plain_version(text: &str) -> bool {
     codebase_tools::is_exact_version(text) && !text.split('.').any(str::is_empty)
 }
 
+/// Whether `build`, what follows the `+` of a version, is semantic versioning's build metadata:
+/// dot-separated identifiers, none empty, each of `[0-9A-Za-z-]` (MIS-0036, NB-0049). A
+/// version with other build metadata (`2.0.0+a+b`) is never `latest`: it is not a candidate of
+/// `newest_release` (`json-index`, `git-tags`), and as the latest release of a
+/// `github-releases` source it is refused (MIS-0038). The lock and an explicit pin do not
+/// apply this rule.
+pub(crate) fn is_semver_build(build: &str) -> bool {
+    build.split('.').all(|identifier| {
+        !identifier.is_empty()
+            && identifier
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    })
+}
+
+/// Whether `version` has build metadata that [`is_semver_build`] refuses.
+fn has_other_build(version: &str) -> bool {
+    version
+        .split_once('+')
+        .is_some_and(|(_, build)| !is_semver_build(build))
+}
+
 /// The latest release of a repository, as the manifest names its versions.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Release {
@@ -78,9 +100,11 @@ pub struct Release {
 /// # Errors
 ///
 /// The repository is not `owner/name`, or the answer cannot be read or names a tag that is not
-/// one of the template ([`codes::RELEASE_UNREADABLE`]); the repository has no such release
-/// ([`codes::NO_RELEASE`]); the rate limit of the API is reached ([`codes::RATE_LIMITED`]); the
-/// request fails (the code of `codebase-fetch`; offline, its code of the network that is off).
+/// one of the template ([`codes::RELEASE_UNREADABLE`]); the repository has no such release, or
+/// the version of its latest release has build metadata that is not semantic versioning's
+/// (`v2.0.0+a+b`, `is_semver_build`; [`codes::NO_RELEASE`]); the rate limit of the API is
+/// reached ([`codes::RATE_LIMITED`]); the request fails (the code of `codebase-fetch`; offline,
+/// its code of the network that is off).
 pub fn latest_release(
     home: &Path,
     api: &str,
@@ -126,6 +150,20 @@ pub fn latest_release(
             ),
         )
     })?;
+    if has_other_build(&version) {
+        // No other release to fall back on: the API names one.
+        return Err(StoreError::new(
+            codes::NO_RELEASE,
+            format!(
+                "the latest release of `{repo}`, `{}`, has build metadata that is not semantic versioning's",
+                escape_control(&tag)
+            ),
+            "`latest` is the newest release that is neither a draft nor a prerelease, and whose build metadata (`+...`), if any, is semantic versioning's: dot-separated identifiers, none empty, each of `[0-9A-Za-z-]`",
+            "pin an exact version",
+            repo,
+            "versions.repo",
+        ));
+    }
     Ok(Release { tag, version })
 }
 
@@ -155,8 +193,9 @@ pub fn latest_release_cached(
     let file = cache_file(home, api, repo);
     let now = now();
     if let Some(tag) = kept(&file, now, max_age) {
-        // The template may have changed since: the version is read from the tag again.
-        if let Some(version) = version_of(&tag, tag_template) {
+        // The template may have changed since: the version is read from the tag again. A tag
+        // `latest_release` would refuse is not used.
+        if let Some(version) = version_of(&tag, tag_template).filter(|v| !has_other_build(v)) {
             return Ok((Release { tag, version }, true));
         }
     }
@@ -314,7 +353,10 @@ fn version_of(tag: &str, template: &str) -> Option<String> {
 mod tests {
     use std::time::Duration;
 
-    use super::{escape_control, is_plain_version, is_repo, kept, tag_of, version_of};
+    use super::{
+        Options, cache_file, escape_control, is_plain_version, is_repo, keep, kept,
+        latest_release_cached, now, tag_of, version_of,
+    };
 
     #[test]
     fn control_characters_are_escaped_and_versions_have_no_empty_part() {
@@ -360,6 +402,41 @@ mod tests {
         }
         assert_eq!(kept(&dir.join("absent"), 1000, day), None);
         drop(std::fs::remove_dir_all(&dir));
+    }
+
+    /// MIS-0038 J2: a kept tag whose version has build metadata that is not semantic
+    /// versioning's (`v2.0.0+a+b`) is not used: offline, the answer is asked for again and the
+    /// network is off. A kept `v1.0.0+build.7` is still used, read as `1.0.0+build.7`.
+    #[test]
+    fn a_kept_tag_with_build_metadata_outside_semver_is_not_used() {
+        let home = std::env::temp_dir().join(format!("cbk-releases-build-{}", std::process::id()));
+        drop(std::fs::remove_dir_all(&home));
+        let api = "https://api.acme.example";
+        let repo = "acme/acme";
+        let offline = Options {
+            offline: true,
+            ..Options::default()
+        };
+        let transport = codebase_fetch::HttpTransport::new();
+        let day = Duration::from_secs(86_400);
+        keep(&cache_file(&home, api, repo), now(), "v2.0.0+a+b");
+        let refused =
+            latest_release_cached(&home, api, repo, "v{version}", &transport, &offline, day);
+        assert_eq!(
+            refused.err().map(|e| e.code()),
+            Some(codebase_fetch::codes::OFFLINE)
+        );
+        keep(&cache_file(&home, api, repo), now(), "v1.0.0+build.7");
+        let used = latest_release_cached(&home, api, repo, "v{version}", &transport, &offline, day);
+        assert_eq!(
+            used.ok().map(|(r, cached)| (r.tag, r.version, cached)),
+            Some((
+                "v1.0.0+build.7".to_owned(),
+                "1.0.0+build.7".to_owned(),
+                true
+            ))
+        );
+        drop(std::fs::remove_dir_all(&home));
     }
 
     #[test]

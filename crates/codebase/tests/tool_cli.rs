@@ -333,6 +333,44 @@ fn control_characters_from_the_server_are_escaped_before_they_reach_the_terminal
     Ok(())
 }
 
+/// MIS-0038 J2: the latest release of a `github-releases` source whose version, read through
+/// the template, has build metadata that is not semantic versioning's (`v2.0.0+a+b`) is
+/// refused as a prerelease is: `NO_RELEASE` naming the tag, the same exit code, both files
+/// unchanged and no download asked. Before MIS-0038 it was pinned as `2.0.0+a+b`.
+#[test]
+fn a_latest_release_with_build_metadata_outside_semver_is_refused_as_a_prerelease_is() -> Test {
+    if no_loopback() {
+        return Ok(());
+    }
+    let prerelease = br#"{"tag_name":"v2.0.0-rc.1","draft":false,"prerelease":true}"#.to_vec();
+    let mut codes = Vec::new();
+    for (label, answer, tag) in [
+        ("latest-pre", prerelease, "v2.0.0-rc.1"),
+        ("latest-build", release_json("v2.0.0+a+b"), "v2.0.0+a+b"),
+    ] {
+        let mut routes = acme_routes(&["1.2.0"], &[])?;
+        routes.push((ACME_LATEST_PATH.to_owned(), answer));
+        let server = Server::start(routes)?;
+        let repo = repo(label, &contract()?)?;
+        let output = add(&repo, Some(&server), "acme@latest")?;
+        let first = first_error_line(&output);
+        assert!(
+            first.starts_with(&format!("error[{}]: ", store_codes::NO_RELEASE)),
+            "{label}: {}",
+            err(&output)
+        );
+        assert!(first.contains(&format!("`{tag}`")), "{label}: {first}");
+        assert!(first.contains("acme/acme"), "{label}: {first}");
+        assert_eq!(repo.read("codebase.toml"), Some(contract()?), "{label}");
+        assert_eq!(repo.read("codebase.lock"), None, "{label}");
+        assert_eq!(server.total(), 1, "{label}: the releases API only");
+        codes.push(code(&output));
+    }
+    assert_ne!(codes.first(), Some(&0));
+    assert_eq!(codes.first(), codes.get(1), "the exit code of a prerelease");
+    Ok(())
+}
+
 #[test]
 fn a_status_error_of_the_api_or_of_a_download_is_an_environment_failure() -> Test {
     if no_loopback() {

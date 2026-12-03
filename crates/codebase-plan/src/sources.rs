@@ -205,7 +205,8 @@ impl<'a> Sources<'a> {
     /// - each later text first drops the entries that start with `!` and those its own `"!x"`
     ///   entries name, then appends each of its entries that does not start with `!` and is
     ///   not in the list yet (a step already there keeps the entry it came from);
-    /// - a text with no list, or an empty one, changes nothing.
+    /// - a text that does not state the workflow (or an empty list) changes nothing: the
+    ///   merge leaves an absent key alone, so a `!` entry of the first text stays.
     ///
     /// So with layer one `ci = ["all", "all"]` and layer two `ci = ["x", "all"]` the merged
     /// steps are `["all", "all", "x"]`: both `all` point at layer one, `x` at layer two.
@@ -296,6 +297,12 @@ impl<'a> Sources<'a> {
 /// The merge of the lists of steps of the texts, in order, by the rule of [`Sources::steps`]:
 /// each merged entry with the text (its position in `lists`) and the index in that text's
 /// list it comes from. Linear in the entries: membership is kept in a set of the values.
+///
+/// An empty slice stands for a text that does not state the workflow (`Sources::steps` gives
+/// one for each such text), or for an empty list, which `parse` refuses. Such a text changes
+/// nothing, as the merge leaves an absent key alone: the entries already merged stay as they
+/// are, an entry that starts with `!` included, since only a later text that states the
+/// workflow drops those (MIS-0038).
 fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
     let mut merged: Vec<(&'s str, usize, usize)> = Vec::new();
     for (text, list) in lists.iter().enumerate() {
@@ -324,3 +331,86 @@ fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
 
 /// The first entry of an override's `inputs` that drops the inherited ones.
 pub(crate) const REPLACE: &str = "!replace";
+
+#[cfg(test)]
+mod tests {
+    use codebase_model::contract::{Contract, merge};
+
+    use super::{Sources, replay};
+    use crate::Source;
+
+    /// The steps of `ci` in the real merge of `texts`, folded from `Contract::default()` as
+    /// `extends.rs` does, and `replay` over the lists `Sources::steps` reads from them.
+    fn merged_and_replayed(texts: &[&str]) -> (Vec<String>, Vec<(String, usize, usize)>) {
+        let contracts: Vec<Contract> = texts
+            .iter()
+            .map(|text| toml::from_str(text).expect("a contract"))
+            .collect();
+        let merged = contracts
+            .iter()
+            .try_fold(Contract::default(), |merged, contract| {
+                merge(&merged, contract)
+            })
+            .expect("the texts merge");
+        let steps = merged
+            .workflows
+            .get("ci")
+            .map(|w| w.steps.clone())
+            .unwrap_or_default();
+        // As `Sources::steps` builds them: a text that does not state the workflow gives an
+        // empty slice.
+        let lists: Vec<&[String]> = contracts
+            .iter()
+            .map(|c| {
+                c.workflows
+                    .get("ci")
+                    .map_or(&[][..], |w| w.steps.as_slice())
+            })
+            .collect();
+        let replayed = replay(&lists)
+            .into_iter()
+            .map(|(value, text, index)| (value.to_owned(), text, index))
+            .collect();
+        (steps, replayed)
+    }
+
+    /// MIS-0038 J3: the empty branch of `replay` is reached by a text that does not state the
+    /// workflow, and decides there. The first text that states it is inserted whole by the
+    /// merge, its `!a` entry included; a later text without the workflow leaves it alone. Without
+    /// the branch, `replay` would drop `!a` at the second text.
+    #[test]
+    fn a_text_without_the_workflow_changes_nothing_as_in_the_real_merge() {
+        let none = "schema = 1\n";
+        let first = "schema = 1\n\n[workflows.ci]\nsteps = [\n  \"!a\",\n  \"b\",\n]\n";
+        let other = "schema = 1\n\n[workflows.other]\nsteps = [\"x\"]\n";
+        let later = "schema = 1\n\n[workflows.ci]\nsteps = [\"!b\", \"c\"]\n";
+
+        let (steps, replayed) = merged_and_replayed(&[none, first, other]);
+        assert_eq!(steps, ["!a", "b"], "the real merge keeps the `!` entry");
+        assert_eq!(
+            replayed,
+            [("!a".to_owned(), 1, 0), ("b".to_owned(), 1, 1)],
+            "the values and (text, index) pairs are those of the merge"
+        );
+        let values: Vec<&str> = replayed.iter().map(|(v, _, _)| v.as_str()).collect();
+        assert_eq!(values, steps);
+
+        // A later text that states the workflow drops `!` entries, in both.
+        let (steps, replayed) = merged_and_replayed(&[first, other, later]);
+        assert_eq!(steps, ["c"]);
+        assert_eq!(replayed, [("c".to_owned(), 2, 1)]);
+
+        // `Sources::steps` takes the replay: each step at its own entry of `first`.
+        let sources = [none, first, other].map(|text| Source {
+            layer: Some("layer"),
+            file: "codebase.toml",
+            text,
+        });
+        let lines: Vec<Option<u32>> = Sources::new(&sources)
+            .steps("ci", &["!a".to_owned(), "b".to_owned()])
+            .into_iter()
+            .map(|origin| origin.map(|o| o.line))
+            .collect();
+        assert_eq!(lines, [Some(5), Some(6)]);
+    }
+}
