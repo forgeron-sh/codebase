@@ -454,6 +454,13 @@ fn run_command() -> Command {
                 .help("Use the tools installed for this platform instead of the machine's"),
         )
         .args(affected_args())
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .value_name("FILE")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Also write the run as JSON (codebase-run/1) to FILE, once it has started"),
+        )
 }
 
 /// `--affected` and `--base <rev>` of `plan` and `run` (MIS-0039): each requires the other, a
@@ -722,6 +729,7 @@ fn main() -> ExitCode {
                 .get_one::<String>("platform")
                 .and_then(|id| codebase_tools::Platform::from_id(id)),
             base: run_matches.get_one::<String>("base").cloned(),
+            json: run_matches.get_one::<std::path::PathBuf>("json").cloned(),
         }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

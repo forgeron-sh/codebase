@@ -96,6 +96,8 @@ pub(super) struct Processes<'a> {
     kill_grace: Millis,
     last_stop: Vec<Option<Stop>>,
     last_end: Vec<Option<AttemptEnd>>,
+    /// How each attempt of each task ended, in order: for the run's JSON (MIS-0041).
+    ends: Vec<Vec<AttemptEnd>>,
     broker: Option<&'a Broker>,
     /// The slot of its class each task holds, from its admission until it finished.
     slots: Vec<Option<Slot>>,
@@ -125,10 +127,16 @@ impl<'a> Processes<'a> {
             kill_grace,
             last_stop: vec![None; tasks.len()],
             last_end: vec![None; tasks.len()],
+            ends: vec![Vec::new(); tasks.len()],
             broker,
             slots: tasks.iter().map(|_| None).collect(),
             slot_failed: vec![false; tasks.len()],
         }
+    }
+
+    /// How each attempt of each task ended, in order, one list per task of the plan.
+    pub(super) fn take_ends(&mut self) -> Vec<Vec<AttemptEnd>> {
+        std::mem::take(&mut self.ends)
     }
 
     fn id(&self, task: usize) -> &str {
@@ -162,6 +170,11 @@ impl<'a> Processes<'a> {
             Message::Interrupt => *interrupts = interrupts.saturating_add(1),
             Message::Flushed => {}
         }
+    }
+
+    /// One of Codebase's own lines, on standard error, from the run's module.
+    pub(super) fn say_line(&self, text: String) {
+        self.say(text);
     }
 
     /// One of Codebase's own lines, on standard error.
@@ -655,6 +668,9 @@ impl Executor for Processes<'_> {
             Event::Ended { task, end, .. } => {
                 if let Some(last) = self.last_end.get_mut(*task) {
                     *last = Some(end.clone());
+                }
+                if let Some(ends) = self.ends.get_mut(*task) {
+                    ends.push(end.clone());
                 }
                 match end {
                     AttemptEnd::Failed(text) => Some(format!("{}: failed: {text}", self.id(*task))),

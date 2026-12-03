@@ -1,5 +1,5 @@
 //! `codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>]
-//! [--platform <id>] [--affected --base <rev>]` (MIS-0026, MIS-0039): runs the tasks of the plan of the targets (`codebase plan`,
+//! [--platform <id>] [--affected --base <rev>] [--json <file>]` (MIS-0026, MIS-0039, MIS-0041): runs the tasks of the plan of the targets (`codebase plan`,
 //! a workflow expanded into its steps, its built-in steps run as tasks: MIS-0033) on this machine, in the order of the graph, in parallel up to a bound, each with a strict
 //! environment and the PATH of `codebase exec`. There is no cache: every task runs every time.
 //!
@@ -7,6 +7,10 @@
 //! `codebase-run`; this module checks the contract, builds what each task needs before any
 //! process starts (`prepare`), and runs the processes (`process`), each task of a class in a
 //! machine-wide slot of that class (`codebase-broker`, `docs/resources.md`).
+//!
+//! With `--json <file>`, the run is also written as a `codebase-run/1` document once it has
+//! started, whatever its end (`codebase_run::document`); a plan or contract error writes
+//! nothing.
 //!
 //! Exit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
@@ -16,10 +20,12 @@ mod output;
 mod prepare;
 mod process;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::mpsc;
 
-use codebase_run::{Millis, OnFailure, Task, parse_duration, summary};
+use codebase_run::document::{Seen, document, to_json};
+use codebase_run::{Millis, OnFailure, Outcome, Task, parse_duration, summary};
 use codebase_tools::Platform;
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
@@ -35,6 +41,8 @@ pub(crate) struct Options {
     pub(crate) platform: Option<Platform>,
     /// `--affected --base <rev>`: the revision (MIS-0039).
     pub(crate) base: Option<String>,
+    /// `--json <file>`: where the run's `codebase-run/1` document is written (MIS-0041).
+    pub(crate) json: Option<PathBuf>,
 }
 
 pub(crate) fn run(options: &Options) -> ExitCode {
@@ -142,8 +150,48 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         }
     };
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
+    if let Some(file) = &options.json {
+        let mut ends = processes.take_ends().into_iter();
+        let seen: Vec<Seen> = plan
+            .builtins
+            .iter()
+            .map(|builtin| (builtin.id.clone(), None, builtin.id.clone()))
+            .chain(
+                plan.tasks
+                    .iter()
+                    .map(|t| (t.id.clone(), Some(t.project.clone()), t.name.clone())),
+            )
+            .map(|(id, project, task)| Seen {
+                id,
+                project,
+                task,
+                ends: ends.next().unwrap_or_default(),
+                tests: None,
+            })
+            .collect();
+        write_json(&mut processes, file, &options.targets, &seen, &outcome);
+    }
     // Queued after every line of the finished tasks. While it waits for an output nobody
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
     processes.finish(output::Stream::Out, summary(&ids, &outcome));
     Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// Writes the run's document atomically (`docs/store.md`); a failure is said on standard
+/// error with its code, and changes neither the summary nor the exit code of the run.
+fn write_json(
+    processes: &mut Processes<'_>,
+    file: &std::path::Path,
+    targets: &[String],
+    seen: &[Seen],
+    outcome: &Outcome,
+) {
+    let text = to_json(&document(targets, seen, outcome));
+    if let Err(error) = codebase_template::write_atomic(file, text.as_bytes()) {
+        processes.say_line(format!(
+            "codebase: error[{}]: the run cannot be written to `{}`: {error}; see docs/run.md\n",
+            codebase_run::codes::RUN_JSON,
+            codebase_store::escape_control(&file.to_string_lossy())
+        ));
+    }
 }

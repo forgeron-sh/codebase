@@ -1,0 +1,624 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RunDocument",
+  "description": "A run, as `codebase run --json` writes it.",
+  "type": "object",
+  "properties": {
+    "exit_code": {
+      "description": "The exit status of the run (`docs/run.md`, \"Exit codes\").",
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 255,
+      "minimum": 0
+    },
+    "interrupted": {
+      "description": "Ctrl-C (or, on Unix, `SIGTERM` or `SIGHUP`) stopped the run.",
+      "type": "boolean"
+    },
+    "schema": {
+      "description": "Always `codebase-run/1`.",
+      "type": "string"
+    },
+    "targets": {
+      "description": "The targets, as given on the command line.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tasks": {
+      "description": "One per line of the summary, in its order: the built-in steps first, then the tasks in\nthe order of the plan.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TaskResult"
+      }
+    },
+    "totals": {
+      "description": "The totals of the summary.",
+      "$ref": "#/$defs/Totals"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "targets",
+    "exit_code",
+    "interrupted",
+    "totals",
+    "tasks"
+  ],
+  "$defs": {
+    "Attempt": {
+      "description": "One attempt of a task.",
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "description": "From 1.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "end": {
+          "$ref": "#/$defs/End"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "end"
+      ]
+    },
+    "End": {
+      "description": "How one attempt ended.",
+      "oneOf": [
+        {
+          "description": "It exited with status 0.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "ok"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It exited with another status.",
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "kind": {
+              "type": "string",
+              "const": "exit"
+            }
+          },
+          "required": [
+            "kind",
+            "code"
+          ]
+        },
+        {
+          "description": "A signal ended it (Unix).",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "signal"
+            },
+            "signal": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "required": [
+            "kind",
+            "signal"
+          ]
+        },
+        {
+          "description": "It failed another way: the text says how.",
+          "type": "object",
+          "properties": {
+            "detail": {
+              "type": "string"
+            },
+            "kind": {
+              "type": "string",
+              "const": "failed"
+            }
+          },
+          "required": [
+            "kind",
+            "detail"
+          ]
+        },
+        {
+          "description": "Its timeout elapsed and it was stopped.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "timed_out"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "`--fail-fast` or Ctrl-C stopped it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "stopped"
+            }
+          },
+          "required": [
+            "kind"
+          ]
+        },
+        {
+          "description": "It could not be started: why, in one line.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "not_started"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ]
+        }
+      ]
+    },
+    "ReportFile": {
+      "description": "A report file (or, for a glob that matched nothing or that matched too many, the glob)\nof one attempt.",
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "code": {
+          "description": "The code of the error (`docs/run.md`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why, for an error.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "Relative to the root of the repository, with `/`.",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/ReportStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "attempt",
+        "status"
+      ]
+    },
+    "ReportStatus": {
+      "description": "What became of a report file, or of a glob, in one attempt.",
+      "oneOf": [
+        {
+          "description": "It was this attempt's and was read.",
+          "type": "string",
+          "const": "read"
+        },
+        {
+          "description": "It was older than the attempt, or the same as a file read for an earlier attempt: not\nread, not counted.",
+          "type": "string",
+          "const": "stale"
+        },
+        {
+          "description": "It could not be read or parsed, a limit was reached, or the glob matched nothing.",
+          "type": "string",
+          "const": "error"
+        }
+      ]
+    },
+    "Skipped": {
+      "description": "Why a skipped task never started.",
+      "oneOf": [
+        {
+          "description": "It needs, directly or not, the task `by`, which failed or timed out.",
+          "type": "object",
+          "properties": {
+            "by": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "const": "blocked"
+            }
+          },
+          "required": [
+            "reason",
+            "by"
+          ]
+        },
+        {
+          "description": "The run stopped starting tasks after `by` failed.",
+          "type": "object",
+          "properties": {
+            "by": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string",
+              "const": "after_failure"
+            }
+          },
+          "required": [
+            "reason",
+            "by"
+          ]
+        },
+        {
+          "description": "The run was interrupted before it started.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "const": "after_interrupt"
+            }
+          },
+          "required": [
+            "reason"
+          ]
+        }
+      ]
+    },
+    "StateName": {
+      "description": "The final state of a task, as the summary names it.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "ok",
+            "failed",
+            "timed_out",
+            "skipped"
+          ]
+        },
+        {
+          "description": "It failed, then passed on a retry.",
+          "type": "string",
+          "const": "flaky"
+        },
+        {
+          "description": "It was running when Ctrl-C or `--fail-fast` stopped it.",
+          "type": "string",
+          "const": "interrupted"
+        }
+      ]
+    },
+    "TaskResult": {
+      "description": "One line of the summary.",
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "description": "The attempts started (0 for a skipped task).",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "duration_ms": {
+          "description": "From the start of its first attempt to the end of its last; 0 when it never started.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "ends": {
+          "description": "How each attempt ended, in order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Attempt"
+          }
+        },
+        "id": {
+          "description": "`<project>#<task>`, or the id of a built-in step (`codebase:check`).",
+          "type": "string"
+        },
+        "project": {
+          "description": "The project; absent for a built-in step.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skipped": {
+          "description": "Why it did not start, for a skipped task.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Skipped"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/StateName"
+        },
+        "task": {
+          "description": "The name of the task (of a built-in step, its id).",
+          "type": "string"
+        },
+        "tests": {
+          "description": "The JUnit reports of a task with `reports` and the tests they name; absent for a task\nwithout `reports`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Tests"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waited_ms": {
+          "description": "The time it waited for a slot of its class; absent when it did not wait.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "waiting_for": {
+          "description": "The class it waited for (for a skipped task, the one it was waiting for when the run\nstopped); absent when it did not wait.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "task",
+        "state",
+        "attempts",
+        "ends",
+        "duration_ms"
+      ]
+    },
+    "TestAttempt": {
+      "description": "The outcome of a test in one attempt.",
+      "type": "object",
+      "properties": {
+        "attempt": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "outcome": {
+          "$ref": "#/$defs/TestOutcome"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "attempt",
+        "outcome"
+      ]
+    },
+    "TestCase": {
+      "description": "One test, by its identity (`docs/run.md`, \"Reports\").",
+      "type": "object",
+      "properties": {
+        "attempts": {
+          "description": "Its outcome in each attempt whose reports hold it.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestAttempt"
+          }
+        },
+        "classname": {
+          "description": "The `classname` of the `<testcase>`.",
+          "type": "string"
+        },
+        "message": {
+          "description": "The `message` of its last failure, cut to 1024 bytes.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The `name` of the `<testcase>`.",
+          "type": "string"
+        },
+        "occurrence": {
+          "description": "0, or the rank of this case among the cases of one attempt with the same identity.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "outcome": {
+          "description": "The final outcome: that of the last attempt whose reports hold it, `flaky` when an\nearlier result of it failed and the last one passed.",
+          "$ref": "#/$defs/TestOutcome"
+        },
+        "suites": {
+          "description": "The `name` of every enclosing `<testsuite>`, outermost first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "suites",
+        "classname",
+        "name",
+        "occurrence",
+        "outcome",
+        "attempts"
+      ]
+    },
+    "TestOutcome": {
+      "description": "The outcome of a test.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "passed",
+            "skipped"
+          ]
+        },
+        {
+          "description": "A `<failure>` or an `<error>`.",
+          "type": "string",
+          "const": "failed"
+        },
+        {
+          "description": "It failed and then passed, inside one report or across the attempts of the task.",
+          "type": "string",
+          "const": "flaky"
+        }
+      ]
+    },
+    "TestTotals": {
+      "description": "The test totals of a task, by final outcome.",
+      "type": "object",
+      "properties": {
+        "failed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "flaky": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "passed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tests": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tests",
+        "passed",
+        "failed",
+        "skipped",
+        "flaky"
+      ]
+    },
+    "Tests": {
+      "description": "The reports of a task and the tests they name.",
+      "type": "object",
+      "properties": {
+        "cases": {
+          "description": "Every test, in the order it was first seen.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TestCase"
+          }
+        },
+        "reports": {
+          "description": "Every file (or glob) of every attempt, in the order they were found.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ReportFile"
+          }
+        },
+        "totals": {
+          "$ref": "#/$defs/TestTotals"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "reports",
+        "cases",
+        "totals"
+      ]
+    },
+    "Totals": {
+      "description": "The totals line of the summary.",
+      "type": "object",
+      "properties": {
+        "failed": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "flaky": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "interrupted": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "ok": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "skipped": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "tasks": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "timed_out": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "tasks",
+        "ok",
+        "flaky",
+        "failed",
+        "timed_out",
+        "skipped",
+        "interrupted"
+      ]
+    }
+  }
+}
