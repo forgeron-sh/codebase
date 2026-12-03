@@ -1,0 +1,12 @@
+ok          codebase:check  1 attempt  <duration>
+ok          packages/a#gen  1 attempt  <duration>
+failed      packages/a#clean  1 attempt: exit 1  <duration>
+skipped     packages/a#never  needs packages/a#clean, which failed  <duration>
+4 tasks: 2 ok, 0 flaky, 1 failed, 0 timed out, 1 skipped, 0 interrupted
+observe: packages/a#gen: outputs it cannot read, so none hides a write: `{a,b}/**`
+observe: packages/a#gen wrote 2 files outside its outputs
+  created   packages/a/dist/bundle.js
+  created   packages/a/src/generated.rs
+observe: packages/a#clean wrote 1 file outside its outputs
+  removed   packages/a/src/lib.rs
+observe: 3 tasks observed, 2 wrote outside their outputs (3 files)

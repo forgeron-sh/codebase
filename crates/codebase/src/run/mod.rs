@@ -1,22 +1,29 @@
 //! `codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>]
-//! [--platform <id>] [--affected --base <rev>]` (MIS-0026, MIS-0039): runs the tasks of the plan of the targets (`codebase plan`,
+//! [--platform <id>] [--affected --base <rev>] [--observe [--observe-report <file>]]` (MIS-0026,
+//! MIS-0039, MIS-0042): runs the tasks of the plan of the targets (`codebase plan`,
 //! a workflow expanded into its steps, its built-in steps run as tasks: MIS-0033) on this machine, in the order of the graph, in parallel up to a bound, each with a strict
 //! environment and the PATH of `codebase exec`. There is no cache: every task runs every time.
 //!
 //! The decisions (order, slots, failures, retries, timeouts, Ctrl-C) are the scheduler's, in
 //! `codebase-run`; this module checks the contract, builds what each task needs before any
 //! process starts (`prepare`), and runs the processes (`process`), each task of a class in a
-//! machine-wide slot of that class (`codebase-broker`, `docs/resources.md`).
+//! machine-wide slot of that class (`codebase-broker`, `docs/resources.md`). With `--observe`,
+//! the tasks run one at a time, and `observe` reports the files each wrote outside its declared
+//! outputs (`docs/observe.md`): it never changes the exit code.
 //!
 //! Exit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
 //! error; 4 the environment (a tool not installed, a command not found); 130 interrupted.
 
+mod observe;
 mod output;
 mod prepare;
 mod process;
 
+use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
 use codebase_run::{Millis, OnFailure, Task, parse_duration, summary};
@@ -35,6 +42,10 @@ pub(crate) struct Options {
     pub(crate) platform: Option<Platform>,
     /// `--affected --base <rev>`: the revision (MIS-0039).
     pub(crate) base: Option<String>,
+    /// `--observe` (MIS-0042).
+    pub(crate) observe: bool,
+    /// `--observe-report <file>`, relative to the current directory.
+    pub(crate) observe_report: Option<PathBuf>,
 }
 
 pub(crate) fn run(options: &Options) -> ExitCode {
@@ -106,9 +117,13 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     })?;
     let (sender, receiver) = mpsc::channel();
     let interrupts = sender.clone();
+    // Read by a snapshot of `--observe`, which stops at once on a Ctrl-C.
+    let interrupted = Arc::new(AtomicBool::new(false));
+    let flag = Arc::clone(&interrupted);
     // With the `termination` feature of ctrlc, SIGTERM and SIGHUP come here too: the tasks
     // run in their own groups, so a closed terminal or a `kill` would not reach them.
     ctrlc::set_handler(move || {
+        flag.store(true, Ordering::Relaxed);
         interrupts.send(Message::Interrupt).ok();
     })
     .map_err(|error| {
@@ -117,6 +132,34 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         ));
         ExitCode::from(EXIT_ENVIRONMENT)
     })?;
+    let observer = options.observe.then(|| {
+        let tasks = plan
+            .builtins
+            .iter()
+            .map(|builtin| observe::Observed {
+                id: builtin.id.clone(),
+                project_dir: ".".to_owned(),
+                outputs: Vec::new(),
+            })
+            .chain(plan.tasks.iter().map(|task| observe::Observed {
+                id: task.id.clone(),
+                project_dir: task.cwd.clone(),
+                outputs: task.outputs.clone(),
+            }))
+            .zip(&ready.tasks)
+            // The id as the summary writes it, escaped for the terminal.
+            .map(|(observed, prepared)| observe::Observed {
+                id: prepared.id.clone(),
+                ..observed
+            })
+            .collect();
+        observe::Observer::new(
+            &ready.root,
+            tasks,
+            options.observe_report.as_deref(),
+            interrupted,
+        )
+    });
     let mut processes = Processes::new(
         &ready.tasks,
         &ready.forced,
@@ -124,9 +167,17 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         &output,
         options.kill_grace,
         ready.broker.as_ref(),
+        observer,
     );
+    // One task at a time, so that every change is the task's (`docs/observe.md`).
+    let jobs = if options.observe {
+        processes.say_line("codebase: --observe runs one task at a time\n".to_owned());
+        1
+    } else {
+        jobs(options.jobs)
+    };
     let scheduling = codebase_run::Options {
-        jobs: jobs(options.jobs),
+        jobs,
         on_failure: options.on_failure,
         kill_grace: options.kill_grace,
         record_events: false,
@@ -142,8 +193,19 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         }
     };
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
+    let mut text = summary(&ids, &outcome);
+    // After the last task: the report of observe, written, then its lines after the summary.
+    if let Some(observer) = processes.take_observer() {
+        let report = observer.finish();
+        if let Some(path) = &options.observe_report
+            && let Some(line) = observe::write_report(path, &report)
+        {
+            processes.say_line(line);
+        }
+        text.push_str(&report.text());
+    }
     // Queued after every line of the finished tasks. While it waits for an output nobody
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
-    processes.finish(output::Stream::Out, summary(&ids, &outcome));
+    processes.finish(output::Stream::Out, text);
     Ok(ExitCode::from(outcome.exit_code()))
 }

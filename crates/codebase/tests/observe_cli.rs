@@ -205,13 +205,11 @@ fn not_a_git_work_tree_is_one_line_and_changes_nothing() -> Test {
         return Ok(());
     }
     let repo = repo_with_sources("bare", &generator(""))?;
-    // `core.bare`: git reads the index (the model of `codebase run`), and refuses to list the
-    // working tree (observe).
-    let bare = [
-        ("GIT_CONFIG_COUNT", "1"),
-        ("GIT_CONFIG_KEY_0", "core.bare"),
-        ("GIT_CONFIG_VALUE_0", "true"),
-    ];
+    // A work tree git cannot reach: git still reads the index (the model of `codebase run`,
+    // which needs no work tree), and cannot list the working tree (observe).
+    let missing = repo.root.join("no-work-tree");
+    let missing = missing.to_string_lossy().into_owned();
+    let bare = [("GIT_WORK_TREE", missing.as_str())];
     let (exit, stdout, stderr) = same_with_and_without(&repo, &["run", "gen"], &bare)?;
     assert_eq!(exit, 0, "{stdout}{stderr}");
     let lines: Vec<&str> = stderr
