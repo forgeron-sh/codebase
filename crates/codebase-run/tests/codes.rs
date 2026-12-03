@@ -29,3 +29,25 @@ fn every_code_is_new_unique_and_described_once_in_docs_run() -> Result<(), Box<d
     }
     Ok(())
 }
+
+/// MIS-0041: the codes of the reports and of the run's JSON are in the mission's range
+/// (CBK-0560 to CBK-0579), after the contract's `reports` error CBK-0560, one after the other,
+/// and each, with CBK-0560, is described once in `docs/run.md`.
+#[test]
+fn the_codes_of_the_reports_are_described_once_in_docs_run() -> Result<(), Box<dyn Error>> {
+    for (index, code) in codes::REPORTS_ALL.iter().enumerate() {
+        assert_eq!(*code, format!("CBK-{:04}", 561 + index));
+    }
+    let docs = fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/run.md"))?;
+    for code in std::iter::once("CBK-0560").chain(codes::REPORTS_ALL) {
+        let described = docs
+            .lines()
+            .filter(|line| line.starts_with(&format!("- {code}: ")))
+            .count();
+        assert_eq!(
+            described, 1,
+            "{code} is described {described} times in docs/run.md"
+        );
+    }
+    Ok(())
+}
