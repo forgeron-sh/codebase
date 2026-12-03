@@ -102,8 +102,9 @@ pub struct Release {
 /// The repository is not `owner/name`, or the answer cannot be read or names a tag that is not
 /// one of the template ([`codes::RELEASE_UNREADABLE`]); the repository has no such release, or
 /// the version of its latest release has build metadata that is not semantic versioning's
-/// (`v2.0.0+a+b`, [`is_semver_build`]; [`codes::NO_RELEASE`]); the rate limit of the API is reached ([`codes::RATE_LIMITED`]); the
-/// request fails (the code of `codebase-fetch`; offline, its code of the network that is off).
+/// (`v2.0.0+a+b`, `is_semver_build`; [`codes::NO_RELEASE`]); the rate limit of the API is
+/// reached ([`codes::RATE_LIMITED`]); the request fails (the code of `codebase-fetch`; offline,
+/// its code of the network that is off).
 pub fn latest_release(
     home: &Path,
     api: &str,
