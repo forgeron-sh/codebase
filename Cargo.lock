@@ -313,6 +313,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "codebase-github"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
 name = "codebase-junit"
 version = "0.0.0"
 dependencies = [

@@ -58,10 +58,11 @@ wrappers = ["codebase-update"]
 
 # HTTP, TLS and archive libraries (MIS-0020) stay out of the crates that only read manifests and
 # locks: they are reached from the fetch crate only. `zip` is the one other crate that may
-# depend on `flate2` (its deflate reader).
+# depend on `flate2` (its deflate reader). The GitHub Checks API client (MIS-0040) is the one
+# other crate that may use `ureq`: it is the one that sends a token.
 [[bans.deny]]
 crate = "ureq"
-wrappers = ["codebase-fetch"]
+wrappers = ["codebase-fetch", "codebase-github"]
 
 [[bans.deny]]
 crate = "flate2"
@@ -131,6 +132,11 @@ wrappers = ["codebase"]
 [[bans.deny]]
 crate = "codebase-fetch"
 wrappers = ["codebase", "codebase-store"]
+
+# The GitHub Checks API client (MIS-0040), which holds the token, is used by the binary only.
+[[bans.deny]]
+crate = "codebase-github"
+wrappers = ["codebase"]
 
 # The scheduler of `codebase run` (MIS-0026) is used by the binary only.
 [[bans.deny]]

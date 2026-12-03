@@ -206,6 +206,24 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "ureq-in-github",
+        root: k("codebase-github", &["ureq"], "MIT"),
+        others: &[k("ureq", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "github-outside-binary",
+        root: k("codebase-report", &["codebase-github"], "MIT"),
+        others: &[k("codebase-github", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "github-in-binary",
+        root: k("codebase", &["codebase-github"], "MIT"),
+        others: &[k("codebase-github", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "flate2-outside-fetch",
         root: k("codebase-rules", &["flate2"], "MIT"),
         others: &[k("flate2", &[], "MIT")],
