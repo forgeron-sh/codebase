@@ -10,7 +10,7 @@ tree = "sha256:b30fdd381fa08d355136f28cf38e032cc80e515339fddff5fc2a3583b34bf347"
 name = "rust"
 version = "1.2.0"
 source = "path:../../layers/rust"
-tree = "sha256:663d86b499ec66f6eefe344c20d8e7810732b856ff7d72a17b85aae32e3cd7eb"
+tree = "sha256:1c2ad0fb6cddc5cf1f70299bd6109474c6ce0c28fade51a8a5af01bfd3f3f3dd"
 
 [files.".editorconfig"]
 ownership = "regions"

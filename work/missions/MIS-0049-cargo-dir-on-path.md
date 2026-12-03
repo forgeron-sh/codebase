@@ -2,7 +2,7 @@
 id = "MIS-0049"
 title = "The rust tasks put the directory of the cargo they found on the PATH, so a plain toolchain (Homebrew) finds rustc, cargo-fmt and cargo-clippy"
 initiative = "INI-0011"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0047"]
 decided = ["DEC-0030"]
 touches = ["layers/rust/", "examples/", "tests/", "crates/codebase/tests/", "codebase.lock", "docs/", "work/notebook/"]
@@ -48,3 +48,4 @@ Windows tasks; the cargo binary as an input of the task key (NB-0084).
 ## Log
 
 - 2026-12-03 created by the coder at the orchestrator's request, from the owner's report on macOS.
+- 2026-12-03 coder: test committed and failing on the old scripts, fix done, status `review`. Report given to the orchestrator (the harness refused the file).
