@@ -12,6 +12,12 @@ use serde::Serialize;
 mod flaky;
 pub use flaky::{ANNOTATIONS_SHOWN, Flaky, flaky_to_github};
 
+mod checks;
+pub use checks::{
+    ANNOTATION_MESSAGE_MAX_BYTES, ANNOTATION_TITLE_MAX_CHARS, ANNOTATIONS_PER_REQUEST, Annotation,
+    Batch, CHECK_RUN_NAME, CheckRun, Conclusion, OUTPUT_TEXT_MAX_CHARS, check_run,
+};
+
 mod sarif;
 pub use sarif::{
     DEFAULT_SARIF_CATEGORY, SARIF_MAX_BYTES, SARIF_MAX_RESULTS, Sarif, SarifLimit, sarif_category,
