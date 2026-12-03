@@ -81,6 +81,27 @@ fn is_secret_env_file(path: &str) -> bool {
                 .any(|suffix| name.ends_with(&format!(".{suffix}"))))
 }
 
+/// What is wrong with a `reports` entry, if anything: an unknown kind (only `junit` is
+/// known), an empty glob, an absolute one (`/`, `\`, a drive letter) or one with a `..`
+/// segment.
+fn report_problem(entry: &str) -> Option<&'static str> {
+    let Some(("junit", glob)) = entry.split_once(':') else {
+        return Some("the kind before `:` is not `junit`, the one kind of report Codebase reads");
+    };
+    if glob.is_empty() {
+        return Some("the glob after `junit:` is empty");
+    }
+    let mut chars = glob.chars();
+    let drive = chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.next() == Some(':');
+    if glob.starts_with(['/', '\\']) || drive {
+        return Some("the glob is absolute; it is relative to the project");
+    }
+    if glob.split(['/', '\\']).any(|segment| segment == "..") {
+        return Some("the glob has a `..` segment, which would leave the project");
+    }
+    None
+}
+
 impl Checker<'_, '_, '_> {
     fn at(&self, span: Option<Range<usize>>) -> Option<Location> {
         span.map(|s| Location::of_span(self.src, &s))
@@ -397,6 +418,30 @@ impl Checker<'_, '_, '_> {
                 env_path.push(key("env"));
                 self.env_files(env, &env_path);
             }
+            self.reports(task, &path);
+        }
+    }
+
+    /// `reports = ["junit:<glob>", ...]` (MIS-0041): the one kind is `junit`; the glob is
+    /// relative to the project and stays in it.
+    fn reports(&mut self, task: &Task, base: &[Seg]) {
+        for (index, entry) in task.reports.iter().enumerate() {
+            let Some(problem) = report_problem(entry) else {
+                continue;
+            };
+            let mut path = base.to_vec();
+            path.push(key("reports"));
+            let shown = render_path(&path);
+            path.push(Seg::Index(index));
+            let at = self.at_value(&path);
+            self.push(
+                codes::REPORTS,
+                format!("`{entry}` in `{shown}`: {problem}"),
+                "a report is read after each attempt from the project's directory, and never from outside it",
+                "write `junit:<glob>`, the glob relative to the project, such as `junit:reports/*.xml`"
+                    .to_owned(),
+                at,
+            );
         }
     }
 

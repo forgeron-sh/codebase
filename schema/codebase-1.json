@@ -1201,6 +1201,13 @@
             "null"
           ]
         },
+        "reports": {
+          "description": "Test reports read after each attempt (MIS-0041): `junit:<glob>`, the glob relative to\nthe project. Not an input or an output of the task.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
         "resources": {
           "anyOf": [
             {

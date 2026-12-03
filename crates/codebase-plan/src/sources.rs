@@ -58,6 +58,7 @@ pub(crate) fn list<'t>(task: &'t Task, field: &str) -> &'t [String] {
     match field {
         "inputs" => &task.inputs,
         "outputs" => &task.outputs,
+        "reports" => &task.reports,
         "needs" => &task.needs,
         "protected" => &task.protected,
         _ => &[],
