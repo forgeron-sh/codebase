@@ -4,7 +4,7 @@ version = 1
 name = "base"
 version = "1.0.0"
 source = "path:../../layers/base"
-tree = "sha256:61b98be20cd99042d9e64ca29b22b1aa681cf9d154b02377fbf7d0bb39506e9d"
+tree = "sha256:b30fdd381fa08d355136f28cf38e032cc80e515339fddff5fc2a3583b34bf347"
 
 [[layer]]
 name = "ts"
@@ -14,9 +14,9 @@ tree = "sha256:293926cf51c2d51b8b2052e85a877ddbef36e63039c2ab18310cf2c1fa00de48"
 
 [[layer]]
 name = "rust"
-version = "1.1.0"
+version = "1.0.0"
 source = "path:../../layers/rust"
-tree = "sha256:a3605b912d90ae0fcd9bd59b772834675e173146ad2d608f87f3fbb87ca699d4"
+tree = "sha256:ae5595647c77e6f3b4f7a8d4ce41adcbe624287672f7827385133c74f8d2ad83"
 
 [files.".editorconfig"]
 ownership = "regions"
@@ -93,7 +93,7 @@ layers = ["shape"]
 [files."codebase.toml"]
 ownership = "seeded"
 layers = ["base"]
-patches = ["ts:kinds", "rust:kinds", "rust:ecosystems", "rust:tasks", "rust:workflows"]
+patches = ["ts:kinds", "rust:kinds"]
 
 [files."crates/.gitkeep"]
 ownership = "seeded"
@@ -102,6 +102,10 @@ layers = ["shape"]
 [files."deny.toml"]
 ownership = "seeded"
 layers = ["rust"]
+
+[files."docs/assets/logo.svg"]
+ownership = "seeded"
+layers = ["base"]
 
 [files."package-lock.json"]
 ownership = "seeded"

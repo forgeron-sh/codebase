@@ -138,11 +138,19 @@ fn new_is_deterministic_and_carries_the_placeholders_the_owner_has_not_answered(
     let second = new_in(&scratch.0, "two", "polyglot-monorepo")?;
     let a = generated(&first)?;
     let mut b = generated(&second)?;
-    // The name of the repository is the only difference between the two runs.
+    // The name of the repository is the only difference between the two runs, and its initials
+    // in the logo that `base` seeds (MIS-0044): `T` for `two`, `O` for `one`.
     assert_eq!(a.keys().collect::<Vec<_>>(), b.keys().collect::<Vec<_>>());
     for (path, bytes) in &a {
         let other = b.remove(path).unwrap_or_default();
-        let swapped = String::from_utf8_lossy(&other).replace("two", "one");
+        let mut swapped = String::from_utf8_lossy(&other).replace("two", "one");
+        if path == "docs/assets/logo.svg" {
+            assert!(
+                swapped.contains(">T</text>"),
+                "the initial of two:\n{swapped}"
+            );
+            swapped = swapped.replace(">T</text>", ">O</text>");
+        }
         assert_eq!(
             String::from_utf8_lossy(bytes),
             swapped,
