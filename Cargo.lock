@@ -255,6 +255,7 @@ dependencies = [
  "codebase-ecosystems",
  "codebase-fetch",
  "codebase-model",
+ "codebase-observe",
  "codebase-plan",
  "codebase-report",
  "codebase-rules",

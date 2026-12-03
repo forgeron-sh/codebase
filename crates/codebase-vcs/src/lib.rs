@@ -20,12 +20,14 @@ use codebase_model::{FileSource, SourceError};
 
 mod fetch;
 mod history;
+mod listing;
 mod status;
 mod tags;
 mod worktree;
 
 pub use fetch::{FetchedTree, Fetcher};
 pub use history::{changed_paths, commit_of, is_shallow, merge_base};
+pub use listing::{Listed, list_paths};
 pub use status::dirty_paths;
 pub use tags::{LS_REMOTE_LOW_SPEED_SECONDS, Tag, list_tag_names, list_tags};
 pub use worktree::{CommittedFile, file_at, head_commit, stage_all, unstage_all};
