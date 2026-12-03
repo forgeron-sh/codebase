@@ -71,8 +71,9 @@ fn large(repo: &RunRepo) -> Test {
 }
 
 fn writes_of(value: &serde_json::Value) -> Vec<String> {
-    value["tasks"][0]["writes"]
-        .as_array()
+    value
+        .pointer("/tasks/0/writes")
+        .and_then(serde_json::Value::as_array)
         .map(|writes| {
             writes
                 .iter()
@@ -189,8 +190,16 @@ fn interrupted_during_a_snapshot(repo: &RunRepo) -> Test {
     );
     assert!(!Path::new(&after_pid).exists(), "the next task started");
     let value = report(&path)?;
-    assert_eq!(value["status"], "interrupted");
-    assert_eq!(value["tasks"][0]["observed"], false);
+    assert_eq!(
+        value.pointer("/status").and_then(serde_json::Value::as_str),
+        Some("interrupted")
+    );
+    assert_eq!(
+        value
+            .pointer("/tasks/0/observed")
+            .and_then(serde_json::Value::as_bool),
+        Some(false)
+    );
     assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())
 }
