@@ -272,6 +272,11 @@ jobs:
       - name: Merge differential test
         run: cargo nextest run -p codebase-update --test merge_differential --run-ignored only --locked
 
+      # `codebase run --observe` on a repository of 100 000 files (MIS-0042, J3): the bounds of
+      # time and memory, and a Ctrl-C during a snapshot. Ignored by default: slow to set up.
+      - name: Observe on a large repository
+        run: cargo nextest run -p codebase --test observe_size --run-ignored only --locked
+
       # `cargo deny check` and `cargo xtask lint-selftest` run once, inside the tests above:
       # `xtask::j2` (cargo_deny_check_passes, lint_selftest_passes), on the three systems. The
       # deny check runs at the workspace root, on every crate (cargo_deny_check_covers_every_crate_of_the_workspace).
