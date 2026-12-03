@@ -82,7 +82,7 @@ struct Producer {
     content: Vec<u8>,
     ownership: Ownership,
     over: bool,
-    patch: Option<PatchSpec>,
+    patches: Vec<PatchSpec>,
     region: Option<Region>,
 }
 
@@ -161,7 +161,7 @@ fn produce(
                 content,
                 ownership,
                 over: decl.is_some_and(|d| d.r#override),
-                patch: decl.and_then(|d| d.patch.clone()),
+                patches: decl.map(|d| d.patches.clone()).unwrap_or_default(),
                 region,
             },
         ));
@@ -182,7 +182,7 @@ fn conflict(path: &str, first: &str, second: &str) -> TemplateError {
 
 fn compose(path: &str, producers: Vec<Producer>) -> Result<GeneratedFile> {
     let (patchers, bases): (Vec<Producer>, Vec<Producer>) =
-        producers.into_iter().partition(|p| p.patch.is_some());
+        producers.into_iter().partition(|p| !p.patches.is_empty());
     let mut file = if bases.iter().all(|p| p.region.is_some()) && !bases.is_empty() {
         let regions: Vec<Region> = bases.iter().filter_map(|p| p.region.clone()).collect();
         GeneratedFile {
@@ -225,15 +225,16 @@ fn compose(path: &str, producers: Vec<Producer>) -> Result<GeneratedFile> {
         None
     };
     for patcher in patchers {
-        let Some(spec) = patcher.patch else { continue };
         let patch_text = utf8(path, &patcher.content)?;
-        let patched = patch::apply(path, &spec, current.as_deref(), &patch_text)?;
-        current = Some(patched);
-        file.patches.push(PatchRecord {
-            layer: patcher.layer.clone(),
-            key: spec.key().to_owned(),
-            format: spec.format(),
-        });
+        for spec in &patcher.patches {
+            let patched = patch::apply(path, spec, current.as_deref(), &patch_text)?;
+            current = Some(patched);
+            file.patches.push(PatchRecord {
+                layer: patcher.layer.clone(),
+                key: spec.key().to_owned(),
+                format: spec.format(),
+            });
+        }
         if !produced_by_a_base && !file.layers.contains(&patcher.layer) {
             file.layers.push(patcher.layer);
         }

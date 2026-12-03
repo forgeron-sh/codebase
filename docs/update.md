@@ -92,6 +92,8 @@ The exit code is `1`. The update wrote everything that does not conflict and lef
 - A text file (`.github/workflows/check.yml`) holds git-style markers: `<<<<<<< yours`, `=======`, `>>>>>>> upstream <layer>@<version>`.
 - A file patched by key (`package.json`) holds no marker: it keeps your value for the key, and `codebase update --status` lists the key until you decide.
 
+A layer may patch several keys of one file (`patch = { toml_paths = [...] }`, MIS-0043), and a new version may patch a key the old one did not, as `rust` 1.1.0 does with `ecosystems`, `tasks` and `workflows` of `codebase.toml`. Each key is merged as above. A table directly under such a key that you wrote yourself, where the old version generated nothing (your own `[ecosystems.cargo]` or `[tasks.fmt]`), is yours: it is kept whole, nothing is added to it, and it is no conflict. The other tables of the key (a `[tasks.clippy]` you do not have) are added.
+
 ### Resolve by hand, or undo
 
 Edit the files, remove every marker, then:

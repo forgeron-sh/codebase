@@ -389,6 +389,36 @@ fn apply_change<D: Document>(
     }
 }
 
+/// The tables directly under the patched `key` that the owner wrote and the old render did not
+/// have (MIS-0043): a child of `key` with values under it in the working tree, none in the old
+/// render, and that is a table (its values are deeper than the child itself). A new version of
+/// a layer that starts to patch `key` leaves such a table as it is.
+fn owner_tables<L>(
+    key: &[String],
+    old: &BTreeMap<Vec<String>, L>,
+    working: &BTreeMap<Vec<String>, L>,
+) -> BTreeSet<Vec<String>> {
+    let depth = key.len() + 1;
+    let child = |path: &Vec<String>| path.get(..depth).map(<[String]>::to_vec);
+    let in_old: BTreeSet<Vec<String>> = old.keys().filter_map(child).collect();
+    working
+        .keys()
+        .filter(|path| path.len() > depth)
+        .filter_map(child)
+        .filter(|table| !in_old.contains(table))
+        .collect()
+}
+
+/// The owner's table of [`owner_tables`] that holds `path`, if any.
+fn owner_table_of<'a>(
+    key: &[String],
+    path: &[String],
+    owners: &'a BTreeSet<Vec<String>>,
+) -> Option<&'a Vec<String>> {
+    let table = path.get(..key.len() + 1)?;
+    owners.iter().find(|owner| owner.as_slice() == table)
+}
+
 fn merge_document<D: Document>(
     file: &str,
     keys: &[String],
@@ -412,9 +442,28 @@ fn merge_document<D: Document>(
         let from_old = old.leaves(key);
         let from_new = new.leaves(key);
         let from_working = working.leaves(key);
+        let owners = owner_tables(key, &from_old, &from_working);
+        for table in &owners {
+            // A table the owner wrote where the old render had nothing: it is theirs, and it
+            // is reported when the layer would have written it otherwise.
+            let under = |path: &&Vec<String>| path.starts_with(table);
+            let written_upstream = from_new.keys().any(|path| under(&path));
+            let differs = written_upstream
+                && from_working
+                    .keys()
+                    .chain(from_new.keys())
+                    .filter(under)
+                    .any(|path| !same_option::<D>(from_working.get(path), from_new.get(path)));
+            if differs {
+                kept.push(table.join("."));
+            }
+        }
         let paths: BTreeSet<&Vec<String>> = from_old.keys().chain(from_new.keys()).collect();
         for path in paths {
             if !done.insert(path.clone()) {
+                continue;
+            }
+            if owner_table_of(key, path, &owners).is_some() {
                 continue;
             }
             let (ov, wv, nv) = (
