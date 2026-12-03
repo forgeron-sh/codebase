@@ -2,7 +2,7 @@
 id = "MIS-0040"
 title = "CI reporting: Checks API annotations in batches of 50 with a workflow-command fallback, SARIF within GitHub's limits"
 initiative = "INI-0010"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0053", "DEC-0036", "DEC-0039", "DEC-0033"]
 touches = ["research/github-reporting-limits.md", "crates/codebase-report/Cargo.toml", "crates/codebase-report/src/lib.rs", "crates/codebase-report/src/sarif.rs", "crates/codebase-report/src/checks.rs", "crates/codebase-report/tests/formats.rs", "crates/codebase-report/tests/sarif_limits.rs", "crates/codebase-report/tests/checks.rs", "crates/codebase-report/tests/snapshots/formats__*.snap", "crates/codebase-report/tests/snapshots/sarif_limits__*.snap", "crates/codebase-report/tests/snapshots/checks__*.snap", "crates/codebase-github/", "crates/codebase/Cargo.toml", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/src/annotate.rs", "crates/codebase/tests/check_annotate.rs", "crates/codebase/tests/check_formats.rs", "tests/fixtures/sarif/", "tests/expect/ci/", "docs/ci.md", "docs/cli.md", "design/11-architecture-and-codebase.md", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs"]
