@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -16,6 +16,8 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 | `--kill-grace <duration>` | `10s` | the time between a termination request and the kill; a duration as the contract writes them (`500ms`, `10s`, `5m`, `1h`) |
 | `--platform <id>` | the machine's | the platform whose installed tools go on PATH |
 | `--affected --base <rev>` | | only the tasks the change from the merge base of `<rev>` and `HEAD` to the working tree can reach, and the tasks they need (`docs/plan.md`, "Affected tasks") |
+| `--json <file>` | | also write the run as a `codebase-run/1` document to `<file>` ("The run as JSON", below) |
+| `--annotate github` | | after the summary, print the flaky tasks and tests as GitHub Actions workflow commands ("Annotations", below); `github` is the only value, any other is a usage error (exit 2) |
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
 
@@ -107,6 +109,51 @@ The built-in step `codebase:check` is a task with no project, id `codebase:check
 
 Ordering between steps, `matrix`, `when` and the other forms of `design/06` section 14 are not supported; `codebase:check` is the only built-in step.
 
+## The run as JSON
+
+With `--json <file>`, the run is also written to `<file>` as a `codebase-run/1` document (`schema/codebase-run-1.json`, generated from the types of `codebase_run::document` by `cargo run -p codebase-run --example generate-run-schema`). It is written once the run has started, whatever its end (a failed task, a timeout, a Ctrl-C), after the last task has ended and before the summary is printed, atomically: to a temporary file next to it, then renamed over it (`docs/store.md`). On a plan or contract error, or any error before a task can start, nothing is written and an existing file is left as it is. A file that cannot be written is said on standard error (CBK-0565) and changes neither the summary nor the exit code. The text output, the summary and the exit codes are the same with and without `--json`.
+
+The document has:
+
+- `schema` (`codebase-run/1`), `targets` as they were given, `exit_code`, `interrupted`, and `totals`, the totals of the summary (`tasks`, `ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`);
+- `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`), `attempts`, `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below).
+
+`duration_ms` and `waited_ms` are the only fields that change between two runs of the same plan; everything else is deterministic, and paths are relative to the root of the repository, with `/`.
+
+## Reports
+
+A task may name the JUnit XML reports its test runner writes: `reports = ["junit:<glob>", ...]` (`[tasks.<name>]` or a project's task, wherever `outputs` may be written; resolved and overridden as `outputs` is, `docs/plan.md`). The kind before the first `:` is `junit` only; the glob is relative to the project's directory, with `*`, `?` and `**`. An unknown kind, an empty glob, an absolute one or one holding a `..` segment is a contract error (CBK-0560, exit 2), which `codebase check` and every command that loads the contract report.
+
+After each attempt of the task has ended, and before its retry starts, Codebase finds and reads its reports:
+
+- **Finding.** The walk starts at the literal directory prefix of each glob (its segments before the first one holding a glob character), inside the project's directory, and never leaves it: it follows no symbolic link (a link on the prefix is not entered, and a link the glob matches is recorded, CBK-0562, and not read). The files are taken in name order, and at most 100 per attempt (CBK-0564 for the rest).
+- **This attempt's.** A file is read when its modification time is not earlier than the start of the attempt, truncated to the whole second, and its length, modification time and content are not those of a file already read for an earlier attempt of the task in this run. Any other matched file is recorded as `stale` and not read: a report left by an earlier run, or by an earlier attempt that this one did not rewrite. The limit of the rule: a report left by an earlier run within the same second as the start of the attempt is read as this one's.
+- **Size.** A file larger than 16 MiB is not read, and at most 64 MiB are read per attempt (CBK-0564).
+- **Reading.** A report is read by the crate `codebase-junit` with `roxmltree` (spike S6, `research/junit-xml.md`): bytes in, outcomes out. A document with a DTD is refused, so no entity, internal or external, is ever expanded or resolved, and no file or network is read; a report of more than 1 000 000 XML nodes is refused. A report that is not UTF-8, not well-formed, or whose root is neither `<testsuites>` nor `<testsuite>` is recorded (CBK-0563).
+- **Nothing found.** A glob that matches no file in an attempt is recorded (CBK-0561).
+
+Codebase never deletes, moves, creates or writes a file of the repository to do this. Each problem is recorded on the task, as a report with `status` `error`, its `error` and its `code`, the path relative to the root of the repository with `/`, and said once on standard error: `codebase: warning[CBK-05xx]: <task>: report `<path>` of attempt <n>: <why>; see docs/run.md`. **The state of a task and the exit code of the run never depend on its reports**: a task that exits 0 with failed tests is `ok`, and a task that fails with every test passed is `failed`, as without `reports`.
+
+The outcome of a test:
+
+- A test is identified by the `name` of every `<testsuite>` that encloses it (outermost first: bun nests one per `describe`), the `classname` and the `name` of its `<testcase>`; two cases with the same identity in one attempt (its reports put together) are kept apart by their `occurrence` (0, 1, ...).
+- `failed`: a `<failure>` or an `<error>`; else `skipped`: a `<skipped>`; else `flaky`: a `<flakyFailure>` or `<flakyError>` (nextest: it failed, then passed on its own rerun); else `passed`. Missing `time`, a lone `<testsuite>` root and unknown elements or attributes are ignored, not errors.
+- Across the attempts of the task, a test's outcome is that of the last attempt whose reports hold it, and `flaky` when an earlier result of it failed (or was flaky) and the last one passed.
+- The `message` of its first failure-like element is kept, cut to 1024 bytes on a character boundary; the bodies of `<failure>`, `<system-out>` and `<system-err>` are not kept (their size, and the secrets a test may print).
+
+In the JSON, `tests` has `reports` (each file: `path`, `attempt`, `status` `read`, `stale` or `error`, and for an error its `error` and `code`), `cases` (each test: `suites`, `classname`, `name`, `occurrence`, `outcome`, `attempts` with its outcome in each attempt, `message`) and `totals` (`tests`, `passed`, `failed`, `skipped`, `flaky`).
+
+## Annotations
+
+With `--annotate github`, after the summary, on standard output, one GitHub Actions workflow command per flaky task, in the order of the summary, then per flaky test (with `reports`), in the order of each task's cases:
+
+```text
+::warning title=flaky::flaky: packages/sdk#test passed on attempt 2 of 3
+::warning title=flaky::flaky: nextest / math::fails_once_then_passes in packages/sdk#test failed then passed
+```
+
+A test is named by its suites and its name, joined by ` / `. The text is escaped as `codebase check --format github` escapes it (`%`, CR and LF in the message; `%`, CR, LF, `:` and `,` in a property), so that a name cannot end the command or start another. A step shows at most 10 warnings as annotations (`design/08` section 5.1): every line is printed, and when there are more than 10, one last line says how many there are and that the run JSON has them all: `::notice title=flaky::11 flaky tasks and tests: a step shows 10 warnings as annotations; the run JSON (--json) has them all`. Nothing is printed without the option, nor when nothing is flaky. The annotations are not posted through the Checks API.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
@@ -117,6 +164,7 @@ Ordering between steps, `matrix`, `when` and the other forms of `design/06` sect
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
 | `ready_when` | not enforced yet |
+| `reports` | read after each attempt into the run JSON ("Reports", above); the state of a task and the exit code never depend on them |
 
 Nobody should read the contract as stronger than this.
 
@@ -167,9 +215,19 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 - CBK-0534: the program of a task was found and could not be started (not a program of this system, no permission). The task has failed.
 - CBK-0535: the `run` or the `script` of a task holds a NUL character, which no command line can hold; nothing is started. Remove it.
 
+The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565`: CBK-0560 is a code of the contract (`codebase_contract::codes::REPORTS`), the others are in `codebase_run::codes` and are warnings that change neither the state of a task nor the exit code.
+
+- CBK-0560: an entry of a task's `reports` is not `junit:<glob>`, or its glob is empty, absolute or holds a `..` segment; an error of the contract, exit 2. Write `junit:` and a glob relative to the project's directory, such as `junit:reports/*.xml`.
+- CBK-0561: a glob of `reports` matched no file after an attempt. Check that the test runner writes its JUnit report there, with that name.
+- CBK-0562: a report cannot be read, or the glob matches a symbolic link, or a directory of its literal prefix is one: a link is not followed. Have the runner write the report itself inside the project's directory.
+- CBK-0563: a report is not a JUnit XML document Codebase reads: not UTF-8, not well-formed, a DTD, more than 1 000 000 nodes, or a root other than `<testsuites>` or `<testsuite>`. Check the runner's JUnit options.
+- CBK-0564: a limit of the reports is reached: more than 100 files in one attempt, a file over 16 MiB, or 64 MiB read in one attempt; what is past the limit is not read. Narrow the glob, or split the reports.
+- CBK-0565: the run's JSON cannot be written to the file of `--json` (a directory that does not exist, no permission); the run's summary and exit code are unchanged. Give a path that can be written.
+
 ## Limits
 
 - No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
+- Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
 - Workflows: the form of `design/02` only (a list of string steps, one graph); `codebase:check` runs with Codebase's own environment, not the strict one (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

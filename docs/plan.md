@@ -14,13 +14,15 @@ A `[project."x".tasks.<name>]` applies to the projects its key names (a project 
 | --- | --- |
 | `run`, `script`, `timeout`, `retries`, `network`, `persistent`, `ready_when`, `cache` | replaced; setting `run` clears an inherited `script`, and the reverse |
 | `inputs` | added after the inherited ones; a first entry `"!replace"` drops the inherited ones (and is dropped itself) |
-| `outputs`, `needs`, `protected`, `env`, `resources` | replaced whole |
+| `outputs`, `reports`, `needs`, `protected`, `env`, `resources` | replaced whole |
 
 For a project the selector did not match, the table defines a task for that project alone.
 
 When a layer and the repository both write the same `[project."x".tasks.<name>]`, one with `run` and the other with `script`, the text merged last (the repository, after the layers in the order of `extends`) sets the command and clears the other, as it sets any scalar. In `[tasks.<name>]` itself the two are not resolved: a `run` from one text and a `script` from another is CBK-0523.
 
 A resolved task has: its id `<project>#<name>`, its command (`run` or `script`, the text as written: it is not parsed, and `{{ ... }}` is not evaluated), `cwd` (the project's directory), `inputs` and `outputs` (as written, not expanded), `needs` (as task ids), `env` (the task's additions over `[env]`), `timeout`, `retries`, `network`, `protected`, `resources`, `persistent`, `ready_when` and `cache` as the contract states them (no default is filled in), `defined` (the tables that define it) and `provenance`: for each field a contract states, the file, the layer when it comes from one, and the line. A scalar has the one place that set it; a list or a table has every place that added to it.
+
+A task with `reports = ["junit:<glob>", ...]` (MIS-0041; the JUnit reports `codebase run` reads after each attempt, `docs/run.md`) has them in the plan as written, resolved and overridden as `outputs` is, with their provenance; a task without `reports` has no `reports` field, so the plan of a contract that writes none is unchanged.
 
 ## `needs` and targets
 
