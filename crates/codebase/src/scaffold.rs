@@ -57,13 +57,6 @@ pub(crate) fn io_error(what: &str, path: &Path, error: &std::io::Error) -> Failu
     Failure::message(format!("cannot {what} `{}`: {error}", path.display()))
 }
 
-pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
-    }
-    fs::write(path, bytes).map_err(|error| io_error("write", path, &error))
-}
-
 fn not_empty(what: String, fix: &str) -> Failure {
     TemplateError::new(
         codes::NOT_EMPTY,

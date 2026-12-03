@@ -27,7 +27,7 @@ use codebase_vcs::{dirty_paths, file_at, head_commit, stage_all, unstage_all};
 
 use crate::check::{self, print_findings, system_today};
 use crate::layers::Failure;
-use crate::scaffold::{ANSWERS_FILE, LOCK_FILE, io_error, write_file};
+use crate::scaffold::{ANSWERS_FILE, LOCK_FILE, confined, io_error};
 use crate::update::remove_file;
 
 /// What `update` prints last when it stops on conflicts.
@@ -193,11 +193,18 @@ pub(crate) fn write_state(stop: &Stop<'_>) -> Result<(), Failure> {
         findings: Vec::new(),
     };
     save(stop.root, &state)?;
-    write_file(&stop.root.join(STATE_DIR).join(".gitignore"), b"*\n")
+    confined::write_required(stop.root, &format!("{STATE_DIR}/.gitignore"), b"*\n", false)
 }
 
+/// The state is never written through a link (MIS-0046).
 fn save(root: &Path, state: &State) -> Result<(), Failure> {
-    write_file(&root.join(STATE_FILE), state.to_json().as_bytes())
+    confined::write_required(root, STATE_FILE, state.to_json().as_bytes(), false)
+}
+
+/// `.codebase/update/` must be a real directory below real directories before `--continue`,
+/// `--abort` or `--handoff` writes in it or removes it (MIS-0046).
+fn require_state_dir(root: &Path) -> Result<(), Failure> {
+    confined::require(root, &[STATE_FILE])
 }
 
 /// `update` with no flag while an update is pending.
@@ -556,6 +563,7 @@ fn try_finish(today: Option<Date>) -> Result<ExitCode, Failure> {
     let Some(mut state) = load(&root)? else {
         return Err(no_update());
     };
+    require_state_dir(&root)?;
 
     let left = unresolved(&root, &state)?;
     if !left.is_empty() {
@@ -579,18 +587,20 @@ fn try_finish(today: Option<Date>) -> Result<ExitCode, Failure> {
         ));
     }
 
-    // The repository moves to the new version, from the texts the state holds.
+    // The repository moves to the new version, from the texts the state holds; never through a
+    // link the owner put in the place of a bookkeeping file (MIS-0046).
+    confined::require(&root, &BOOKKEEPING)?;
     let changes = changes_of(&state);
     if !changes.is_empty() {
         let text = fs::read_to_string(root.join(CONTRACT_FILE))
             .map_err(|error| io_error("read", Path::new(CONTRACT_FILE), &error))?;
         let rewritten = rewrite_extends(&text, &changes).map_err(Failure::from)?;
         if rewritten.text != text {
-            write_file(&root.join(CONTRACT_FILE), rewritten.text.as_bytes())?;
+            confined::write_required(&root, CONTRACT_FILE, rewritten.text.as_bytes(), false)?;
         }
     }
-    write_file(&root.join(LOCK_FILE), state.pending.lock.as_bytes())?;
-    write_file(&root.join(ANSWERS_FILE), state.pending.answers.as_bytes())?;
+    confined::write_required(&root, LOCK_FILE, state.pending.lock.as_bytes(), false)?;
+    confined::write_required(&root, ANSWERS_FILE, state.pending.answers.as_bytes(), false)?;
 
     // `check` reads the files `git` knows: stage them for the run, and put the index back.
     stage_all(&root).map_err(git_failure)?;
@@ -693,7 +703,15 @@ fn try_handoff() -> Result<(), Failure> {
     let Some(state) = load(&root)? else {
         return Err(no_update());
     };
-    // Everything is checked before anything is written.
+    require_state_dir(&root)?;
+    // Everything is checked before anything is written, `conflicts/` and the guide included:
+    // neither is written or removed through a link (MIS-0046).
+    match confined::inspect(&root, CONFLICTS_DIR) {
+        Ok(confined::Entry::Absent | confined::Entry::Directory) => {}
+        Ok(entry) => return Err(confined::refusal(CONFLICTS_DIR, &confined::why(entry))),
+        Err(reason) => return Err(confined::refusal(CONFLICTS_DIR, &reason)),
+    }
+    confined::require(&root, &[GUIDE_FILE])?;
     let mut files: Vec<(String, Vec<u8>)> = Vec::new();
     for path in &state.conflicts {
         if !is_plain_path(path) {
@@ -729,16 +747,22 @@ fn try_handoff() -> Result<(), Failure> {
         Err(error) => return Err(io_error("remove", &dir, &error)),
     }
     for (path, bytes) in &files {
-        write_file(&root.join(path), bytes)?;
+        confined::write_required(&root, path, bytes, false)?;
     }
-    write_file(&root.join(GUIDE_FILE), guide(&state).as_bytes())?;
+    confined::write_required(&root, GUIDE_FILE, guide(&state).as_bytes(), false)?;
     println!("{HANDOFF_DONE}");
     Ok(())
 }
 
 // ----- --abort -----
 
-fn restore(root: &Path, start: &str, path: &str) -> Result<(), Failure> {
+/// Puts `path` back as it was at `start`. A path that is a link, or below one, is never
+/// written or removed: it is left as it is with one line, and `Ok(false)` (MIS-0046).
+fn restore(root: &Path, start: &str, path: &str) -> Result<bool, Failure> {
+    if let Some(reason) = confined::why_not(root, path) {
+        println!("{:<10}{path} ({reason})", "skipped");
+        return Ok(false);
+    }
     let full = root.join(path);
     let committed = file_at(root, start, path).map_err(|error| {
         refuse(
@@ -753,14 +777,14 @@ fn restore(root: &Path, start: &str, path: &str) -> Result<(), Failure> {
             let now = read_bytes(root, path)?;
             if now.as_deref() != Some(file.bytes.as_slice()) {
                 let existed = now.is_some();
-                write_file(&full, &file.bytes)?;
+                confined::write_required(root, path, &file.bytes, false)?;
                 if file.executable && !existed {
                     make_executable(&full)?;
                 }
             }
-            Ok(())
+            Ok(true)
         }
-        None => remove_file(root, &full),
+        None => remove_file(root, &full).map(|()| true),
     }
 }
 
@@ -791,14 +815,18 @@ fn try_abort() -> Result<(), Failure> {
     let Some(state) = load(&root)? else {
         return Err(no_update());
     };
+    require_state_dir(&root)?;
     let mut paths: BTreeSet<&str> = BTreeSet::new();
     paths.extend(state.paths.iter().map(|entry| entry.path.as_str()));
     paths.extend(state.conflicts.iter().map(String::as_str));
     paths.extend(state.allowed.iter().map(String::as_str));
     paths.extend(state.sidecars.iter().map(String::as_str));
     paths.extend(BOOKKEEPING);
+    let mut restored = 0;
     for path in &paths {
-        restore(&root, &state.start, path)?;
+        if restore(&root, &state.start, path)? {
+            restored += 1;
+        }
     }
     unstage_all(&root).map_err(git_failure)?;
     fs::remove_dir_all(root.join(STATE_DIR))
@@ -806,7 +834,7 @@ fn try_abort() -> Result<(), Failure> {
     // `.codebase/` itself stays when the repository keeps `.codebase/answers.toml` there.
     println!(
         "Update undone: {} put back as they were at {}.",
-        plural_files(paths.len()),
+        plural_files(restored),
         state.start.get(..7).unwrap_or(&state.start)
     );
     let left = dirty_paths(&root).map_err(git_failure)?;
