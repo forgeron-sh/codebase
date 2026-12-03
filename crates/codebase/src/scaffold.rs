@@ -423,11 +423,38 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     for (path, reason) in &skipped {
         eprintln!("skipped {path} ({reason})");
     }
-    println!(
-        "Next: cd {} && git init && git add -A && codebase check",
-        options.dir
-    );
+    // A fresh repository whose layers declare tasks for a kind (`fmt` of each crate) has no
+    // project of that kind yet: `codebase run check` selects no task until one is added
+    // (MIS-0047), so the first step is to add one.
+    match first_kind_with_tasks(&layers, &rendered).filter(|_| !options.into_existing) {
+        Some(kind) => println!(
+            "Next: cd {} && git init && git add -A && codebase add {kind} <name> && codebase run check",
+            options.dir
+        ),
+        None => println!(
+            "Next: cd {} && git init && git add -A && codebase check",
+            options.dir
+        ),
+    }
     Ok(())
+}
+
+/// The first kind, in the order of the layers, that a task of the rendered `codebase.toml` is
+/// declared for (`for = "kind:crate"`).
+fn first_kind_with_tasks(layers: &[Layer], rendered: &Rendered) -> Option<String> {
+    let file = rendered.files.get(CONTRACT_FILE)?;
+    let contract: toml::Table = std::str::from_utf8(&file.content).ok()?.parse().ok()?;
+    let tasks = contract.get("tasks").and_then(toml::Value::as_table)?;
+    let targeted: Vec<&str> = tasks
+        .values()
+        .filter_map(|task| task.get("for").and_then(toml::Value::as_str))
+        .filter_map(|target| target.strip_prefix("kind:"))
+        .collect();
+    layers
+        .iter()
+        .flat_map(Layer::kind_names)
+        .find(|kind| targeted.contains(kind))
+        .map(str::to_owned)
 }
 
 pub(crate) fn read_text(path: &Path, what: &str, fix: &str) -> Result<String, Failure> {
