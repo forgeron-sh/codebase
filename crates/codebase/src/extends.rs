@@ -79,8 +79,8 @@ pub(crate) struct Fragment {
 ///
 /// Every command that loads the contract comes here after its own parse: `check`,
 /// `commit-msg`, `plan` and `run` through `check.rs`, and `tool add`, `tool outdated`,
-/// `setup`, `exec`, `doctor` and the tools step of `run` through `tool_common.rs` (MIS-0036), so
-/// none of them accepts a merged contract another refuses.
+/// `setup` (and its alias `install`), `exec`, `doctor` and the tools step of `run` through
+/// `tool_common.rs` (MIS-0036), so none of them accepts a merged contract another refuses.
 pub(crate) fn load(contract: Contract, text: &str) -> Result<(Contract, Vec<Fragment>), ExitCode> {
     let (contract, fragments) = resolve_with_fragments(contract)
         .map_err(|diagnostics| fail(CONTRACT_FILE, text, &diagnostics, EXIT_CONTRACT))?;
