@@ -21,10 +21,10 @@ Everything else holds; the non-blocking findings are at the end.
 | `cargo nextest run -p codebase-report --test sarif_limits --test formats --test checks` | 32 passed |
 | `cargo nextest run -p codebase-github` | 19 passed (18 `client`, 1 `codes`) |
 | `cargo nextest run -p codebase --test check_annotate --test check_formats` | 13 passed (15 s) |
-| `cargo nextest run --workspace --locked` | SUITE_RESULT |
+| `cargo nextest run --workspace --locked` | 1382 run: 1382 passed, 10 skipped, exit 0 (after a rerun: an earlier attempt stopped on a full disk, not on a test) |
 | CI (`ci` on the three systems, `gate`) | not run: the launch forbids triggering it. The merge rule still needs it (J5 last item). |
 
-The mission names no differential or concurrency test, so step 5 of the full prompt has nothing to repeat; the J3 client tests were run 5 times in a row instead: REPEAT_RESULT.
+The mission names no differential or concurrency test, so step 5 of the full prompt has nothing to repeat; the J3 client tests were run 5 times in a row instead: 18 of 18 passed each time, no flake.
 
 ## Milestones
 
