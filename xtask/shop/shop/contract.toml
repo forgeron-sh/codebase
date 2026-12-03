@@ -9,9 +9,6 @@ classify = "all"
 node = "22.12.0"
 rust = { from = "rust-toolchain.toml" }
 
-[ecosystems.cargo]
-projects = "members"
-
 [[licences.override]]
 paths = ["packages/ui"]
 licence = "MIT"

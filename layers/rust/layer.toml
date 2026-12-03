@@ -1,11 +1,14 @@
 name = "rust"
-version = "1.0.0"
+version = "1.1.0"
 schema = 1
 language = "rust"
 
 [files."codebase.toml"]
 ownership = "patch"
-patch = { toml_path = "kinds", merge = "deep" }
+# The kind `crate`, the cargo ecosystem, the tasks of the crates and the workflow `check`
+# (MIS-0043). Each key is merged by `codebase update`; a table the owner wrote under one of
+# them before this layer patched it (an own `[tasks.fmt]`) is kept.
+patch = { toml_paths = ["kinds", "ecosystems", "tasks", "workflows"], merge = "deep" }
 
 [files."Cargo.toml"]
 ownership = "seeded"

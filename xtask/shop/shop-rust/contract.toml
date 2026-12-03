@@ -8,10 +8,6 @@ classify = "all"
 [toolchain]
 rust = { from = "rust-toolchain.toml" }
 
-[ecosystems.cargo]
-projects = "members"
-exact_versions = "all"
-
 [[deps.rule]]
 id = "catalog-is-a-leaf"
 deny = { from = "path:crates/catalog", to = "kind:*" }
