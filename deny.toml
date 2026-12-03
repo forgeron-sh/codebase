@@ -142,6 +142,12 @@ wrappers = ["codebase"]
 crate = "codebase-broker"
 wrappers = ["codebase"]
 
+# Observe mode of `codebase run` (MIS-0042), the snapshots and the write diff, is used by the
+# binary only: the scheduler knows nothing of it.
+[[bans.deny]]
+crate = "codebase-observe"
+wrappers = ["codebase"]
+
 # Process control of `codebase run` (MIS-0026, spike S1): the signals of a process group and the
 # Ctrl-C handler are reached from the binary only. `tempfile` (a dependency of `insta`, for tests)
 # is the one other crate that may depend on `rustix`.

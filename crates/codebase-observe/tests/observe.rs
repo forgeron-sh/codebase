@@ -442,7 +442,8 @@ fn a_snapshot_accounts_at_most_96_bytes_per_entry_plus_its_text() -> Test {
     let text: usize = paths.iter().map(|p| p.len() + 1).sum();
     assert_eq!(snapshot.entries(), 5_000);
     assert_eq!(snapshot.path_bytes(), text);
-    assert!(ENTRY_BYTES <= 96, "an entry takes {ENTRY_BYTES} bytes");
+    // Checked when the test compiles: an entry takes at most 96 bytes.
+    const { assert!(ENTRY_BYTES <= 96) };
     let accounted = snapshot.approx_bytes();
     // The real layout: every entry and the text are counted...
     assert!(accounted >= 5_000 * ENTRY_BYTES + text, "{accounted}");

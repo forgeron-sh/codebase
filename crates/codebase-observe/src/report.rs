@@ -170,15 +170,44 @@ pub fn task_report(
     writes: Vec<Written>,
     excluded: &Excluded,
 ) -> TaskReport {
-    let _ = (writes, excluded);
+    let mut kept = Vec::new();
+    let mut total: u64 = 0;
+    for written in writes {
+        let (path, lossy) = escape_path(&written.path);
+        let text = String::from_utf8_lossy(&written.path);
+        if outputs.covers(&text) || excluded.hides(&text) {
+            continue;
+        }
+        total = total.saturating_add(1);
+        if kept.len() < MAX_WRITES {
+            kept.push(Write {
+                path,
+                change: written.change,
+                kind: written.kind,
+                lossy,
+            });
+        }
+    }
+    let truncated = total > u64::try_from(kept.len()).unwrap_or(u64::MAX);
     TaskReport {
         task: task.to_owned(),
         observed: true,
         outputs: outputs.written().to_vec(),
         unreadable_outputs: outputs.unreadable().to_vec(),
-        writes: Vec::new(),
-        total_writes: 0,
-        truncated: false,
+        writes: kept,
+        total_writes: total,
+        truncated,
+    }
+}
+
+impl Excluded {
+    /// Whether `path` is under one of `dirs` or is one of `files`.
+    fn hides(&self, path: &str) -> bool {
+        self.files.iter().any(|file| file == path)
+            || self.dirs.iter().any(|dir| {
+                path.strip_prefix(dir.as_str())
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+            })
     }
 }
 
@@ -208,7 +237,58 @@ impl Report {
     /// The lines printed after the summary of the run.
     #[must_use]
     pub fn text(&self) -> String {
-        String::new()
+        let mut out = String::new();
+        let mut observed = 0_u64;
+        let mut wrote = 0_u64;
+        let mut files = 0_u64;
+        for task in &self.tasks {
+            if !task.observed {
+                continue;
+            }
+            observed += 1;
+            let id = escape_text(&task.task);
+            if !task.unreadable_outputs.is_empty() {
+                let patterns: Vec<String> = task
+                    .unreadable_outputs
+                    .iter()
+                    .map(|p| format!("`{}`", escape_text(p)))
+                    .collect();
+                out.push_str(&format!(
+                    "observe: {id}: outputs it cannot read, so none hides a write: {}\n",
+                    patterns.join(", ")
+                ));
+            }
+            if task.total_writes == 0 {
+                continue;
+            }
+            wrote += 1;
+            files = files.saturating_add(task.total_writes);
+            out.push_str(&format!(
+                "observe: {id} wrote {} outside its outputs\n",
+                count(task.total_writes, "file", "files")
+            ));
+            for write in task.writes.iter().take(MAX_TEXT_PATHS) {
+                out.push_str(&format!(
+                    "  {:<9} {}\n",
+                    write.change.text(),
+                    escape_text(&write.path)
+                ));
+            }
+            let shown = u64::try_from(task.writes.len().min(MAX_TEXT_PATHS)).unwrap_or(0);
+            if task.total_writes > shown {
+                out.push_str(&format!(
+                    "  ... and {} more (see the report)\n",
+                    task.total_writes - shown
+                ));
+            }
+        }
+        out.push_str(&format!(
+            "observe: {} observed, {wrote} wrote outside {} outputs ({})\n",
+            count(observed, "task", "tasks"),
+            if wrote == 1 { "its" } else { "their" },
+            count(files, "file", "files")
+        ));
+        out
     }
 }
 
@@ -216,7 +296,39 @@ impl Report {
 /// there was one.
 #[must_use]
 pub fn escape_path(bytes: &[u8]) -> (String, bool) {
-    (String::from_utf8_lossy(bytes).into_owned(), false)
+    let mut out = String::with_capacity(bytes.len());
+    let mut lossy = false;
+    for chunk in bytes.utf8_chunks() {
+        out.push_str(chunk.valid());
+        for byte in chunk.invalid() {
+            lossy = true;
+            out.push_str(&format!("\\x{byte:02x}"));
+        }
+    }
+    (out, lossy)
+}
+
+/// A text for a terminal: every control character but the tab written `\u{..}`, as the lines of
+/// the tasks are (`docs/run.md`).
+fn escape_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if c.is_control() && c != '\t' {
+            out.push_str(&format!("\\u{{{:x}}}", u32::from(c)));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `1 file`, `2 files`.
+fn count(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
 }
 
 /// The JSON Schema of the report, generated from its types.

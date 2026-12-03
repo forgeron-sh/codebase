@@ -49,12 +49,42 @@ impl Listing {
     /// # Errors
     ///
     /// More paths or more text than `limits` allow.
-    pub fn new(text: Vec<u8>, limits: &Limits) -> Result<Self, TooLarge> {
-        let _ = limits;
-        Ok(Self {
-            text,
-            spans: Vec::new(),
-        })
+    pub fn new(mut text: Vec<u8>, limits: &Limits) -> Result<Self, TooLarge> {
+        let bytes = u64::try_from(text.len()).unwrap_or(u64::MAX);
+        // The offsets are `u32`: the limit is far below, but a larger one cannot be honoured.
+        if bytes > limits.max_path_bytes || u32::try_from(text.len()).is_err() {
+            return Err(TooLarge::PathBytes {
+                bytes,
+                limit: limits.max_path_bytes,
+            });
+        }
+        let count = text
+            .split(|byte| *byte == 0)
+            .filter(|p| !p.is_empty())
+            .count();
+        let count = u64::try_from(count).unwrap_or(u64::MAX);
+        if count > limits.max_entries {
+            return Err(TooLarge::Entries {
+                count,
+                limit: limits.max_entries,
+            });
+        }
+        let mut spans = Vec::with_capacity(usize::try_from(count).unwrap_or(0));
+        let mut start = 0_usize;
+        for path in text.split(|byte| *byte == 0) {
+            if !path.is_empty() {
+                // Both fit: the text is shorter than `u32::MAX`.
+                let from = u32::try_from(start).unwrap_or(u32::MAX);
+                let len = u32::try_from(path.len()).unwrap_or(0);
+                spans.push((from, len));
+            }
+            start = start.saturating_add(path.len()).saturating_add(1);
+        }
+        let of = |span: &(u32, u32)| slice(&text, *span);
+        spans.sort_by(|a, b| of(a).cmp(of(b)));
+        spans.dedup_by(|a, b| of(a) == of(b));
+        text.shrink_to_fit();
+        Ok(Self { text, spans })
     }
 
     /// The number of paths.
@@ -74,4 +104,11 @@ impl Listing {
     pub fn path_bytes(&self) -> usize {
         self.text.len()
     }
+}
+
+/// The bytes of `text` a `(start, len)` span names; empty when it is out of range.
+pub(crate) fn slice(text: &[u8], (start, len): (u32, u32)) -> &[u8] {
+    let start = usize::try_from(start).unwrap_or(usize::MAX);
+    let end = start.saturating_add(usize::try_from(len).unwrap_or(0));
+    text.get(start..end).unwrap_or_default()
 }
