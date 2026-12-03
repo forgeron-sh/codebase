@@ -236,14 +236,26 @@ fn copy_dir(from: &Path, to: &Path) -> Test {
     Ok(())
 }
 
+/// The version of the layer `rust` of the tree (`1.2.0` since MIS-0047).
+fn tree_version() -> Result<String, Box<dyn Error>> {
+    let layer: toml::Table =
+        fs::read_to_string(repo_root().join("layers/rust/layer.toml"))?.parse()?;
+    Ok(layer
+        .get("version")
+        .and_then(toml::Value::as_str)
+        .ok_or("layers/rust/layer.toml has no version")?
+        .to_owned())
+}
+
 /// A policy repository with `base`, `rust` and the shapes: `v1.0.0` has the files of rust
 /// 1.0.0 (`tests/fixtures/update/rust-1.0.0/` over the layer of the tree, without its
-/// `CHANGELOG.md`), `v1.1.0` the layers of the tree.
+/// `CHANGELOG.md`), `v<tree version>` the layers of the tree.
 fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
     let repo = scratch.0.join("policy");
     fs::create_dir_all(&repo)?;
     git(&repo, &["init", "-q"])?;
-    for version in ["v1.0.0", "v1.1.0"] {
+    let tree = format!("v{}", tree_version()?);
+    for version in ["v1.0.0", tree.as_str()] {
         for dir in ["layers", "shapes"] {
             if repo.join(dir).exists() {
                 fs::remove_dir_all(repo.join(dir))?;
@@ -316,12 +328,13 @@ fn update_from_rust_1_0_0_brings_the_ecosystem_and_the_tasks_and_keeps_the_owner
     stage_all(&dir)?;
     git(&dir, &["commit", "-q", "-m", "chore: our own words"])?;
 
+    let tree = tree_version()?;
     let output = codebase(
         &dir,
         &[
             "update",
             "--to",
-            "rust@v1.1.0",
+            &format!("rust@v{tree}"),
             "--defaults",
             "--today",
             TODAY,
@@ -355,7 +368,7 @@ fn update_from_rust_1_0_0_brings_the_ecosystem_and_the_tasks_and_keeps_the_owner
     }
     assert!(at(&after, &["workflows", "check"]).is_some());
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
-    assert!(lock.contains("version = \"1.1.0\""), "{lock}");
+    assert!(lock.contains(&format!("version = \"{tree}\"")), "{lock}");
     assert!(
         lock.contains("\"rust:kinds\", \"rust:ecosystems\", \"rust:tasks\", \"rust:workflows\""),
         "{lock}"
@@ -366,6 +379,225 @@ fn update_from_rust_1_0_0_brings_the_ecosystem_and_the_tasks_and_keeps_the_owner
         "{}",
         out(&output)
     );
+    Ok(())
+}
+
+// ----- a kept table is said and remembered (MIS-0047, acceptance checks 1 and 2) -----
+
+/// Tags `tag` in the policy repository: the layers of the tree, with the version of `rust` set
+/// to `version` and `edit` applied to the text of `layers/rust/files/codebase.toml.j2`.
+fn release(
+    repo: &Path,
+    tag: &str,
+    version: &str,
+    edit: &dyn Fn(&str) -> String,
+) -> Result<(), Box<dyn Error>> {
+    for dir in ["layers", "shapes"] {
+        if repo.join(dir).exists() {
+            fs::remove_dir_all(repo.join(dir))?;
+        }
+    }
+    for layer in ["base", "rust"] {
+        copy_dir(
+            &repo_root().join("layers").join(layer),
+            &repo.join("layers").join(layer),
+        )?;
+    }
+    copy_dir(&repo_root().join("shapes"), &repo.join("shapes"))?;
+    let manifest = repo.join("layers/rust/layer.toml");
+    let text = fs::read_to_string(&manifest)?;
+    let line = format!("version = \"{}\"", tree_version()?);
+    assert!(text.contains(&line), "{text}");
+    fs::write(
+        &manifest,
+        text.replacen(&line, &format!("version = \"{version}\""), 1),
+    )?;
+    let template = repo.join("layers/rust/files/codebase.toml.j2");
+    let text = fs::read_to_string(&template)?;
+    fs::write(&template, edit(&text))?;
+    stage_all(repo)?;
+    git(repo, &["commit", "-q", "-m", &format!("release {tag}")])?;
+    git(repo, &["tag", tag])?;
+    Ok(())
+}
+
+/// The fmt script of the layer, changed the way a later release would change it.
+fn changed_fmt(text: &str) -> String {
+    let from = "exec \"$cargo\" fmt --check";
+    assert!(text.contains(from), "the fmt script of the layer: {text}");
+    text.replacen(from, "exec \"$cargo\" fmt --verbose --check", 1)
+}
+
+fn update_to(dir: &Path, tag: &str) -> Result<Output, Box<dyn Error>> {
+    codebase(
+        dir,
+        &[
+            "update",
+            "--to",
+            &format!("rust@{tag}"),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )
+}
+
+/// The tables `.codebase/answers.toml` records as the owner's, for `codebase.toml`.
+fn recorded_kept(dir: &Path) -> Result<Vec<String>, Box<dyn Error>> {
+    let answers: toml::Table = fs::read_to_string(dir.join(".codebase/answers.toml"))?.parse()?;
+    Ok(at(&answers, &["kept", "codebase.toml"])
+        .and_then(toml::Value::as_array)
+        .map(|tables| {
+            tables
+                .iter()
+                .filter_map(toml::Value::as_str)
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+const KEPT_FMT: &str =
+    "kept      tasks.fmt of codebase.toml: your table, the layer's was not applied";
+const OWN_FMT: &str = "\n[tasks.fmt]\nfor = \"kind:crate\"\nrun = \"cargo fmt --all --check\"\n";
+
+#[test]
+fn a_kept_table_is_said_remembered_and_given_back_when_the_owner_deletes_it() -> Test {
+    let scratch = Scratch::new("rust-layer-kept")?;
+    let repo = policy_repository(&scratch)?;
+    release(&repo, "v9.0.0", "9.0.0", &changed_fmt)?;
+    release(&repo, "v9.1.0", "9.1.0", &changed_fmt)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@v1.0.0", repo.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let dir = work.join("demo");
+    let output = codebase(&dir, &["add", "crate", "utils"])?;
+    assert_eq!(code(&output), 0, "add: {}", err(&output));
+    init_repository(&dir)?;
+    let own = fs::read_to_string(dir.join("codebase.toml"))? + OWN_FMT;
+    fs::write(dir.join("codebase.toml"), &own)?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: our own fmt"])?;
+
+    // The release that starts to patch `tasks`: the owner's table is kept, and the update
+    // says so.
+    let output = update_to(&dir, &format!("v{}", tree_version()?))?;
+    let text = out(&output);
+    assert_eq!(code(&output), 0, "update: {text}\n{}", err(&output));
+    assert!(
+        text.lines().any(|line| line == KEPT_FMT),
+        "one line for the kept table: {text}"
+    );
+    assert_eq!(
+        text.lines()
+            .filter(|line| line.starts_with("kept      tasks."))
+            .count(),
+        1,
+        "only fmt was the owner's: {text}"
+    );
+    assert_eq!(recorded_kept(&dir)?, ["tasks.fmt"]);
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: update"])?;
+
+    // A later release changes the layer's fmt: still the owner's, no conflict, said again.
+    let output = update_to(&dir, "v9.0.0")?;
+    let text = out(&output);
+    assert_eq!(code(&output), 0, "update: {text}\n{}", err(&output));
+    assert!(!text.contains("conflict "), "{text}");
+    assert!(text.lines().any(|line| line == KEPT_FMT), "{text}");
+    let after = contract(&dir)?;
+    assert_eq!(
+        str_at(&after, &["tasks", "fmt", "run"]),
+        Some("cargo fmt --all --check")
+    );
+    assert!(str_at(&after, &["tasks", "fmt", "script"]).is_none());
+    assert_eq!(recorded_kept(&dir)?, ["tasks.fmt"]);
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: update"])?;
+
+    // The owner deletes their table: the next update gives the layer's back and forgets it,
+    // although that release does not change `codebase.toml`.
+    let text = fs::read_to_string(dir.join("codebase.toml"))?;
+    assert!(text.contains(OWN_FMT), "{text}");
+    fs::write(dir.join("codebase.toml"), text.replacen(OWN_FMT, "", 1))?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: the layer's fmt"])?;
+    let output = update_to(&dir, "v9.1.0")?;
+    let text = out(&output);
+    assert_eq!(code(&output), 0, "update: {text}\n{}", err(&output));
+    assert!(!text.contains("kept      tasks.fmt"), "{text}");
+    let after = contract(&dir)?;
+    assert!(str_at(&after, &["tasks", "fmt", "run"]).is_none());
+    let script = str_at(&after, &["tasks", "fmt", "script"]).ok_or("the layer's fmt")?;
+    assert!(script.contains("fmt --verbose --check"), "{script}");
+    assert!(recorded_kept(&dir)?.is_empty());
+    Ok(())
+}
+
+// ----- a fresh rust repository says what to do first (MIS-0047, acceptance check 3) -----
+
+#[test]
+fn new_rust_workspace_says_to_add_a_crate_before_run_check() -> Test {
+    let scratch = Scratch::new("rust-layer-next")?;
+    let output = codebase(
+        &scratch.0,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &policy(),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let text = out(&output);
+    let next = text
+        .lines()
+        .rfind(|line| line.starts_with("Next: "))
+        .ok_or("no Next: line")?;
+    let add = next.find("codebase add crate <name>").ok_or(next)?;
+    let run = next.find("codebase run check").ok_or(next)?;
+    assert!(add < run, "{next}");
+    let agents = fs::read_to_string(scratch.0.join("demo/AGENTS.md"))?;
+    assert!(agents.contains("codebase add crate <name>"), "{agents}");
+
+    // A shape whose layers declare no task for a kind keeps its line.
+    let output = codebase(
+        &scratch.0,
+        &[
+            "new",
+            "plain",
+            "--shape",
+            "simple",
+            "--policy",
+            &policy(),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let text = out(&output);
+    assert!(!text.contains("codebase add"), "{text}");
     Ok(())
 }
 
@@ -450,6 +682,44 @@ fn run_check_passes_then_names_the_fmt_of_the_crate_whose_formatting_broke() -> 
     assert_eq!(code(&output), 1, "{text}");
     assert!(text.contains("failed      crates/core#fmt"), "{text}");
     assert!(!text.contains("failed      crates/utils#fmt"), "{text}");
+    Ok(())
+}
+
+/// MIS-0047, acceptance check 4: the package name is read the way cargo reads it, so a
+/// single-quoted `name` and a `[lib] name` written before `[package]` both work.
+#[cfg(unix)]
+#[test]
+fn run_check_reads_a_single_quoted_name_and_a_package_after_a_lib_name() -> Test {
+    let Some(cargo_dir) = rustup_cargo() else {
+        eprintln!("skipped: no cargo in $CARGO_HOME/bin or ~/.cargo/bin");
+        return Ok(());
+    };
+    let scratch = Scratch::new("rust-layer-names")?;
+    let dir = demo(&scratch)?;
+    let utils = dir.join("crates/utils/Cargo.toml");
+    let text = fs::read_to_string(&utils)?;
+    assert!(text.contains("name = \"utils\""), "{text}");
+    fs::write(&utils, text.replacen("name = \"utils\"", "name = 'utils'", 1))?;
+    let core = dir.join("crates/core/Cargo.toml");
+    let text = fs::read_to_string(&core)?;
+    fs::write(&core, format!("[lib]\nname = \"corelib\"\n\n{text}"))?;
+    let output = codebase_strict(
+        &dir,
+        &["run", "check"],
+        &cargo_dir,
+        &scratch.0.join("target"),
+        None,
+    )?;
+    let text = format!("{}\n{}", out(&output), err(&output));
+    assert_eq!(code(&output), 0, "{text}");
+    for task in ["fmt", "clippy", "test"] {
+        for project in ["crates/core", "crates/utils"] {
+            assert!(
+                text.contains(&format!("ok          {project}#{task}")),
+                "{text}"
+            );
+        }
+    }
     Ok(())
 }
 
