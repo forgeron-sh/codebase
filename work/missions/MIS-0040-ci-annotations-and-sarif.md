@@ -99,5 +99,5 @@ Each milestone's checks are written first and committed failing (or, for a pure 
 
 ## Log
 
-- 2026-12-03, orchestrator: contract written
-- 2026-12-03, orchestrator: risk set to T2 (full lane): the mission handles a GitHub token and adds a crate that sends it., from the preparation study of 2026-12-03 (R08, spike S4, D7) under DEC-0053. Status `ready`, no dependency; may run in parallel with MIS-0041 (shared files named in Constraints).
+- 2026-12-03, orchestrator: contract written, from the preparation study of 2026-12-03 (R08, spike S4, D7) under DEC-0053. Status `ready`, no dependency; may run in parallel with MIS-0041 (shared files named in Constraints).
+- 2026-12-03, orchestrator: risk set to T2 (full lane): the mission handles a GitHub token and adds a crate that sends it.
