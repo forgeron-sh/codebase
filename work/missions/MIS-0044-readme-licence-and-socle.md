@@ -2,7 +2,7 @@
 id = "MIS-0044"
 title = "The `base` layer gives a README with a centred logo and badges, a proprietary licence option, and a socle fit for a private repository"
 initiative = "INI-0011"
-status = "running"
+status = "review"
 depends_on = []
 decided = ["DEC-0030"]
 touches = ["layers/base/", "layers/rust/", "examples/", "xtask/", "tests/", "docs/", "work/notebook/"]
@@ -45,3 +45,4 @@ A logo designer, badges for public services, translating the socle, a fleet-wide
 
 - 2026-12-03 created from the hand test of `demo-rust` and the request for a README in the style of a centred logo with badges.
 - 2026-12-03 coder: started (light lane). No spike. The acceptance checks are in `xtask/tests/socle.rs`.
+- 2026-12-03 coder: done, set to `review`. Tests `aa74e48`, layers `daa7b16`. Outside `touches`: the root `codebase.lock` (tree hash of the layers) and one swap in `crates/codebase/tests/layers_new.rs` (the initials of the logo). The fix of `cargo deny` for `Proprietary` in `layers/rust/files/deny.toml` is left open (NB-0080). The security contact stays a placeholder until the owner answers.
