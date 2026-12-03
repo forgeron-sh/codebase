@@ -229,10 +229,13 @@ fn conclusions() {
         "conform: 0 errors, 0 warnings, 0 infos"
     );
     assert_eq!(
-        check_run(&[warning.clone()]).conclusion,
+        check_run(std::slice::from_ref(&warning)).conclusion,
         Conclusion::Neutral
     );
-    assert_eq!(check_run(&[info.clone()]).conclusion, Conclusion::Neutral);
+    assert_eq!(
+        check_run(std::slice::from_ref(&info)).conclusion,
+        Conclusion::Neutral
+    );
     assert_eq!(
         check_run(&[info, warning, error]).conclusion,
         Conclusion::Failure
