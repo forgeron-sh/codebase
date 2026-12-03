@@ -2,7 +2,7 @@
 id = "MIS-0041"
 title = "Flaky reporting: task-level flaky in the run JSON and as an annotation, test outcomes read from JUnit XML"
 initiative = "INI-0010"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0053", "DEC-0036", "DEC-0039", "DEC-0033", "DEC-0030"]
 touches = ["research/junit-xml.md", "crates/codebase-contract/src/schema.rs", "crates/codebase-contract/src/validate.rs", "crates/codebase-contract/src/diagnostic.rs", "crates/codebase-contract/tests/", "schema/codebase-1.json", "crates/codebase-plan/src/resolve.rs", "crates/codebase-plan/src/sources.rs", "crates/codebase-plan/src/types.rs", "crates/codebase-plan/tests/", "schema/codebase-plan-1.json", "crates/codebase-junit/", "crates/codebase-run/", "schema/codebase-run-1.json", "crates/codebase-report/src/flaky.rs", "crates/codebase-report/src/lib.rs", "crates/codebase-report/tests/flaky.rs", "crates/codebase-report/tests/snapshots/flaky__*.snap", "crates/codebase/Cargo.toml", "crates/codebase/src/main.rs", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/tests/run_json.rs", "crates/codebase/tests/run_junit.rs", "crates/codebase/tests/plan_cli.rs", "crates/codebase/tests/support/", "tests/fixtures/junit/", "tests/fixtures/run/", "tests/fixtures/contract/", "tests/expect/run/", "docs/run.md", "docs/plan.md", "design/11-architecture-and-codebase.md", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs"]
