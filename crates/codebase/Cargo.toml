@@ -28,7 +28,9 @@ codebase-run.workspace = true
 codebase-junit.workspace = true
 codebase-broker.workspace = true
 codebase-observe.workspace = true
+codebase-github.workspace = true
 ctrlc.workspace = true
+serde_json.workspace = true
 toml.workspace = true
 
 # Signals to process groups (`codebase run`, MIS-0026): Unix only.

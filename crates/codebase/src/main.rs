@@ -1,6 +1,7 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
 mod affected;
+mod annotate;
 mod check;
 mod check_update;
 mod doctor;
@@ -79,6 +80,24 @@ fn command() -> Command {
                         .default_value("text")
                         .conflicts_with("contract")
                         .help("How findings are printed: text, json, sarif (2.1.0) or github (workflow commands)"),
+                )
+                .arg(
+                    Arg::new("annotate")
+                        .long("annotate")
+                        .value_name("FORGE")
+                        .value_parser(["github"])
+                        .conflicts_with("contract")
+                        .help("Also post the findings as annotations of a GitHub check run (GITHUB_TOKEN), or print workflow commands when that cannot be done; with --format text only (docs/ci.md)"),
+                )
+                .arg(
+                    Arg::new("sarif-category")
+                        .long("sarif-category")
+                        .value_name("CATEGORY")
+                        .value_parser(|text: &str| {
+                            codebase_report::sarif_category(text).map(str::to_owned)
+                        })
+                        .conflicts_with("contract")
+                        .help("With --format sarif: the category of the run (default codebase/check; docs/ci.md)"),
                 )
                 .arg(today_arg()),
         )
@@ -537,6 +556,36 @@ fn format_of(matches: &ArgMatches) -> check::Format {
     }
 }
 
+/// `--annotate` and `--sarif-category` of `codebase check` (MIS-0040): a usage error (exit 2)
+/// when they do not go with `--format`. The workflow commands of the fallback go to standard
+/// output, the one stream the runner reads them on (F4 of
+/// `research/github-reporting-limits.md`), so `--annotate github` takes the text form only.
+fn ci_of(matches: &ArgMatches) -> Result<check::Ci, ExitCode> {
+    let annotate = matches.get_one::<String>("annotate").is_some();
+    let sarif_category = matches.get_one::<String>("sarif-category").cloned();
+    let format = matches
+        .get_one::<String>("format")
+        .map_or("text", String::as_str);
+    if annotate && format != "text" {
+        eprintln!(
+            "error[{}]: `--annotate github` cannot go with `--format {format}`: the workflow commands of its fallback are printed on standard output, where the runner reads them\n   = fix: run `codebase check --annotate github` with the text form, and the `--format {format}` output in a step of its own\n   = docs: docs/ci.md",
+            codebase_github::codes::USAGE
+        );
+        return Err(ExitCode::from(EXIT_INVALID));
+    }
+    if sarif_category.is_some() && format != "sarif" {
+        eprintln!(
+            "error[{}]: `--sarif-category` goes with `--format sarif` only\n   = fix: add `--format sarif`, or remove `--sarif-category`\n   = docs: docs/ci.md",
+            codebase_report::codes::SARIF_CATEGORY
+        );
+        return Err(ExitCode::from(EXIT_INVALID));
+    }
+    Ok(check::Ci {
+        annotate,
+        sarif_category,
+    })
+}
+
 fn report(file: &str, source: &str, diagnostics: &[Diagnostic]) {
     for diagnostic in diagnostics {
         eprintln!("{}", diagnostic.render(file, source));
@@ -591,13 +640,19 @@ fn main() -> ExitCode {
         Some(("check", check_matches)) if check_matches.get_flag("contract") => {
             check_contract(check_matches)
         }
-        Some(("check", check_matches)) => check::run(&check::Options {
-            strict: check_matches.get_flag("strict"),
-            staged: check_matches.get_flag("staged"),
-            delegates: check_matches.get_flag("delegates"),
-            format: format_of(check_matches),
-            today: check_matches.get_one::<Date>("today").copied(),
-        }),
+        Some(("check", check_matches)) => match ci_of(check_matches) {
+            Ok(ci) => check::run_ci(
+                &check::Options {
+                    strict: check_matches.get_flag("strict"),
+                    staged: check_matches.get_flag("staged"),
+                    delegates: check_matches.get_flag("delegates"),
+                    format: format_of(check_matches),
+                    today: check_matches.get_one::<Date>("today").copied(),
+                },
+                &ci,
+            ),
+            Err(code) => code,
+        },
         Some(("rules", rules_matches)) => match rules_matches.subcommand() {
             Some(("test", test_matches)) => rules_test::run(
                 test_matches

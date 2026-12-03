@@ -639,20 +639,38 @@ fn past_25000_findings_the_sarif_drop_is_said_and_the_exit_code_kept() -> Test {
     let sarif = check(dir, &["--format", "sarif"], &[])?;
     assert_eq!(sarif.status.code(), json.status.code());
     assert_eq!(sarif.status.code(), Some(1));
-    let stderr = text(&sarif.stderr);
-    assert_eq!(
-        stderr,
-        "codebase: warning[CBK-0540]: the SARIF output keeps 25000 of 25001 results, 1 dropped: GitHub code scanning takes at most 25000 results per run; the errors were kept first, then the warnings, then the notes; see docs/ci.md\n"
+    assert!(
+        sarif.stdout.len() <= 10_000_000,
+        "{} bytes",
+        sarif.stdout.len()
     );
     let document: Value = serde_json::from_slice(&sarif.stdout)?;
     let results = document
         .pointer("/runs/0/results")
         .and_then(Value::as_array)
         .ok_or("results")?;
-    assert_eq!(results.len(), 25_000);
+    // Findings with a path weigh about 500 bytes each: past 25,000 results, the 10,000,000
+    // bytes of the file are the limit that drops (the 25,000 results alone are tested in
+    // `codebase-report`). One line says which limit and how many were dropped.
+    let kept = results.len();
+    let dropped = 25_001 - kept;
+    assert!(kept <= 25_000 && dropped >= 1);
+    let stderr = text(&sarif.stderr);
+    let expected = format!(
+        "codebase: warning[CBK-0540]: the SARIF output keeps {kept} of 25001 results, {dropped} dropped: "
+    );
+    assert!(stderr.starts_with(&expected), "{stderr}");
+    assert!(stderr.contains("10000000 bytes"), "{stderr}");
+    assert_eq!(stderr.lines().count(), 1, "{stderr}");
     assert_eq!(
         document.pointer("/runs/0/properties/codebaseDropped"),
-        Some(&Value::from(1))
+        Some(&Value::from(dropped))
     );
+    // The errors were kept before any warning.
+    let errors = results
+        .iter()
+        .filter(|result| result.get("level") == Some(&Value::from("error")))
+        .count();
+    assert_eq!(errors, kept.min(12_501));
     Ok(())
 }

@@ -12,7 +12,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use codebase_contract::{Contract, Date, Diagnostic, check, codes as contract_codes, parse};
 use codebase_model::CONTRACT_FILE;
-use codebase_report::{to_github, to_json, to_sarif, to_text};
+use codebase_report::{
+    DEFAULT_SARIF_CATEGORY, sarif_drop_line, to_github, to_json, to_sarif_with, to_text,
+};
 use codebase_rules::{Evaluation, Failure, Host, Input, evaluate_with, exit_code};
 
 use crate::extends::Fragment;
@@ -38,6 +40,15 @@ pub(crate) struct Options {
     pub(crate) delegates: bool,
     /// Today's date; the system clock when absent. Tests inject a fixed one.
     pub(crate) today: Option<Date>,
+}
+
+/// The options of `codebase check` for CI (MIS-0040, `docs/ci.md`).
+#[derive(Default)]
+pub(crate) struct Ci {
+    /// `--annotate github`: post the findings to the GitHub Checks API.
+    pub(crate) annotate: bool,
+    /// `--sarif-category`, already checked; the default category when absent.
+    pub(crate) sarif_category: Option<String>,
 }
 
 /// Today's date from the system clock, or `None` when the clock is unusable.
@@ -199,13 +210,26 @@ pub(crate) fn evaluate(options: &Options) -> Result<Evaluation, ExitCode> {
     Ok(evaluation)
 }
 
-/// `codebase check [--staged] [--strict] [--format text|json]`.
+/// `codebase check [--staged] [--strict] [--format text|json|sarif|github]`.
 pub(crate) fn run(options: &Options) -> ExitCode {
+    run_ci(options, &Ci::default())
+}
+
+/// [`run`], with `--annotate github` and `--sarif-category`. The exit code is the check's,
+/// whatever `--annotate` does.
+pub(crate) fn run_ci(options: &Options, ci: &Ci) -> ExitCode {
     let evaluation = match evaluate(options) {
         Ok(evaluation) => evaluation,
         Err(code) => return code,
     };
-    print_findings(&evaluation, options.format);
+    let category = ci
+        .sarif_category
+        .as_deref()
+        .unwrap_or(DEFAULT_SARIF_CATEGORY);
+    print_findings_in(&evaluation, options.format, category);
+    if ci.annotate {
+        crate::annotate::github(&evaluation.findings);
+    }
     ExitCode::from(exit_code(&evaluation.findings, options.strict))
 }
 
@@ -234,7 +258,14 @@ pub(crate) fn commit_message(file: &str, format: Format, today: Option<Date>) ->
     ExitCode::from(exit_code(&evaluation.findings, false))
 }
 
+/// Prints the findings on standard output in `format` (SARIF in the default category).
 pub(crate) fn print_findings(evaluation: &Evaluation, format: Format) {
+    print_findings_in(evaluation, format, DEFAULT_SARIF_CATEGORY);
+}
+
+/// Prints the findings on standard output in `format`; for SARIF, in `category`, and the line
+/// that says what a limit of GitHub dropped on standard error.
+fn print_findings_in(evaluation: &Evaluation, format: Format, category: &str) {
     let rendered = match format {
         Format::Text => to_text(
             &evaluation.findings,
@@ -246,7 +277,14 @@ pub(crate) fn print_findings(evaluation: &Evaluation, format: Format) {
             evaluation.waived.len(),
             evaluation.rules,
         ),
-        Format::Sarif => to_sarif(&evaluation.findings),
+        Format::Sarif => {
+            let sarif = to_sarif_with(&evaluation.findings, category);
+            print!("{}", sarif.text);
+            if let Some(line) = sarif_drop_line(&sarif) {
+                eprintln!("{line}");
+            }
+            return;
+        }
         Format::Github => to_github(&evaluation.findings),
     };
     print!("{rendered}");
