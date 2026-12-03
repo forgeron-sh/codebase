@@ -573,3 +573,246 @@ fn update_does_not_create_a_file_through_a_dangling_link() -> Test {
     );
     Ok(())
 }
+
+// ----- MIS-0046 fix round 1: the end of the update's transaction (`--abort`, `--continue`,
+// the pending state and its handoff) never writes through a link either. -----
+
+/// The arguments of an update of the `update` fixtures to v1.1.0.
+#[cfg(unix)]
+const TO_V11: [&str; 8] = [
+    "update",
+    "--to",
+    "base@v1.1.0",
+    "--to",
+    "kit@v1.1.0",
+    "--defaults",
+    "--today",
+    support::update::TODAY,
+];
+
+/// A repository at v1.0.0 where `POLICY.md` is a committed link to `outside/POLICY.md` (the
+/// same content as the render, or `policy` when given) and, with `tools_conflict`, a committed
+/// edit of `tools.toml` that conflicts with v1.1.0. Returns the scratch, the repository, the
+/// outside directory and the bytes of `outside/POLICY.md`.
+#[cfg(unix)]
+fn linked_policy(
+    name: &str,
+    policy: Option<&str>,
+    tools_conflict: bool,
+) -> Result<(Scratch, PathBuf, PathBuf, Vec<u8>), Box<dyn Error>> {
+    use support::git;
+    use support::update::{edit_and_commit, repository_at_v1, stage_all};
+
+    let scratch = Scratch::new(name)?;
+    let (dir, _repo) = repository_at_v1(&scratch)?;
+    let outside = scratch.0.join("outside");
+    fs::create_dir_all(&outside)?;
+    let bytes = match policy {
+        Some(text) => text.as_bytes().to_vec(),
+        None => fs::read(dir.join("POLICY.md"))?,
+    };
+    fs::write(outside.join("POLICY.md"), &bytes)?;
+    fs::remove_file(dir.join("POLICY.md"))?;
+    link("../../outside/POLICY.md", &dir.join("POLICY.md"))?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: link the policy"])?;
+    if tools_conflict {
+        edit_and_commit(&dir, "tools.toml", "indent = 2", "indent = 3")?;
+    }
+    Ok((scratch, dir, outside, bytes))
+}
+
+/// The update stops on the conflict of `tools.toml` only, never on the skipped link.
+#[cfg(unix)]
+fn stop_on_tools(dir: &Path) -> Test {
+    let output = with_deadline(dir, &TO_V11)?;
+    assert_eq!(
+        code(&output),
+        1,
+        "stdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    assert!(out(&output).contains("\n1 conflict.\n"), "{}", out(&output));
+    assert_eq!(lines_naming(&out(&output), "skipped", "POLICY.md"), 1);
+    Ok(())
+}
+
+/// Fix round 1, point 1: a skipped path is left out of the pending state.
+#[cfg(unix)]
+#[test]
+fn a_skipped_path_is_not_in_the_pending_state() -> Test {
+    let (_scratch, dir, _outside, _policy) = linked_policy("links-state-paths", None, true)?;
+    stop_on_tools(&dir)?;
+    let state = fs::read_to_string(dir.join(".codebase/update/state.json"))?;
+    assert!(
+        !state.contains("POLICY.md"),
+        "a skipped path is not in the pending state: {state}"
+    );
+    Ok(())
+}
+
+/// Review B1: `--abort` after an update that skipped a link does not write the committed blob
+/// of the link through it.
+#[cfg(unix)]
+#[test]
+fn abort_does_not_write_through_a_link_the_update_skipped() -> Test {
+    let (_scratch, dir, outside, policy) = linked_policy("links-abort", None, true)?;
+    stop_on_tools(&dir)?;
+
+    let output = with_deadline(&dir, &["update", "--abort"])?;
+    assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+    assert_eq!(
+        fs::read(outside.join("POLICY.md"))?,
+        policy,
+        "the target of the link is not written"
+    );
+    assert_link(&dir.join("POLICY.md"), "../../outside/POLICY.md")?;
+    assert_eq!(
+        fs::read_to_string(dir.join("tools.toml"))?,
+        "[tools.fmt]\nindent = 3\n",
+        "the conflicted file is put back"
+    );
+    Ok(())
+}
+
+/// Review B1: `--continue` after the unrelated conflict is resolved does not claim the skipped
+/// link changed (no false CBK-0422) and leaves the target of the link alone.
+#[cfg(unix)]
+#[test]
+fn continue_does_not_count_a_skipped_link_as_changed() -> Test {
+    let (_scratch, dir, outside, policy) = linked_policy("links-continue", None, true)?;
+    stop_on_tools(&dir)?;
+    fs::write(dir.join("tools.toml"), "[tools.fmt]\nindent = 4\n")?;
+
+    let output = with_deadline(
+        &dir,
+        &["update", "--continue", "--today", support::update::TODAY],
+    )?;
+    assert!(
+        !err(&output).contains("CBK-0422"),
+        "no false CBK-0422:\nstdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    assert_eq!(
+        code(&output),
+        0,
+        "stdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    assert_eq!(fs::read(outside.join("POLICY.md"))?, policy);
+    assert_link(&dir.join("POLICY.md"), "../../outside/POLICY.md")?;
+    assert!(
+        !dir.join(".codebase/update").exists(),
+        "the update is finished"
+    );
+    Ok(())
+}
+
+/// Review N7: a conflict on a skipped link is not a conflict of the update: nothing is written
+/// through the link, the line says so, and the update is not left pending on it.
+#[cfg(unix)]
+#[test]
+fn a_conflict_on_a_skipped_link_is_not_left_pending() -> Test {
+    let edited = "# Policy of demo\n\nStrict mode: True\n\nReview all changes.\n";
+    let (_scratch, dir, outside, policy) = linked_policy("links-conflict", Some(edited), false)?;
+
+    let output = with_deadline(&dir, &TO_V11)?;
+    assert_eq!(fs::read(outside.join("POLICY.md"))?, policy);
+    assert_link(&dir.join("POLICY.md"), "../../outside/POLICY.md")?;
+    assert_eq!(
+        lines_naming(&out(&output), "skipped", "POLICY.md"),
+        1,
+        "stdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    assert!(
+        !dir.join(".codebase/update").exists(),
+        "no pending update on a skipped path:\nstdout: {}",
+        out(&output)
+    );
+    assert!(!dir.join("POLICY.md.rej").exists());
+    Ok(())
+}
+
+/// The pending state is never written through a link: `.codebase/update` a committed link to
+/// a directory outside stops the update before anything is written.
+#[cfg(unix)]
+#[test]
+fn a_linked_state_directory_stops_the_update_before_any_write() -> Test {
+    use support::git;
+    use support::update::{edit_and_commit, repository_at_v1, stage_all};
+
+    let scratch = Scratch::new("links-state")?;
+    let (dir, _repo) = repository_at_v1(&scratch)?;
+    let outside = scratch.0.join("outside");
+    fs::create_dir_all(&outside)?;
+    link("../../../outside", &dir.join(".codebase/update"))?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: link the state"])?;
+    edit_and_commit(&dir, "tools.toml", "indent = 2", "indent = 3")?;
+    let tools = fs::read(dir.join("tools.toml"))?;
+
+    let output = with_deadline(&dir, &TO_V11)?;
+    assert_eq!(
+        code(&output),
+        1,
+        "stdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    assert!(
+        fs::read_dir(&outside)?.next().is_none(),
+        "nothing is written outside"
+    );
+    assert!(
+        err(&output).contains(".codebase/update"),
+        "the link is named: {}",
+        err(&output)
+    );
+    assert_eq!(
+        fs::read(dir.join("tools.toml"))?,
+        tools,
+        "nothing is written"
+    );
+    Ok(())
+}
+
+/// `--continue` never writes the lock through a link the owner put there while the update was
+/// pending, even one whose content is the lock as it was.
+#[cfg(unix)]
+#[test]
+fn continue_does_not_write_the_lock_through_a_link() -> Test {
+    use support::update::{edit_and_commit, repository_at_v1};
+
+    let scratch = Scratch::new("links-continue-lock")?;
+    let (dir, _repo) = repository_at_v1(&scratch)?;
+    let outside = scratch.0.join("outside");
+    fs::create_dir_all(&outside)?;
+    edit_and_commit(&dir, "tools.toml", "indent = 2", "indent = 3")?;
+    let output = with_deadline(&dir, &TO_V11)?;
+    assert_eq!(code(&output), 1, "stderr: {}", err(&output));
+    let lock = fs::read(dir.join("codebase.lock"))?;
+    fs::write(outside.join("codebase.lock"), &lock)?;
+    fs::remove_file(dir.join("codebase.lock"))?;
+    link("../../outside/codebase.lock", &dir.join("codebase.lock"))?;
+    fs::write(dir.join("tools.toml"), "[tools.fmt]\nindent = 4\n")?;
+
+    let output = with_deadline(
+        &dir,
+        &["update", "--continue", "--today", support::update::TODAY],
+    )?;
+    assert_eq!(
+        fs::read(outside.join("codebase.lock"))?,
+        lock,
+        "the target of the link is not written\nstdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    assert_eq!(code(&output), 1, "stderr: {}", err(&output));
+    assert_link(&dir.join("codebase.lock"), "../../outside/codebase.lock")?;
+    Ok(())
+}

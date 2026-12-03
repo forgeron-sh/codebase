@@ -277,6 +277,25 @@ mod tests {
         Ok(())
     }
 
+    /// A segment with `:` is a drive-relative path (`C:x`) or an alternate data stream
+    /// (`README.md:s`) on Windows: refused on every system, so a layer behaves the same.
+    #[test]
+    fn a_segment_with_a_colon_is_refused() -> Test {
+        let dir = scratch("colon")?;
+        let root = dir.join("root");
+        for path in ["C:x", "C:/x", "docs/C:x", "README.md:stream", "a/b:c/d"] {
+            assert!(why_not(&root, path).is_some(), "{path}");
+            assert!(inspect(&root, path).is_err(), "{path}");
+            assert!(
+                matches!(write(&root, path, b"no", false), Ok(Some(_))),
+                "{path}"
+            );
+        }
+        assert!(fs::read_dir(&root)?.next().is_none(), "nothing is written");
+        fs::remove_dir_all(&dir)?;
+        Ok(())
+    }
+
     #[test]
     fn a_write_creates_real_parents_and_never_follows_a_link() -> Test {
         let dir = scratch("write")?;
