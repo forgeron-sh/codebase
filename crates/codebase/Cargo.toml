@@ -25,6 +25,7 @@ codebase-update.workspace = true
 codebase-report.workspace = true
 codebase-plan.workspace = true
 codebase-run.workspace = true
+codebase-junit.workspace = true
 codebase-broker.workspace = true
 ctrlc.workspace = true
 toml.workspace = true

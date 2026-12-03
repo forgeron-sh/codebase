@@ -53,6 +53,7 @@ mcp, lsp ── rules, model, report
 plan ── rules, model (and contract through it); used by the binary only (the task plan, MIS-0025)
 run ── nothing of the workspace; used by the binary only (the scheduler of `codebase run`, a state machine over an executor: no process, no clock, MIS-0026)
 broker ── nothing of the workspace, std only; used by the binary only (the machine-wide slots of task classes, files of $CODEBASE_HOME/locks/slots under advisory locks: no daemon, no process, MIS-0027)
+junit ── nothing of the workspace; used by the binary only (JUnit XML reports into test outcomes, bytes in, outcomes out, `roxmltree`: MIS-0041)
 codebase (bin) ── everything; nothing depends on it
 ```
 

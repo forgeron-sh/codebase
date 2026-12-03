@@ -19,6 +19,7 @@
 mod output;
 mod prepare;
 mod process;
+mod reports;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -133,6 +134,22 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         options.kill_grace,
         ready.broker.as_ref(),
     );
+    processes.set_reports(
+        plan.builtins
+            .iter()
+            .map(|_| None)
+            .chain(plan.tasks.iter().zip(ready.tasks.iter().skip(offset)).map(
+                |(task, prepared)| {
+                    reports::TaskReports::new(
+                        prepared.id.clone(),
+                        &task.cwd,
+                        prepared.cwd.clone(),
+                        &task.reports,
+                    )
+                },
+            ))
+            .collect(),
+    );
     let scheduling = codebase_run::Options {
         jobs: jobs(options.jobs),
         on_failure: options.on_failure,
@@ -152,6 +169,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     if let Some(file) = &options.json {
         let mut ends = processes.take_ends().into_iter();
+        let mut tests = processes.take_tests().into_iter();
         let seen: Vec<Seen> = plan
             .builtins
             .iter()
@@ -166,7 +184,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
                 project,
                 task,
                 ends: ends.next().unwrap_or_default(),
-                tests: None,
+                tests: tests.next().flatten(),
             })
             .collect();
         write_json(&mut processes, file, &options.targets, &seen, &outcome);

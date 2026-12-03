@@ -75,8 +75,9 @@ fn run(repo: &RunRepo, more: &[&str]) -> Result<(std::process::Output, Value), B
 
 /// The cases of the one task, by name: (final outcome, outcomes per attempt).
 fn cases(document: &Value) -> BTreeMap<String, (String, Vec<(u64, String)>)> {
-    document["tasks"][0]["tests"]["cases"]
-        .as_array()
+    document
+        .pointer("/tasks/0/tests/cases")
+        .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
         .iter()
@@ -103,8 +104,9 @@ fn cases(document: &Value) -> BTreeMap<String, (String, Vec<(u64, String)>)> {
 
 /// The reports of the one task: (path, attempt, status, code).
 fn reports(document: &Value) -> Vec<(String, u64, String, String)> {
-    document["tasks"][0]["tests"]["reports"]
-        .as_array()
+    document
+        .pointer("/tasks/0/tests/reports")
+        .and_then(Value::as_array)
         .cloned()
         .unwrap_or_default()
         .iter()
