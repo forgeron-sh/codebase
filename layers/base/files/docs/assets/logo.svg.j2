@@ -1,0 +1,9 @@
+{%- set ns = namespace(initials="") -%}
+{%- for word in project_name | split("-") if word -%}
+{%- if loop.index <= 2 %}{% set ns.initials = ns.initials ~ (word[:1] | upper) %}{% endif -%}
+{%- endfor -%}
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img">
+  <title>{{ project_name }}</title>
+  <rect width="128" height="128" rx="28" fill="#2f6fdb"/>
+  <text x="64" y="64" dy="0.35em" text-anchor="middle" fill="#ffffff" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="{{ 60 if ns.initials | length < 2 else 52 }}" font-weight="700">{{ ns.initials }}</text>
+</svg>
