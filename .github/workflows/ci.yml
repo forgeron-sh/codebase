@@ -157,8 +157,9 @@ jobs:
       matrix:
         os:
           - blacksmith-4vcpu-ubuntu-2404
-          - blacksmith-6vcpu-macos-15
-          - blacksmith-4vcpu-windows-2025
+          # macOS and Windows runners are expensive: off until reliability needs them (owner, 2026-12-03).
+          # - blacksmith-6vcpu-macos-15
+          # - blacksmith-4vcpu-windows-2025
     steps:
       # The base this run tests the pull request on (the first parent of the merge commit), in
       # the name of a step so that `scope` of a later run reads it from the API (L2, point 4).
