@@ -1,0 +1,77 @@
+name: observe
+
+# MIS-0042, J4: `codebase run --observe` on Codebase's own `check` task (codebase.toml), every
+# week, and on a pull request that changes observe. The report lists every file the task wrote
+# outside its declared outputs; it never fails the run (docs/observe.md). The job's status is
+# the exit code of `codebase run check` itself.
+#
+# Linux only: observe on macOS and Windows is certified by the tests of ci.yml. Every action is
+# pinned to the commit of its release tag (checked with `git ls-remote`), every tool to an exact
+# version.
+on:
+  schedule:
+    # Wednesdays at 03:37 UTC (GitHub reads cron in UTC); the minute is off the hour and the
+    # half hour, when scheduled runs queue.
+    - cron: "37 3 * * 3"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/observe.yml"
+      - "crates/codebase-observe/**"
+      - "crates/codebase/src/run/**"
+      - "codebase.toml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  observe:
+    name: observe check
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The toolchain (with rustfmt and clippy) comes from rust-toolchain.toml.
+      - name: Show the toolchain
+        run: |
+          rustup show
+          cargo --version
+
+      # The `check` task runs the workspace's tests with cargo-nextest; they include
+      # `cargo deny check` (xtask::j2), so cargo-deny is installed too, as in ci.yml.
+      - name: Install cargo-nextest and cargo-deny
+        run: |
+          cargo install cargo-nextest --version 0.9.152 --locked
+          cargo install cargo-deny --version 0.21.0 --locked
+
+      - name: Build Codebase from this commit
+        run: cargo build -p codebase --locked
+
+      # The summary goes to the log and to summary.txt; with pipefail the step's status is the
+      # exit code of `codebase run`, not of tee.
+      - name: Run check under observe
+        shell: bash
+        run: |
+          set -o pipefail
+          mkdir -p "$RUNNER_TEMP/observe"
+          target/debug/codebase run --observe check --observe-report "$RUNNER_TEMP/observe/report.json" | tee "$RUNNER_TEMP/observe/summary.txt"
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: observe-report
+          path: |
+            ${{ runner.temp }}/observe/report.json
+            ${{ runner.temp }}/observe/summary.txt
+          if-no-files-found: error
+          retention-days: 90

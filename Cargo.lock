@@ -255,6 +255,7 @@ dependencies = [
  "codebase-ecosystems",
  "codebase-fetch",
  "codebase-model",
+ "codebase-observe",
  "codebase-plan",
  "codebase-report",
  "codebase-rules",
@@ -319,6 +320,16 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "codebase-observe"
+version = "0.0.0"
+dependencies = [
+ "codebase-model",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

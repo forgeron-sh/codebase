@@ -454,6 +454,20 @@ fn run_command() -> Command {
                 .help("Use the tools installed for this platform instead of the machine's"),
         )
         .args(affected_args())
+        .arg(
+            Arg::new("observe")
+                .long("observe")
+                .action(ArgAction::SetTrue)
+                .help("Report the files each task wrote outside its declared outputs (docs/observe.md); the tasks run one at a time, and the exit code is unchanged"),
+        )
+        .arg(
+            Arg::new("observe-report")
+                .long("observe-report")
+                .value_name("FILE")
+                .requires("observe")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("With --observe: also write the report as JSON (codebase-observe/1) to FILE, after the last task"),
+        )
 }
 
 /// `--affected` and `--base <rev>` of `plan` and `run` (MIS-0039): each requires the other, a
@@ -699,6 +713,17 @@ fn main() -> ExitCode {
                 format,
             )
         }
+        Some(("run", run_matches))
+            if run_matches.get_flag("observe")
+                && run_matches
+                    .get_one::<u32>("jobs")
+                    .is_some_and(|jobs| *jobs > 1) =>
+        {
+            print::stderr(
+                "error: --observe runs one task at a time: --jobs above 1 cannot be given with it\n",
+            );
+            ExitCode::from(workspace::EXIT_CONTRACT)
+        }
         Some(("run", run_matches)) => run::run(&run::Options {
             targets: run_matches
                 .get_many::<String>("targets")
@@ -722,6 +747,10 @@ fn main() -> ExitCode {
                 .get_one::<String>("platform")
                 .and_then(|id| codebase_tools::Platform::from_id(id)),
             base: run_matches.get_one::<String>("base").cloned(),
+            observe: run_matches.get_flag("observe"),
+            observe_report: run_matches
+                .get_one::<std::path::PathBuf>("observe-report")
+                .cloned(),
         }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

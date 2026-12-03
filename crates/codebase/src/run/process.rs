@@ -15,6 +15,11 @@
 //! immediately before its first process starts, without waiting: when every slot is held, the
 //! scheduler is told to wait and asks again. The slot is kept across the task's retries and
 //! released when the scheduler says the task finished, however it ended.
+//!
+//! With `--observe` (MIS-0042), the observer takes its snapshot before a task when the task is
+//! admitted for the first time, and after it when the scheduler says it finished; the time the
+//! snapshots take is left out of the clock the scheduler is given, so that it counts in no
+//! task's timeout or duration.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -33,6 +38,7 @@ use codebase_run::{
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
+use super::observe::Observer;
 use super::output::{Activity, Output, Stream};
 use super::prepare::{Broker, Prepared, Step};
 use crate::tool_common::rendered;
@@ -101,6 +107,10 @@ pub(super) struct Processes<'a> {
     slots: Vec<Option<Slot>>,
     /// The tasks whose last admission failed on a slot file: said already, with its own code.
     slot_failed: Vec<bool>,
+    /// `--observe`: the snapshots before and after each task.
+    observer: Option<Observer>,
+    /// The time spent in the observer's snapshots, left out of the scheduler's clock.
+    paused: Duration,
 }
 
 impl<'a> Processes<'a> {
@@ -111,6 +121,7 @@ impl<'a> Processes<'a> {
         output: &'a Arc<Output>,
         kill_grace: Millis,
         broker: Option<&'a Broker>,
+        observer: Option<Observer>,
     ) -> Self {
         Self {
             tasks,
@@ -128,7 +139,38 @@ impl<'a> Processes<'a> {
             broker,
             slots: tasks.iter().map(|_| None).collect(),
             slot_failed: vec![false; tasks.len()],
+            observer,
+            paused: Duration::ZERO,
         }
+    }
+
+    /// The time of the scheduler: since the start, without the time of the snapshots.
+    fn clock(&self) -> Duration {
+        self.origin.elapsed().saturating_sub(self.paused)
+    }
+
+    /// Runs `step` of the observer, if there is one, out of the scheduler's clock, and says the
+    /// line it returns.
+    fn observe(&mut self, step: impl FnOnce(&mut Observer) -> Option<String>) {
+        let Some(observer) = self.observer.as_mut() else {
+            return;
+        };
+        let started = Instant::now();
+        let line = step(observer);
+        self.paused = self.paused.saturating_add(started.elapsed());
+        if let Some(line) = line {
+            self.say(line);
+        }
+    }
+
+    /// The observer, once every task has ended.
+    pub(super) fn take_observer(&mut self) -> Option<Observer> {
+        self.observer.take()
+    }
+
+    /// One of Codebase's own lines, on standard error, queued after what is queued already.
+    pub(super) fn say_line(&self, text: String) {
+        self.say(text);
     }
 
     fn id(&self, task: usize) -> &str {
@@ -482,14 +524,10 @@ fn unix_seconds() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-impl Executor for Processes<'_> {
-    type Handle = Handle;
-
-    fn now(&mut self) -> Millis {
-        millis(self.origin.elapsed())
-    }
-
-    fn admit(&mut self, task: usize, _attempt: u32) -> Admission {
+impl Processes<'_> {
+    /// The slot of its class a task takes before an attempt (`docs/resources.md`); every
+    /// attempt of a task with no class is granted.
+    fn admit_slot(&mut self, task: usize, _attempt: u32) -> Admission {
         let (Some(broker), Some(class)) = (
             self.broker,
             self.tasks.get(task).and_then(|t| t.class.as_ref()),
@@ -538,6 +576,23 @@ impl Executor for Processes<'_> {
                 Admission::Refused(format!("no slot of the class `{class}` could be taken"))
             }
         }
+    }
+}
+
+impl Executor for Processes<'_> {
+    type Handle = Handle;
+
+    fn now(&mut self) -> Millis {
+        millis(self.clock())
+    }
+
+    fn admit(&mut self, task: usize, attempt: u32) -> Admission {
+        let admission = self.admit_slot(task, attempt);
+        if admission == Admission::Granted {
+            // The first admission granted is immediately before the task's first process.
+            self.observe(|observer| observer.before(task));
+        }
+        admission
     }
 
     fn waiting(&mut self, task: usize, class: &str, holder: &str, _waited: Millis) {
@@ -620,7 +675,7 @@ impl Executor for Processes<'_> {
     }
 
     fn wait(&mut self, until: Option<Millis>) -> Wake {
-        let now = self.origin.elapsed();
+        let now = self.clock();
         let mut limit = now + TICK;
         if let Some(until) = until {
             limit = limit.min(Duration::from_millis(until));
@@ -637,7 +692,7 @@ impl Executor for Processes<'_> {
             }
         }
         Wake {
-            now: millis(self.origin.elapsed()),
+            now: millis(self.clock()),
             interrupts,
         }
     }
@@ -650,6 +705,9 @@ impl Executor for Processes<'_> {
                 if let Some(slot) = self.slots.get_mut(*task) {
                     *slot = None;
                 }
+                // Its last attempt has ended: the snapshot after it.
+                let task = *task;
+                self.observe(|observer| observer.after(task));
                 None
             }
             Event::Ended { task, end, .. } => {

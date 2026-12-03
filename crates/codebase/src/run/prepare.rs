@@ -80,6 +80,8 @@ pub(super) struct Ready {
     pub(super) forced: Vec<(OsString, OsString)>,
     /// `None` when no task names a class: no slot is taken and the configuration is not read.
     pub(super) broker: Option<Broker>,
+    /// The root of the repository: the current directory.
+    pub(super) root: PathBuf,
 }
 
 /// A diagnostic of a task's field, located where the contract writes it.
@@ -600,6 +602,7 @@ pub(super) fn prepare(
         tasks,
         forced,
         broker,
+        root,
     })
 }
 
