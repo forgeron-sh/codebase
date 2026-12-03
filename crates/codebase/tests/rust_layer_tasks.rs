@@ -1204,6 +1204,126 @@ fn the_lookup_refuses_what_is_not_a_locate_project_answer() -> Test {
     Ok(())
 }
 
+// ----- a plain toolchain, as Homebrew installs it (MIS-0049) -----
+
+/// The `bin` of the toolchain that `rustc` on the test's PATH belongs to, when it holds cargo,
+/// rustc, cargo-fmt and cargo-clippy side by side (what Homebrew puts in /opt/homebrew/bin).
+#[cfg(unix)]
+fn plain_toolchain() -> Result<Option<PathBuf>, Box<dyn Error>> {
+    let Some(cargo_dir) = rustup_cargo() else {
+        eprintln!("skipped: no cargo in $CARGO_HOME/bin or ~/.cargo/bin");
+        return Ok(None);
+    };
+    let output = Command::new(cargo_dir.join("rustc"))
+        .args(["--print", "sysroot"])
+        .output()?;
+    if !output.status.success() {
+        eprintln!("skipped: `rustc --print sysroot` failed: {}", err(&output));
+        return Ok(None);
+    }
+    let bin = PathBuf::from(out(&output).trim()).join("bin");
+    for tool in [
+        "cargo",
+        "rustc",
+        "cargo-fmt",
+        "rustfmt",
+        "cargo-clippy",
+        "clippy-driver",
+    ] {
+        if !bin.join(tool).is_file() {
+            eprintln!(
+                "skipped: the toolchain at {} has no {tool}",
+                bin.to_string_lossy()
+            );
+            return Ok(None);
+        }
+    }
+    Ok(Some(bin))
+}
+
+/// `codebase` with PATH `/usr/bin:/bin`, `HOME` and `CARGO_HOME` as given, and nothing else of
+/// the test's environment: no rustup proxy anywhere.
+#[cfg(unix)]
+fn codebase_plain(
+    dir: &Path,
+    args: &[&str],
+    home: &Path,
+    cargo_home: &Path,
+    target: &Path,
+) -> Result<Output, Box<dyn Error>> {
+    Ok(Command::new(env!("CARGO_BIN_EXE_codebase"))
+        .args(args)
+        .current_dir(dir)
+        .env_clear()
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home)
+        .env("CARGO_HOME", cargo_home)
+        .env("CARGO_TARGET_DIR", target)
+        .output()?)
+}
+
+/// MIS-0049: the toolchain is a plain directory (no rustup proxies), found either through
+/// `$CARGO_HOME/bin` or through `~/.cargo/bin` (then with a `CARGO_HOME` that holds nothing, so
+/// cargo cannot find its subcommands there either). `run check` passes, and a broken format
+/// fails only that crate's `fmt`.
+#[cfg(unix)]
+#[test]
+fn run_check_works_with_a_plain_toolchain_as_homebrew_installs_it() -> Test {
+    let Some(toolchain) = plain_toolchain()? else {
+        return Ok(());
+    };
+    for (variant, through_home) in [("cargo-home", false), ("home", true)] {
+        let scratch = Scratch::new(&format!("rust-layer-plain-{variant}"))?;
+        let dir = demo(&scratch)?;
+        let home = scratch.0.join("home");
+        let cargo_home = scratch.0.join("cargo-home");
+        fs::create_dir_all(&home)?;
+        fs::create_dir_all(&cargo_home)?;
+        let link = if through_home {
+            fs::create_dir_all(home.join(".cargo"))?;
+            home.join(".cargo/bin")
+        } else {
+            cargo_home.join("bin")
+        };
+        std::os::unix::fs::symlink(&toolchain, &link)?;
+        let target = scratch.0.join("target");
+        let output = codebase_plain(&dir, &["run", "check"], &home, &cargo_home, &target)?;
+        let text = format!("{}\n{}", out(&output), err(&output));
+        assert_eq!(code(&output), 0, "{variant}: {text}");
+        for task in ["fmt", "clippy", "test"] {
+            for project in ["crates/core", "crates/utils"] {
+                assert!(
+                    text.contains(&format!("ok          {project}#{task}")),
+                    "{variant}: {text}"
+                );
+            }
+        }
+
+        let lib = dir.join("crates/core/src/lib.rs");
+        let source = fs::read_to_string(&lib)?;
+        fs::write(&lib, source + "pub fn  broken( ) {}\n")?;
+        let output = codebase_plain(&dir, &["run", "check"], &home, &cargo_home, &target)?;
+        let text = format!("{}\n{}", out(&output), err(&output));
+        assert_eq!(code(&output), 1, "{variant}: {text}");
+        assert!(
+            text.contains("failed      crates/core#fmt"),
+            "{variant}: {text}"
+        );
+        assert!(
+            !text.contains("failed      crates/utils#fmt"),
+            "{variant}: {text}"
+        );
+        for task in ["clippy", "test"] {
+            assert!(
+                !text.contains(&format!("failed      crates/utils#{task}")),
+                "{variant}: {text}"
+            );
+        }
+    }
+    Ok(())
+}
+
 /// A home with no cargo and no cargo-deny in it.
 #[cfg(unix)]
 fn system_has(program: &str) -> bool {
