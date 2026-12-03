@@ -19,7 +19,9 @@ use crate::error::{StoreError, codes, io_error};
 use crate::home::check_home;
 use crate::install::Options;
 use crate::layout;
-use crate::releases::{Release, cache_path, escape_control, is_plain_version, keep, kept, now};
+use crate::releases::{
+    Release, cache_path, escape_control, is_plain_version, is_semver_build, keep, kept, now,
+};
 use crate::tree::unique;
 
 /// The size an index may have, in bytes: 8 MiB. Node's `index.json` was about 0.3 MB on
@@ -121,19 +123,6 @@ fn candidate<'a>(name: &'a str, template: Option<&str>) -> Option<(Key<'a>, Stri
         return None;
     }
     Some(((numbers, build.is_none()), version.to_owned()))
-}
-
-/// Whether `build`, what follows the `+` of a version, is semantic versioning's build metadata:
-/// dot-separated identifiers, none empty, each of `[0-9A-Za-z-]` (MIS-0036, NB-0049). A
-/// version with other build metadata (`2.0.0+a+b`) is not a candidate for `latest`; the lock
-/// and an explicit pin do not apply this rule.
-fn is_semver_build(build: &str) -> bool {
-    build.split('.').all(|identifier| {
-        !identifier.is_empty()
-            && identifier
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-    })
 }
 
 /// The latest release of a JSON index, and how many of its entries had no string version.
