@@ -33,18 +33,16 @@ struct Scratch {
 
 impl Drop for Scratch {
     fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
+        fs::remove_dir_all(&self.root).ok();
     }
 }
 
 impl Scratch {
     fn new(name: &str) -> Result<Self> {
         let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-        let root = std::env::temp_dir().join(format!(
-            "xtask-scope-{name}-{}-{n}",
-            std::process::id()
-        ));
-        let _ = fs::remove_dir_all(&root);
+        let root =
+            std::env::temp_dir().join(format!("xtask-scope-{name}-{}-{n}", std::process::id()));
+        fs::remove_dir_all(&root).ok();
         fs::create_dir_all(root.join("repo"))?;
         fs::create_dir_all(root.join("api"))?;
         fs::create_dir_all(root.join("bin"))?;
@@ -160,8 +158,7 @@ cat "$file"
             r#"{"name":"gate","conclusion":"success","steps":[]}"#.to_owned(),
         ];
         for (name, conclusion, base) in jobs {
-            let mut steps =
-                vec![r#"{"name":"Set up job","conclusion":"success"}"#.to_owned()];
+            let mut steps = vec![r#"{"name":"Set up job","conclusion":"success"}"#.to_owned()];
             if let Some(base) = base {
                 steps.push(format!(
                     r#"{{"name":"Base of the run: {base}","conclusion":"success"}}"#
@@ -197,7 +194,7 @@ cat "$file"
 
     fn scope_with(&self, event: &str, head: &str, env: &[(&str, &str)]) -> Result<Outcome> {
         let output_file = self.root.join("github_output");
-        let _ = fs::remove_file(&output_file);
+        fs::remove_file(&output_file).ok();
         let path = format!(
             "{}:{}",
             self.root.join("bin").display(),
@@ -225,11 +222,16 @@ cat "$file"
             String::from_utf8_lossy(&output.stderr)
         );
         let written = fs::read_to_string(&output_file).unwrap_or_default();
+        // Each output is written exactly once: a second line would be ambiguous.
         let value = |key: &str| {
-            written
+            let values: Vec<String> = written
                 .lines()
                 .filter_map(|line| line.strip_prefix(&format!("{key}=")).map(str::to_owned))
-                .last()
+                .collect();
+            match values.as_slice() {
+                [one] => Some(one.clone()),
+                _ => None,
+            }
         };
         Ok(Outcome {
             exit: output.status.code(),
@@ -323,12 +325,19 @@ fn a_push_that_changes_any_other_path_is_full() -> Result<()> {
         let s = Scratch::new("push-tested")?;
         let b = s.initial()?;
         // An ignored change beside it does not hide it.
-        let head = s.commit(&[("work/runs/r.md", Some("edited\n")), (path, Some("edited\n"))])?;
+        let head = s.commit(&[
+            ("work/runs/r.md", Some("edited\n")),
+            (path, Some("edited\n")),
+        ])?;
         s.runs(&[(41, &b)])?;
         s.green(41, None)?;
         let outcome = s.scope("push", &head)?;
         outcome.assert_mode("full");
-        assert!(outcome.log.contains(path), "{path} is printed:\n{}", outcome.log);
+        assert!(
+            outcome.log.contains(path),
+            "{path} is printed:\n{}",
+            outcome.log
+        );
     }
     Ok(())
 }
@@ -403,7 +412,11 @@ fn a_rejected_candidate_does_not_stop_the_search() -> Result<()> {
     s.green(41, None)?;
     let outcome = s.scope("push", &head)?;
     outcome.assert_mode("reduced");
-    assert!(outcome.log.contains(&format!("B {b1}, run 41")), "{}", outcome.log);
+    assert!(
+        outcome.log.contains(&format!("B {b1}, run 41")),
+        "{}",
+        outcome.log
+    );
     Ok(())
 }
 
@@ -570,8 +583,16 @@ fn a_report_on_a_pull_request_with_the_same_base_is_reduced() -> Result<()> {
     s.checkout_merge(&base, &head)?;
     let outcome = s.scope("pull_request", &head)?;
     outcome.assert_mode("reduced");
-    assert_eq!(outcome.base.as_deref(), Some(base.as_str()), "the base is an output");
-    assert!(outcome.log.contains(&format!("B {b}, run 41")), "{}", outcome.log);
+    assert_eq!(
+        outcome.base.as_deref(),
+        Some(base.as_str()),
+        "the base is an output"
+    );
+    assert!(
+        outcome.log.contains(&format!("B {b}, run 41")),
+        "{}",
+        outcome.log
+    );
     Ok(())
 }
 
