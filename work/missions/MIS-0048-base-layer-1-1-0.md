@@ -2,7 +2,7 @@
 id = "MIS-0048"
 title = "The `base` layer is released as 1.1.0 with its changelog, so repositories made from 1.0.0 can update to the new README, licence choice and socle"
 initiative = "INI-0011"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0030"]
 touches = ["layers/base/", "layers/rust/", "examples/", "xtask/", "tests/", "crates/codebase/tests/", "docs/update.md", "codebase.lock", "work/notebook/"]
@@ -38,3 +38,6 @@ A migration that rewrites a seeded file; publishing a release.
 ## Log
 
 - 2026-12-03 created from the hand test (`base@1.0.0` printed after MIS-0044).
+- 2026-12-03 coder: blocked on a contradiction in Constraints. The shop update scenario (`crates/codebase/tests/update_shop.rs`, 5 tests) takes v1.0.0 from the layers of the tree and v2.0.0 from the change set `tests/fixtures/update/shop-v2/`, whose `layers/base/layer.toml` says `1.1.0`. With the tree at 1.1.0 the scenario becomes `base 1.1.0 → 1.1.0 available (patch)`. "The shop fixtures that carry their own copy of a layer keep their versions" forbids the clean fix (the change set's base becomes 1.2.0, its `CHANGELOG.md` heading `## 1.2.0`, and the transcripts `tests/expect/update/shop-clean.txt`, `shop-conflict.txt`, `tests/golden/update/shop/GUIDE.md` and `docs/update.md` say `base 1.1.0 → 1.2.0`; tried, only version text changes, all in touches); forcing the tree's base to 1.0.0 in `support/shop_update.rs` would be a workaround. Owner: allow shop-v2 base 1.2.0 (or say otherwise). Done so far: tests 2756f69, release 93133ec (version, CHANGELOG, examples, root lock); `base_layer_update` 4/4 green, `xtask shop --check` and `codebase check` green, the 5 shop tests red.
+- 2026-12-03 orchestrator edit (under the owner's delegation): the base of the shop change set `tests/fixtures/update/shop-v2/` becomes 1.2.0, with the version text of `tests/expect/update/shop-clean.txt`, `shop-conflict.txt`, `tests/golden/update/shop/GUIDE.md` and `docs/update.md`; no workaround in `support/shop_update.rs`.
+- 2026-12-03 coder: session branch merged (MIS-0049), locks and examples regenerated (no diff). Shop change set at base 1.2.0 (7eb3e64); its `CHANGELOG.md` also carries the real 1.1.0 section, since it replaces the tree's. Gate: fmt, clippy -D warnings, nextest 1454 passed / 10 skipped, `xtask shop --check`, `codebase check` conform. Status review.

@@ -66,7 +66,7 @@ fn clean_update_of_the_untouched_shop() -> Test {
     assert_eq!(code(&output), 11, "check-update: {}", said(&output));
     assert_eq!(
         out(&output),
-        "base 1.0.0 → 1.1.0 available (minor).\nts 1.0.0 → 2.0.0 available (breaking).\n"
+        "base 1.1.0 → 1.2.0 available (minor).\nts 1.0.0 → 2.0.0 available (breaking).\n"
     );
 
     let output = update_to_v2(&dir, &[])?;
@@ -132,7 +132,7 @@ fn clean_update_of_the_untouched_shop() -> Test {
     assert_eq!(after.get("package.json"), fresh.get("package.json"));
     assert!(
         text_of(&after, "package.json")?.contains("\"check\": \"codebase check --strict\""),
-        "the patch of base 1.1.0"
+        "the patch of base 1.2.0"
     );
     assert_eq!(
         after.get("tsconfig.base.json"),
@@ -168,7 +168,7 @@ fn clean_update_of_the_untouched_shop() -> Test {
     );
     assert_eq!(lock_text.matches("tag = \"v2.0.0\"").count(), 3);
     assert!(lock_text.contains("version = \"2.0.0\""), "ts 2.0.0");
-    assert!(lock_text.contains("version = \"1.1.0\""), "base 1.1.0");
+    assert!(lock_text.contains("version = \"1.2.0\""), "base 1.2.0");
 
     check(&dir)?;
     let output = codebase(&dir, &["check-update"])?;
@@ -229,7 +229,7 @@ fn conflicting_update_stops_and_can_be_undone() -> Test {
     assert_eq!(stopped.get("codebase.lock"), before.0.get("codebase.lock"));
     assert_eq!(stopped.get("codebase.toml"), before.0.get("codebase.toml"));
     let workflow = text_of(&stopped, ".github/workflows/check.yml")?;
-    assert!(workflow.contains("<<<<<<< yours\n    runs-on: [self-hosted, linux]\n=======\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n>>>>>>> upstream base@1.1.0\n"), "{workflow}");
+    assert!(workflow.contains("<<<<<<< yours\n    runs-on: [self-hosted, linux]\n=======\n    runs-on: ubuntu-24.04\n    timeout-minutes: 15\n>>>>>>> upstream base@1.2.0\n"), "{workflow}");
     // A conflict of a key leaves the file with the local value, no marker.
     assert_eq!(stopped.get("package.json"), before.0.get("package.json"));
 
@@ -301,7 +301,7 @@ fn scripted_agent(
             let text = fs::read_to_string(&path)?;
             let marked = text.replace(
                 "    runs-on: [self-hosted, linux]\n",
-                "<<<<<<< yours\n    runs-on: [self-hosted, linux]\n=======\n    runs-on: ubuntu-24.04\n>>>>>>> upstream base@1.1.0\n",
+                "<<<<<<< yours\n    runs-on: [self-hosted, linux]\n=======\n    runs-on: ubuntu-24.04\n>>>>>>> upstream base@1.2.0\n",
             );
             assert_ne!(marked, text);
             fs::write(path, marked)?;
@@ -361,7 +361,7 @@ fn agent_finishes_the_update_from_the_guide_alone() -> Test {
     assert_eq!(code(&output), 0, "continue: {}", said(&output));
     assert!(
         out(&output)
-            .ends_with("✓ updated to base 1.1.0, ts 2.0.0, rust 1.2.0 · codebase check: conform\n"),
+            .ends_with("✓ updated to base 1.2.0, ts 2.0.0, rust 1.2.0 · codebase check: conform\n"),
         "{}",
         out(&output)
     );

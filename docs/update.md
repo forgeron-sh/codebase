@@ -2,13 +2,13 @@
 
 A repository made by `codebase new` and `codebase add` records the version of each layer it came from in `codebase.lock`, and what each generated file looked like in `.codebase/answers.toml`. `codebase update` brings it to a newer version of its layers: it renders the old version and the new one, then merges them into your working tree file by file, according to the ownership of each file (`managed`, `regions`, `seeded`, `patch`), runs the migrations of the layers, and ends with `codebase check`.
 
-The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.1.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
+The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.2.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
 
 ## Is there an update? `check-update`
 
 ```text
 $ codebase check-update
-base 1.0.0 → 1.1.0 available (minor).
+base 1.1.0 → 1.2.0 available (minor).
 ts 1.0.0 → 2.0.0 available (breaking).
 ```
 
@@ -27,8 +27,8 @@ codebase update --to base@v2.0.0 --to ts@v2.0.0 --to rust@v2.0.0
 ### Scenario 1: you changed nothing the layers changed
 
 ```text
-Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.2.0 → 1.2.0
-created   .github/dependabot.yml (new in base 1.1.0)
+Updating 3 layers: base 1.1.0 → 1.2.0, ts 1.0.0 → 2.0.0, rust 1.2.0 → 1.2.0
+created   .github/dependabot.yml (new in base 1.2.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -62,11 +62,11 @@ The update ends with `codebase check`, whose findings follow the listing. `codeb
 
 ### Scenario 2: you changed what the layers changed
 
-The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.1.0 of `base` changes the same line of the workflow and the same key:
+The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.2.0 of `base` changes the same line of the workflow and the same key:
 
 ```text
-Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.2.0 → 1.2.0
-created   .github/dependabot.yml (new in base 1.1.0)
+Updating 3 layers: base 1.1.0 → 1.2.0, ts 1.0.0 → 2.0.0, rust 1.2.0 → 1.2.0
+created   .github/dependabot.yml (new in base 1.2.0)
 conflict  .github/workflows/check.yml (both changed lines 10-15)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -136,7 +136,7 @@ tsconfig.base.json
 (`tsconfig.base.json` is listed because a migration wrote it: the agent may leave it as it is.) The agent resolves the two conflicts, keeping the local runner and the local script next to what upstream added, and runs `codebase update --continue`:
 
 ```text
-✓ updated to base 1.1.0, ts 2.0.0, rust 1.2.0 · codebase check: conform
+✓ updated to base 1.2.0, ts 2.0.0, rust 1.2.0 · codebase check: conform
 ```
 
 `.codebase/update/` is gone, the lock pins v2.0.0, and `codebase check-update` says `Up to date.` An agent that also edits a file the guide does not list (`README.md`), or that leaves a marker (`.github/workflows/check.yml:10`), is refused with exit `1` and the update stays pending: fix it, or `--abort`.
