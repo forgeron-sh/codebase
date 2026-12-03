@@ -644,10 +644,23 @@ fn stop_on_tools(dir: &Path) -> Test {
 fn a_skipped_path_is_not_in_the_pending_state() -> Test {
     let (_scratch, dir, _outside, _policy) = linked_policy("links-state-paths", None, true)?;
     stop_on_tools(&dir)?;
-    let state = fs::read_to_string(dir.join(".codebase/update/state.json"))?;
+    // `pending.answers` holds the hash of every rendered file, `POLICY.md` included: only the
+    // lists of paths the update owns are looked at.
+    let text = fs::read_to_string(dir.join(".codebase/update/state.json"))?;
+    let state: serde_json::Value = serde_json::from_str(&text)?;
+    let mut named: Vec<String> = Vec::new();
+    for list in ["allowed", "conflicts", "sidecars"] {
+        for entry in state[list].as_array().ok_or(list)? {
+            named.push(entry.as_str().ok_or(list)?.to_owned());
+        }
+    }
+    for entry in state["paths"].as_array().ok_or("paths")? {
+        named.push(entry["path"].as_str().ok_or("path")?.to_owned());
+    }
+    assert!(named.contains(&"tools.toml".to_owned()), "{text}");
     assert!(
-        !state.contains("POLICY.md"),
-        "a skipped path is not in the pending state: {state}"
+        !named.iter().any(|path| path.starts_with("POLICY.md")),
+        "a skipped path is not in the pending state: {text}"
     );
     Ok(())
 }

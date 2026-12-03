@@ -22,8 +22,8 @@ use codebase_template::{
 };
 use codebase_update::{
     Blob, ConflictKind, ConflictStyle, Content, Files, LayerChange, LayerState, LineRange,
-    MergeInputs, MigrationState, Outcome, OutcomeKind, PlanInputs, Reason, ReferenceState, Side,
-    Tree, UpdateOptions as MergeStyle, Versions, bookkeeping, changelog_excerpt,
+    MergeInputs, MigrationState, Outcome, OutcomeKind, PlanInputs, Reason, ReferenceState,
+    STATE_FILE, Side, Tree, UpdateOptions as MergeStyle, Versions, bookkeeping, changelog_excerpt,
     merge_update_labelled, new_answers, parse_request, plan, render_new, render_old_moved,
     run_migrations, select_migrations, target_reference, unified_diff,
 };
@@ -431,7 +431,7 @@ fn apply(
         let Some(conflict) = &outcome.conflict else {
             continue;
         };
-        if conflict.resolved.is_some() {
+        if conflict.resolved.is_some() || skipped.contains_key(&outcome.path) {
             continue;
         }
         if style == ConflictStyle::Rej
@@ -844,10 +844,13 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
     for (_, _, _, line) in &lines {
         println!("{line}");
     }
+    // A conflict on a skipped path is not one: nothing is written there, the `skipped` line
+    // says so, and the update does not stay pending on it (MIS-0046).
     let conflicts = outcomes
         .iter()
         .filter(|outcome| {
             outcome.kind == OutcomeKind::Conflict
+                && !skipped.contains_key(&outcome.path)
                 && outcome
                     .conflict
                     .as_ref()
@@ -897,7 +900,7 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
         &|path| root.join(path).exists(),
     )?;
 
-    confined::require(&root, &[CONTRACT_FILE, LOCK_FILE, ANSWERS_FILE])?;
+    confined::require(&root, &[CONTRACT_FILE, LOCK_FILE, ANSWERS_FILE, STATE_FILE])?;
     let sidecars = apply(&root, &file_changes, &skipped, &outcomes, options.conflict)?;
     if conflicts > 0 {
         println!("{}.", plural(conflicts, "conflict"));
@@ -920,10 +923,21 @@ fn update(options: &Options) -> Result<ExitCode, Failure> {
                     .map(|text| changelog_excerpt(text, &entry.version, &now.version)),
             })
             .collect();
+        // A skipped path is not part of the update: `--abort` does not restore it and
+        // `--continue` does not look at it (MIS-0046).
+        let written: Vec<Outcome> = outcomes
+            .iter()
+            .filter(|outcome| !skipped.contains_key(&outcome.path))
+            .cloned()
+            .collect();
         pending::write_state(&Stop {
             root: &root,
-            outcomes: &outcomes,
-            migrated: file_changes.keys().cloned().collect(),
+            outcomes: &written,
+            migrated: file_changes
+                .keys()
+                .filter(|path| !skipped.contains_key(*path))
+                .cloned()
+                .collect(),
             sidecars,
             layers: states,
             lock_text: kept.lock.to_toml(),
