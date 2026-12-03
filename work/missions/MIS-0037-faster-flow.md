@@ -2,7 +2,7 @@
 id = "MIS-0037"
 title = "A faster flow: no full CI for a change of work/ alone, a Rust cache, no check run twice in a job, the review beside the CI"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0052"]
 touches = [".github/workflows/", "work/FLOW.md", "work/prompts/", "xtask/", "docs/"]
@@ -82,3 +82,5 @@ A check would have to stop running on macOS or Windows for a tree L2 does not pr
 - 2026-12-03, orchestrator: contract written.
 - 2026-12-03, coder: started from the contract at 9c634ac. No spike. The orchestrator asked for nothing to be pushed and no pull request to be opened from this session: the proofs that need real GitHub runs are listed in the report for the session pull request.
 - 2026-12-03, coder (second session, after a container restart killed the first at 11ec755): J1 to J3 verified as committed; local proofs run: `xtask` tests 26 passed, fmt and clippy clean, workspace nextest 1194 passed and 1 failed (`codebase-fetch` `deep_paths_stay_within_the_bound_of_the_path_table`, a 60 s timing bound exceeded under load, passes alone, no crate changed); `cargo_deny_check_passes` fails without `cargo-deny`; a fabricated token under `work/` fails `check --strict --delegates` but not plain `check` (delegate rules are not evaluated there, CBK-0340); L1's search finds no read of the ignored trees. The harness refused the write of `work/runs/MIS-0037/report.md`: its text went to the orchestrator. Every proof that needs a real GitHub run (J1 runs, J2 (a) to (e), J4 push runs) is pending. Status `review`.
+- 2026-12-03, reviewer (fresh, light lane, `work/runs/MIS-0037/review.md`): two blocking findings (B1: `cargo deny` in `xtask::j2` checked 10 crates of 155; B2: four report items missing), fixed by the resumed coder (`fix-round-1.md`, ci.yml and scope.sh changes). J2 (f) accepted by the orchestrator under the owner's delegation: `gate` goes red on a secret under `work/`, the plain `check` does not evaluate delegate rules (CBK-0340).
+- 2026-12-03, orchestrator: done. CI green on Linux at b3742fc (run 47084595572, `check` 2 min 9 s); first full runs on three systems at 66dca98 and a4d8720 were green on Linux and macOS (Windows cancelled, then green). macOS and Windows runners were then switched off by the owner's call (cost), so J1 on three systems and J2 (a) to (e), the reduced runs, are not proven; they are for when those systems come back. The push runs on `main` after the merge are not yet seen. NB-0059.

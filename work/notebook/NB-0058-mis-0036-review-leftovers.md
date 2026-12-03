@@ -1,7 +1,7 @@
 +++
 id = "NB-0058"
 title = "MIS-0036 review leftovers: an unreachable replay branch, the licence reason in docs/tools.md, install in a doc comment"
-status = "open"
+status = "fixed"
 +++
 
 From the review of MIS-0036 (`work/runs/MIS-0036/review.md`).

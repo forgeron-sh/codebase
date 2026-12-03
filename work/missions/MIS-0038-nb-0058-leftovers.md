@@ -2,7 +2,7 @@
 id = "MIS-0038"
 title = "Leftovers of NB-0058: the licence check's own reason, build metadata in `latest` of GitHub releases, the empty branch of the step replay, a test that detects arbitrary_precision"
 initiative = "INI-0003"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0004", "DEC-0039"]
 touches = ["crates/codebase-tools/src/parse.rs", "crates/codebase-tools/src/licence.rs", "tests/expect/tools/agpl-licence.txt", "docs/tools.md", "registry/tools/README.md", "crates/codebase-store/src/latest.rs", "crates/codebase-store/src/releases.rs", "crates/codebase/tests/tool_cli.rs", "crates/codebase/tests/support/toolcli.rs", "docs/cli.md", "docs/store.md", "crates/codebase-plan/src/sources.rs", "crates/codebase-plan/tests/workflow.rs", "crates/codebase/src/extends.rs"]
@@ -70,3 +70,5 @@ NB-0057, NB-0058; `work/runs/MIS-0036/review.md`; MIS-0036 (L4, L6 and its Log);
 - 2026-12-03, coder: the first coder's run was ended by a container restart after the J5 commit; a second coder resumed on the same local branch, committed the pending test comment, ran the checks and the "fails before" runs, and wrote the report. No spike.
 - 2026-12-03, coder, K3: NB-0058's sentence "no valid text reaches it" is wrong for a text that does not state the workflow (`Sources::steps` passes an empty slice for it, and the branch decides there: without it, a `!` entry of the first text that states the workflow is dropped, which the real merge keeps) and right for `steps = []`, which `parse` refuses. The real merge keeps the `!a` of `["!a", "b"]` under a later text without the workflow, so the analysis holds.
 - 2026-12-03, coder, K4: under `arbitrary_precision` (scratch copy) `1e400`, `[-1e400]` and the entry `1.5` are accepted; the entry `7` and the numbers under the key give the same answer as without the feature. `7` left the test (the entry `2` of `an_index_entry_keeps_only_the_string_under_its_key` asserts it); the numbers under the key moved into that test. Details in `work/runs/MIS-0038/report.md`.
+- 2026-12-03, reviewer (fresh, light lane, `work/runs/MIS-0038/review.md`): valid, no blocking finding. 20,037 hostile tags against `main` on three paths: 1,836 differences, all the intended refusals; the empty branch of `replay` decides the result in 8.4 % of 200,000 random layouts, so keeping it was right.
+- 2026-12-03, orchestrator: done. CI green on Linux at b3742fc. NB-0058 fixed; candidates in NB-0059.
