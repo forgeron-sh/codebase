@@ -81,7 +81,7 @@ A `json-index` source is a JSON document at `url`, fetched within `codebase_stor
 
 ## Licence
 
-`licence` is an SPDX expression and is required. A GPL, AGPL or LGPL identifier (any version, with or without `+`) is refused, as no such dependency is accepted in this repository. In `A OR B` one acceptable side is enough (`Apache-2.0 OR GPL-3.0-only` is accepted); in `A AND B` every side must be acceptable.
+`licence` is an SPDX expression and is required. A GPL, AGPL or LGPL identifier (any version, with or without `+`) is refused: the manifests of this registry accept no tool whose own licence is GPL, AGPL or LGPL. This is a choice of the registry's manifests, distinct from the rule on the dependencies built into Codebase below (the owner's delegated decision of 2026-12-03, MIS-0038). In `A OR B` one acceptable side is enough (`Apache-2.0 OR GPL-3.0-only` is accepted); in `A AND B` every side must be acceptable.
 
 The rule "no GPL, AGPL or LGPL" of `AGENTS.md` covers the dependencies built into Codebase, not the tools a repository downloads and runs: for a tool, `licence` names the tool's own licence, and the libraries its binary links are not read (Bun is MIT and its binary links LGPL libraries, `registry/tools/README.md`; the owner's delegated decision of 2026-12-01, MIS-0036).
 

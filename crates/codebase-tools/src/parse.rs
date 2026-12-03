@@ -448,7 +448,7 @@ impl Cx<'_> {
                         .collect::<Vec<_>>()
                         .join(", ")
                 ),
-                "no GPL, AGPL or LGPL tool is accepted, as no such dependency is in this repository",
+                "the manifests of this registry accept no tool whose own licence is GPL, AGPL or LGPL, a choice of the registry, distinct from the rule on the dependencies built into Codebase",
                 "use a tool under another licence, or an expression with a permissive side (`MIT OR GPL-2.0-only`)",
             ),
         }
