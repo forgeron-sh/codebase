@@ -595,11 +595,14 @@ const TO_V11: [&str; 8] = [
 /// edit of `tools.toml` that conflicts with v1.1.0. Returns the scratch, the repository, the
 /// outside directory and the bytes of `outside/POLICY.md`.
 #[cfg(unix)]
+type Linked = (Scratch, PathBuf, PathBuf, Vec<u8>);
+
+#[cfg(unix)]
 fn linked_policy(
     name: &str,
     policy: Option<&str>,
     tools_conflict: bool,
-) -> Result<(Scratch, PathBuf, PathBuf, Vec<u8>), Box<dyn Error>> {
+) -> Result<Linked, Box<dyn Error>> {
     use support::git;
     use support::update::{edit_and_commit, repository_at_v1, stage_all};
 
