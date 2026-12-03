@@ -55,6 +55,7 @@ run ── nothing of the workspace; used by the binary only (the scheduler of `
 broker ── nothing of the workspace, std only; used by the binary only (the machine-wide slots of task classes, files of $CODEBASE_HOME/locks/slots under advisory locks: no daemon, no process, MIS-0027)
 observe ── model (its one glob matcher); used by the binary only (observe mode of `codebase run`: snapshots of the listed paths, metadata only, and the writes outside a task's outputs; no process, no git, no thread, MIS-0042)
 junit ── nothing of the workspace; used by the binary only (JUnit XML reports into test outcomes, bytes in, outcomes out, `roxmltree`: MIS-0041)
+github ── nothing of the workspace; used by the binary only (the GitHub Checks API client of `codebase check --annotate github`, the one crate that sends a token, `ureq` as fetch does: MIS-0040)
 codebase (bin) ── everything; nothing depends on it
 ```
 

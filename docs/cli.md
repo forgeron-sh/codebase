@@ -87,6 +87,11 @@ Runs the tasks the targets need, in the order of the plan, in parallel up to `--
 
 `codebase run <target>... --observe [--observe-report <file>]` runs the tasks one at a time and reports, after the summary, every file each task wrote outside its declared outputs, and with `--observe-report` writes the report as JSON (`codebase-observe/1`); it never changes the exit code. `--observe` with `--jobs` above 1, or `--observe-report` without `--observe`, is a usage error (exit 2): `docs/observe.md`.
 
+## `codebase check`: CI reporting
+
+- `--annotate github`: after the text output, posts the findings as annotations of a GitHub check run (`GITHUB_TOKEN`, at most 50 per request), or prints them as workflow commands when that cannot be done; the exit code is unchanged, and it goes with the text form only: `docs/ci.md`.
+- `--sarif-category <category>`: with `--format sarif`, the category of the run (`runs[0].automationDetails.id`, default `codebase/check`); the SARIF output stays within GitHub's limits and gives each result a fingerprint: `docs/ci.md`.
+
 ## Tests
 
 The tests of these commands (`crates/codebase/tests/tool_cli.rs`, `setup.rs`, `frozen_ci.rs`) serve the releases API, the artifacts and the checksum files from a loopback server. A debug build of `codebase` reads `CODEBASE_TEST_LOOPBACK=<port>` and sends every `https://<host>/<path>` request, after the URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it, and those tests pass there without running.

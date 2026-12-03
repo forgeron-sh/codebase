@@ -1,0 +1,94 @@
+# CI reporting: Checks API annotations and SARIF
+
+`codebase check` reports its findings to GitHub in two ways (`design/08` sections 5.1 and 9): `--annotate github` posts them as annotations of a check run through the GitHub Checks API, and `--format sarif` writes a SARIF 2.1.0 file for code scanning. Every limit and header below comes from GitHub's documentation, read on 2026-12-03 and recorded with its URL and a quotation in `research/github-reporting-limits.md` (facts F1 to F10). Codebase does not upload SARIF: that is the job of the Action (INI-0005, `github/codeql-action/upload-sarif`).
+
+Neither option changes the exit code of `codebase check` (0, 1, 2 or 4, `design/03` section 6): it is counted on every finding, whatever was posted, printed or dropped. Only a usage error of the two options exits 2.
+
+## `codebase check --annotate github`
+
+After the text output (`--annotate github` goes with the text form only), the findings are posted to a check run named `codebase check`:
+
+1. `POST /repos/{owner}/{repo}/check-runs`, `status = in_progress`, with the title and the summary and no annotation;
+2. one `PATCH /repos/{owner}/{repo}/check-runs/{id}` per batch of at most 50 annotations (F1; more are added by further updates of the same check run, F2), in report order; the last one sets `status = completed` and the conclusion. With no annotation, one `PATCH` completes the run.
+
+What is posted:
+
+- An annotation per finding with a path: `annotation_level` `failure` for an error, `warning` for a warning, `notice` for an info; `start_line` and `end_line` the finding's line, or 1 when it has none; `title` the code and the rule; `message` the message and the fix, as the workflow commands write them; `raw_details` the `detail` of a delegated tool, when there is one.
+- The title is the verdict and the counts, as the last line of the text form (`not conform: 2 errors, 1 warning, 0 infos`); the summary repeats it, says how many findings are annotations, and lists the findings that have no path, which cannot be annotations.
+- The conclusion is `failure` when there is an error, `neutral` when there are only warnings or infos, `success` when there is nothing. With `--strict`, a warning makes the exit code 1 and the conclusion stays `neutral`.
+- A text past its limit (F3) is cut on a character boundary and ends with `…`: an annotation's `title` at 255 characters, its `message` and `raw_details` at 64,000 bytes (F3 says 64 KB and counts bytes; 64,000 is the smaller reading), the `summary` at 65,535 characters.
+
+### Inputs
+
+All from the environment GitHub Actions sets; nothing from `codebase.toml`, a file of the repository or an argument.
+
+| Variable | Use |
+| --- | --- |
+| `GITHUB_TOKEN` | the token, the only variable it is read from; the Action passes it (`checks: write`) |
+| `GITHUB_REPOSITORY` | `owner/name` |
+| `GITHUB_EVENT_NAME`, `GITHUB_EVENT_PATH` | for a `pull_request` or `pull_request_target` event, the check run names `pull_request.head.sha` of the event file: `GITHUB_SHA` is then a merge commit (`pull_request`) or the default branch (`pull_request_target`), on which the annotations would not show on the pull request (F10) |
+| `GITHUB_SHA` | the commit of any other event |
+| `GITHUB_API_URL` | the base URL of the API, `https://api.github.com` when unset; `https://` only, without credentials, query or fragment (GitHub Enterprise Server: `https://<host>/api/v3`) |
+
+The requests carry `Accept: application/vnd.github+json`, `X-GitHub-Api-Version: 2026-03-10` (F9), `User-Agent: codebase/<version>` (nothing about the machine or the user), `Authorization: Bearer <token>` and `Content-Type: application/json`. They go through the HTTPS proxy of the environment, as downloads do.
+
+### Retries and rate limits
+
+A request is retried at most once:
+
+- a `429`, or a `403` that is a rate limit (`x-ratelimit-remaining: 0`, a `retry-after`, or a message that says "rate limit"), is retried after its `retry-after` (seconds), else after its `x-ratelimit-reset` (F9), when that wait is at most 60 seconds; a longer wait, or none given, is not waited for;
+- a `5xx` or a connection failure is retried after 1 second;
+- anything else is not retried. A redirect (`3xx`) is a failure: it is never followed, so the token never reaches another URL.
+
+### The fallback
+
+When the findings cannot all be posted, they are printed as workflow commands (the lines of `--format github`, unchanged) on standard output, the one stream the runner reads them on (F4), after the text output; one `codebase:` line on standard error says why, with its code, and that a step shows only the first 10 errors and 10 warnings of them (F4). It is taken when:
+
+- `GITHUB_TOKEN`, `GITHUB_REPOSITORY` or the commit is missing or unusable (CBK-0542), or `GITHUB_API_URL` is refused (CBK-0546): nothing is sent;
+- the creation of the check run is refused with `403` or `404` (CBK-0543): the token cannot write checks or does not see the repository, as for a `pull_request` from a fork, whose token is read-only (F8). No `PATCH` is sent;
+- the API keeps failing after the one retry: a connection failure, a `5xx`, a rate limit, a redirect, any other status, or an answer without the id of the check run (CBK-0544);
+- a batch fails after the check run was created (CBK-0545): only the findings not yet sent are printed (those with no path are in the summary already), and the check run is completed with no more annotations if it can be.
+
+Because the fallback is printed on standard output, `--annotate github` with `--format json`, `sarif` or `github` is a usage error (CBK-0547, exit 2): run the other form in a step of its own.
+
+### The token
+
+- It is held in a type of `codebase-github` with no `Display` and whose `Debug` prints `Token(<redacted>)`, and is turned into the `Authorization` header in one function only.
+- It is read from `GITHUB_TOKEN` only (`design/07` section 7): never from `codebase.toml`, a file, an argument or `$CODEBASE_HOME/config.toml`. It is never written to a file, a log, an error, a panic message or the output of a test.
+- It is sent to the base URL and nowhere else: `https://` only, no redirect followed. `codebase-fetch`, which downloads tools, still sends no credential.
+- Every text Codebase prints that comes from a response (the `message` of an error body) has each occurrence of the token replaced by `***`, its control characters escaped, and is cut to 200 characters.
+- The tests use the canary `codebase-canary-token-not-a-secret-7f3a`, never a value shaped like a real token, so that secret scanning (DEC-0033) stays clean. They run against a server on `127.0.0.1`: a debug build reads `CODEBASE_TEST_LOOPBACK=<port>` and sends each request, once its URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it.
+
+## `codebase check --format sarif`
+
+One run, SARIF 2.1.0 (F5), one result per finding in report order, the rules of the results sorted by id in `tool.driver.rules`, locations relative to `%SRCROOT%`.
+
+### Category
+
+`runs[0].automationDetails.id` is `<category>/`: code scanning reads everything up to the last `/` as the category (F7), and a later upload of the same tool and category on a commit replaces the earlier one. The category is `codebase/check`, or `--sarif-category <category>`: letters, digits, `-`, `_`, `.` and `/`, 1 to 100 characters, not starting or ending with `/`. Anything else, or `--sarif-category` without `--format sarif`, is a usage error (CBK-0541, exit 2). Give two `codebase check` runs of one workflow (for example with and without `--delegates`) two categories.
+
+### Fingerprints
+
+Every result has `partialFingerprints` with one key, `codebaseFinding/v1`, for Codebase's own use: the lowercase hex SHA-256 of, separated by NUL bytes, the rule, the code, the project (empty when none), the path (empty when none), the message, and the occurrence of that same tuple among the findings in report order (0, 1, 2...), written in decimal. The line and the severity are not part of it: a finding that moves to another line keeps its fingerprint, and two identical findings in one file get two. Dropping results (below) does not renumber the others.
+
+GitHub code scanning only uses the key `primaryLocationLineHash` (F6), which it computes from the line of the primary location when the file does not carry it: Codebase never writes that key, so alerts on GitHub are matched by GitHub's own line hash, not by `codebaseFinding/v1`.
+
+### Limits
+
+- At most 25,000 results in the run (F5: code scanning shows the first 5,000, by severity).
+- At most 10,000,000 bytes, uncompressed: stricter than the 10 MB gzipped GitHub accepts (F5), so no compression is needed to know that a file fits. The file is written with two-space indentation when that fits, else without indentation.
+- When the findings exceed a limit, results are kept by severity (error, then warning, then note), then in report order, and the rest are dropped; the kept results stay in report order. The run's `properties` then hold `codebaseDropped` (the number dropped) and `codebaseTotal` (the number of findings), and `codebase check` writes one line on standard error naming the limit and the number dropped (CBK-0540). The same findings give the same bytes on every system.
+- The other limits of F5 hold by construction: one run per file (at most 20), at most one rule per result (25,000 rules per run), one location per result (1,000), no tag, no thread flow, no tool extension.
+
+## Codes
+
+- CBK-0540: the SARIF output passed a limit of GitHub code scanning (25,000 results per run, or 10,000,000 bytes for the file): results were dropped, the errors kept first; the line names the limit and the number dropped. Fix: fix or waive findings, or split the check (for example by `--staged` or by layer) so that each SARIF file holds fewer.
+- CBK-0541: a `--sarif-category` that is not a category, or given without `--format sarif`; exit 2. Fix: 1 to 100 letters, digits, `-`, `_`, `.` or `/`, not starting or ending with `/`, with `--format sarif`.
+- CBK-0542: `--annotate github` lacks an input (`GITHUB_TOKEN`, `GITHUB_REPOSITORY` as `owner/name`, `GITHUB_SHA`, or `pull_request.head.sha` of the event file of a pull request): nothing is sent and the workflow commands are printed. Fix: run in GitHub Actions and pass `GITHUB_TOKEN` to the step.
+- CBK-0543: the creation of the check run was refused with `403` or `404`: the token cannot write checks, as for a pull request from a fork (F8); the workflow commands are printed. Fix: give the job `permissions: checks: write`; a pull request from a fork keeps the fallback.
+- CBK-0544: the GitHub API could not be used after the one retry the case allows (a connection failure, a `5xx`, a rate limit, a redirect, another status, an answer without an id); the workflow commands are printed. Fix: run the step again; the message quotes what the API said.
+- CBK-0545: a batch of annotations failed after the check run was created; the findings not yet sent are printed as workflow commands and the run is completed if it can be. Fix: run the step again.
+- CBK-0546: `GITHUB_API_URL` is not an `https://` URL without credentials, query or fragment; nothing is sent. Fix: unset it, or set it to the API of the GitHub host (`https://<host>/api/v3`).
+- CBK-0547: `--annotate github` with `--format json`, `sarif` or `github`; exit 2. Fix: run `--annotate github` with the text form, and the other form in a step of its own.
+
+The codes CBK-0548 to CBK-0559 are kept for this reporting.
