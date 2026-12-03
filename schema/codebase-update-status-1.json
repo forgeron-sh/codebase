@@ -19,6 +19,13 @@
         "$ref": "#/$defs/StatusConflict"
       }
     },
+    "kept": {
+      "description": "The tables kept as the owner's under a key a layer patches (`[kept]` of\n`.codebase/answers.toml`, MIS-0047), by path then key; while an update is pending, those\nit will record once finished.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StatusKept"
+      }
+    },
     "layers": {
       "description": "The layers being updated.",
       "type": "array",
@@ -49,7 +56,8 @@
     "pending",
     "layers",
     "conflicts",
-    "allowed"
+    "allowed",
+    "kept"
   ],
   "$defs": {
     "Span": {
@@ -96,6 +104,25 @@
         "path",
         "kind",
         "lines"
+      ]
+    },
+    "StatusKept": {
+      "description": "A table kept as the owner's.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The dotted path of the table (`tasks.fmt`).",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file, with `/`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "key"
       ]
     },
     "StatusLayer": {

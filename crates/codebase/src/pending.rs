@@ -16,12 +16,12 @@ use std::process::ExitCode;
 use codebase_contract::{Date, Severity};
 use codebase_model::CONTRACT_FILE;
 use codebase_rules::{Evaluation, exit_code};
-use codebase_template::{ReferenceChange, TemplateError, rewrite_extends};
+use codebase_template::{AnswersFile, ReferenceChange, TemplateError, rewrite_extends};
 use codebase_update::{
     ConflictState, FindingState, KeyValues, LayerState, Markers, MigrationState, Outcome,
     OutcomeKind, PathState, Pending, ReferenceState, STATE_DIR, STATE_FILE, STATE_SCHEMA, Span,
-    State, Status, StatusConflict, StatusLayer, Versions, codes, content_hash, find_markers, guide,
-    marker_blocks,
+    State, Status, StatusConflict, StatusKept, StatusLayer, Versions, codes, content_hash,
+    find_markers, guide, marker_blocks,
 };
 use codebase_vcs::{dirty_paths, file_at, head_commit, stage_all, unstage_all};
 
@@ -327,8 +327,27 @@ fn status_of(root: &Path, state: &State) -> Result<Status, Failure> {
             .collect(),
         conflicts: open_conflicts(root, state)?,
         allowed: state.allowed.clone(),
+        kept: kept_in(&state.pending.answers),
         next: Some("codebase update --continue".to_owned()),
     })
+}
+
+/// The tables an answers file records as the owner's (MIS-0047); none when the text is not an
+/// answers file: `--status` only reports.
+fn kept_in(answers: &str) -> Vec<StatusKept> {
+    AnswersFile::parse(answers)
+        .map(|record| StatusKept::list(&record.kept))
+        .unwrap_or_default()
+}
+
+/// `kept      tasks.fmt of codebase.toml: your table, recorded in .codebase/answers.toml`.
+fn print_kept(kept: &[StatusKept]) {
+    for entry in kept {
+        println!(
+            "{:<10}{} of {}: your table, recorded in {ANSWERS_FILE}",
+            "kept", entry.key, entry.path
+        );
+    }
 }
 
 /// `codebase update --status [--json]`: read-only.
@@ -342,10 +361,23 @@ pub(crate) fn status(json: bool) -> ExitCode {
 fn try_status(json: bool) -> Result<(), Failure> {
     let root = current_dir()?;
     let Some(state) = load(&root)? else {
+        // The tables of `.codebase/answers.toml` kept as the owner's; none in a repository that
+        // has no answers file.
+        let kept = fs::read_to_string(root.join(ANSWERS_FILE))
+            .map(|text| kept_in(&text))
+            .unwrap_or_default();
         if json {
-            print!("{}", Status::none().to_json());
+            print!(
+                "{}",
+                Status {
+                    kept,
+                    ..Status::none()
+                }
+                .to_json()
+            );
         } else {
             println!("No update in progress.");
+            print_kept(&kept);
         }
         return Ok(());
     };
@@ -380,6 +412,7 @@ fn try_status(json: bool) -> Result<(), Failure> {
         }
     }
     println!("Allowed to change: {}", status.allowed.join(", "));
+    print_kept(&status.kept);
     println!("Next: codebase update --continue");
     println!("Undo everything: codebase update --abort");
     Ok(())

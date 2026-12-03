@@ -432,8 +432,40 @@ pub struct Status {
     pub conflicts: Vec<StatusConflict>,
     /// The paths a resolution may change.
     pub allowed: Vec<String>,
+    /// The tables kept as the owner's under a key a layer patches (`[kept]` of
+    /// `.codebase/answers.toml`, MIS-0047), by path then key; while an update is pending, those
+    /// it will record once finished.
+    pub kept: Vec<StatusKept>,
     /// The next command; `null` when nothing is pending.
     pub next: Option<String>,
+}
+
+/// A table kept as the owner's.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct StatusKept {
+    /// The file, with `/`.
+    pub path: String,
+    /// The dotted path of the table (`tasks.fmt`).
+    pub key: String,
+}
+
+impl StatusKept {
+    /// The entries of a `[kept]` record, sorted by path then key.
+    #[must_use]
+    pub fn list(kept: &std::collections::BTreeMap<String, Vec<String>>) -> Vec<Self> {
+        let mut out: Vec<Self> = kept
+            .iter()
+            .flat_map(|(path, keys)| {
+                keys.iter().map(|key| Self {
+                    path: path.clone(),
+                    key: key.clone(),
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| (&a.path, &a.key).cmp(&(&b.path, &b.key)));
+        out
+    }
 }
 
 /// A layer being updated.
@@ -465,6 +497,7 @@ impl Status {
             layers: Vec::new(),
             conflicts: Vec::new(),
             allowed: Vec::new(),
+            kept: Vec::new(),
             next: None,
         }
     }

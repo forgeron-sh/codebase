@@ -54,8 +54,8 @@ pub use render::{Base, Entry, Rendering, render_new, render_old, render_old_move
 pub use state::{
     Blob, ConflictState, FindingState, KeyValues, LayerState, Marker, MarkerKind, Markers,
     MigrationState, PathState, Pending, ReferenceState, STATE_DIR, STATE_FILE, STATE_SCHEMA,
-    STATUS_SCHEMA, Span, State, Status, StatusConflict, StatusLayer, Versions, codes, content_hash,
-    find_markers, marker_blocks, state_schema, status_schema,
+    STATUS_SCHEMA, Span, State, Status, StatusConflict, StatusKept, StatusLayer, Versions, codes,
+    content_hash, find_markers, marker_blocks, state_schema, status_schema,
 };
 pub use target::{Request, check_target, parse_request, target_reference};
 pub use version::{is_release_tag, latest_tag};
