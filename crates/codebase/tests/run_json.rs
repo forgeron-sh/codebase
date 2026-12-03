@@ -240,3 +240,106 @@ fn an_interrupted_run_writes_its_json() -> Test {
     );
     Ok(())
 }
+
+/// Whether `line` is the totals of the summary (`<n> tasks: ... interrupted`).
+fn is_totals(line: &str) -> bool {
+    line.contains(" flaky, ") && line.ends_with(" interrupted")
+}
+
+/// The lines of standard output after the totals of the summary.
+fn after_summary(stdout: &str) -> Vec<&str> {
+    stdout
+        .lines()
+        .skip_while(|line| !is_totals(line))
+        .skip(1)
+        .collect()
+}
+
+#[test]
+fn annotate_github_prints_the_flaky_task_and_test_after_the_summary() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    // Fails once, then copies nextest's report, which holds a test that failed then passed.
+    let contract = format!(
+        "schema = 1\n\n[tasks.flaky]\nfor = \"*\"\nrun = '''{}'''\nretries = 2\nreports = [\"junit:reports/*.xml\"]\n",
+        fx("fail-once:failed.txt,copy:reports/junit.xml:samples/nextest.xml")
+    );
+    let repo = RunRepo::new("annotate", &contract, &["a"])?;
+    let sample = fs::read_to_string(root().join("tests/fixtures/junit/nextest/report-retry.xml"))?;
+    repo.write("packages/a/samples/nextest.xml", &sample)?;
+    let output = repo.run(&["run", "flaky", "--annotate", "github"], &[])?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 0, "{stdout}{}", err(&output));
+    assert_eq!(
+        after_summary(&stdout),
+        [
+            "::warning title=flaky::flaky: packages/a#flaky passed on attempt 2 of 3",
+            "::warning title=flaky::flaky: nextest / math::fails_once_then_passes in packages/a#flaky failed then passed",
+        ],
+        "{stdout}"
+    );
+    // Nothing before the summary is an annotation.
+    let mut before = stdout.lines().take_while(|line| !is_totals(line));
+    assert!(before.all(|line| !line.starts_with("::")), "{stdout}");
+
+    // Without the flag, the same run prints none.
+    fs::remove_file(repo.project_file("a", "failed.txt"))?;
+    let plain = repo.run(&["run", "flaky"], &[])?;
+    assert_eq!(code(&plain), 0, "{}", err(&plain));
+    assert!(!out(&plain).contains("::"), "{}", out(&plain));
+    Ok(())
+}
+
+#[test]
+fn more_than_ten_flaky_items_end_with_a_notice() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = format!(
+        "schema = 1\n\n[tasks.flaky]\nfor = \"*\"\nrun = '''{}'''\nretries = 1\n",
+        fx("fail-once:failed.txt")
+    );
+    let projects = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"];
+    let repo = RunRepo::new("annotate-many", &contract, &projects)?;
+    let output = repo.run(&["run", "flaky", "--annotate", "github"], &[])?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 0, "{stdout}{}", err(&output));
+    let lines = after_summary(&stdout);
+    assert_eq!(lines.len(), 12, "{stdout}");
+    for (line, project) in lines.iter().zip(projects) {
+        assert_eq!(
+            *line,
+            format!(
+                "::warning title=flaky::flaky: packages/{project}#flaky passed on attempt 2 of 2"
+            )
+        );
+    }
+    assert_eq!(
+        lines.last().copied(),
+        Some(
+            "::notice title=flaky::11 flaky tasks and tests: a step shows 10 warnings as annotations; the run JSON (--json) has them all"
+        ),
+        "{stdout}"
+    );
+    Ok(())
+}
+
+#[test]
+fn annotate_takes_github_only() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = format!(
+        "schema = 1\n\n[tasks.fine]\nfor = \"*\"\nrun = '''{}'''\n",
+        fx("out:fine")
+    );
+    let repo = RunRepo::new("annotate-gitlab", &contract, &["a"])?;
+    let output = repo.run(&["run", "fine", "--annotate", "gitlab"], &[])?;
+    assert_eq!(code(&output), 2, "{}", err(&output));
+    assert!(out(&output).is_empty(), "{}", out(&output));
+    Ok(())
+}
