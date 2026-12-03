@@ -2,7 +2,7 @@
 id = "MIS-0046"
 title = "`codebase new --into-existing` and `codebase add` never write through a symbolic link or outside the target directory"
 initiative = "INI-0011"
-status = "running"
+status = "review"
 depends_on = []
 decided = ["DEC-0030"]
 touches = ["crates/codebase/src/scaffold.rs", "crates/codebase/src/update.rs", "crates/codebase-update/", "crates/codebase/tests/", "docs/cli.md", "work/notebook/"]
@@ -41,3 +41,4 @@ Hardening every other command that reads files; the contract of reading through 
 
 - 2026-12-03 created from the MIS-0044 review (attacks B to E).
 - 2026-12-03 running (coder): tests first in `crates/codebase/tests/write_through_links.rs`; all 14 fail on the code before the change (`eec9341`).
+- 2026-12-03 review: fix in `dabd3de` (`crates/codebase/src/scaffold/confined.rs`), 14 integration tests and 2 unit tests pass, full workspace suite green; leftovers in NB-0090. The report could not be written by the coder session (harness refusal) and is in its final message.
