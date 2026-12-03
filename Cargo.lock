@@ -322,6 +322,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "codebase-observe"
+version = "0.0.0"
+dependencies = [
+ "codebase-model",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "codebase-plan"
 version = "0.0.0"
 dependencies = [

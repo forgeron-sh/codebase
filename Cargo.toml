@@ -15,6 +15,7 @@ members = [
     "crates/codebase-plan",
     "crates/codebase-run",
     "crates/codebase-broker",
+    "crates/codebase-observe",
     "crates/codebase",
     "xtask",
 ]
@@ -63,6 +64,7 @@ codebase-store = { path = "crates/codebase-store" }
 codebase-plan = { path = "crates/codebase-plan" }
 codebase-run = { path = "crates/codebase-run" }
 codebase-broker = { path = "crates/codebase-broker" }
+codebase-observe = { path = "crates/codebase-observe" }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
