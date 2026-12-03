@@ -2,9 +2,9 @@ version = 1
 
 [[layer]]
 name = "base"
-version = "1.0.0"
+version = "1.1.0"
 source = "path:../../layers/base"
-tree = "sha256:b30fdd381fa08d355136f28cf38e032cc80e515339fddff5fc2a3583b34bf347"
+tree = "sha256:7ce1a1be47684368fa76adcb04fa2bb22ec88821983b09e7d49fdb1ffcb24ea0"
 
 [[layer]]
 name = "rust"
