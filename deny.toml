@@ -76,7 +76,7 @@ crate = "zip"
 wrappers = ["codebase-fetch"]
 
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
-# template <- update <- codebase, and model, rules <- plan <- codebase.
+# template <- update <- codebase, model, rules <- plan <- codebase, and model <- observe <- codebase.
 [[bans.deny]]
 crate = "codebase-contract"
 wrappers = ["codebase-model", "codebase"]
@@ -91,6 +91,7 @@ wrappers = [
     "codebase-update",
     "codebase-report",
     "codebase-plan",
+    "codebase-observe",
     "codebase",
 ]
 
