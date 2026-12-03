@@ -2,13 +2,14 @@
 
 ## Reporting a vulnerability
 
-Do not open a public issue for a vulnerability. Write to the contact below, with the steps to
+Do not open a public issue for a vulnerability. Report it privately, with the steps to
 reproduce it and the versions you tested. You will get an answer, and a fix or an explanation.
 
 Contact: https://shop.example.org/security
 
 <!-- The contact is the answer to the `security_contact` question. The default,
-     security@example.invalid, is a placeholder that never reaches anyone: replace it. -->
+     security@example.invalid, is a placeholder that never reaches anyone: replace it.
+     The answer `github` uses GitHub's private vulnerability reporting instead. -->
 
 ## Supported versions
 

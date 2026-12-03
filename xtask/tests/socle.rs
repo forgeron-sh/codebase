@@ -247,7 +247,11 @@ fn a_rust_workspace_gets_the_front_door_and_passes_check() -> Result<()> {
         badges.contains("https://img.shields.io/badge/licence-Apache--2.0-"),
         "the licence is written in the badge text:\n{readme}"
     );
-    for link in ["(docs/)", "(CONTRIBUTING.md)", "(SECURITY.md)"] {
+    for link in [
+        "href=\"docs/\"",
+        "href=\"CONTRIBUTING.md\"",
+        "href=\"SECURITY.md\"",
+    ] {
         assert!(readme.contains(link), "the README links {link}:\n{readme}");
     }
     assert!(
