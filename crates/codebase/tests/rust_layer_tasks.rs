@@ -776,11 +776,12 @@ fn name_lookup() -> Result<String, Box<dyn Error>> {
         rest = tail.get(end..).ok_or("slice")?;
     }
     assert_eq!(found.len(), 3, "fmt, clippy and test each read the name");
+    let first = found.first().ok_or("no lookup")?.clone();
     assert!(
-        found.iter().all(|one| one == &found[0]),
+        found.iter().all(|one| one == &first),
         "the three lookups differ"
     );
-    Ok(found.swap_remove(0))
+    Ok(first)
 }
 
 /// The awk program of the lookup: the text between `awk '` and the next `'`.
