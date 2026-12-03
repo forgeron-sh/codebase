@@ -8,6 +8,13 @@ on:
 permissions:
   contents: read
 
+# L5 of MIS-0037: a new commit on a pull request cancels the run of the commit it replaces. On
+# main the group is the commit itself, so a run on main is never cancelled, nor left pending
+# behind the run of another commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
@@ -31,6 +38,22 @@ jobs:
         run: |
           rustup show
           cargo --version
+
+      # The cargo registry and target/ (L6 of MIS-0037), per system, toolchain and lock, with a
+      # fallback on the same system and toolchain. A cache saved by a pull request is read by
+      # that pull request only; one saved on main is read by every branch.
+      - name: Cache the registry and the build
+        id: cargo-cache
+        uses: actions/cache@v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
 
       - name: Cache the installed tools
         id: tools
@@ -109,11 +132,8 @@ jobs:
       - name: Merge differential test
         run: cargo nextest run -p codebase-update --test merge_differential --run-ignored only --locked
 
-      - name: Licences and bans
-        run: cargo deny check
-
-      - name: Lint self-test
-        run: cargo xtask lint-selftest
+      # `cargo deny check` and `cargo xtask lint-selftest` run once, inside the tests above:
+      # `xtask::j2` (cargo_deny_check_passes, lint_selftest_passes), on the three systems.
 
       # Codebase certifies itself with its own layers (MIS-0007), built from this commit.
       - name: Codebase checks itself
@@ -121,3 +141,21 @@ jobs:
 
       - name: Codebase checks itself, strictly, with the delegate rules
         run: cargo run -p codebase --locked -- check --strict --delegates
+
+      # Only the third-party dependencies are worth keeping: the crates of the workspace are
+      # rebuilt anyway (a fresh checkout has new modification times), and the test binaries
+      # are the bulk of target/. Runs only when the cache is saved, on a miss.
+      - name: Keep only the dependencies in the cache
+        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=target/debug
+          [ -d "$dir" ] || exit 0
+          rm -rf "$dir/incremental" "$dir/examples"
+          find "$dir" -maxdepth 1 -type f -delete
+          for sub in deps .fingerprint build; do
+            rm -rf "$dir/$sub"/codebase* "$dir/$sub"/libcodebase* "$dir/$sub"/xtask* "$dir/$sub"/libxtask*
+          done
+          find "$dir/deps" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.pdb' -o ! -name '*.*' \) -delete
+          du -sh target ~/.cargo/registry 2>/dev/null || true

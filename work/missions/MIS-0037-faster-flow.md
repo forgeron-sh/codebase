@@ -2,7 +2,7 @@
 id = "MIS-0037"
 title = "A faster flow: no full CI for a change of work/ alone, a Rust cache, no check run twice in a job, the review beside the CI"
 initiative = "INI-0003"
-status = "ready"
+status = "running"
 depends_on = []
 decided = ["DEC-0052"]
 touches = [".github/workflows/", "work/FLOW.md", "work/prompts/", "xtask/", "docs/"]
@@ -80,3 +80,4 @@ A check would have to stop running on macOS or Windows for a tree L2 does not pr
 ## Log
 
 - 2026-12-03, orchestrator: contract written.
+- 2026-12-03, coder: started from the contract at 9c634ac. No spike. The orchestrator asked for nothing to be pushed and no pull request to be opened from this session: the proofs that need real GitHub runs are listed in the report for the session pull request.
