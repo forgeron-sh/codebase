@@ -851,11 +851,134 @@ fn affected_and_base_go_together() -> Test {
             &[command, "build", "--base", "main"],
         ] {
             let output = repo.run(args, &[])?;
-            assert_eq!(code(&output), 2, "{args:?}: {}", run_fixture::err(&output));
+            let stderr = run_fixture::err(&output);
+            assert_eq!(code(&output), 2, "{args:?}: {stderr}");
+            // The option is known and wants the other one: not an unknown argument.
+            assert_eq!(
+                stderr, "error: one or more required arguments were not provided\n",
+                "{args:?}"
+            );
             assert!(out(&output).is_empty());
         }
     }
     assert!(!repo.project_file("a", "built.txt").exists());
+    Ok(())
+}
+
+// ------------------------------------------------- fix round 1, B1: a workspace in a subdirectory
+
+/// The fixture as the workspace `ws/` of a git repository, its layer locked, one commit on
+/// `main`, then `feature` checked out. With `outer`, the root of the repository has a
+/// `codebase.toml` of its own (another workspace) and a file `outside.md`.
+fn nested(outer: bool) -> Result<Scratch, Box<dyn Error>> {
+    let scratch = Scratch::new("nested")?;
+    let ws = scratch.path().join("ws");
+    copy_tree(&root().join("tests/fixtures/plan/affected-repo"), &ws)?;
+    if outer {
+        write(
+            scratch.path(),
+            "codebase.toml",
+            "schema = 1\n\n[tasks.build]\nfor = \"*\"\nrun = \"outer\"\n",
+        )?;
+        write(scratch.path(), "outside.md", "outside\n")?;
+    }
+    git(scratch.path(), &["init", "-q"])?;
+    let output = codebase(&ws, &["lock"])?;
+    if code(&output) != 0 {
+        return Err(format!("codebase lock: {}", err(&output)).into());
+    }
+    commit_all(scratch.path(), "fixture")?;
+    git(scratch.path(), &["checkout", "-q", "-b", "feature"])?;
+    Ok(scratch)
+}
+
+/// `codebase plan` reads a workspace in a subdirectory of the repository; `--affected` reads
+/// the change and the merge base relative to that workspace: the same plan as at the root.
+/// Before the fix, the changed paths kept the `ws/` of the git root (no task matched), and the
+/// contract at the merge base was the root's (or none: every task).
+#[test]
+fn a_workspace_in_a_subdirectory() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    for outer in [true, false] {
+        let repo = nested(outer)?;
+        let ws = repo.path().join("ws");
+        replace(&ws, "packages/lib/src/index.ts", "1", "2")?;
+        commit_all(repo.path(), "lib")?;
+        check_case(&ws, "input", "main", &ALL)?;
+        // Uncommitted and untracked, too.
+        write(&ws, "apps/web/docs/guide.md", "# Guide, edited\n")?;
+        write(&ws, "apps/site/docs/new.md", "# New\n")?;
+        let output = codebase(&ws, &["plan", "docs", "--affected", "--base", "main"])?;
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        let text = out(&output);
+        assert!(
+            text.contains(
+                "apps/web#docs  affected by dependency-project packages/lib/src/index.ts\n"
+            ),
+            "{text}"
+        );
+        assert!(
+            text.contains("apps/site#docs  affected by input apps/site/docs/new.md\n"),
+            "{text}"
+        );
+    }
+    Ok(())
+}
+
+/// A change outside the workspace is a path that starts with `../`: no input of the workspace
+/// matches it, but the tasks with no inputs and those with an unsupported entry are affected.
+#[test]
+fn a_change_outside_the_workspace() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = nested(true)?;
+    let ws = repo.path().join("ws");
+    write(repo.path(), "outside.md", "changed\n")?;
+    write(repo.path(), "new-outside.md", "new\n")?;
+    let output = codebase(
+        &ws,
+        &[
+            "plan",
+            "lint",
+            "bundle",
+            "docs",
+            "--affected",
+            "--base",
+            "main",
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(
+        out(&output).lines().skip(1).collect::<Vec<_>>(),
+        [
+            "apps/site#bundle  affected by unsupported-input ^:outputs",
+            "apps/web#bundle  affected by unsupported-input ^:outputs",
+            "packages/core#lint  affected by no-inputs ../new-outside.md (+1)",
+            "packages/lib#lint  affected by no-inputs ../new-outside.md (+1)",
+        ]
+    );
+    let output = codebase(
+        &ws,
+        &[
+            "plan",
+            "lint",
+            "--affected",
+            "--base",
+            "main",
+            "--format",
+            "json",
+        ],
+    )?;
+    let json: Value = serde_json::from_str(&out(&output))?;
+    assert_eq!(
+        json["affected"]["changed"],
+        serde_json::json!(["../new-outside.md", "../outside.md"])
+    );
     Ok(())
 }
 

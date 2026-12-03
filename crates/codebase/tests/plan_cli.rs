@@ -331,6 +331,11 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
         .iter()
         .take_while(|code| number(code) < 700)
         .count();
+    assert_eq!(
+        codebase_plan::codes::ALL.first().copied(),
+        Some("CBK-0517"),
+        "the first free code after CBK-0516 (MIS-0023)"
+    );
     for (index, code) in codebase_plan::codes::ALL.iter().enumerate() {
         let expected = if index < plan_codes {
             517 + index
