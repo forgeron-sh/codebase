@@ -164,7 +164,11 @@ jobs:
       # the name of a step so that `scope` of a later run reads it from the API (L2, point 4).
       # "none" on a push.
       - name: "Base of the run: ${{ needs.scope.outputs.base || 'none' }}"
-        run: echo "base ${{ needs.scope.outputs.base || 'none' }}, mode ${{ needs.scope.outputs.mode || 'not given, so full' }}"
+        shell: bash
+        env:
+          SCOPE_BASE: ${{ needs.scope.outputs.base || 'none' }}
+          SCOPE_MODE: ${{ needs.scope.outputs.mode || 'not given, so full' }}
+        run: echo "base ${SCOPE_BASE}, mode ${SCOPE_MODE}"
 
       - uses: actions/checkout@v4.2.2
 
@@ -268,7 +272,8 @@ jobs:
         run: cargo nextest run -p codebase-update --test merge_differential --run-ignored only --locked
 
       # `cargo deny check` and `cargo xtask lint-selftest` run once, inside the tests above:
-      # `xtask::j2` (cargo_deny_check_passes, lint_selftest_passes), on the three systems.
+      # `xtask::j2` (cargo_deny_check_passes, lint_selftest_passes), on the three systems. The
+      # deny check runs at the workspace root, on every crate (cargo_deny_check_covers_every_crate_of_the_workspace).
 
       # Codebase certifies itself with its own layers (MIS-0007), built from this commit.
       - name: Codebase checks itself

@@ -50,8 +50,12 @@ full() {
     exit 0
 }
 
-# True when the path is under one of the ignored trees (L1), and nothing else.
+# True when the path is under one of the ignored trees (L1), and nothing else. A path with an
+# empty, `.` or `..` segment (`work/../x`, which git can store but not check out) is not.
 ignored() {
+    case "/$1/" in
+        */./* | */../* | *//*) return 1 ;;
+    esac
     case "$1" in
         work/?* | design/?* | research/?*) return 0 ;;
         *) return 1 ;;
