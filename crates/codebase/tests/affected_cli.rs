@@ -8,6 +8,10 @@
 //!   the goldens: the test checks that `merge_base` and `head` are the real ones and replaces
 //!   them with `<merge-base>` and `<head>`. The JSON validates against
 //!   `schema/codebase-plan-1.json`.
+//! - J2: a `--depth 1` clone (`file://`) without the base, then with both tips but not their
+//!   merge base: CBK-0701, exit 4, the fixes named, no task started; after `git fetch
+//!   --unshallow`, the plan. An unknown revision: CBK-0702, exit 2; unrelated histories:
+//!   CBK-0703, exit 4; `--affected` and `--base` alone: exit 2.
 
 #[path = "support/run_fixture.rs"]
 mod run_fixture;
@@ -620,5 +624,231 @@ fn run_affected_runs_the_planned_tasks() -> Test {
     let stdout = run_fixture::out(&output);
     assert_eq!(code(&output), 0, "{stdout}{}", run_fixture::err(&output));
     assert!(stdout.starts_with("0 tasks:"), "{stdout}");
+    Ok(())
+}
+
+// ------------------------------------------------- J2: shallow clones and bad revisions
+
+/// A `file://` URL of a directory, which `git clone --depth` honours (a plain path ignores
+/// it), on every system.
+fn file_url(dir: &Path) -> String {
+    let path = dir.to_string_lossy().replace('\\', "/");
+    if path.starts_with('/') {
+        format!("file://{path}")
+    } else {
+        format!("file:///{path}")
+    }
+}
+
+/// A repository of the projects `a` and `b`, whose task `build` writes `built.txt`: `main`, then
+/// `feature` with a change of `packages/a`, then one more commit on `main`, so that the merge
+/// base is neither tip.
+fn diverged() -> Result<run_fixture::RunRepo, Box<dyn Error>> {
+    let contract = format!(
+        "schema = 1\n\n[tasks.build]\nfor = \"*\"\nrun = '''{}'''\ninputs = [\"src/**\"]\n",
+        run_fixture::fx("write:built.txt")
+    );
+    let repo = run_fixture::RunRepo::new("shallow", &contract, &["a", "b"])?;
+    repo.write(".gitignore", "built.txt\n")?;
+    commit_all(&repo.dir, "ignore")?;
+    git(&repo.dir, &["checkout", "-q", "-b", "feature"])?;
+    repo.write("packages/a/src/x.ts", "x\n")?;
+    commit_all(&repo.dir, "a")?;
+    git(&repo.dir, &["checkout", "-q", "main"])?;
+    repo.write("packages/b/notes.md", "notes\n")?;
+    commit_all(&repo.dir, "main moves on")?;
+    git(&repo.dir, &["checkout", "-q", "feature"])?;
+    Ok(repo)
+}
+
+/// `codebase <args>` in `dir`, with the store home of `repo`.
+fn in_dir(
+    repo: &run_fixture::RunRepo,
+    dir: &Path,
+    args: &[&str],
+) -> Result<Output, Box<dyn Error>> {
+    Ok(repo.command(args, &[]).current_dir(dir).output()?)
+}
+
+/// The shallow error: exit 4, CBK-0701 with the fixes, nothing on stdout, and for `run` no task
+/// started (no `built.txt`).
+fn assert_shallow(repo: &run_fixture::RunRepo, clone: &Path, base: &str, what: &str) -> Test {
+    for command in ["plan", "run"] {
+        let output = in_dir(
+            repo,
+            clone,
+            &[command, "build", "--affected", "--base", base],
+        )?;
+        let stderr = run_fixture::err(&output);
+        assert_eq!(code(&output), 4, "{command}: {stderr}");
+        assert!(
+            stderr.contains(&format!("error[CBK-0701]: `--base {base}`: {what}")),
+            "{command}: {stderr}"
+        );
+        assert!(stderr.contains("`fetch-depth: 0`"), "{stderr}");
+        assert!(stderr.contains("`git fetch --unshallow`"), "{stderr}");
+        assert!(out(&output).is_empty(), "{command}: {}", out(&output));
+        for project in ["a", "b"] {
+            assert!(
+                !clone
+                    .join("packages")
+                    .join(project)
+                    .join("built.txt")
+                    .exists(),
+                "{command} started a task"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_shallow_clone_without_the_base_then_without_the_merge_base_then_unshallowed() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = diverged()?;
+    let clone = repo.root.join("clone");
+    git(
+        &repo.root,
+        &[
+            "clone",
+            "-q",
+            "--depth",
+            "1",
+            "--branch",
+            "feature",
+            &file_url(&repo.dir),
+            "clone",
+        ],
+    )?;
+    assert_eq!(
+        git(&clone, &["rev-parse", "--is-shallow-repository"])?,
+        "true"
+    );
+    // The base is not in the clone.
+    assert_shallow(
+        &repo,
+        &clone,
+        "origin/main",
+        "this shallow clone does not have the revision",
+    )?;
+    // Both tips, not their merge base.
+    git(
+        &clone,
+        &[
+            "fetch",
+            "-q",
+            "--depth",
+            "1",
+            "origin",
+            "main:refs/remotes/origin/main",
+        ],
+    )?;
+    assert_shallow(
+        &repo,
+        &clone,
+        "origin/main",
+        "this shallow clone does not have the merge base of the revision and `HEAD`",
+    )?;
+    // The whole history: the plan, and `run` runs it.
+    git(&clone, &["fetch", "-q", "--unshallow"])?;
+    let output = in_dir(
+        &repo,
+        &clone,
+        &["plan", "build", "--affected", "--base", "origin/main"],
+    )?;
+    assert_eq!(code(&output), 0, "{}", run_fixture::err(&output));
+    let merge_base = git(&clone, &["merge-base", "origin/main", "HEAD"])?;
+    assert_eq!(
+        normalised(&out(&output), &merge_base, "")?,
+        "affected since <merge-base> (origin/main): 1 changed paths\npackages/a#build  affected by input packages/a/src/x.ts\n"
+    );
+    let output = in_dir(
+        &repo,
+        &clone,
+        &["run", "build", "--affected", "--base", "origin/main"],
+    )?;
+    assert_eq!(code(&output), 0, "{}", run_fixture::err(&output));
+    assert!(clone.join("packages/a/built.txt").exists());
+    assert!(!clone.join("packages/b/built.txt").exists());
+    Ok(())
+}
+
+#[test]
+fn an_unknown_revision_exits_2() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = diverged()?;
+    for command in ["plan", "run"] {
+        for (base, shown) in [
+            ("nope", "nope"),
+            ("-x", "-x"),
+            ("ma\u{1b}[31min", "ma\\u{1b}[31min"),
+        ] {
+            // `--base=-x`: a revision that starts with `-` reaches Codebase, never `git`.
+            let option = format!("--base={base}");
+            let output = repo.run(&[command, "build", "--affected", &option], &[])?;
+            let stderr = run_fixture::err(&output);
+            assert_eq!(code(&output), 2, "{command} {base}: {stderr}");
+            assert!(
+                stderr.contains(&format!(
+                    "error[CBK-0702]: `--base {shown}` names no commit of this repository"
+                )),
+                "{stderr}"
+            );
+            assert!(!stderr.contains('\u{1b}'), "{stderr}");
+            assert!(out(&output).is_empty());
+        }
+    }
+    assert!(!repo.project_file("a", "built.txt").exists());
+    Ok(())
+}
+
+#[test]
+fn unrelated_histories_exit_4() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = diverged()?;
+    git(&repo.dir, &["checkout", "-q", "--orphan", "other"])?;
+    commit_all(&repo.dir, "other")?;
+    git(&repo.dir, &["checkout", "-q", "feature"])?;
+    for command in ["plan", "run"] {
+        let output = repo.run(&[command, "build", "--affected", "--base", "other"], &[])?;
+        let stderr = run_fixture::err(&output);
+        assert_eq!(code(&output), 4, "{command}: {stderr}");
+        assert!(
+            stderr.contains("error[CBK-0703]: `--base other` and `HEAD` have no common ancestor"),
+            "{stderr}"
+        );
+        assert!(out(&output).is_empty());
+    }
+    assert!(!repo.project_file("a", "built.txt").exists());
+    Ok(())
+}
+
+#[test]
+fn affected_and_base_go_together() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = diverged()?;
+    for command in ["plan", "run"] {
+        for args in [
+            &[command, "build", "--affected"][..],
+            &[command, "build", "--base", "main"],
+        ] {
+            let output = repo.run(args, &[])?;
+            assert_eq!(code(&output), 2, "{args:?}: {}", run_fixture::err(&output));
+            assert!(out(&output).is_empty());
+        }
+    }
+    assert!(!repo.project_file("a", "built.txt").exists());
     Ok(())
 }
