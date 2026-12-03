@@ -2,7 +2,7 @@
 id = "MIS-0046"
 title = "`codebase new --into-existing` and `codebase add` never write through a symbolic link or outside the target directory"
 initiative = "INI-0011"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0030"]
 touches = ["crates/codebase/src/scaffold.rs", "crates/codebase/src/update.rs", "crates/codebase/src/pending.rs", "crates/codebase/src/scaffold/", "crates/codebase-update/", "crates/codebase/tests/", "docs/cli.md", "work/notebook/"]
@@ -44,3 +44,4 @@ Hardening every other command that reads files; the contract of reading through 
 - 2026-12-03 review: fix in `dabd3de` (`crates/codebase/src/scaffold/confined.rs`), 14 integration tests and 2 unit tests pass, full workspace suite green; leftovers in NB-0090. The report could not be written by the coder session (harness refusal) and is in its final message.
 - 2026-12-03 review round 1: not valid. B1: `codebase update --abort` (`pending.rs`, `restore`) writes the committed blob through a path that `update` skipped as a link, outside the repository, with no race; `--continue` refuses with a false CBK-0422 or drops the upstream change of a skipped path. The coder saw it in NB-0090 but `pending.rs` was outside `touches`. Orchestrator, under the owner's delegation: `crates/codebase/src/pending.rs` and `crates/codebase/src/scaffold/` are added to `touches`, and the fix round must (1) leave skipped paths out of the pending state and out of the conflicts, (2) route `restore`, `write_state`, the handoff writes and the final writes of `--continue` through `confined::write`, (3) correct `docs/cli.md` and the module doc of `confined.rs`: a parent swapped for a link between the check and the open is followed for new files too (measured 15/200 for `new`, 24/300 for `update`), so the guarantee holds when no other process changes the tree, (4) reject a path segment containing `:` (drive-relative `C:x`, alternate data streams), (5) say in the report that `confined.rs` is a new module. Hard links (N2), the race itself (needs `O_NOFOLLOW`, a new dependency) and the Windows runner are out of scope and stay in NB-0090. Review: `work/runs/MIS-0046/review.md`.
 - 2026-12-03 fix round 1 (coder): skipped paths out of the pending state and the conflicts, `pending.rs` (`--abort`, `--continue`, `--handoff`, the state) through `confined`, `:` refused in a segment, the race stated in `docs/cli.md` and `confined.rs`; 7 new checks fail on the code before (`work/runs/MIS-0046/fix-round-1.md`). Back to review.
+- 2026-12-03 review round 2: valid (`work/runs/MIS-0046/review-2.md`, CI run 47209174761 green on 1e10ce4, 1435 tests): B1 closed from a fresh scenario, plain directories unchanged byte for byte. Done. Leftovers in NB-0090.
