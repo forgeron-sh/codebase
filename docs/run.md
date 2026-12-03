@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--observe [--observe-report <file>]]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -16,6 +16,8 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 | `--kill-grace <duration>` | `10s` | the time between a termination request and the kill; a duration as the contract writes them (`500ms`, `10s`, `5m`, `1h`) |
 | `--platform <id>` | the machine's | the platform whose installed tools go on PATH |
 | `--affected --base <rev>` | | only the tasks the change from the merge base of `<rev>` and `HEAD` to the working tree can reach, and the tasks they need (`docs/plan.md`, "Affected tasks") |
+| `--observe` | | report the files each task wrote outside its outputs, the tasks one at a time (`docs/observe.md`) |
+| `--observe-report <file>` | | with `--observe`, also write that report as JSON (`docs/observe.md`) |
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
 
@@ -106,6 +108,10 @@ A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not e
 The built-in step `codebase:check` is a task with no project, id `codebase:check`: the running `codebase` binary itself (the path the system gives for this process, not a `codebase` looked for on the PATH), with the one argument `check`, no shell, at the root of the repository. It is Codebase's own subcommand, not a task of the repository, so it runs with the environment and the PATH that `codebase run` itself received, exactly as a `codebase check` typed in its place would: the strict environment of the tasks (the allowlist, `[env]`, the PATH of the tools and the system directories) does not apply to it. Under the strict PATH, Windows would have no `git` (`%SystemRoot%\System32` holds none), and `codebase check` needs it (orchestrator decision, 2026-11-30, under the owner's standing delegation, over the words "under the strict environment of the run" of MIS-0033). It has no timeout, no retry and no class, takes one slot, needs nothing and nothing needs it; its lines are prefixed `codebase:check | `, and `codebase check`'s exit code is its own (1 when the repository does not conform, 2 an invalid contract, 4 the environment), so it fails like a task that exits with that code: by default no new task starts after it fails (the rule for any failure above, not a `needs`), and with `--continue` the others run. Among the tasks ready at the start with chains of the same length, it starts first (it has no project).
 
 Ordering between steps, `matrix`, `when` and the other forms of `design/06` section 14 are not supported; `codebase:check` is the only built-in step.
+
+## Observe
+
+`codebase run --observe` takes a snapshot of the working tree before and after each task, runs the tasks one at a time, and reports after the summary every file a task created, modified or removed outside its declared `outputs`; `--observe-report <file>` also writes it as JSON. It never changes the exit code. `docs/observe.md` says what it sees, its bounds and its limits.
 
 ## What is carried and not enforced yet
 
