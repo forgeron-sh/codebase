@@ -93,9 +93,6 @@ fn command() -> Command {
                     Arg::new("sarif-category")
                         .long("sarif-category")
                         .value_name("CATEGORY")
-                        .value_parser(|text: &str| {
-                            codebase_report::sarif_category(text).map(str::to_owned)
-                        })
                         .conflicts_with("contract")
                         .help("With --format sarif: the category of the run (default codebase/check; docs/ci.md)"),
                 )
@@ -578,6 +575,14 @@ fn ci_of(matches: &ArgMatches) -> Result<check::Ci, ExitCode> {
             "error[{}]: `--sarif-category` goes with `--format sarif` only\n   = fix: add `--format sarif`, or remove `--sarif-category`\n   = docs: docs/ci.md",
             codebase_report::codes::SARIF_CATEGORY
         );
+        return Err(ExitCode::from(EXIT_INVALID));
+    }
+    // Checked here, not by a clap value parser: clap is built without `error-context` and would
+    // replace the message (and its code) with a generic one.
+    if let Some(category) = &sarif_category
+        && let Err(message) = codebase_report::sarif_category(category)
+    {
+        eprintln!("error{message}");
         return Err(ExitCode::from(EXIT_INVALID));
     }
     Ok(check::Ci {
