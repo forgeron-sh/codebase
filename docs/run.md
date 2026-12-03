@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -15,8 +15,11 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 | `--fail-fast` | | after a failure, the running tasks are terminated as for a timeout |
 | `--kill-grace <duration>` | `10s` | the time between a termination request and the kill; a duration as the contract writes them (`500ms`, `10s`, `5m`, `1h`) |
 | `--platform <id>` | the machine's | the platform whose installed tools go on PATH |
+| `--affected --base <rev>` | | only the tasks the change from the merge base of `<rev>` and `HEAD` to the working tree can reach, and the tasks they need (`docs/plan.md`, "Affected tasks") |
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
+
+With `--affected --base <rev>`, the plan is the plan of `codebase plan <target>... --affected --base <rev>`: the affected tasks the targets select and the tasks they need, which run too, affected or not (there is no cache yet: their outputs must be made). The change is analysed before any task starts, and everything below applies to that plan as to any other: order, slots, environment, failures, summary. No affected task: the summary of no task (`0 tasks: ...`), exit 0. A shallow clone that lacks the base or the merge base (CBK-0701), unrelated histories (CBK-0703) and a change `git` cannot read (CBK-0704) stop the run with exit 4 before anything starts, a base that names no commit (CBK-0702) with exit 2; never a fallback to every task or to none. `--affected` and `--base` go together: one without the other is a usage error (exit 2).
 
 ## Order and slots
 
@@ -146,8 +149,8 @@ The built-in steps of a workflow come first, then the tasks. The state (`ok`, `f
 | --- | --- |
 | 0 | every task succeeded (a flaky one included) |
 | 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
-| 2 | `codebase.toml` or `codebase.lock` is invalid (a problem of a workflow, CBK-0539, included, also one that only the merge of the layers of `extends` shows), the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), or a usage error |
-| 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
+| 2 | `codebase.toml` or `codebase.lock` is invalid (a problem of a workflow, CBK-0539, included, also one that only the merge of the layers of `extends` shows), the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), `--base` names no commit (CBK-0702), or a usage error |
+| 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed; with `--affected`, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change `git` cannot read (CBK-0704) |
 | 130 | interrupted by Ctrl-C, or (Unix) by `SIGTERM` or `SIGHUP` |
 
 ## Error codes

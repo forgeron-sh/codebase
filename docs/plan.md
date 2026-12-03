@@ -1,6 +1,6 @@
 # The task plan: `codebase plan`
 
-`codebase plan <target>... [--format text|json]` prints the tasks that the targets need, each once, in an order where a task comes after every task it needs (`design/06` sections 2 and 3). It runs nothing, hashes nothing and writes nothing: running the plan is `codebase run` (MIS-0026). The plan is computed by the crate `codebase-plan`, which does no I/O.
+`codebase plan <target>... [--affected --base <rev>] [--format text|json]` prints the tasks that the targets need, each once, in an order where a task comes after every task it needs (`design/06` sections 2 and 3). It runs nothing, hashes nothing and writes nothing: running the plan is `codebase run` (MIS-0026). The plan is computed by the crate `codebase-plan`, which does no I/O.
 
 It reads the repository as `codebase check` does: `codebase.toml` with the contract fragments of the layers of `extends` merged under it (`codebase.lock` must pin them), and the workspace model of the files git tracks (`codebase workspace`).
 
@@ -70,8 +70,61 @@ apps/app#test  needs apps/app#build, packages/lib#build
 | --- | --- |
 | 0 | the plan was printed |
 | 1 | a plan error below, or a manifest that cannot be read |
-| 2 | `codebase.toml` or a layer of `extends` is invalid or cannot be read, a workflow problem of CBK-0539 included |
-| 4 | the environment: no `git`, not a repository, no clock |
+| 2 | `codebase.toml` or a layer of `extends` is invalid or cannot be read, a workflow problem of CBK-0539 included; a usage error (`--affected` without `--base`, or the reverse); `--base` names no commit (CBK-0702) |
+| 4 | the environment: no `git`, not a repository, no clock; with `--affected`, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change `git` cannot read (CBK-0704) |
+
+## Affected tasks
+
+`codebase plan <target>... --affected --base <rev>` keeps, of the tasks the targets select, those that the change from `<rev>` to the working tree can reach (`design/06` section 9, MIS-0039), and plans them with the tasks they need. `codebase run ... --affected --base <rev>` runs that plan (`docs/run.md`). The rule is DEC-0055's: the affected tasks are always a superset of the tasks whose inputs, definition or needed tasks really changed, never a subset. A task reported affected may not have changed; a task that is not reported could not have.
+
+`--affected` and `--base` go together: one without the other is a usage error (exit 2). `<rev>` is anything `git rev-parse --verify <rev>^{commit}` accepts: a sha, a branch, `origin/main`, a tag.
+
+### What changed
+
+With `M` the merge base of `<rev>` and `HEAD` (`git merge-base`), the changed paths are the union of the paths that differ between `M` and `HEAD` (`git diff --name-only --no-renames -z`: a rename is its old and its new path, a change of mode is a change), between `HEAD` and the index, between the index and the working tree, and the untracked files that are not ignored. They are relative to the root of the repository, `/` separated, sorted by bytes, each once.
+
+The working tree is always included: `codebase run` runs what is on disk, so a change that is not committed must count. This departs on purpose from the opt-in `--include-uncommitted` of `design/06` section 9, which would give a subset of what the run sees; there is no such flag. Every `git` command is run by `codebase-vcs` (DEC-0046), with `-z` wherever a path is printed; no network is reached. The contract and the workspace model at `M` are read from the object database (`git ls-tree`, `git cat-file --batch`), with no checkout.
+
+### Which tasks are affected
+
+A task of the plan at `HEAD` is affected when one of these holds; each is a superset rule, and the reasons are recorded:
+
+1. **input**: a changed path matches an entry of its `inputs`, a glob relative to the project's directory, or to the root when it starts with `/` (`*`, `?`, `**`; an entry that names a directory reaches the files under it). An exclusion `!pattern` is ignored: it can only remove paths (and the merge of layers may drop it already, below). An entry the matcher cannot read (`^:outputs`, `@file:` sets, `{a,b}`, `[ab]`, a `..` after a glob) makes the task affected by any changed path (**unsupported-input**).
+2. **no-inputs**: a task with no `inputs` is affected by any changed path: it may read anything.
+3. **manifest**, **lockfile**, **dependency-project**: a changed path is a manifest of the task's project; or a lockfile of an ecosystem of the project, by file name wherever it is (npm: `package-lock.json`, `npm-shrinkwrap.json`, `yarn.lock`, `pnpm-lock.yaml`, `bun.lock`, `bun.lockb`; Cargo: `Cargo.lock`), whole: no pruning of lockfile entries, which is the business of the cache key (`design/06` section 4.1); or it belongs to a project the task's project depends on, directly or not, through the project edges of the model (manifests and `depends_on`) at `M` or at `HEAD`. A path belongs to the deepest project whose directory holds it.
+4. **global**: a changed path is `codebase.lock`, a manifest of `tools/` (`tools/<name>.toml`), or an environment file of `[env] files` or of the task's `env.files`; or `[env]` or `[toolchain]` of the merged contract differ between `M` and `HEAD`. A change of `codebase.lock` is global whatever it touches.
+5. **definition**: the resolved task (every field of "Resolved tasks" above but `defined` and `provenance`, `needs` as resolved task ids) differs from the one at `M`, or the task does not exist at `M`. A project whose path changed is a removed project and a new one: every task of the new path is affected.
+6. **everything**: when the plan at `M` cannot be computed (its `codebase.toml` absent or invalid, a workflow problem, a model that cannot be built, a task problem at `M`), or when `extends` or the `[[layer]]` entries of `codebase.lock` differ between `M` and `HEAD`, every task is affected, with the reason. When they are the same, the fragments of the layers at `HEAD` are those at `M`: the lock pins each layer by the hash of its content (DEC-0015), so no layer is fetched again.
+7. **needs**: a task it needs, directly or not, is affected.
+
+An affected task the targets select is a root. The plan is the closure of the roots over `needs`, in the order of a plan: a task a root needs that is not affected itself is still planned (there is no cache: its outputs must be made), with no reason. No root: an empty plan, exit 0. The built-in step `codebase:check` of a workflow is kept when at least one path changed.
+
+The rules are in the crate `codebase-plan` (`plan_affected`, `analyse`), with no I/O: the binary gives it the repository at `HEAD`, the repository at `M` (or why every task is affected) and the changed paths. The analysis is done before any task starts.
+
+### Output
+
+The JSON gains two optional fields, absent without `--affected`, so that every other plan is unchanged byte for byte:
+
+- `affected`, at the top: `base` (as given), `merge_base` (the full id of `M`), `head` (the full id of `HEAD`), `changed` (the changed paths) and `everything` (the reason of rule 6, absent when it did not apply);
+- `affected_by` of a task: its reasons, one per kind, sorted by kind, absent for a task planned only because a root needs it. A reason is `{ "kind": ... }`, the kind one of `definition`, `dependency-project`, `everything`, `global`, `input`, `lockfile`, `manifest`, `needs`, `no-inputs`, `unsupported-input`, with `path` (the first changed path behind it, in byte order) and `count` (how many changed paths are behind it), or `task` for `needs` (the first affected task it needs, in the order of the plan), or `entry` for `unsupported-input` (the entry as written) and for a `global` reason that is `[env]` or `[toolchain]`.
+
+The text is the plan's, after one line `affected since <merge_base> (<base>): <n> changed paths`, each affected task followed by `  affected by ` and its first reason:
+
+```text
+affected since 3f1c...e9 (main): 1 changed paths
+packages/core#build
+packages/lib#build  needs packages/core#build  affected by input packages/lib/src/index.ts
+```
+
+Both formats are the same on every system for the same repository state: no absolute path, no time, LF only.
+
+### Limits of `--affected`
+
+- No pruning of lockfile entries: a lockfile that changed affects every project of its ecosystem.
+- Unsupported inputs (`^:outputs`, `@file:`, braces, brackets) and tasks with no inputs are affected by any change.
+- Environment values are not seen: `[env] pass` and `hashed` take their values from the environment, not from git, so a change of a value does not affect a task.
+- The head is always `HEAD` and the working tree; there is no `--head`. The workspace model at `HEAD` is read from the index, as for any plan: a manifest that is not added yet is not a project, but its path is a changed path, and rules 1 to 4 see it.
+- A layer is never fetched: rule 6 instead.
 
 ## Error codes
 
@@ -94,7 +147,7 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 
 ## Limits
 
-Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is not part of it, nor what `design/06` section 14 adds to workflows (`matrix`, `when`, ordering between steps).
+Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is described above ("Affected tasks"). What `design/06` section 14 adds to workflows (`matrix`, `when`, ordering between steps) is not part of the plan.
 
 When a layer and the repository state the same list, the merge of the layers (`design/02` section 6) drops the entries of both that start with `!`: an exclusion such as `"!src/gen/**"` in `inputs` is then lost. The `"!replace"` of an override is read from the text where it is written, so it applies all the same.
 
