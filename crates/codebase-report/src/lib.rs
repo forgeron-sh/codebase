@@ -11,6 +11,9 @@ use codebase_model::contract::Severity;
 use schemars::JsonSchema;
 use serde::Serialize;
 
+mod flaky;
+pub use flaky::{ANNOTATIONS_SHOWN, Flaky, flaky_to_github};
+
 /// The value of the `schema` field of the JSON form.
 pub const FINDINGS_SCHEMA: &str = "codebase-findings/1";
 

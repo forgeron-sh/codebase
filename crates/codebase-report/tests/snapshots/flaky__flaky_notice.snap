@@ -1,0 +1,5 @@
+---
+source: crates/codebase-report/tests/flaky.rs
+expression: "lines[11]"
+---
+::notice title=flaky::11 flaky tasks and tests: a step shows 10 warnings as annotations; the run JSON (--json) has them all
