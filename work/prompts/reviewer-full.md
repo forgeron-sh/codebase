@@ -1,6 +1,6 @@
 # Reviewer, full lane
 
-Everything in `reviewer-light.md` applies, and in addition:
+Everything in `reviewer-light.md` applies (step 2 included: the CI run on the reviewed sha stands for fmt, clippy and the full suite), and in addition, all of it your own work whatever the CI says:
 
 1. Attack the mission's invariants from a scratch crate OUTSIDE the repository (never inside it), depending on the crates by path, with real files, real processes and real git repositories, not simulations. Report each attempt and its result. For a mission that writes into a user's repository, try at least: a path that escapes the root, an interrupted run, a re-run on its own result, a dirty tree.
 2. Run every new check against the code before the change (a scratch worktree outside the repository, with its OWN `CARGO_TARGET_DIR` for each worktree: a shared one runs a stale binary). List which new checks fail there; a new check that passes on the old code proves nothing.
