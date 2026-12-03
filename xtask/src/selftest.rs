@@ -301,6 +301,32 @@ const BAN_CASES: &[BanCase] = &[
         others: &[k("codebase-broker", &[], "MIT")],
         expect_failure: None,
     },
+    // The XML parser of the JUnit reports (MIS-0041) is reached from `codebase-junit` only,
+    // which is reached from the scheduler crate and the binary only.
+    BanCase {
+        name: "roxmltree-outside-junit",
+        root: k("codebase-run", &["roxmltree"], "MIT"),
+        others: &[k("roxmltree", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "roxmltree-in-junit",
+        root: k("codebase-junit", &["roxmltree"], "MIT"),
+        others: &[k("roxmltree", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "junit-outside-run-and-binary",
+        root: k("codebase-report", &["codebase-junit"], "MIT"),
+        others: &[k("codebase-junit", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "junit-in-binary",
+        root: k("codebase", &["codebase-junit"], "MIT"),
+        others: &[k("codebase-junit", &[], "MIT")],
+        expect_failure: None,
+    },
     BanCase {
         name: "rustix-outside-binary",
         root: k("codebase-rules", &["rustix"], "MIT"),

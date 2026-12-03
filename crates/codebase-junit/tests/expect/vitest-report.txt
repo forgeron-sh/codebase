@@ -1,0 +1,4 @@
+math.test.js | math.test.js | math > adds | 0 | passed | None
+math.test.js | math.test.js | math > subtracts wrongly | 0 | failed | Some("expected 2 to be 1 // Object.is equality")
+math.test.js | math.test.js | math > divides later | 0 | skipped | None
+math.test.js | math.test.js | math > fails once then passes | 0 | failed | Some("first attempt fails")

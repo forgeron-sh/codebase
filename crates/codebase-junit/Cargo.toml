@@ -1,0 +1,16 @@
+[package]
+name = "codebase-junit"
+description = "JUnit XML reports read into test outcomes: bytes in, outcomes out. No file, no clock, no process."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+# The XML parser chosen by spike S6 (MIS-0041, research/junit-xml.md), reached from this crate
+# only (deny.toml).
+[dependencies]
+roxmltree.workspace = true
