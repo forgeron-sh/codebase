@@ -384,6 +384,9 @@ fn update_from_rust_1_0_0_brings_the_ecosystem_and_the_tasks_and_keeps_the_owner
 
 // ----- a kept table is said and remembered (MIS-0047, acceptance checks 1 and 2) -----
 
+/// An edit of a file of `layers/rust/files/` in a release: its name and the change.
+type Edit<'a> = (&'a str, &'a dyn Fn(&str) -> String);
+
 /// Tags `tag` in the policy repository: the layers of the tree, with the version of `rust` set
 /// to `version` and `edit` applied to the text of `layers/rust/files/codebase.toml.j2`.
 fn release(
@@ -391,6 +394,17 @@ fn release(
     tag: &str,
     version: &str,
     edit: &dyn Fn(&str) -> String,
+) -> Result<(), Box<dyn Error>> {
+    release_with(repo, tag, version, edit, &[])
+}
+
+/// [`release`], with more files of the layer edited (`also`).
+fn release_with(
+    repo: &Path,
+    tag: &str,
+    version: &str,
+    edit: &dyn Fn(&str) -> String,
+    also: &[Edit<'_>],
 ) -> Result<(), Box<dyn Error>> {
     for dir in ["layers", "shapes"] {
         if repo.join(dir).exists() {
@@ -415,6 +429,11 @@ fn release(
     let template = repo.join("layers/rust/files/codebase.toml.j2");
     let text = fs::read_to_string(&template)?;
     fs::write(&template, edit(&text))?;
+    for (file, edit) in also {
+        let path = repo.join("layers/rust/files").join(file);
+        let text = fs::read_to_string(&path)?;
+        fs::write(&path, edit(&text))?;
+    }
     stage_all(repo)?;
     git(repo, &["commit", "-q", "-m", &format!("release {tag}")])?;
     git(repo, &["tag", tag])?;
@@ -551,6 +570,12 @@ fn a_kept_table_is_said_remembered_and_given_back_when_the_owner_deletes_it() ->
     assert_eq!(code(&output), 0, "update: {text}\n{}", err(&output));
     assert!(!text.contains("conflict "), "{text}");
     assert!(text.lines().any(|line| line == KEPT_FMT), "{text}");
+    // That release changes only the kept table: the file did change upstream, so no line may
+    // say it did not (F2 of the review).
+    assert!(
+        !text.contains("codebase.toml (yours, unchanged upstream)"),
+        "{text}"
+    );
     let after = contract(&dir)?;
     assert_eq!(
         str_at(&after, &["tasks", "fmt", "run"]),
@@ -580,6 +605,86 @@ fn a_kept_table_is_said_remembered_and_given_back_when_the_owner_deletes_it() ->
     assert!(status_kept(&dir)?.is_empty());
     let output = codebase(&dir, &["update", "--status"])?;
     assert_eq!(out(&output), "No update in progress.\n");
+    Ok(())
+}
+
+/// F5 of the review: while an update is pending, `update --status` does not say that the kept
+/// tables are recorded already.
+#[test]
+fn a_pending_update_says_the_kept_tables_will_be_recorded() -> Test {
+    let scratch = Scratch::new("rust-layer-kept-pending")?;
+    let repo = policy_repository(&scratch)?;
+    let toolchain = |text: &str| -> String {
+        let from = "channel = \"";
+        assert!(text.contains(from), "{text}");
+        text.replacen(from, "channel = \"9.", 1)
+    };
+    release_with(
+        &repo,
+        "v9.0.0",
+        "9.0.0",
+        &changed_fmt,
+        &[("rust-toolchain.toml", &toolchain)],
+    )?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@v1.0.0", repo.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    let own = fs::read_to_string(dir.join("codebase.toml"))? + OWN_FMT;
+    fs::write(dir.join("codebase.toml"), &own)?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "chore: our own fmt"])?;
+    let output = update_to(&dir, &format!("v{}", tree_version()?))?;
+    assert_eq!(
+        code(&output),
+        0,
+        "update: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    // The owner pins another toolchain; the release changes the same line.
+    let path = dir.join("rust-toolchain.toml");
+    let text = fs::read_to_string(&path)?;
+    fs::write(&path, text.replacen("channel = \"", "channel = \"8.", 1))?;
+    stage_all(&dir)?;
+    git(
+        &dir,
+        &["commit", "-q", "-m", "chore: update, our toolchain"],
+    )?;
+
+    let output = update_to(&dir, "v9.0.0")?;
+    let text = out(&output);
+    assert_eq!(code(&output), 1, "a conflict: {text}\n{}", err(&output));
+    assert!(text.contains("conflict  rust-toolchain.toml"), "{text}");
+    let output = codebase(&dir, &["update", "--status"])?;
+    let status = out(&output);
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(
+        status.lines().any(|line| line
+            == "kept      tasks.fmt of codebase.toml: your table, will be recorded in .codebase/answers.toml"),
+        "{status}"
+    );
+    assert!(!status.contains("table, recorded in"), "{status}");
+    assert_eq!(
+        status_kept(&dir)?,
+        [("codebase.toml".to_owned(), "tasks.fmt".to_owned())]
+    );
     Ok(())
 }
 
@@ -988,6 +1093,113 @@ fn the_lookup_reads_each_name_with_real_cargo_under_every_awk() -> Test {
             );
             assert_eq!(out(&output), *name, "{} in {dir}", awk.0);
         }
+    }
+    Ok(())
+}
+
+/// F1 of the review: the `Next:` line of `codebase new` works when followed as printed, with
+/// `<name>` replaced, in both shapes that hold the rust layer.
+#[cfg(unix)]
+#[test]
+fn the_next_line_of_new_works_when_followed_as_printed() -> Test {
+    let Some(cargo_dir) = rustup_cargo() else {
+        eprintln!("skipped: no cargo in $CARGO_HOME/bin or ~/.cargo/bin");
+        return Ok(());
+    };
+    let codebase_bin = PathBuf::from(env!("CARGO_BIN_EXE_codebase"));
+    let bin_dir = codebase_bin.parent().ok_or("the binary has a directory")?;
+    for shape in ["rust-workspace", "polyglot-monorepo"] {
+        let scratch = Scratch::new(&format!("rust-layer-next-run-{shape}"))?;
+        let output = codebase(
+            &scratch.0,
+            &[
+                "new",
+                "demo",
+                "--shape",
+                shape,
+                "--policy",
+                &policy(),
+                "--defaults",
+                "--today",
+                TODAY,
+            ],
+        )?;
+        assert_eq!(code(&output), 0, "new: {}", err(&output));
+        let text = out(&output);
+        let line = text
+            .lines()
+            .rfind(|line| line.starts_with("Next: "))
+            .and_then(|line| line.strip_prefix("Next: "))
+            .ok_or("no Next: line")?
+            .replace("<name>", "utils");
+        let output = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(&line)
+            .current_dir(&scratch.0)
+            .env_clear()
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "PATH",
+                format!(
+                    "{}:/usr/bin:/bin:{}",
+                    bin_dir.to_string_lossy(),
+                    cargo_dir.to_string_lossy()
+                ),
+            )
+            .env("CARGO_TARGET_DIR", scratch.0.join("target"))
+            .envs(
+                ["HOME", "CARGO_HOME", "RUSTUP_HOME"]
+                    .iter()
+                    .filter_map(|key| Some((*key, std::env::var_os(key)?))),
+            )
+            .output()?;
+        let all = format!("{}\n{}", out(&output), err(&output));
+        assert_eq!(code(&output), 0, "{shape}: `{line}`\n{all}");
+        for task in ["fmt", "clippy", "test"] {
+            assert!(
+                all.contains(&format!("ok          crates/utils#{task}")),
+                "{shape}: {all}"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// F12 of the review: a `cargo locate-project` that prints nothing, or not a `{"root":"`
+/// object, stops the lookup with a message instead of taking the first package listed.
+#[cfg(unix)]
+#[test]
+fn the_lookup_refuses_what_is_not_a_locate_project_answer() -> Test {
+    use std::os::unix::fs::PermissionsExt as _;
+    let lookup = name_lookup()?;
+    let scratch = Scratch::new("rust-layer-locate")?;
+    let metadata = scratch.0.join("metadata.json");
+    fs::write(&metadata, METADATA)?;
+    for (case, answer) in [("empty", ""), ("not an object", "/w/crates/x-y/Cargo.toml")] {
+        let cargo = scratch.0.join(format!("cargo-{}", case.replace(' ', "-")));
+        fs::write(
+            &cargo,
+            format!(
+                "#!/bin/sh\ncase \"$1\" in\n  locate-project) printf '%s' '{answer}' ;;\n  metadata) cat '{}' ;;\nesac\n",
+                metadata.to_string_lossy()
+            ),
+        )?;
+        fs::set_permissions(&cargo, fs::Permissions::from_mode(0o755))?;
+        let output = Command::new("/bin/sh")
+            .arg("-c")
+            .arg(format!("{lookup}printf '%s' \"$package\"\n"))
+            .current_dir(&scratch.0)
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("cargo", &cargo)
+            .output()?;
+        assert_eq!(code(&output), 1, "{case}: {}{}", out(&output), err(&output));
+        assert!(out(&output).is_empty(), "{case}: {}", out(&output));
+        assert!(
+            err(&output).contains("cargo locate-project"),
+            "{case}: {}",
+            err(&output)
+        );
     }
     Ok(())
 }

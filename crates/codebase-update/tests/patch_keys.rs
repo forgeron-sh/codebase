@@ -6,8 +6,8 @@
 
 use codebase_template::{Ownership, PatchFormat, PatchRecord};
 use codebase_update::{
-    ConflictStyle, Content, Entry, FileInputs, KeyConflict, Outcome, OutcomeKind, UpdateOptions,
-    merge_file,
+    ConflictStyle, Content, Entry, FileInputs, KeyConflict, Outcome, OutcomeKind, Reason,
+    UpdateOptions, merge_file,
 };
 
 fn entry(ownership: Ownership, content: &str, keys: &[&str]) -> Entry {
@@ -293,6 +293,8 @@ fn a_recorded_table_stays_the_owners_at_the_next_release_and_is_said_again() {
         let outcome = merge_kept(ownership, (&old, &new), &kept_tree(), &kept);
         assert!(outcome.conflict.is_none(), "{:?}", outcome.conflict);
         assert_eq!(outcome.kind, OutcomeKind::Kept, "{ownership:?}");
+        // Upstream changed the file (only under the kept table): not `unchanged upstream` (F2).
+        assert_ne!(outcome.reason, Reason::UpstreamUnchanged, "{ownership:?}");
         assert_eq!(outcome.content, Content::Leave);
         assert_eq!(outcome.kept_keys, kept);
         assert_eq!(outcome.owned_tables, Some(kept.to_vec()));
