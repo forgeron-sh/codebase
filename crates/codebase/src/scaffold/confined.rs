@@ -4,11 +4,16 @@
 //! the owner already has, where `docs/` or a file may be a symbolic link (on Windows, a link or
 //! a junction). The decision looks at every component below the root with `symlink_metadata`,
 //! which does not follow links: a parent that is a link or not a directory, or a path that is a
-//! link, a directory or a special file (a FIFO), is never written. A new file is created with
-//! `create_new`, which refuses a link that appeared since the check.
+//! link, a directory or a special file (a FIFO), is never written. A path with `..`, `.`, an
+//! empty segment, a backslash or a `:` (a drive-relative `C:x` or an alternate data stream on
+//! Windows) is never written either.
 //!
-//! What is left: a process that swaps a component for a link between the check and the write
-//! (a race inside the owner's own tree) is not stopped for a file that exists already.
+//! The guarantee holds when no other process changes the tree while the command runs. A
+//! process that swaps a component for a link between the check and the open is followed, for
+//! a new file as well as for one that exists: `create_new` refuses a link only at the last
+//! component, and every parent is resolved again when the file is opened (the MIS-0046 review
+//! measured 15 writes outside in 200 runs of `new`, 24 in 300 of `update`). Closing that race
+//! needs `openat` with `O_NOFOLLOW` on each component, a new dependency.
 
 use std::collections::BTreeMap;
 use std::fs::{self, OpenOptions};
@@ -60,9 +65,13 @@ pub(crate) fn why(entry: Entry) -> String {
 /// The segments of a relative `/` path; `None` when one would leave the root.
 fn segments(relative: &str) -> Option<Vec<&str>> {
     let parts: Vec<&str> = relative.split('/').collect();
-    let bad = parts
-        .iter()
-        .any(|part| part.is_empty() || *part == "." || *part == ".." || part.contains('\\'));
+    let bad = parts.iter().any(|part| {
+        part.is_empty()
+            || *part == "."
+            || *part == ".."
+            || part.contains('\\')
+            || part.contains(':')
+    });
     if bad || Path::new(relative).is_absolute() {
         None
     } else {
