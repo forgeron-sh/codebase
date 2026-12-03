@@ -335,7 +335,7 @@ fn control_characters_from_the_server_are_escaped_before_they_reach_the_terminal
 
 /// MIS-0038 J2: the latest release of a `github-releases` source whose version, read through
 /// the template, has build metadata that is not semantic versioning's (`v2.0.0+a+b`) is
-/// refused as a prerelease is: CBK-0502 naming the tag, the same exit code, both files
+/// refused as a prerelease is: `NO_RELEASE` naming the tag, the same exit code, both files
 /// unchanged and no download asked. Before MIS-0038 it was pinned as `2.0.0+a+b`.
 #[test]
 fn a_latest_release_with_build_metadata_outside_semver_is_refused_as_a_prerelease_is() -> Test {
