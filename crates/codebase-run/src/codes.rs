@@ -20,7 +20,28 @@ pub const COMMAND_NOT_STARTED: &str = "CBK-0534";
 /// A `run` or a `script` holds a NUL character, which no command line can hold.
 pub const NUL_IN_COMMAND: &str = "CBK-0535";
 
-/// Every code of `docs/run.md`, in order.
+/// A glob of `reports` matched no file in an attempt (MIS-0041).
+pub const REPORT_NONE: &str = "CBK-0561";
+/// A report file cannot be read: an I/O error, a symbolic link, a path out of the project.
+pub const REPORT_UNREADABLE: &str = "CBK-0562";
+/// A report file is not a JUnit XML report Codebase can read.
+pub const REPORT_INVALID: &str = "CBK-0563";
+/// A limit of the reports of an attempt is reached: 100 files, 16 MiB a file, 64 MiB in all.
+pub const REPORT_LIMIT: &str = "CBK-0564";
+/// The file of `--json` cannot be written.
+pub const RUN_JSON: &str = "CBK-0565";
+
+/// The codes of the reports and of the run's JSON (MIS-0041), in order. `CBK-0560`, the
+/// contract's code for a `reports` entry it refuses, is `codebase_contract`'s.
+pub const REPORTS_ALL: [&str; 5] = [
+    REPORT_NONE,
+    REPORT_UNREADABLE,
+    REPORT_INVALID,
+    REPORT_LIMIT,
+    RUN_JSON,
+];
+
+/// Every code of `docs/run.md` from MIS-0026, in order.
 pub const ALL: [&str; 9] = [
     LOOSE_ENV,
     PERSISTENT,

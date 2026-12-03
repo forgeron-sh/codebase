@@ -361,6 +361,12 @@ dependencies = [
 [[package]]
 name = "codebase-run"
 version = "0.0.0"
+dependencies = [
+ "jsonschema",
+ "schemars",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "codebase-store"

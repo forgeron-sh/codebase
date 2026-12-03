@@ -6,10 +6,12 @@
 //!
 //! The pure parts of running a task live here too: the shell-less parser of `run`
 //! ([`parse_run`]), environment files ([`parse_env_file`]), durations, the escaping of a
-//! task's output and the summary.
+//! task's output and the summary; and the run as a JSON document, `codebase-run/1`
+//! ([`document`], MIS-0041).
 
 pub mod codes;
 mod command;
+pub mod document;
 mod schedule;
 mod text;
 mod types;
