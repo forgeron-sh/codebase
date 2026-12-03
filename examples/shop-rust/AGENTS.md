@@ -14,6 +14,6 @@ Run `codebase check` before every commit: it certifies that the repository follo
 ## Rust
 
 - No `unsafe`, `unwrap`, `expect`, `panic` or indexing in library code: the workspace lints say so.
+- Add a crate with `codebase add crate <name> --lang rust`. Do it first in a new repository: until it has a crate, `codebase run check` stops on CBK-0522 (its steps `fmt`, `clippy` and `test` select no task).
 - Run `codebase run check`: `codebase check`, then `fmt`, `clippy` and `test` of every crate. `codebase run deny` runs `cargo deny check` when cargo-deny is installed.
-- Add a crate with `codebase add crate <name> --lang rust`.
 <!-- codebase:end -->

@@ -5,7 +5,7 @@ An update of the layers of this repository stopped on conflicts. Read this guide
 
 ## Goal
 
-Update the layers: `base 1.0.0 → 1.1.0`, `ts 1.0.0 → 2.0.0`, `rust 1.1.0 (unchanged)`.
+Update the layers: `base 1.0.0 → 1.1.0`, `ts 1.0.0 → 2.0.0`, `rust 1.2.0 (unchanged)`.
 
 Keep the intent of the local changes and take the upstream changes that are needed. End with `codebase check` green: `codebase update --continue` runs it.
 

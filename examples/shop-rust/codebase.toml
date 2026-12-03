@@ -23,7 +23,9 @@ exact_versions = "all"
 # The tasks of the crates, declared once for the kind. `codebase run` gives a task a strict PATH
 # that holds no cargo, so each script looks for it: rustup's directories first (only rustup's
 # cargo reads rust-toolchain.toml), then the PATH of the task, then Homebrew's and
-# /usr/local/bin. The package is the `name` of the crate's Cargo.toml.
+# /usr/local/bin. The package is the one `cargo metadata` lists with the crate's Cargo.toml as
+# its manifest (the path as `cargo locate-project` writes it), so that cargo, not a pattern,
+# reads the `name` (MIS-0047).
 [tasks.fmt]
 for = "kind:crate"
 script = '''
@@ -35,7 +37,20 @@ if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
   exit 127
 fi
-package=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+manifest=$("$cargo" locate-project --message-format json) || exit 1
+metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
+package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
+  s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
+  at = index(s, "\"manifest_path\":" m); if (at == 0) exit
+  while (match(s, /[{]"name":"[^"]+","version":"/) && RSTART < at) {
+    name = substr(s, RSTART + 9, RLENGTH - 22); s = substr(s, RSTART + RLENGTH); at -= RSTART + RLENGTH - 1
+  }
+  print name
+}')
+if [ -z "$package" ]; then
+  echo "cargo metadata lists no package for $(pwd)/Cargo.toml" >&2
+  exit 1
+fi
 exec "$cargo" fmt --check -p "$package"
 '''
 inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/rustfmt.toml", "/.rustfmt.toml", "/rust-toolchain.toml"]
@@ -52,7 +67,20 @@ if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
   exit 127
 fi
-package=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+manifest=$("$cargo" locate-project --message-format json) || exit 1
+metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
+package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
+  s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
+  at = index(s, "\"manifest_path\":" m); if (at == 0) exit
+  while (match(s, /[{]"name":"[^"]+","version":"/) && RSTART < at) {
+    name = substr(s, RSTART + 9, RLENGTH - 22); s = substr(s, RSTART + RLENGTH); at -= RSTART + RLENGTH - 1
+  }
+  print name
+}')
+if [ -z "$package" ]; then
+  echo "cargo metadata lists no package for $(pwd)/Cargo.toml" >&2
+  exit 1
+fi
 exec "$cargo" clippy -p "$package" --all-targets -- -D warnings
 '''
 inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/clippy.toml", "/.clippy.toml", "/rust-toolchain.toml"]
@@ -70,7 +98,20 @@ if [ -z "$cargo" ]; then
   echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
   exit 127
 fi
-package=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+manifest=$("$cargo" locate-project --message-format json) || exit 1
+metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
+package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
+  s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
+  at = index(s, "\"manifest_path\":" m); if (at == 0) exit
+  while (match(s, /[{]"name":"[^"]+","version":"/) && RSTART < at) {
+    name = substr(s, RSTART + 9, RLENGTH - 22); s = substr(s, RSTART + RLENGTH); at -= RSTART + RLENGTH - 1
+  }
+  print name
+}')
+if [ -z "$package" ]; then
+  echo "cargo metadata lists no package for $(pwd)/Cargo.toml" >&2
+  exit 1
+fi
 exec "$cargo" test -p "$package"
 '''
 inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/rust-toolchain.toml"]

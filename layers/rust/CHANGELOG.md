@@ -1,5 +1,11 @@
 # Changelog of the layer rust
 
+## 1.2.0
+
+- The tasks `fmt`, `clippy` and `test` read the package name with `cargo metadata --no-deps` (the package whose manifest is the crate's `Cargo.toml`) instead of a pattern: a single-quoted `name = 'x'` and a `[lib] name` written before `[package]` now work. The way each script finds cargo is unchanged.
+- `AGENTS.md` says to add a crate first: until a repository has one, `codebase run check` stops on CBK-0522.
+- No migration. A `[tasks.fmt]` (or other table) of your own that `codebase update` kept is not changed: it is recorded as yours in `.codebase/answers.toml` and stays kept.
+
 ## 1.1.0
 
 - `codebase.toml` gets `[ecosystems.cargo]` (`projects = "members"`, `exact_versions = "all"`): every crate is a project of `codebase workspace`.
