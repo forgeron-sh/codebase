@@ -2,7 +2,7 @@
 id = "MIS-0049"
 title = "The rust tasks put the directory of the cargo they found on the PATH, so a plain toolchain (Homebrew) finds rustc, cargo-fmt and cargo-clippy"
 initiative = "INI-0011"
-status = "review"
+status = "done"
 depends_on = ["MIS-0047"]
 decided = ["DEC-0030"]
 touches = ["layers/rust/", "examples/", "tests/", "crates/codebase/tests/", "codebase.lock", "docs/", "work/notebook/"]
