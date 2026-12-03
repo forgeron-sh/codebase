@@ -27,7 +27,7 @@ codebase update --to base@v2.0.0 --to ts@v2.0.0 --to rust@v2.0.0
 ### Scenario 1: you changed nothing the layers changed
 
 ```text
-Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
+Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.1.0 → 1.1.0
 created   .github/dependabot.yml (new in base 1.1.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
@@ -65,7 +65,7 @@ The update ends with `codebase check`, whose findings follow the listing. `codeb
 The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.1.0 of `base` changes the same line of the workflow and the same key:
 
 ```text
-Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
+Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.1.0 → 1.1.0
 created   .github/dependabot.yml (new in base 1.1.0)
 conflict  .github/workflows/check.yml (both changed lines 10-15)
 updated   .gitignore (no local changes)
@@ -91,6 +91,8 @@ The exit code is `1`. The update wrote everything that does not conflict and lef
 
 - A text file (`.github/workflows/check.yml`) holds git-style markers: `<<<<<<< yours`, `=======`, `>>>>>>> upstream <layer>@<version>`.
 - A file patched by key (`package.json`) holds no marker: it keeps your value for the key, and `codebase update --status` lists the key until you decide.
+
+A layer may patch several keys of one file (`patch = { toml_paths = [...] }`, MIS-0043), and a new version may patch a key the old one did not, as `rust` 1.1.0 does with `ecosystems`, `tasks` and `workflows` of `codebase.toml`. Each key is merged as above. A table directly under such a key that you wrote yourself, where the old version generated nothing (your own `[ecosystems.cargo]` or `[tasks.fmt]`), is yours: it is kept whole, nothing is added to it, and it is no conflict. The other tables of the key (a `[tasks.clippy]` you do not have) are added.
 
 ### Resolve by hand, or undo
 
@@ -125,7 +127,7 @@ tsconfig.base.json
 (`tsconfig.base.json` is listed because a migration wrote it: the agent may leave it as it is.) The agent resolves the two conflicts, keeping the local runner and the local script next to what upstream added, and runs `codebase update --continue`:
 
 ```text
-✓ updated to base 1.1.0, ts 2.0.0, rust 1.0.0 · codebase check: conform
+✓ updated to base 1.1.0, ts 2.0.0, rust 1.1.0 · codebase check: conform
 ```
 
 `.codebase/update/` is gone, the lock pins v2.0.0, and `codebase check-update` says `Up to date.` An agent that also edits a file the guide does not list (`README.md`), or that leaves a marker (`.github/workflows/check.yml:10`), is refused with exit `1` and the update stays pending: fix it, or `--abort`.

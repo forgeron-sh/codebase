@@ -22,6 +22,99 @@ paths = ["apps/*"]
 description = "A Rust crate of the workspace."
 paths = ["crates/*"]
 
+# Every crate of the workspace is a project; `codebase check` asks for exact versions
+# (`serde = "=1.0.228"`, not `"1"`).
+[ecosystems.cargo]
+projects = "members"
+exact_versions = "all"
+
+# The tasks of the crates, declared once for the kind. `codebase run` gives a task a strict PATH
+# that holds no cargo, so each script looks for it: rustup's directories first (only rustup's
+# cargo reads rust-toolchain.toml), then the PATH of the task, then Homebrew's and
+# /usr/local/bin. The package is the `name` of the crate's Cargo.toml.
+[tasks.fmt]
+for = "kind:crate"
+script = '''
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+package=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+exec "$cargo" fmt --check -p "$package"
+'''
+inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/rustfmt.toml", "/.rustfmt.toml", "/rust-toolchain.toml"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME"] }
+
+[tasks.clippy]
+for = "kind:crate"
+script = '''
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+package=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+exec "$cargo" clippy -p "$package" --all-targets -- -D warnings
+'''
+inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/clippy.toml", "/.clippy.toml", "/rust-toolchain.toml"]
+outputs = ["/target/**"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
+
+[tasks.test]
+for = "kind:crate"
+script = '''
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+package=$(sed -n 's/^name *= *"\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
+exec "$cargo" test -p "$package"
+'''
+inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/rust-toolchain.toml"]
+outputs = ["/target/**"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
+
+# Licences, bans and advisories of the whole workspace, with deny.toml. Skipped, with a line,
+# when cargo-deny is not installed; add "deny" to the steps of `check` once the toolchain
+# declares it.
+[tasks.deny]
+for = "kind:repository"
+script = '''
+deny=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo-deny 2>/dev/null || echo /nonexistent/cargo-deny)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo-deny" ]; then deny="$dir/cargo-deny"; break; fi
+done
+if [ -z "$deny" ]; then
+  echo "deny skipped: cargo-deny is not installed (looked in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin and /usr/local/bin)"
+  exit 0
+fi
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+exec env CARGO="$cargo" PATH="$(dirname "$cargo"):$PATH" "$deny" check
+'''
+inputs = ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/*/Cargo.toml"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME"] }
+
+[workflows.check]
+steps = ["codebase:check", "fmt", "clippy", "test"]
+
 # The contract of the shop. `cargo xtask shop` appends this to the codebase.toml that
 # `codebase new` wrote. The layers base, ts and rust carry the rest of the rules.
 
@@ -31,9 +124,6 @@ classify = "all"
 [toolchain]
 node = "22.12.0"
 rust = { from = "rust-toolchain.toml" }
-
-[ecosystems.cargo]
-projects = "members"
 
 [[licences.override]]
 paths = ["packages/ui"]

@@ -2,7 +2,7 @@
 id = "MIS-0043"
 title = "The `rust` layer ships the cargo ecosystem, the tasks fmt, clippy, test and deny, and a `check` workflow"
 initiative = "INI-0011"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0030"]
 touches = ["layers/rust/", "crates/codebase-template/", "crates/codebase-update/", "crates/codebase/src/scaffold.rs", "crates/codebase/src/update.rs", "crates/codebase/tests/", "examples/", "xtask/", "tests/", "docs/", "design/04-templates-and-update.md", "codebase.lock", "work/notebook/"]
@@ -52,3 +52,4 @@ The remote cache, macOS and Windows runners, a Node or Python layer, the README 
 - 2026-12-03 created from the hand test of `demo-rust`.
 - 2026-12-03 blocked by the coder before any commit of code. A layer can patch exactly one key of `codebase.toml` (`patch = { toml_path = ... }`, one per file, `crates/codebase-template/src/layer.rs` and `patch.rs`), and the `rust` layer already uses it for `kinds`. The objective needs three more top-level keys in the generated `codebase.toml` (`ecosystems`, `tasks`, `workflows`). The two layer-only routes fail: the contract fragments of `rules/` (merged through `extends`) are not read by `codebase workspace` (acceptance check 1), and they also reach Codebase's own repository, where a `[workflows.check]` collides with its `[tasks.check]` (CBK-0539, acceptance check 4); an `override = true` copy of the whole `codebase.toml` in `rust` duplicates the `base` template that MIS-0044 is changing now, and a seeded file is never merged by `codebase update` (acceptance check 3). The other route touches `layers/base`, which the launch of this run forbids. Needed from the owner or orchestrator: allow a small engine change (a list of patch keys per file), or say which other route to take. Detail and a verified draft of the tasks: `work/runs/MIS-0043/report.md`, NB-0070.
 - 2026-12-03 unblocked by the orchestrator under the owner's delegation: the engine change above is allowed, risk raised to T2, status `ready`. The coder's block report is `work/runs/MIS-0043/blocked-1.md`.
+- 2026-12-03 coder: done, to review. A patched file names several keys (`toml_paths`), each recorded in the lock and merged by update, which keeps a table the owner wrote under a newly patched key; rust 1.1.0 ships `[ecosystems.cargo]`, `fmt`, `clippy`, `test`, `deny` (skips without cargo-deny) and `[workflows.check]`, scripts that find cargo themselves; deny.toml ignores the private crates (NB-0080). Report text: `work/runs/MIS-0043/report.md` (given by the coder in its final message, the harness refused the write). Leftovers: NB-0082.

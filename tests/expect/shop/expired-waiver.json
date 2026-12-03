@@ -33,7 +33,7 @@
       "code": "CBK-0330",
       "severity": "error",
       "path": "codebase.toml",
-      "line": 76,
+      "line": 166,
       "message": "the waiver of `app-requires-readme` expired on 2026-11-01; @shop/maintainers answers for it",
       "why": "an expired waiver no longer switches the rule off (DEC-0017)",
       "fix": "fix what `app-requires-readme` reports, or renew the waiver: set `expires` to a later date at most 90 days away and tell @shop/maintainers",

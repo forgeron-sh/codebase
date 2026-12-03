@@ -361,7 +361,7 @@ fn agent_finishes_the_update_from_the_guide_alone() -> Test {
     assert_eq!(code(&output), 0, "continue: {}", said(&output));
     assert!(
         out(&output)
-            .ends_with("✓ updated to base 1.1.0, ts 2.0.0, rust 1.0.0 · codebase check: conform\n"),
+            .ends_with("✓ updated to base 1.1.0, ts 2.0.0, rust 1.1.0 · codebase check: conform\n"),
         "{}",
         out(&output)
     );
