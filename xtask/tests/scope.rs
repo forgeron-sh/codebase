@@ -704,3 +704,109 @@ fn the_script_never_lists_more_than_the_ignored_trees() -> Result<()> {
     );
     Ok(())
 }
+
+/// Runs git in the scratch repository with `input` on its standard input.
+fn git_input(s: &Scratch, args: &[&str], input: &str) -> Result<String> {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = Command::new("git")
+        .args(args)
+        .current_dir(s.repo())
+        .env("GIT_AUTHOR_NAME", "scope test")
+        .env("GIT_AUTHOR_EMAIL", "scope@example.invalid")
+        .env("GIT_COMMITTER_NAME", "scope test")
+        .env("GIT_COMMITTER_EMAIL", "scope@example.invalid")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    child
+        .stdin
+        .take()
+        .ok_or("the stdin of git")?
+        .write_all(input.as_bytes())?;
+    let output = child.wait_with_output()?;
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+#[test]
+fn a_path_with_a_dot_dot_segment_under_an_ignored_tree_is_full() -> Result<()> {
+    // Review of MIS-0037: a tree entry `work/../lib.rs`, which `git checkout` refuses but git
+    // stores, must not count as a path under `work/`.
+    let s = Scratch::new("dotdot")?;
+    let b = s.initial()?;
+    let blob = git_input(&s, &["hash-object", "-w", "--stdin"], "pub fn x() {}\n")?;
+    let inner = git_input(&s, &["mktree"], &format!("100644 blob {blob}\tlib.rs\n"))?;
+    let mut work = s.git(&["ls-tree", "HEAD:work"])?;
+    work.push_str(&format!("\n040000 tree {inner}\t..\n"));
+    let work = git_input(&s, &["mktree"], &work)?;
+    let root: Vec<String> = s
+        .git(&["ls-tree", "HEAD"])?
+        .lines()
+        .filter(|line| !line.ends_with("\twork"))
+        .map(str::to_owned)
+        .collect();
+    let root = format!("{}\n040000 tree {work}\twork\n", root.join("\n"));
+    let root = git_input(&s, &["mktree"], &root)?;
+    let head = git_input(&s, &["commit-tree", &root, "-p", &b, "-m", "dotdot"], "")?;
+    assert!(
+        s.git(&["diff", "--name-only", &b, &head])?
+            .contains("work/../lib.rs"),
+        "the path is built as intended"
+    );
+    s.runs(&[(41, &b)])?;
+    s.green(41, None)?;
+    let outcome = s.scope("push", &head)?;
+    outcome.assert_mode("full");
+    assert!(
+        outcome.log.contains("tested   work/../lib.rs"),
+        "{}",
+        outcome.log
+    );
+    Ok(())
+}
+
+#[test]
+fn the_outputs_of_scope_reach_a_run_of_ci_yml_only_through_env() -> Result<()> {
+    // Review of MIS-0037: `${{ }}` inside a `run:` is pasted into the script before bash reads
+    // it; the outputs of `scope` go through `env` instead.
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/workflows/ci.yml");
+    let text = fs::read_to_string(path)?;
+    let mut block: Option<usize> = None;
+    let mut found = Vec::new();
+    for (number, line) in text.lines().enumerate() {
+        let indent = line.len() - line.trim_start().len();
+        if let Some(start) = block {
+            if line.trim().is_empty() || indent > start {
+                if line.contains("${{") {
+                    found.push(format!("{}: {}", number + 1, line.trim()));
+                }
+                continue;
+            }
+            block = None;
+        }
+        let trimmed = line.trim_start().trim_start_matches("- ");
+        if let Some(rest) = trimmed.strip_prefix("run:") {
+            if rest.trim() == "|" {
+                block = Some(indent);
+            } else if rest.contains("${{") {
+                found.push(format!("{}: {}", number + 1, line.trim()));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "an expression inside a run of ci.yml: {found:#?}"
+    );
+    assert!(
+        text.contains("SCOPE_MODE: ${{ needs.scope.outputs.mode"),
+        "the mode reaches the step through env"
+    );
+    Ok(())
+}
