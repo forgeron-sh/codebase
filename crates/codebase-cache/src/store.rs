@@ -308,6 +308,7 @@ const MAX_PREIMAGE: u64 = 16 * 1024 * 1024;
 const MAX_TREE_BYTES: u64 = 16 * 1024 * 1024;
 
 mod gc;
+pub mod stats;
 
 pub use gc::{Collected, Usage};
 
