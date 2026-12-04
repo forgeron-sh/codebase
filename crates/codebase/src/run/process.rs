@@ -730,7 +730,7 @@ impl Executor for Processes<'_> {
 
     fn event(&mut self, event: &Event) {
         let line = match event {
-            Event::Started { .. } => None,
+            Event::Started { .. } | Event::StepFinished { .. } => None,
             Event::Finished { task, .. } => {
                 // Its processes are reaped: the next task may take its slot.
                 if let Some(slot) = self.slots.get_mut(*task) {

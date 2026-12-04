@@ -236,6 +236,15 @@ pub enum Event {
         state: State,
         at: Millis,
     },
+    /// A step has ended, with the report it will have in the outcome (MIS-0052): after the
+    /// `Finished` of each of its tasks, and, for a gate or a step with no task, after the end
+    /// of the steps it needs. A step that was skipped when the plan was made ends before the
+    /// first task starts. Only a run with steps has these events, once for each step.
+    StepFinished {
+        step: usize,
+        report: StepReport,
+        at: Millis,
+    },
 }
 
 /// What happened to one task.
