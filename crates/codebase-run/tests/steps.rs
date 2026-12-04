@@ -11,7 +11,7 @@ use std::error::Error;
 
 use codebase_run::{
     Blocker, Event, Executor, Exit, Millis, OnFailure, Options, Skip, State, Step, StepOutcome,
-    StepSkip, StepState, Stop, Task, Wake, run, run_steps,
+    StepReport, StepSkip, StepState, Stop, Task, Wake, run, run_steps,
 };
 
 type Test = Result<(), Box<dyn Error>>;
@@ -785,6 +785,100 @@ fn check(case: &Case, outcome: &StepOutcome, mode: OnFailure, jobs: u32) -> Resu
     Ok(())
 }
 
+/// MIS-0052: each step ends once, with the report the outcome holds, after its tasks.
+fn check_events(steps: &[Step], outcome: &StepOutcome) -> Result<(), String> {
+    let events = &outcome.outcome.events;
+    for (index, step) in steps.iter().enumerate() {
+        let ended: Vec<(usize, &StepReport)> = events
+            .iter()
+            .enumerate()
+            .filter_map(|(at, event)| match event {
+                Event::StepFinished { step, report, .. } if *step == index => Some((at, report)),
+                Event::Started { .. }
+                | Event::Ended { .. }
+                | Event::Retry { .. }
+                | Event::Terminate { .. }
+                | Event::Kill { .. }
+                | Event::Interrupt { .. }
+                | Event::Finished { .. }
+                | Event::StepFinished { .. } => None,
+            })
+            .collect();
+        let [(at, report)] = ended.as_slice() else {
+            return Err(format!("step {index} ended {} times", ended.len()));
+        };
+        if outcome.steps.get(index) != Some(*report) {
+            return Err(format!(
+                "step {index}: the event says {report:?}, the outcome {:?}",
+                outcome.steps.get(index)
+            ));
+        }
+        for task in &step.tasks {
+            let finished = events
+                .iter()
+                .position(|event| matches!(event, Event::Finished { task: t, .. } if t == task));
+            if finished.is_none_or(|finished| finished > *at) {
+                return Err(format!("step {index} ended before its task {task} did"));
+            }
+        }
+        for need in &step.needs {
+            let needed = events.iter().position(
+                |event| matches!(event, Event::StepFinished { step, .. } if step == need),
+            );
+            if step.tasks.is_empty() && needed.is_none_or(|needed| needed > *at) {
+                return Err(format!(
+                    "step {index} ended before the step {need} it needs"
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn every_step_ends_once_with_its_final_report_after_its_tasks() -> Test {
+    // fmt (0, 1) -> build (2) -> the gate; a step skipped when the plan was made ends first.
+    let plan = tasks(3, &[]);
+    let mut skipped = step("docs", &[], &[]);
+    skipped.skip = Some(StepSkip::When);
+    let steps = [
+        skipped,
+        step("fmt", &[0, 1], &[]),
+        step("build", &[2], &[1]),
+        gate("ready", &[1, 2]),
+    ];
+    let mut fake = Fake::new(vec![30, 10, 5], vec![true; 3]);
+    let outcome = run_steps(&plan, &steps, &options(4, OnFailure::Stop), &mut fake)?;
+    check_events(&steps, &outcome)?;
+    let first_start = outcome
+        .outcome
+        .events
+        .iter()
+        .position(|event| matches!(event, Event::Started { .. }))
+        .ok_or("no start")?;
+    let docs = outcome
+        .outcome
+        .events
+        .iter()
+        .position(|event| matches!(event, Event::StepFinished { step: 0, .. }))
+        .ok_or("no end of docs")?;
+    assert!(
+        docs < first_start,
+        "a skipped step ends before any task starts"
+    );
+    // A run with no step has no such event.
+    let mut plain = Fake::new(vec![1, 1, 1], vec![true; 3]);
+    let outcome = run_steps(&plan, &[], &options(2, OnFailure::Stop), &mut plain)?;
+    assert!(
+        !outcome
+            .outcome
+            .events
+            .iter()
+            .any(|event| matches!(event, Event::StepFinished { .. }))
+    );
+    Ok(())
+}
+
 #[test]
 fn a_thousand_random_plans_obey_the_oracle_and_are_deterministic() -> Test {
     let mut ran = 0_u32;
@@ -813,6 +907,9 @@ fn a_thousand_random_plans_obey_the_oracle_and_are_deterministic() -> Test {
             };
             assert_eq!(first, second, "seed {seed} is not deterministic");
             if let Err(why) = check(&case_a, &first, mode, jobs) {
+                return Err(format!("seed {seed} {mode:?} jobs {jobs}: {why}").into());
+            }
+            if let Err(why) = check_events(&case_a.steps, &first) {
                 return Err(format!("seed {seed} {mode:?} jobs {jobs}: {why}").into());
             }
             ran += 1;

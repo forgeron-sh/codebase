@@ -40,9 +40,10 @@ use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
 use super::observe::Observer;
-use super::output::{Activity, Output, Stream};
+use super::output::{Activity, Output, Panel, Stream};
 use super::prepare::{Broker, Prepared, Step};
 use super::reports::TaskReports;
+use super::steps::Tracker;
 use crate::tool_common::rendered;
 
 /// What the threads send to the scheduler's thread: few messages, never a line.
@@ -117,6 +118,8 @@ pub(super) struct Processes<'a> {
     observer: Option<Observer>,
     /// The time spent in the observer's snapshots, left out of the scheduler's clock.
     paused: Duration,
+    /// The steps of the workflows as checks (MIS-0052): where each instance is.
+    tracker: Option<Tracker>,
 }
 
 impl<'a> Processes<'a> {
@@ -149,6 +152,34 @@ impl<'a> Processes<'a> {
             slot_failed: vec![false; tasks.len()],
             observer,
             paused: Duration::ZERO,
+            tracker: None,
+        }
+    }
+
+    /// Reports the steps of a workflow run: the transition lines, or the live block.
+    pub(super) fn set_tracker(&mut self, tracker: Tracker) {
+        self.tracker = Some(tracker);
+        self.draw();
+    }
+
+    /// The tracker, once every task has ended.
+    pub(super) fn take_tracker(&mut self) -> Option<Tracker> {
+        self.tracker.take()
+    }
+
+    /// Hands the live block its latest frame, when there is one and it changed.
+    fn draw(&mut self) {
+        if !self.output.is_live() {
+            return;
+        }
+        if let Some(tracker) = self.tracker.as_mut()
+            && tracker.take_changed()
+        {
+            self.output.set_panel(Panel {
+                instances: tracker.instances(),
+                now_ms: tracker.now(),
+                at: Instant::now(),
+            });
         }
     }
 
@@ -206,6 +237,8 @@ impl<'a> Processes<'a> {
     /// Queues `text` to be printed last, then waits until everything is written, or until a
     /// Ctrl-C, SIGTERM or SIGHUP gives up waiting (an output nobody reads); true when written.
     pub(super) fn finish(&mut self, stream: Stream, text: String) -> bool {
+        // The live block of steps, if there is one, is taken off the screen first.
+        self.output.end_panel();
         self.output.always(stream, text);
         let sender = self.sender.clone();
         self.output.flush(Box::new(move || {
@@ -729,8 +762,15 @@ impl Executor for Processes<'_> {
     }
 
     fn event(&mut self, event: &Event) {
+        if let Some(tracker) = self.tracker.as_mut() {
+            let lines = tracker.event(event);
+            for line in lines {
+                self.say(line);
+            }
+            self.draw();
+        }
         let line = match event {
-            Event::Started { .. } => None,
+            Event::Started { .. } | Event::StepFinished { .. } => None,
             Event::Finished { task, .. } => {
                 // Its processes are reaped: the next task may take its slot.
                 if let Some(slot) = self.slots.get_mut(*task) {

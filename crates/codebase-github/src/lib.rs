@@ -59,14 +59,29 @@ pub mod codes {
     /// `--annotate github` with `--format json`, `sarif` or `github`: a usage error.
     pub const USAGE: &str = "CBK-0547";
 
+    /// `codebase run --checks github` lacks an input (MIS-0052): the token, the repository,
+    /// the commit or the base URL; nothing was sent.
+    pub const CHECKS_MISSING_INPUT: &str = "CBK-0548";
+    /// The creation of a completed check run was refused with `403` or `404`.
+    pub const CHECKS_NOT_PERMITTED: &str = "CBK-0549";
+    /// The API could not be used for a completed check run, after the one retry the case
+    /// allows.
+    pub const CHECKS_API_FAILED: &str = "CBK-0550";
+    /// Some of the check runs of a run were posted and the rest were not.
+    pub const CHECKS_PARTIAL: &str = "CBK-0551";
+
     /// Every code of this crate, in order.
-    pub const ALL: [&str; 6] = [
+    pub const ALL: [&str; 10] = [
         MISSING_INPUT,
         NOT_PERMITTED,
         API_FAILED,
         PARTIAL,
         BASE_URL,
         USAGE,
+        CHECKS_MISSING_INPUT,
+        CHECKS_NOT_PERMITTED,
+        CHECKS_API_FAILED,
+        CHECKS_PARTIAL,
     ];
 }
 
@@ -472,6 +487,62 @@ impl Client {
             }
             Failure::Transport(error) => {
                 format!("the GitHub API could not be reached for {method} {path}: `{error}`")
+            }
+        }
+    }
+
+    /// Creates a check run that is complete as it is sent (MIS-0052): one `POST` with `body`,
+    /// which names its commit and its conclusion.
+    #[must_use]
+    pub fn post_completed_check_run(&self, repository: &str, body: &str) -> Posting {
+        let fallback = |code, reason| {
+            Posting::Fallback(Fallback {
+                code,
+                reason,
+                sent_updates: 0,
+                created: false,
+                completed: false,
+            })
+        };
+        if !valid_repository(repository) {
+            return fallback(
+                codes::CHECKS_MISSING_INPUT,
+                format!(
+                    "`GITHUB_REPOSITORY` is `{}`, not `owner/name`",
+                    self.quote(repository)
+                ),
+            );
+        }
+        let path = format!("/repos/{repository}/check-runs");
+        match self.send("POST", &path, body) {
+            Ok(answer) => match serde_json::from_str::<Value>(&answer.body)
+                .ok()
+                .and_then(|value| value.get("id").and_then(Value::as_u64))
+            {
+                Some(id) => Posting::Posted { id },
+                None => fallback(
+                    codes::CHECKS_API_FAILED,
+                    format!(
+                        "the GitHub API answered {} to POST {path} without the id of the check run",
+                        answer.status
+                    ),
+                ),
+            },
+            Err(failure) => {
+                let refused = matches!(
+                    failure,
+                    Failure::Status {
+                        status: 403 | 404,
+                        limited: false,
+                        ..
+                    }
+                );
+                let code = if refused {
+                    codes::CHECKS_NOT_PERMITTED
+                } else {
+                    codes::CHECKS_API_FAILED
+                };
+                fallback(code, self.describe("POST", &path, &failure))
             }
         }
     }

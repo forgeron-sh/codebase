@@ -39,6 +39,22 @@ pub struct RunDocument {
     pub steps: Vec<StepResult>,
 }
 
+impl RunDocument {
+    /// Sets `title` of each step, in the order of `steps`.
+    pub fn set_step_titles(&mut self, titles: &[String]) {
+        for (step, title) in self.steps.iter_mut().zip(titles) {
+            step.title = Some(title.clone());
+        }
+    }
+
+    /// Sets `posted` of each step, in the order of `steps`.
+    pub fn set_step_posted(&mut self, posted: &[bool]) {
+        for (step, posted) in self.steps.iter_mut().zip(posted) {
+            step.posted = Some(*posted);
+        }
+    }
+}
+
 /// The final state of a step (DEC-0057 6).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
@@ -89,6 +105,16 @@ pub struct StepResult {
     /// `targets = []`: no task, its state comes from the steps it needs.
     pub gate: bool,
     pub state: StepStateName,
+    /// The conclusion of its check run, GitHub's word (MIS-0052): the same value as `state`.
+    /// Optional in the schema, so that a document written before it still validates.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub conclusion: Option<StepStateName>,
+    /// The phrase of the report (`failing after 31.0s: x#clippy exit 101`); set by the binary.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// With `--checks github`: whether its check run was created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub posted: Option<bool>,
     /// A task of it passed on a retry (state `success` only); absent otherwise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flaky: bool,
@@ -436,6 +462,9 @@ fn step_result(
         id: report.id.clone(),
         gate: report.gate,
         state,
+        conclusion: Some(state),
+        title: None,
+        posted: None,
         flaky,
         reason,
         by_kind: by.as_ref().map(|(_, kind)| *kind),

@@ -1,0 +1,13 @@
+✓ check / fmt  successful in 1.2s
+✗ check / clippy  failing after 31.0s: x#clippy exit 101
+✓ check / test (linux)  successful in 4.2s (flaky)
+- check / test (darwin-arm64)  skipped: platform darwin-arm64
+- check / docs  skipped: when is false
+- check / lint  skipped: not affected
+- check / deploy  skipped: blocked by clippy
+- check / late  skipped: after a failure
+✗ check / slow  timed out after 300.0s: y#slow
+! check / stop  cancelled after 2.0s
+✗ check / done  failing: clippy failure
+✓ check / ok-gate  successful
+12 checks: 3 successful, 3 failing, 5 skipped, 1 cancelled

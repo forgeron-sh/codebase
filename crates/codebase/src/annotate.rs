@@ -12,12 +12,12 @@ use codebase_model::Finding;
 use codebase_report::{check_run, to_github};
 
 /// Why the fallback is taken before any request.
-struct Missing {
-    code: &'static str,
-    reason: String,
+pub(crate) struct Missing {
+    pub(crate) code: &'static str,
+    pub(crate) reason: String,
 }
 
-fn missing(reason: impl Into<String>) -> Missing {
+pub(crate) fn missing(reason: impl Into<String>) -> Missing {
     Missing {
         code: codes::MISSING_INPUT,
         reason: reason.into(),
@@ -32,7 +32,7 @@ fn is_commit(text: &str) -> bool {
 /// The commit the check run names (F10): the head of the pull request for a `pull_request` or
 /// `pull_request_target` event (`pull_request.head.sha` of `GITHUB_EVENT_PATH`), else
 /// `GITHUB_SHA`.
-fn commit() -> Result<String, Missing> {
+pub(crate) fn commit() -> Result<String, Missing> {
     let event = std::env::var("GITHUB_EVENT_NAME").unwrap_or_default();
     if matches!(event.as_str(), "pull_request" | "pull_request_target") {
         let path = std::env::var("GITHUB_EVENT_PATH")
@@ -63,7 +63,7 @@ fn commit() -> Result<String, Missing> {
 
 /// The client of the environment: `GITHUB_API_URL` or the default base URL, and, in a debug
 /// build with `CODEBASE_TEST_LOOPBACK=<port>`, the loopback route of the tests.
-fn client(token: Token) -> Result<Client, Missing> {
+pub(crate) fn client(token: Token) -> Result<Client, Missing> {
     let base = std::env::var("GITHUB_API_URL")
         .ok()
         .filter(|url| !url.is_empty())

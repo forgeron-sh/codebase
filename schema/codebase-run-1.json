@@ -400,6 +400,17 @@
             }
           ]
         },
+        "conclusion": {
+          "description": "The conclusion of its check run, GitHub's word (MIS-0052): the same value as `state`.\nOptional in the schema, so that a document written before it still validates.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepStateName"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "duration_ms": {
           "description": "From the first start of a task of it to the last end; absent for a gate and for a step\nno task of which started.",
           "type": [
@@ -421,6 +432,13 @@
           "description": "A string step's text, a table step's `id`.",
           "type": "string"
         },
+        "posted": {
+          "description": "With `--checks github`: whether its check run was created.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "reason": {
           "description": "Why it was skipped, for a skipped step.",
           "anyOf": [
@@ -441,6 +459,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "title": {
+          "description": "The phrase of the report (`failing after 31.0s: x#clippy exit 101`); set by the binary.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "workflow": {
           "type": "string"

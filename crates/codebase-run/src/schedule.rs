@@ -96,6 +96,8 @@ struct Scheduler<'a, E: Executor> {
     /// For each step, whether a task of it can never pass.
     dead_task: Vec<bool>,
     status: Vec<Status>,
+    /// For each step, whether its end was told to the executor (MIS-0052).
+    announced: Vec<bool>,
     /// For each task, when its last attempt ended.
     last_end: Vec<Option<Millis>>,
     options: &'a Options,
@@ -218,6 +220,7 @@ pub fn run_steps<E: Executor>(
         remaining,
         dead_task: vec![false; steps.len()],
         status: vec![Status::Pending; steps.len()],
+        announced: vec![false; steps.len()],
         last_end: vec![None; tasks.len()],
         options,
         executor,
@@ -248,6 +251,7 @@ pub fn run_steps<E: Executor>(
         events: Vec::new(),
     };
     scheduler.refresh();
+    scheduler.announce_steps();
     scheduler.run();
     let step_reports = scheduler.step_reports();
     Ok(StepOutcome {
@@ -859,6 +863,97 @@ impl<E: Executor> Scheduler<'_, E> {
             }
         }
         self.refresh();
+        self.announce_steps();
+    }
+
+    /// Tells the executor of each step that has just ended, in the order of the steps, with the
+    /// report it will have in the outcome (MIS-0052). A step with tasks has ended when all of
+    /// them have; a step with none (a gate, a step none of whose tasks is affected) when the
+    /// steps it needs have, unless it was skipped when the plan was made, which ends it at
+    /// once. What a step's report reads (its tasks' states, the final states of the steps it
+    /// needs) does not change after that, so the event and the outcome agree.
+    fn announce_steps(&mut self) {
+        for index in 0..self.steps.len() {
+            if self.announced.get(index) != Some(&false) {
+                continue;
+            }
+            let Some(step) = self.steps.get(index) else {
+                continue;
+            };
+            let ended = if step.skip.is_some() {
+                true
+            } else if step.tasks.is_empty() {
+                step.needs
+                    .iter()
+                    .all(|need| self.announced.get(*need) == Some(&true))
+            } else {
+                step.tasks
+                    .iter()
+                    .all(|task| self.places.get(*task) == Some(&Place::Done))
+            };
+            if !ended {
+                continue;
+            }
+            if let Some(flag) = self.announced.get_mut(index) {
+                *flag = true;
+            }
+            if let Some(report) = self.report_for(index) {
+                let at = self.now;
+                self.emit(Event::StepFinished {
+                    step: index,
+                    report,
+                    at,
+                });
+            }
+        }
+    }
+
+    /// The report of one step, from the states of what it reads: its tasks, or the steps it
+    /// needs, through the steps that have no task.
+    fn report_for(&self, index: usize) -> Option<StepReport> {
+        let mut wanted = std::collections::BTreeSet::new();
+        let mut stack = vec![index];
+        while let Some(at) = stack.pop() {
+            if wanted.insert(at)
+                && let Some(step) = self.steps.get(at)
+                && step.tasks.is_empty()
+                && step.skip.is_none()
+            {
+                stack.extend(step.needs.iter().copied());
+            }
+        }
+        // Placeholders for the steps nothing reads.
+        let mut states = vec![StepState::Success; self.steps.len()];
+        let mut found = None;
+        for at in wanted {
+            let step = self.steps.get(at)?;
+            let (state, flaky) = self.state_of(step, &states);
+            if let Some(slot) = states.get_mut(at) {
+                *slot = state;
+            }
+            found = Some(self.report_of(step, state, flaky));
+        }
+        found
+    }
+
+    fn state_of(&self, step: &Step, states: &[StepState]) -> (StepState, bool) {
+        if step.tasks.is_empty() {
+            (self.state_of_empty(step, states), false)
+        } else {
+            self.state_of_tasks(step)
+        }
+    }
+
+    fn report_of(&self, step: &Step, state: StepState, flaky: bool) -> StepReport {
+        StepReport {
+            workflow: step.workflow.clone(),
+            id: step.id.clone(),
+            gate: step.gate,
+            tasks: step.tasks.clone(),
+            state,
+            flaky,
+            duration: self.duration_of(step),
+        }
     }
 
     /// The status of every step, from the tasks that have ended and the statuses of the steps
@@ -949,21 +1044,9 @@ impl<E: Executor> Scheduler<'_, E> {
         let mut states: Vec<StepState> = Vec::with_capacity(self.steps.len());
         let mut reports = Vec::with_capacity(self.steps.len());
         for step in self.steps {
-            let (state, flaky) = if step.tasks.is_empty() {
-                (self.state_of_empty(step, &states), false)
-            } else {
-                self.state_of_tasks(step)
-            };
+            let (state, flaky) = self.state_of(step, &states);
             states.push(state);
-            reports.push(StepReport {
-                workflow: step.workflow.clone(),
-                id: step.id.clone(),
-                gate: step.gate,
-                tasks: step.tasks.clone(),
-                state,
-                flaky,
-                duration: self.duration_of(step),
-            });
+            reports.push(self.report_of(step, state, flaky));
         }
         reports
     }
