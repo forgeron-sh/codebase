@@ -127,16 +127,14 @@ fn in_git(path: &str) -> bool {
 
 /// The repository-relative pattern a readable `pattern` of a task of `project_dir` is.
 fn resolved(project_dir: &str, pattern: &str) -> Option<String> {
-    let body = pattern.strip_prefix('!').unwrap_or(pattern);
-    let special = ['{', '}', '[', ']', '\\'];
-    if body.is_empty() || body.starts_with('^') || body.starts_with('@') || body.contains(special) {
-        return None;
-    }
-    let path = match body.strip_prefix('/') {
-        Some(rooted) => join(".", rooted)?,
-        None => join(project_dir, body)?,
-    };
-    (path != ".").then_some(path)
+    Outputs::resolve(project_dir, pattern).map(|(path, _)| path)
+}
+
+/// Whether a component of `dir` is read as a glob, or as anything but a name, by a matcher.
+fn has_glob(dir: &str) -> bool {
+    dir.split('/').any(|part| {
+        part.contains(['*', '?', '[', ']', '{', '}', '\\']) || part.starts_with(['!', '^', '@'])
+    })
 }
 
 /// The literal leading components of a repository-relative pattern.
@@ -556,6 +554,11 @@ pub(crate) fn valid_path(path: &str) -> bool {
 /// repository.
 fn refusal(project_dir: &str, patterns: &[String]) -> Option<String> {
     for pattern in patterns.iter().filter(|pattern| !pattern.starts_with('!')) {
+        // The name of the project directory is part of every pattern the walk and the matcher
+        // read: a glob character in it would name other directories.
+        if has_glob(project_dir) && resolved(project_dir, pattern).is_some() {
+            return Some("the directory of the project has glob characters in its name".to_owned());
+        }
         // Every rule judges the pattern the walk uses: resolved against the project and the
         // repository, with `.`, `..` and `//` gone. A pattern that cannot be read is told apart
         // elsewhere.
@@ -577,7 +580,7 @@ fn refusal(project_dir: &str, patterns: &[String]) -> Option<String> {
             .is_some_and(|first| first.contains(['*', '?']))
         {
             return Some(format!(
-                "outputs must start with a literal directory so that a hit never deletes files it does not own: `{}`",
+                "outputs must start with a literal directory: `{}`",
                 codebase_store::escape_control(pattern)
             ));
         }

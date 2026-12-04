@@ -50,6 +50,15 @@ fn readable(project_dir: &str, pattern: &str) -> Option<(String, bool)> {
 }
 
 impl Outputs {
+    /// The repository-relative pattern of `pattern` for a task of `project_dir` (`.`, `..`, `//`
+    /// and a leading `/` resolved), and whether it is a `!` pattern; `None` when the matcher
+    /// cannot read it. The one normalisation: the matcher and every other reader of a pattern
+    /// (the task cache walks what this returns) use it, so that they cannot diverge.
+    #[must_use]
+    pub fn resolve(project_dir: &str, pattern: &str) -> Option<(String, bool)> {
+        readable(project_dir, pattern)
+    }
+
     /// The patterns of a task whose project directory is `project_dir` (repository-relative,
     /// `.` for the root).
     #[must_use]
