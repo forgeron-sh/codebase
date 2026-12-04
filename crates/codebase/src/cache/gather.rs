@@ -302,8 +302,19 @@ impl<'a> Setup<'a> {
         let mut chosen: BTreeSet<&str> = BTreeSet::new();
         for (entry, glob) in &globs {
             let prefix = literal_prefix(glob);
-            if let Some(path) = self.tree.submodule_under(&prefix) {
-                // The files the glob names are in the submodule, which is not read.
+            // The files a glob names under a submodule are not listed, so they cannot be read:
+            // any submodule below the start of a glob, that no `!` entry excludes, is reached.
+            let wildcard = prefix != *glob;
+            let reached = self
+                .tree
+                .submodules_reached(&prefix, wildcard)
+                .into_iter()
+                .find(|path| {
+                    !excluded.iter().any(|ex| {
+                        input_reaches(ex, path) || input_reaches(ex, &format!("{path}/x"))
+                    })
+                });
+            if let Some(path) = reached {
                 return Err(submodule(&path));
             }
             let start = files.partition_point(|path| path.as_str() < prefix.as_str());

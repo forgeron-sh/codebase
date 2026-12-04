@@ -47,9 +47,11 @@ pub(crate) trait Tree {
     fn files(&self) -> &[String];
     /// What `path` is now. A file is read once, whatever the number of tasks that select it.
     fn stat(&self, path: &str) -> Stat;
-    /// The submodule that `prefix` is, or passes through: what is under it is not listed.
-    fn submodule_under(&self, _prefix: &str) -> Option<String> {
-        None
+    /// The submodules (gitlinks), sorted, that an input whose literal start is `prefix` may
+    /// reach: the one `prefix` is or passes through, and, when `wildcard`, the ones below the
+    /// directory `prefix` starts in. What is under a submodule is not listed.
+    fn submodules_reached(&self, _prefix: &str, _wildcard: bool) -> Vec<String> {
+        Vec::new()
     }
 }
 
@@ -200,17 +202,28 @@ impl Tree for DiskTree {
         stat
     }
 
-    fn submodule_under(&self, prefix: &str) -> Option<String> {
-        self.submodules
+    fn submodules_reached(&self, prefix: &str, wildcard: bool) -> Vec<String> {
+        // `app/src/s*` starts in `app/src/`.
+        let directory = prefix.rsplit_once('/').map_or("", |(head, _)| head);
+        let mut reached: Vec<String> = self
+            .submodules
             .iter()
             .filter(|path| {
-                prefix == path.as_str()
+                let through = prefix == path.as_str()
                     || prefix
                         .strip_prefix(path.as_str())
-                        .is_some_and(|rest| rest.starts_with('/'))
+                        .is_some_and(|rest| rest.starts_with('/'));
+                let below = wildcard
+                    && (directory.is_empty()
+                        || path
+                            .strip_prefix(directory)
+                            .is_some_and(|rest| rest.starts_with('/')));
+                through || below
             })
-            .min()
             .cloned()
+            .collect();
+        reached.sort();
+        reached
     }
 }
 
