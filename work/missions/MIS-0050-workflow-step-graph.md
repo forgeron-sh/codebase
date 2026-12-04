@@ -2,7 +2,7 @@
 id = "MIS-0050"
 title = "Workflow steps as a graph: table steps, `needs` between steps, gates, and the state of each step in the plan, the scheduler and the run JSON"
 initiative = "INI-0012"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0057", "DEC-0056", "DEC-0039", "DEC-0021", "DEC-0055"]
 touches = ["crates/codebase-contract/", "schema/codebase-1.json", "crates/codebase-plan/", "schema/codebase-plan-1.json", "crates/codebase-run/", "schema/codebase-run-1.json", "crates/codebase-observe/src/", "crates/codebase/src/main.rs", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase/src/affected.rs", "crates/codebase/src/workspace.rs", "crates/codebase/tests/", "tests/fixtures/contract/", "tests/fixtures/plan/", "tests/fixtures/run/", "tests/fixtures/observe/", "tests/expect/plan/", "tests/expect/run/", "tests/expect/observe/", "docs/plan.md", "docs/run.md", "docs/cli.md", "docs/observe.md", "design/11-architecture-and-codebase.md", "xtask/", "examples/", "Cargo.lock", "work/notebook/", "work/runs/MIS-0050/"]
