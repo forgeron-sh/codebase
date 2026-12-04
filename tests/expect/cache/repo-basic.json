@@ -1,0 +1,1567 @@
+{
+  "schema": "codebase-key/1",
+  "key_schema": 1,
+  "platform": "linux-x64-gnu",
+  "targets": [
+    "build",
+    "test"
+  ],
+  "toolchain": "sha256:e964c896dcf8930341fba3d201af8a2c0854a774f37e45f9f65675981c480d03",
+  "tasks": [
+    {
+      "id": "core#build",
+      "key": "360faab3b91a16b2adf96e3d9473e96f57877c767bd9c4779bbf6c9369ea5a27",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "core#build",
+          "digest": "2e3bfddd742850811c240d41a23e783264b3d1151c16a96d85bceaf438474c98"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "470f61cc8ed7494b81bbe582ddbedafcd42ed3a8b067ccf92ae1f2d6d9affdd5"
+        },
+        {
+          "name": "cwd",
+          "summary": "core",
+          "digest": "3c28cbc62149571ca6005ca056c386c9273349a425c93f1dab7827478654bd26"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "2 entries",
+          "digest": "29c0ebdfda4a4649b4166726700cf362c7ef10cc03ce8ff292a2efbbddd93af8"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "213bfd62d036e97e0394462a9cdf93396a005def421bf04159cc001c98a69c30"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "1 entry",
+          "digest": "cfaaf586cbe9742892d08815cb4f1868c77ce45709588b2f07899c66585c2cb4"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "core/src/index.ts",
+          "executable": false,
+          "digest": "b1afbc34e670976fa43c07b93ceaec5c65278cd23c7a39b77c34aea63ef45951"
+        },
+        {
+          "path": "shared/config.json",
+          "executable": false,
+          "digest": "127fcf5f75087c80854815810717538ae5fe280d735831b5179680f7f94561d6"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "core/package.json",
+          "digest": "cd20f4eb4e7228363b1a8ab247fdab3502efee54403b42d94d8dd47ebc8f6944"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "core#test",
+      "key": "fc453760e5da96c609e8e13a0420522cba63e2038878edfd12a23c3264c820ee",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "core#test",
+          "digest": "89b1c29b45047baf63b171ad7a78d557a693b17ee2b7d3349bcf07a9d5ccc640"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "cd468f0965f6d747fc0bc44f864d26add5af0ab692ce4c1eb4be5e2abd7ac5e5"
+        },
+        {
+          "name": "cwd",
+          "summary": "core",
+          "digest": "3c28cbc62149571ca6005ca056c386c9273349a425c93f1dab7827478654bd26"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "1 entry",
+          "digest": "341e0a36ae2941f3e5ed6e4b8ed6b1b4149dc7706896724bc8230ac7cfbd2186"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "1 entry",
+          "digest": "7f884b026f798f9b9627ce6449de7d2459b62973cc4d18d250cacd34a52f6a46"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "213bfd62d036e97e0394462a9cdf93396a005def421bf04159cc001c98a69c30"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "core/src/index.ts",
+          "executable": false,
+          "digest": "b1afbc34e670976fa43c07b93ceaec5c65278cd23c7a39b77c34aea63ef45951"
+        }
+      ],
+      "needs": [
+        {
+          "name": "core#build",
+          "digest": "360faab3b91a16b2adf96e3d9473e96f57877c767bd9c4779bbf6c9369ea5a27"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "core/package.json",
+          "digest": "cd20f4eb4e7228363b1a8ab247fdab3502efee54403b42d94d8dd47ebc8f6944"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CBK-0602",
+          "message": "input \"scripts/*.sh\" of core#test matched no file",
+          "entry": "scripts/*.sh"
+        },
+        {
+          "code": "CBK-0602",
+          "message": "input \"missing/**/*.rs\" of core#test matched no file",
+          "entry": "missing/**/*.rs"
+        }
+      ]
+    },
+    {
+      "id": "lib#build",
+      "key": "b4c89c703934d13e15923ed5048239e14669b6b3d1e8c9ab1f47139f9ec828fb",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "lib#build",
+          "digest": "f2d7565175e5841c0d011098f2cbde0e5fa60b9a3731365d14388e854bd23db3"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "470f61cc8ed7494b81bbe582ddbedafcd42ed3a8b067ccf92ae1f2d6d9affdd5"
+        },
+        {
+          "name": "cwd",
+          "summary": "lib",
+          "digest": "8e60ef9ffa8f30f7d49c3b7521e4dc3fdae7d6a6a4e2076c65050f830b529757"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "2 entries",
+          "digest": "3cfb17c30fd79610b336fe0990f416f92df9c2796dab4a5009b6ac8277417750"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "1 entry",
+          "digest": "7f884b026f798f9b9627ce6449de7d2459b62973cc4d18d250cacd34a52f6a46"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "1 entry",
+          "digest": "63219acf74a4635f1d0a5433a4e048c9a63a3918ae5a61646a67ecf0c7e53f4c"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "81ee4d53ef018ba938673a335f124da70f3c87cf845ba9f7a79d80eab25fb1ff"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "1 entry",
+          "digest": "cfaaf586cbe9742892d08815cb4f1868c77ce45709588b2f07899c66585c2cb4"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "lib/src/index.ts",
+          "executable": false,
+          "digest": "493f085426f60da1aeeb44e6143b7e0d41d7ba80467e06823341fcf8339effbe"
+        },
+        {
+          "path": "shared/config.json",
+          "executable": false,
+          "digest": "127fcf5f75087c80854815810717538ae5fe280d735831b5179680f7f94561d6"
+        }
+      ],
+      "needs": [
+        {
+          "name": "core#build",
+          "digest": "360faab3b91a16b2adf96e3d9473e96f57877c767bd9c4779bbf6c9369ea5a27"
+        }
+      ],
+      "dependency_projects": [
+        {
+          "name": "core",
+          "digest": "c4fcc3164eb71172d619f6b06dafa90da7f908571498dfcd919f1188c49d65dc"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "lib/package.json",
+          "digest": "85f892760b420f229a8f6defe8b2b690448e16612153a2e7e392bdadc9331c80"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "app#build",
+      "key": "9bd0917ca82a93d33fff73be4ece58d2a9af285e68ee4a18a11f39b575d68284",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "app#build",
+          "digest": "6b082eba719b0bd6fb12aa13e7a2e10b87e54d679c7fbf2ae09159059884607a"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "470f61cc8ed7494b81bbe582ddbedafcd42ed3a8b067ccf92ae1f2d6d9affdd5"
+        },
+        {
+          "name": "cwd",
+          "summary": "app",
+          "digest": "e5b547eac22f944d926c1a785dec2d0e01b5ed188a0de8cd682cee53032852f6"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "3 entries",
+          "digest": "85b6ec941f4f75c86dade1d73d8975b3a1ef16bce1d49744f4fd411672ba39ad"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "1 entry",
+          "digest": "8a2c89965890b600acbad3d81ccb2f16b47798140e03ed018692e770068da3ec"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "2 entries",
+          "digest": "a869f3073bb84bf65b9067e3dac2b389da342912f1b68a928290bc28e2744458"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "1bd887fcd9fc096ec1d47713bfc20e1cb3e8e4c752b7c5eced7e3ec0da12ae8a"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "1 entry",
+          "digest": "cfaaf586cbe9742892d08815cb4f1868c77ce45709588b2f07899c66585c2cb4"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "app/src/main.ts",
+          "executable": false,
+          "digest": "1a104c95f33b97cbc71bb771fd74fea7e137ab32134d82a5272f61294eb09d5c"
+        },
+        {
+          "path": "app/src/util.ts",
+          "executable": false,
+          "digest": "6f2bb0fd55c477608abcdeb5e99d0ee9abedd6e714a712c92568e9099ce73f10"
+        },
+        {
+          "path": "shared/config.json",
+          "executable": false,
+          "digest": "127fcf5f75087c80854815810717538ae5fe280d735831b5179680f7f94561d6"
+        }
+      ],
+      "needs": [
+        {
+          "name": "lib#build",
+          "digest": "b4c89c703934d13e15923ed5048239e14669b6b3d1e8c9ab1f47139f9ec828fb"
+        }
+      ],
+      "dependency_projects": [
+        {
+          "name": "core",
+          "digest": "c4fcc3164eb71172d619f6b06dafa90da7f908571498dfcd919f1188c49d65dc"
+        },
+        {
+          "name": "lib",
+          "digest": "967b791c46dcd6413caabf7df61730f8e060d358053661b2c76f649b1f74fe60"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "app/package.json",
+          "digest": "122cadade52bcac160fbc5e86ae7a6978450bbc10c4618c080e138d8d3d1f5d2"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "app#test",
+      "key": "f9395ed757a96d9f96b8b8ad6863a92082557e90223f4a61169c434845661120",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "app#test",
+          "digest": "1ca11cbe9ee45af994ecbe4727d640ebac0cff3874e1a65f05dc5fc2d212741b"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "cd468f0965f6d747fc0bc44f864d26add5af0ab692ce4c1eb4be5e2abd7ac5e5"
+        },
+        {
+          "name": "cwd",
+          "summary": "app",
+          "digest": "e5b547eac22f944d926c1a785dec2d0e01b5ed188a0de8cd682cee53032852f6"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "4 entries",
+          "digest": "90ff9ee260de4c03ac41bc47e3de55d17bf66c42a6138ad65f110fc8de91096d"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "1 entry",
+          "digest": "1954d2003840af9f0d649b0017b62bafb9cc1f21d91a83daf5a4dd9080e743cf"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "2 entries",
+          "digest": "a869f3073bb84bf65b9067e3dac2b389da342912f1b68a928290bc28e2744458"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "1bd887fcd9fc096ec1d47713bfc20e1cb3e8e4c752b7c5eced7e3ec0da12ae8a"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "app/scripts/gen.sh",
+          "executable": true,
+          "digest": "8123eebcad9f179fdb329d41d6012c67e54ab67a8220264017da0396f66881b1"
+        },
+        {
+          "path": "app/src/main.ts",
+          "executable": false,
+          "digest": "1a104c95f33b97cbc71bb771fd74fea7e137ab32134d82a5272f61294eb09d5c"
+        },
+        {
+          "path": "app/src/util.test.ts",
+          "executable": false,
+          "digest": "29b4d5138c6d65720b98261a8e0ec52968af92fcd1a1045f866764a129285e6c"
+        },
+        {
+          "path": "app/src/util.ts",
+          "executable": false,
+          "digest": "6f2bb0fd55c477608abcdeb5e99d0ee9abedd6e714a712c92568e9099ce73f10"
+        }
+      ],
+      "needs": [
+        {
+          "name": "app#build",
+          "digest": "9bd0917ca82a93d33fff73be4ece58d2a9af285e68ee4a18a11f39b575d68284"
+        }
+      ],
+      "dependency_projects": [
+        {
+          "name": "core",
+          "digest": "c4fcc3164eb71172d619f6b06dafa90da7f908571498dfcd919f1188c49d65dc"
+        },
+        {
+          "name": "lib",
+          "digest": "967b791c46dcd6413caabf7df61730f8e060d358053661b2c76f649b1f74fe60"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "app/package.json",
+          "digest": "122cadade52bcac160fbc5e86ae7a6978450bbc10c4618c080e138d8d3d1f5d2"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CBK-0602",
+          "message": "input \"missing/**/*.rs\" of app#test matched no file",
+          "entry": "missing/**/*.rs"
+        }
+      ]
+    },
+    {
+      "id": "lib#test",
+      "key": "6b1e635a1e0c7ad255b1af021b690fe33497ea826ed6818927edaed316ea75d6",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "lib#test",
+          "digest": "1139506603ffd8dd124e8f94de165b10a51d0390458c3ac851c90d83817921f4"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "cd468f0965f6d747fc0bc44f864d26add5af0ab692ce4c1eb4be5e2abd7ac5e5"
+        },
+        {
+          "name": "cwd",
+          "summary": "lib",
+          "digest": "8e60ef9ffa8f30f7d49c3b7521e4dc3fdae7d6a6a4e2076c65050f830b529757"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "1 entry",
+          "digest": "a05d637ed0917beea318fd3833e9705903c9815b2c007fc006041b3089d2125b"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "1 entry",
+          "digest": "8a2c89965890b600acbad3d81ccb2f16b47798140e03ed018692e770068da3ec"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "1 entry",
+          "digest": "63219acf74a4635f1d0a5433a4e048c9a63a3918ae5a61646a67ecf0c7e53f4c"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "81ee4d53ef018ba938673a335f124da70f3c87cf845ba9f7a79d80eab25fb1ff"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "lib/src/index.ts",
+          "executable": false,
+          "digest": "493f085426f60da1aeeb44e6143b7e0d41d7ba80467e06823341fcf8339effbe"
+        }
+      ],
+      "needs": [
+        {
+          "name": "lib#build",
+          "digest": "b4c89c703934d13e15923ed5048239e14669b6b3d1e8c9ab1f47139f9ec828fb"
+        }
+      ],
+      "dependency_projects": [
+        {
+          "name": "core",
+          "digest": "c4fcc3164eb71172d619f6b06dafa90da7f908571498dfcd919f1188c49d65dc"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "lib/package.json",
+          "digest": "85f892760b420f229a8f6defe8b2b690448e16612153a2e7e392bdadc9331c80"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CBK-0602",
+          "message": "input \"scripts/*.sh\" of lib#test matched no file",
+          "entry": "scripts/*.sh"
+        },
+        {
+          "code": "CBK-0602",
+          "message": "input \"missing/**/*.rs\" of lib#test matched no file",
+          "entry": "missing/**/*.rs"
+        }
+      ]
+    },
+    {
+      "id": "other#build",
+      "key": "bba027f29049fe62400121a32a03b355ce3c371fb432bb9bf04076e90eccfbbe",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "other#build",
+          "digest": "1feb02f3898dc5b5ac2d943c198a0d579412d613f7d264211173c729adac74c1"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "470f61cc8ed7494b81bbe582ddbedafcd42ed3a8b067ccf92ae1f2d6d9affdd5"
+        },
+        {
+          "name": "cwd",
+          "summary": "other",
+          "digest": "34c5ad621e43527e0923ae557440248d7f5220f24f64fd89ee85b36783415f1b"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "2 entries",
+          "digest": "1e8fb831a1391100cde3dddee2c9086671c29f58acfb4f76df4aabc81c6811a7"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "ec39640e3dd1e02f9afb2832fbaff9e62b77d9f4130e55cf177991ae3d27793e"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "1 entry",
+          "digest": "cfaaf586cbe9742892d08815cb4f1868c77ce45709588b2f07899c66585c2cb4"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "other/src/index.ts",
+          "executable": false,
+          "digest": "061e591c3129b0aefbb193d47dc5fec865788afb516d118414c4b40271d0bf9d"
+        },
+        {
+          "path": "shared/config.json",
+          "executable": false,
+          "digest": "127fcf5f75087c80854815810717538ae5fe280d735831b5179680f7f94561d6"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "other/package.json",
+          "digest": "637522cdea55a15e3cffa8488b18ae5badd9d3a8000c15f5fc927cf61cf9759d"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "outputs": [
+        "dist/**"
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "other#test",
+      "key": "40497c0af04429bfa52744933c0dfd103a8846b188552959a027af901a7f7269",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "other#test",
+          "digest": "5a87f6a6cd928b7da0ffc8eb51d927d5d6d14c98aaebd854134fc831f8e29fb2"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "cd468f0965f6d747fc0bc44f864d26add5af0ab692ce4c1eb4be5e2abd7ac5e5"
+        },
+        {
+          "name": "cwd",
+          "summary": "other",
+          "digest": "34c5ad621e43527e0923ae557440248d7f5220f24f64fd89ee85b36783415f1b"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "2 entries",
+          "digest": "39224a4734a4062a18b584812930e504ef0e3dbfb5b74460dc9086346e97ceac"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "1 entry",
+          "digest": "4518efcd10661b7657caa64f75398de98347e3342b90b926c8eb076bbe062d3f"
+        },
+        {
+          "name": "env_files",
+          "summary": "1 entry",
+          "digest": "e11c2c2a22c0b29c9772bb9c8d27ab8ef3d6b9caa380fbb317df267a86971959"
+        },
+        {
+          "name": "inputs",
+          "summary": "1 entry",
+          "digest": "c7f089ece7b50a47227435b667eb8a39d99898ec8451cd036c0a61d0a84cce21"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "1 entry",
+          "digest": "2710d475241b7e76dc5fbdb70cbbfacfb2530040f6cc0147d9ed414506033f78"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "ec39640e3dd1e02f9afb2832fbaff9e62b77d9f4130e55cf177991ae3d27793e"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "1 entry",
+          "digest": "ad2e4ef71a4b5721726a35679c48b4b0b04e6baace29da2af6ce21074e7343f8"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "other/src/index.ts",
+          "executable": false,
+          "digest": "061e591c3129b0aefbb193d47dc5fec865788afb516d118414c4b40271d0bf9d"
+        }
+      ],
+      "needs": [
+        {
+          "name": "other#build",
+          "digest": "bba027f29049fe62400121a32a03b355ce3c371fb432bb9bf04076e90eccfbbe"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "other/package.json",
+          "digest": "637522cdea55a15e3cffa8488b18ae5badd9d3a8000c15f5fc927cf61cf9759d"
+        }
+      ],
+      "lockfiles": [
+        {
+          "name": "package-lock.json",
+          "digest": "e9ce8921579ead737c68c3c1025d71d433350255100f96293f5accc0e204871e"
+        }
+      ],
+      "env": {
+        "hashed": [
+          {
+            "name": "BUILD_MODE",
+            "set": true,
+            "digest": "a4d451ec23463726f72c43d64c710968f6b602cd653b4de8adee1b556240a829"
+          },
+          {
+            "name": "UNSET_ONE",
+            "set": false
+          }
+        ],
+        "passed": [
+          "API_TOKEN"
+        ],
+        "files": [
+          {
+            "name": "ci.env",
+            "digest": "56c06bcd3b91dc85d173fa66aee9e26b71da42d9ea00ce76e5e911568e764adf"
+          }
+        ]
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ],
+      "warnings": [
+        {
+          "code": "CBK-0602",
+          "message": "input \"scripts/*.sh\" of other#test matched no file",
+          "entry": "scripts/*.sh"
+        },
+        {
+          "code": "CBK-0602",
+          "message": "input \"missing/**/*.rs\" of other#test matched no file",
+          "entry": "missing/**/*.rs"
+        }
+      ]
+    }
+  ]
+}

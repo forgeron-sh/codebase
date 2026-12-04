@@ -2,10 +2,12 @@
 
 mod affected;
 mod annotate;
+mod cache;
 mod check;
 mod check_update;
 mod doctor;
 mod exec;
+mod explain;
 mod extends;
 mod identity;
 mod layers;
@@ -353,6 +355,39 @@ fn command() -> Command {
                         .help("The platform the `matrix` and `when` of the steps see instead of the machine's"),
                 )
                 .args(affected_args()),
+        )
+        .subcommand(
+            Command::new("explain")
+                .about("Explain what Codebase decides: `explain hash` prints the key of each task")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("hash")
+                        .about("Print the key of each task the targets need, every component of it with its digest, and what the key leaves out; runs nothing, writes nothing")
+                        .after_help("The key is the task key, schema 1 (docs/cache.md). A task with no key says why (CBK-0600, CBK-0601, CBK-0603, CBK-0604); an input that matches no file is a warning (CBK-0602). With --platform the keys of another platform can be compared byte for byte, on any system. Nothing is cached yet: `codebase run` does not read keys.\nExit codes: 0 printed; 1 a plan error (a cycle, a task or a project that does not exist, a target that selects nothing); 2 codebase.toml is invalid, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a tool that is not installed, a shallow clone without the base (CBK-0701).")
+                        .arg(
+                            Arg::new("targets")
+                                .value_name("TARGET")
+                                .required(true)
+                                .num_args(1..)
+                                .help("`name`, `project#name`, `selector#name` or a workflow, as `codebase plan` takes them"),
+                        )
+                        .arg(
+                            Arg::new("format")
+                                .long("format")
+                                .value_name("FORMAT")
+                                .value_parser(["text", "json"])
+                                .default_value("text")
+                                .help("text or json (codebase-key/1)"),
+                        )
+                        .arg(
+                            Arg::new("platform")
+                                .long("platform")
+                                .value_name("ID")
+                                .value_parser(setup::platform_ids())
+                                .help("The platform the keys are made for, instead of the machine's"),
+                        )
+                        .args(affected_args()),
+                ),
         )
         .subcommand(run_command())
         .subcommand(
@@ -866,6 +901,28 @@ fn main() -> ExitCode {
                 .cloned(),
             checks: run_matches.contains_id("checks"),
         }),
+        Some(("explain", explain_matches)) => match explain_matches.subcommand() {
+            Some(("hash", hash_matches)) => {
+                let targets: Vec<&str> = hash_matches
+                    .get_many::<String>("targets")
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str)
+                    .collect();
+                explain::run(&explain::Options {
+                    targets: &targets,
+                    affected: hash_matches.get_one::<String>("base").map(String::as_str),
+                    platform: hash_matches
+                        .get_one::<String>("platform")
+                        .and_then(|id| codebase_tools::Platform::from_id(id)),
+                    format: match hash_matches.get_one::<String>("format").map(String::as_str) {
+                        Some("json") => plan::Format::Json,
+                        Some(_) | None => plan::Format::Text,
+                    },
+                })
+            }
+            Some(_) | None => ExitCode::from(2),
+        },
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))
         }
