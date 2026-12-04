@@ -51,7 +51,17 @@ impl Rig {
     }
 
     fn with(label: &str, tasks: &[(&str, &str, &str)], more: &str) -> Result<Self, Box<dyn Error>> {
-        let repo = RunRepo::new(label, "schema = 1\n", &["a", "b"])?;
+        Self::in_projects(label, &["a", "b"], tasks, more)
+    }
+
+    /// As `with`, over the projects `packages/<name>` of `projects`.
+    fn in_projects(
+        label: &str,
+        projects: &[&str],
+        tasks: &[(&str, &str, &str)],
+        more: &str,
+    ) -> Result<Self, Box<dyn Error>> {
+        let repo = RunRepo::new(label, "schema = 1\n", projects)?;
         let counter = repo.root.join("counter");
         let mut contract = String::from("schema = 1\n");
         for (name, actions, task) in tasks {
@@ -81,7 +91,9 @@ impl Rig {
             "codebase.toml",
             &contract.replace(run_fixture::FX, &repo.fixture.to_string_lossy()),
         )?;
-        repo.write("packages/a/src/in.txt", "1\n")?;
+        for project in projects {
+            repo.write(&format!("packages/{project}/src/in.txt"), "1\n")?;
+        }
         let json = repo.root.join("run.json");
         Ok(Self {
             repo,
@@ -1442,6 +1454,8 @@ fn the_documents_say_what_a_replay_and_a_hit_do_not_keep() -> Test {
         "0700",
         "0400",
         "clean tree",
+        "has glob characters in its name",
+        "A wildcard in a later component deletes too",
         "tracked file",
     ] {
         assert!(cache.contains(needed), "docs/cache.md lacks `{needed}`");
@@ -1641,11 +1655,10 @@ fn outputs_that_start_with_a_wildcard_are_never_cached_and_delete_nothing() -> T
                 "{outputs}: {cache}"
             );
             let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
-            assert!(
-                said.contains("literal directory")
-                    || said.contains("whole project")
-                    || said.contains("tracked file"),
-                "{outputs}: `{said}`"
+            assert_eq!(
+                said,
+                format!("outputs must start with a literal directory: `{outputs}`"),
+                "{outputs}"
             );
             for path in &mine {
                 assert!(path.exists(), "{outputs}: {} was deleted", path.display());
@@ -1981,5 +1994,168 @@ fn a_run_that_waits_for_the_store_lock_says_so() -> Test {
         "{}",
         err(&output)
     );
+    Ok(())
+}
+
+#[test]
+fn a_project_whose_name_has_glob_characters_is_never_cached_and_its_siblings_are_safe() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    for (index, name) in ["x*a", "x?a", "*", "[x]xa", "x{x,y}a"].iter().enumerate() {
+        let rig = Rig::in_projects(
+            &format!("globname{index}"),
+            &[name, "xxa"],
+            &[(
+                "build",
+                "COUNT,put:dist/res.txt:hello",
+                "inputs = [\"src/**\"]\noutputs = [\"dist/**\"]\n",
+            )],
+            "",
+        )?;
+        rig.repo.write(".gitignore", "ignored.txt\nsecret.js\n")?;
+        let sentinels = [
+            rig.repo.dir.join("packages/xxa/dist/ignored.txt"),
+            rig.repo.dir.join("packages/xxa/dist/secret.js"),
+        ];
+        for path in &sentinels {
+            fs::write(path, "mine\n").or_else(|_| {
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent)?;
+                }
+                fs::write(path, "mine\n")
+            })?;
+        }
+        let target = format!("packages/{name}#build");
+        // A miss, then what would be a hit: nothing is stored, nothing of a sibling is deleted.
+        for _ in 0..2 {
+            let run = rig.go(&target, &["--cache"], &[])?;
+            assert_eq!(code(&run), 0, "{name}: {}{}", out(&run), err(&run));
+            let cache = rig.cache_of(&target)?;
+            assert_eq!(
+                cache.get("status"),
+                Some(&Value::from("uncacheable")),
+                "{name}: {cache}"
+            );
+            assert_eq!(
+                cache.get("reason").and_then(Value::as_str),
+                Some("the directory of the project has glob characters in its name"),
+                "{name}"
+            );
+            for path in &sentinels {
+                assert!(path.exists(), "{name}: {} was deleted", path.display());
+            }
+        }
+        assert_eq!(rig.records(), 0, "{name}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_literal_start_through_node_modules_keeps_what_it_does_not_name() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new(
+        "nmstart",
+        "COUNT,put:node_modules/.cache/x.txt:hello",
+        "inputs = [\"src/**\"]\noutputs = [\"/packages/a/node_modules/.cache/**\"]\n",
+    )?;
+    rig.repo.write(".gitignore", "node_modules/\n")?;
+    let other = rig.repo.dir.join("packages/a/node_modules/other/k.txt");
+    let cache = rig.repo.dir.join("packages/a/node_modules/.cache");
+    fs::create_dir_all(cache.clone())?;
+    fs::write(cache.join("old.txt"), "stale\n")?;
+    if let Some(parent) = other.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&other, "mine\n")?;
+    for round in 0..3 {
+        let run = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&run), 0, "{round}: {}{}", out(&run), err(&run));
+        assert!(other.exists(), "{round}: the user file was deleted");
+        assert!(!cache.join("old.txt").exists(), "{round}: stale file kept");
+        assert_eq!(
+            fs::read_to_string(cache.join("x.txt"))?,
+            "hello\n",
+            "{round}"
+        );
+        if round == 0 {
+            fs::remove_file(cache.join("x.txt"))?;
+        }
+    }
+    assert_eq!(rig.runs(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_pattern_with_dot_dot_is_walked_where_it_resolves() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new(
+        "dotdot",
+        "COUNT,put:dist/res.txt:hello",
+        "inputs = [\"src/**\"]\noutputs = [\"x/../dist/**\"]\n",
+    )?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
+    let (_, result) = first_record(&rig.repo.home)?;
+    let paths: Vec<&str> = result
+        .output_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths, ["packages/a/dist/res.txt"]);
+    fs::remove_file(rig.repo.dir.join("packages/a/dist/res.txt"))?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1);
+    assert_eq!(
+        fs::read_to_string(rig.repo.dir.join("packages/a/dist/res.txt"))?,
+        "hello\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_pattern_that_names_node_modules_walks_it() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new(
+        "nmnamed",
+        "COUNT,put:node_modules/.cache/x.txt:hello",
+        "inputs = [\"src/**\"]\noutputs = [\"/packages/a/node_modules/**\"]\n",
+    )?;
+    rig.repo.write(".gitignore", "node_modules/\n")?;
+    let stale = rig.repo.dir.join("packages/a/node_modules/other/k.txt");
+    if let Some(parent) = stale.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&stale, "stale\n")?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
+    assert!(
+        !stale.exists(),
+        "the clean start left a file the pattern covers"
+    );
+    let (_, result) = first_record(&rig.repo.home)?;
+    let paths: Vec<&str> = result
+        .output_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths, ["packages/a/node_modules/.cache/x.txt"]);
+    let made = rig.repo.dir.join("packages/a/node_modules/.cache/x.txt");
+    fs::remove_file(&made)?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1);
+    assert_eq!(fs::read_to_string(&made)?, "hello\n");
     Ok(())
 }
