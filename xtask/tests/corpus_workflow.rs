@@ -479,3 +479,112 @@ fn a_quoted_key_fails() {
     );
     fails_with(&with_step("- 'uses': actions/checkout@v4"), "a quoted key");
 }
+
+// Review round 2, B2: a block scalar opened by a step (`- name: >-`) hid the step's later keys,
+// so an unpinned `uses:` after it passed. O1 to O3: node properties, escapes in double-quoted
+// scalars, and line breaks other than a line feed.
+
+/// The committed file with `lines` (whole lines, their own indent) inserted before
+/// `Install Node`.
+fn with_lines(lines: &str) -> String {
+    let anchor = "      - name: Install Node\n";
+    let text = committed();
+    assert!(text.contains(anchor));
+    text.replacen(anchor, &format!("{lines}{anchor}"), 1)
+}
+
+const UNPINNED: &str = "        uses: actions/checkout@v4\n";
+
+#[test]
+fn a_block_scalar_opened_by_a_step_does_not_hide_its_keys() {
+    let long: String = (0..30)
+        .map(|n| format!("          echo {n}\n"))
+        .collect::<String>()
+        + "\n          cat <<'END'\n            deeper: |\n              deepest\n          END\n";
+    for opener in [
+        "      - name: >-\n          Check out the corpus tools\n".to_owned(),
+        "      - run: |\n          echo hi\n".to_owned(),
+        "      - if: >-\n          ${{ always() }}\n".to_owned(),
+        format!("      - run: |\n{long}"),
+        // An empty scalar: the key at the step's indent ends it at once.
+        "      - run: |\n".to_owned(),
+    ] {
+        let text = with_lines(&format!("{opener}{UNPINNED}"));
+        fails_with(
+            &text,
+            "`actions/checkout@v4` is not pinned by a 40-hex commit",
+        );
+    }
+}
+
+#[test]
+fn a_block_scalar_ends_where_yaml_ends_it() {
+    for opener in [
+        // Indentation indicators: the content is at the key's indent plus the indicator.
+        "      - run: |2\n          echo hi\n",
+        "      - run: >-2\n            echo hi\n",
+        // Keep chomping and empty lines, shorter and longer than the content's indent.
+        "      - run: |+\n          echo hi\n\n\n",
+        "      - run: |\n          echo hi\n  \n                     \n          echo hi\n",
+        // A comment less indented than the content ends the scalar.
+        "      - run: |\n          echo hi\n      # a comment\n",
+    ] {
+        let text = with_lines(&format!("{opener}{UNPINNED}"));
+        fails_with(
+            &text,
+            "`actions/checkout@v4` is not pinned by a 40-hex commit",
+        );
+    }
+}
+
+#[test]
+fn a_quoted_scalar_over_more_than_one_line_fails() {
+    // The second line looked like a block scalar opened at indent 2, which hid the step's keys.
+    for quote in ['"', '\''] {
+        let text = with_lines(&format!(
+            "      - name: {quote}a\n  b: |\n        {quote}\n{UNPINNED}"
+        ));
+        fails_with(&text, "a quoted scalar over more than one line");
+    }
+}
+
+#[test]
+fn an_anchor_a_tag_or_an_alias_fails() {
+    let needle = "an anchor, a tag or an alias";
+    fails_with(&with_step("- &a uses: actions/checkout@v4"), needle);
+    fails_with(&with_step("- !!str uses: actions/checkout@v4"), needle);
+    let text = committed();
+    let bound = "    timeout-minutes: 360\n";
+    assert!(text.contains(bound));
+    let tagged = text.replacen(
+        bound,
+        &format!("{bound}    !!str permissions: write-all\n"),
+        1,
+    );
+    fails_with(&tagged, needle);
+    let env = "  CARGO_TERM_COLOR: always\n";
+    assert!(text.contains(env));
+    let alias = text
+        .replacen(env, &format!("{env}  KEY: &k permissions\n"), 1)
+        .replacen(bound, &format!("{bound}    *k : write-all\n"), 1);
+    fails_with(&alias, needle);
+}
+
+#[test]
+fn an_escape_in_a_double_quoted_scalar_fails() {
+    let needle = "a backslash in a double-quoted scalar";
+    fails_with(&with_env("SOME: \"${{ \\x73ecrets.SOME }}\""), needle);
+    fails_with(&with_env("T: \"${{ \\x67ithub.token }}\""), needle);
+    let continued = with_env("SOME: \"${{ secr\\\n            ets.SOME }}\"");
+    fails_with(&continued, needle);
+}
+
+#[test]
+fn a_line_break_other_than_a_line_feed_fails() {
+    for brk in ['\r', '\u{85}', '\u{2028}', '\u{2029}'] {
+        let text = with_step(&format!(
+            "- run: echo hi{brk}      - uses: actions/checkout@v4"
+        ));
+        fails_with(&text, "a line break or control character");
+    }
+}
