@@ -1,0 +1,19 @@
+schema = 1
+
+[kinds.crate]
+paths = ["a", "b", "c"]
+
+[tasks.test]
+for = "*"
+run = "test"
+
+[tasks.build]
+for = "*"
+run = "build"
+
+# One instance for each platform; the ones that are not the run's are skipped.
+[workflows.check]
+steps = [
+  { id = "build", targets = ["a#build"], matrix = { platform = ["linux-x64-gnu", "darwin-arm64"] } },
+  { id = "done", targets = [], needs = ["build"] },
+]

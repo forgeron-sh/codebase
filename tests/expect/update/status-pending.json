@@ -34,5 +34,6 @@
     "POLICY.md",
     "tools.toml"
   ],
+  "kept": [],
   "next": "codebase update --continue"
 }

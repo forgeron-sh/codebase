@@ -9,11 +9,21 @@ The lane comes from the mission's `risk`, unless its front matter sets `lane`.
 | For | docs, ordinary code, nothing that writes into users' repositories, no security rule | security, release, schema-breaking, anything that writes into a repository from a remote source |
 | Coder | one session, tests first | one session, tests first |
 | Reviewer | one fresh session, one pass | a fresh session per round, up to 3 rounds |
-| Reviewer's own work | fmt, clippy, tests, reads the check behind every milestone line, one targeted attempt to break the riskiest invariant | all of that, plus attacks from a scratch crate outside the repository, new checks replayed on the old code |
+| Reviewer's own work | cites the CI run for fmt, clippy and the tests (below), runs the mission's new tests by name, reads the check behind every milestone line, one targeted attempt to break the riskiest invariant | all of that, plus attacks from a scratch crate outside the repository, new checks replayed on the old code |
 | Blocking findings | the coder session is resumed with them, once; a new review only if the fix goes beyond the findings | a fix round by the same coder, then a fresh reviewer |
 | Non-blocking findings | the notebook | the notebook |
 
 The reviewer is never the coder, and never edits code or tests. That does not change between lanes.
+
+## The pull request and the CI (MIS-0037)
+
+- The pull request is opened as a draft as soon as the first commit (the tests) is pushed: by the coder, or by the orchestrator when the coder cannot. It is marked ready when the mission's status is `review`.
+- The coder iterates with targeted commands, for the crates touched and those that depend on them: `cargo check -p <crate>`, `cargo nextest run -p <crate>` (or `cargo test -p <crate>`). The full suite runs once, at the end, before `review`: `cargo fmt --all`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo nextest run --workspace --locked`. The coder does not wait for CI to set `review`.
+- The orchestrator launches the reviewer as soon as the status is `review`, beside the CI, not after it.
+- The reviewer does not run `fmt`, `clippy` or the full suite again when the Linux `check` job of a full `ci` run is green on the reviewed sha, or when the run on that sha is reduced and its `scope` job cites a green full run: the review cites the run id and the sha. If that job is red, the review reports its failure (blocking when it makes a milestone line false); if it has not finished when the review is otherwise written, the reviewer waits for it. The reviewer still runs the mission's new tests by name, the attacks from outside the repository, and in the `full` lane the new checks replayed on the old code: none of that changes, and the `full` lane is otherwise unchanged.
+- A CI failure after the review started (a macOS or Windows job, `tools-real`) goes back to the coder session, which is still open. A new review only if the fix goes beyond that failure, as for a blocking finding of the `light` lane.
+- What `ci` runs: `scope` on every run, then one `check` job on Linux (GitHub-hosted ubuntu-24.04) unless `scope` proves that the commit differs from a commit already tested in full only in `work/`, `design/` or `research/` (the run is then `reduced` and `check` is skipped). `check` runs fmt, clippy, the tests, `codebase check` and `codebase check --strict --delegates` with gitleaks. The `gate` and `observe` workflows were removed (owner decision, 2026-12). `nightly.yml` (daily, only when the default branch changed) does the full rebuild, the ignored tests, `cargo deny check` and `cargo xtask lint-selftest`; `tools-real.yml` runs the real Node and Bun downloads. A secret pasted in a report or review is only caught by the nightly gitleaks run, so reviewers and coders run `codebase check --strict --delegates` themselves before handing back.
+- The merge rule: the verdict is `valid`; `check` is green on the head, or the head's run is reduced and its `scope` cites that green full run; the orchestrator also runs the full gate itself (the owner no longer relies on CI alone). The orchestrator waits for nothing more on a commit that changes only `work/`, `design/` or `research/`.
 
 ## Where things go
 

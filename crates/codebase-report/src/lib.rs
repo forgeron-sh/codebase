@@ -4,12 +4,38 @@
 //! same bytes on every operating system: findings arrive sorted, paths use `/`, and nothing
 //! depends on the clock or the locale.
 
-use std::collections::BTreeMap;
-
 use codebase_model::Finding;
 use codebase_model::contract::Severity;
 use schemars::JsonSchema;
 use serde::Serialize;
+
+mod flaky;
+pub use flaky::{ANNOTATIONS_SHOWN, Flaky, flaky_to_github};
+
+mod checks;
+pub use checks::{
+    ANNOTATION_MESSAGE_MAX_BYTES, ANNOTATION_TITLE_MAX_CHARS, ANNOTATIONS_PER_REQUEST, Annotation,
+    Batch, CHECK_RUN_NAME, CheckRun, Conclusion, OUTPUT_TEXT_MAX_CHARS, check_run,
+};
+
+pub mod steps;
+
+mod sarif;
+pub use sarif::{
+    DEFAULT_SARIF_CATEGORY, SARIF_MAX_BYTES, SARIF_MAX_RESULTS, Sarif, SarifLimit, sarif_category,
+    sarif_drop_line, to_sarif, to_sarif_with,
+};
+
+/// The error codes of this crate (MIS-0040), described in `docs/ci.md`.
+pub mod codes {
+    /// The SARIF output passed a limit of GitHub code scanning: results were dropped.
+    pub const SARIF_LIMIT: &str = "CBK-0540";
+    /// A `--sarif-category` that is not a category.
+    pub const SARIF_CATEGORY: &str = "CBK-0541";
+    /// `codebase run --report-md`: the file cannot be opened or written (MIS-0052), described
+    /// in `docs/run.md`.
+    pub const REPORT_MD: &str = "CBK-0552";
+}
 
 /// The value of the `schema` field of the JSON form.
 pub const FINDINGS_SCHEMA: &str = "codebase-findings/1";
@@ -165,116 +191,6 @@ pub fn to_text(findings: &[Finding], waived: usize, rules: usize) -> String {
     }
     out.push('\n');
     out
-}
-
-/// The location of the JSON Schema SARIF 2.1.0 declares itself with.
-const SARIF_SCHEMA: &str =
-    "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json";
-
-/// A path as the URI reference SARIF wants: every byte that is not unreserved (RFC 3986) or `/`
-/// is written `%XX`.
-fn uri_of(path: &str) -> String {
-    let mut out = String::new();
-    for byte in path.bytes() {
-        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~' | b'/') {
-            out.push(char::from(byte));
-        } else {
-            out.push_str(&format!("%{byte:02X}"));
-        }
-    }
-    out
-}
-
-fn sarif_level(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => "error",
-        Severity::Warning => "warning",
-        Severity::Info => "note",
-    }
-}
-
-fn sarif_result(finding: &Finding, rule_index: usize) -> serde_json::Value {
-    use serde_json::{Map, Value, json};
-    let mut properties = Map::new();
-    properties.insert("code".to_owned(), json!(finding.code));
-    properties.insert("fix".to_owned(), json!(finding.fix));
-    properties.insert("why".to_owned(), json!(finding.why));
-    if let Some(project) = &finding.project {
-        properties.insert("project".to_owned(), json!(project));
-    }
-    if let Some(detail) = &finding.detail {
-        properties.insert("detail".to_owned(), json!(detail));
-    }
-    let mut result = Map::new();
-    result.insert("level".to_owned(), json!(sarif_level(finding.severity)));
-    result.insert("message".to_owned(), json!({ "text": finding.message }));
-    result.insert("properties".to_owned(), Value::Object(properties));
-    result.insert("ruleId".to_owned(), json!(finding.rule));
-    result.insert("ruleIndex".to_owned(), json!(rule_index));
-    if let Some(path) = &finding.path {
-        let mut physical = Map::new();
-        physical.insert(
-            "artifactLocation".to_owned(),
-            json!({ "uri": uri_of(path), "uriBaseId": "%SRCROOT%" }),
-        );
-        if let Some(line) = finding.line {
-            physical.insert("region".to_owned(), json!({ "startLine": line }));
-        }
-        result.insert(
-            "locations".to_owned(),
-            json!([{ "physicalLocation": Value::Object(physical) }]),
-        );
-    }
-    Value::Object(result)
-}
-
-/// The SARIF 2.1.0 form, for code scanning (design/08): one run, one result per finding in the
-/// order given, the rules of the findings sorted by id in `tool.driver.rules`. Locations are
-/// relative to `%SRCROOT%`. Two-space indentation and a final newline.
-#[must_use]
-pub fn to_sarif(findings: &[Finding]) -> String {
-    use serde_json::json;
-    let mut rules: BTreeMap<&str, &Finding> = BTreeMap::new();
-    for finding in findings {
-        rules.entry(finding.rule.as_str()).or_insert(finding);
-    }
-    let index: BTreeMap<&str, usize> = rules
-        .keys()
-        .enumerate()
-        .map(|(position, id)| (*id, position))
-        .collect();
-    let descriptors: Vec<_> = rules
-        .iter()
-        .map(|(id, finding)| {
-            json!({
-                "helpUri": finding.docs,
-                "id": id,
-                "shortDescription": { "text": finding.why },
-            })
-        })
-        .collect();
-    let results: Vec<_> = findings
-        .iter()
-        .map(|finding| {
-            sarif_result(
-                finding,
-                index.get(finding.rule.as_str()).copied().unwrap_or(0),
-            )
-        })
-        .collect();
-    let document = json!({
-        "$schema": SARIF_SCHEMA,
-        "version": "2.1.0",
-        "runs": [{
-            "tool": { "driver": {
-                "name": "codebase",
-                "informationUri": "https://docs.codebase.invalid/",
-                "rules": descriptors,
-            } },
-            "results": results,
-        }],
-    });
-    serde_json::to_string_pretty(&document).map_or_else(|_| String::new(), |text| text + "\n")
 }
 
 /// A value of a workflow command: `%`, CR and LF are escaped.

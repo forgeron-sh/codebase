@@ -30,6 +30,7 @@ pub mod selftest;
 mod toolchain;
 mod versions;
 mod waivers;
+pub mod when;
 
 use std::collections::BTreeSet;
 use std::error::Error;

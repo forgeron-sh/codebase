@@ -62,6 +62,44 @@ pub fn head_commit(dir: &Path) -> Result<String, GitError> {
     Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned())
 }
 
+/// The branch `HEAD` is on, without `refs/heads/` (a name may hold `/`): empty on a detached
+/// `HEAD`. `symbolic-ref` and not `rev-parse --abbrev-ref`: the latter prints `HEAD` for a
+/// detached one, which a branch can be named, and the full name tells a branch from a tag of the
+/// same name.
+///
+/// # Errors
+///
+/// `git` is missing or `dir` is not in a repository.
+pub fn head_branch(dir: &Path) -> Result<String, GitError> {
+    let output = run(dir, &["symbolic-ref", "-q", "HEAD"])?;
+    if output.status.success() {
+        let text = String::from_utf8_lossy(&output.stdout);
+        let name = text.trim();
+        return Ok(name.strip_prefix("refs/heads/").unwrap_or(name).to_owned());
+    }
+    // Exit 1 with `-q`: `HEAD` is not a symbolic ref. Any other failure is a real one.
+    if output.status.code() == Some(1) && output.stderr.is_empty() {
+        return Ok(String::new());
+    }
+    Err(failed("symbolic-ref -q HEAD", &output))
+}
+
+/// The commit `HEAD` points to, empty when the branch has no commit yet.
+///
+/// # Errors
+///
+/// `git` is missing or `dir` is not in a repository.
+pub fn head_sha(dir: &Path) -> Result<String, GitError> {
+    let output = run(dir, &["rev-parse", "--verify", "-q", "HEAD^{commit}"])?;
+    if output.status.success() {
+        return Ok(String::from_utf8_lossy(&output.stdout).trim().to_owned());
+    }
+    if output.status.code() == Some(1) && output.stderr.is_empty() {
+        return Ok(String::new());
+    }
+    Err(failed("rev-parse --verify -q HEAD", &output))
+}
+
 /// The content of `path` (relative to `dir`, `/` separators) in `commit`: `Ok(None)` when the
 /// commit does not hold the file. Bytes are the blob's, with no conversion of line endings.
 ///

@@ -7,7 +7,7 @@ status = "planned"
 
 ## Outcome
 
-REAPI client tested against bazel-remote; trusted-ref write policy; Action with annotations and SARIF; sharding; flaky detection; observe mode in scheduled CI.
+REAPI client tested against bazel-remote; trusted-ref write policy; sharding once `--affected` exists (DEC-0055). Since DEC-0053 the CI reporting half (annotations, SARIF, flaky, observe) is INI-0010.
 
 ## Entry criteria
 

@@ -1,17 +1,23 @@
-//! `codebase plan <target>... [--format text|json]`: the tasks the targets need, in the order
-//! they can run, from the contract as `codebase check` reads it (its layers merged) and the
-//! workspace model (design/06 sections 2 and 3). Nothing is run and nothing is written.
+//! `codebase plan <target>... [--affected --base <rev>] [--format text|json]`: the tasks the
+//! targets need, in the order they can run, from the contract as `codebase check` reads it (its
+//! layers merged) and the workspace model (design/06 sections 2 and 3). With `--affected`, only
+//! the tasks the change from the merge base of `<rev>` and `HEAD` to the working tree can
+//! reach, and the tasks they need (MIS-0039). Nothing is run and nothing is written.
 //!
 //! Exit codes: 0 the plan was printed; 1 a plan error (a cycle, a task or a project that does
 //! not exist, a target that selects nothing) or a manifest that cannot be read; 2 the contract
-//! is invalid; 4 the environment (no `git`, not a repository, no clock).
+//! is invalid, or `--base` names no commit (CBK-0702); 4 the environment (no `git`, not a
+//! repository, no clock, a shallow clone without the base: CBK-0701, unrelated histories:
+//! CBK-0703, a change that cannot be read: CBK-0704).
 
 use std::process::ExitCode;
 
-use codebase_model::CONTRACT_FILE;
+use codebase_contract::StepEntry;
 use codebase_model::contract::Contract;
-use codebase_plan::{Plan, Repository, Source, plan};
+use codebase_plan::{Base, Change, Plan, Repository, WhenValues, plan_affected_with, plan_with};
+use codebase_tools::Platform;
 
+use crate::affected::{Loaded, gather, load_base, sources};
 use crate::check::{clock, load_contract_with_fragments};
 use crate::workspace::load_model;
 
@@ -24,8 +30,13 @@ pub(crate) enum Format {
     Json,
 }
 
-pub(crate) fn run(targets: &[&str], format: Format) -> ExitCode {
-    match build(targets) {
+pub(crate) fn run(
+    targets: &[&str],
+    affected: Option<&str>,
+    platform: Option<Platform>,
+    format: Format,
+) -> ExitCode {
+    match build(targets, affected, platform) {
         Ok((plan, _)) => {
             match format {
                 Format::Text => crate::print::stdout(&plan.to_text()),
@@ -37,31 +48,51 @@ pub(crate) fn run(targets: &[&str], format: Format) -> ExitCode {
     }
 }
 
-/// The plan of `targets` and the merged contract it was made from; an error is printed, with
-/// the exit code of `codebase plan`.
-pub(crate) fn build(targets: &[&str]) -> Result<(Plan, Contract), ExitCode> {
+/// The plan of `targets`, of the tasks the change since the revision `affected` reaches when
+/// it is given, and the merged contract it was made from; an error is printed, with the exit
+/// code of `codebase plan`.
+pub(crate) fn build(
+    targets: &[&str],
+    affected: Option<&str>,
+    platform: Option<Platform>,
+) -> Result<(Plan, Contract), ExitCode> {
     let now = clock(None)?;
     let (contract, text, fragments) = load_contract_with_fragments(now)?;
+    let values = when_values(&contract, platform)?;
     let (_, workspace) = load_model(&contract, &text)?;
-    let mut sources: Vec<Source<'_>> = fragments
-        .iter()
-        .map(|fragment| Source {
-            layer: Some(fragment.layer.as_str()),
-            file: fragment.path.as_str(),
-            text: fragment.text.as_str(),
-        })
-        .collect();
-    sources.push(Source {
-        layer: None,
-        file: CONTRACT_FILE,
-        text: &text,
-    });
+    let head_sources = sources(&fragments, &text);
     let repository = Repository {
         contract: &contract,
-        sources: &sources,
+        sources: &head_sources,
         workspace: &workspace,
     };
-    match plan(&repository, targets) {
+    let planned = match affected {
+        None => plan_with(&repository, targets, &values),
+        Some(rev) => {
+            let change = gather(rev)?;
+            let loaded = load_base(&change.merge_base, &text, &fragments, now)?;
+            let base_sources;
+            let base = match &loaded {
+                Loaded::Repository(at) => {
+                    base_sources = sources(&fragments, &at.text);
+                    Base::Repository(Repository {
+                        contract: &at.contract,
+                        sources: &base_sources,
+                        workspace: &at.workspace,
+                    })
+                }
+                Loaded::Everything(why) => Base::Everything(why),
+            };
+            let change = Change {
+                base: rev,
+                merge_base: &change.merge_base,
+                head: &change.head,
+                changed: &change.changed,
+            };
+            plan_affected_with(&repository, &base, &change, targets, &values)
+        }
+    };
+    match planned {
         Ok(plan) => Ok((plan, contract)),
         Err(errors) => {
             for error in &errors {
@@ -70,7 +101,62 @@ pub(crate) fn build(targets: &[&str]) -> Result<(Plan, Contract), ExitCode> {
             if errors.len() > 1 {
                 crate::print::stderr(&format!("error: {} problems\n", errors.len()));
             }
-            Err(ExitCode::from(EXIT_PLAN))
+            // A `when` that cannot be evaluated is a problem of the contract (exit 2), the
+            // other plan errors are plan errors (exit 1).
+            let code = if errors.iter().any(codebase_plan::Error::is_contract) {
+                crate::workspace::EXIT_CONTRACT
+            } else {
+                EXIT_PLAN
+            };
+            Err(ExitCode::from(code))
         }
     }
+}
+
+/// True when a step of a workflow has a `matrix` or a `when`.
+fn has_matrix_or_when(contract: &Contract) -> bool {
+    contract.workflows.values().any(|workflow| {
+        workflow.steps.iter().any(|step| match step {
+            StepEntry::Table(table) => table.matrix.is_some() || table.when.is_some(),
+            StepEntry::Text(_) => false,
+        })
+    })
+}
+
+/// The values every `when` of the plan reads (DEC-0058): `env` limited to the names `[env]`
+/// declares, read by the function the environment of a task uses, `CI`, `HEAD`'s branch and
+/// commit, and the platform, the same one `codebase run --platform` takes. Nothing is gathered
+/// for a contract with no `matrix` and no `when`: such a plan needs no platform and no `git`.
+pub(crate) fn when_values(
+    contract: &Contract,
+    platform: Option<Platform>,
+) -> Result<WhenValues, ExitCode> {
+    if !has_matrix_or_when(contract) {
+        return Ok(WhenValues::default());
+    }
+    let platform = crate::exec::platform_or_fail(platform)?;
+    let system = crate::exec::System::host();
+    let environment: crate::exec::Environment = std::env::vars_os().collect();
+    let env = crate::exec::declared_values(&environment, &[contract.env.as_ref()], system)
+        .into_iter()
+        .map(|(name, value)| (name, value.to_string_lossy().into_owned()))
+        .collect();
+    let ci = crate::exec::lookup(&environment, "CI", system).is_some_and(|value| {
+        let value = value.to_string_lossy();
+        !(value.is_empty() || value == "false" || value == "0")
+    });
+    let here = std::path::Path::new(".");
+    // Not a repository, or no `git`: the values are empty; a `when` that reads them then sees
+    // an empty branch, as for a detached `HEAD`.
+    let git_branch = codebase_vcs::head_branch(here).unwrap_or_default();
+    let git_sha = codebase_vcs::head_sha(here).unwrap_or_default();
+    Ok(WhenValues {
+        env,
+        ci,
+        git_branch,
+        git_sha,
+        platform_id: platform.id().to_owned(),
+        platform_os: platform.os().to_owned(),
+        platform_arch: platform.arch().to_owned(),
+    })
 }

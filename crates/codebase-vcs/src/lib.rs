@@ -5,7 +5,8 @@
 //! --batch` reads the blobs. The files are those of the index, not of the working tree:
 //! untracked and ignored files are not part of the repository, a sparse checkout lists
 //! the files it left out of the working tree and reads them from the object database, and
-//! an unstaged edit is not seen. This is the only crate that starts `git`.
+//! an unstaged edit is not seen. [`GitSource::at_commit`] reads the tree of a commit the same
+//! way, with no checkout (`--affected`, MIS-0039). This is the only crate that starts `git`.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -18,14 +19,20 @@ use std::sync::Mutex;
 use codebase_model::{FileSource, SourceError};
 
 mod fetch;
+mod history;
+mod listing;
 mod status;
 mod tags;
 mod worktree;
 
 pub use fetch::{FetchedTree, Fetcher};
+pub use history::{changed_paths, commit_of, is_shallow, merge_base};
+pub use listing::{Listed, list_paths};
 pub use status::dirty_paths;
 pub use tags::{LS_REMOTE_LOW_SPEED_SECONDS, Tag, list_tag_names, list_tags};
-pub use worktree::{CommittedFile, file_at, head_commit, stage_all, unstage_all};
+pub use worktree::{
+    CommittedFile, file_at, head_branch, head_commit, head_sha, stage_all, unstage_all,
+};
 
 /// Why a repository cannot be opened.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -126,6 +133,43 @@ impl GitSource {
 }
 
 impl GitSource {
+    /// The regular files of the tree of `commit` (`git ls-tree -r -z`) under `dir`, read from
+    /// the object database: no checkout, the working tree and the index are not looked at. The
+    /// paths are relative to `dir`, as for [`GitSource::open`]: when `dir` is a subdirectory of
+    /// the repository (`git rev-parse --show-prefix`), only the files under it are listed.
+    ///
+    /// # Errors
+    ///
+    /// `git` is missing or fails, or `commit` is not a commit of the repository.
+    pub fn at_commit(dir: &Path, commit: &str) -> Result<Self, GitError> {
+        let prefix = history::prefix(dir)?;
+        let output = git(dir)
+            .args(["ls-tree", "-r", "-z", "--full-tree", commit])
+            .stdin(Stdio::null())
+            .output()
+            .map_err(|error| GitError {
+                kind: if error.kind() == std::io::ErrorKind::NotFound {
+                    GitErrorKind::NotInstalled
+                } else {
+                    GitErrorKind::Failed
+                },
+                message: format!("cannot run `git`: {error}"),
+            })?;
+        if !output.status.success() {
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            let first = stderr.lines().next().unwrap_or("git failed").trim();
+            return Err(GitError {
+                kind: GitErrorKind::Failed,
+                message: format!("`git ls-tree` failed: {first}"),
+            });
+        }
+        Ok(Self {
+            dir: dir.to_path_buf(),
+            entries: under(parse_tree(&output.stdout), &prefix),
+            reader: Mutex::new(None),
+        })
+    }
+
     /// The files staged for the next commit (added, copied, modified, renamed, type-changed
     /// or deleted), relative to the directory the source was opened in, sorted. A rename is
     /// a deletion and an addition.
@@ -204,6 +248,40 @@ fn parse_index(bytes: &[u8]) -> BTreeMap<String, String> {
         .into_iter()
         .map(|(path, (_, oid))| (path, oid))
         .collect()
+}
+
+/// The entries whose path is under `prefix` (empty, or ending with `/`), with it stripped.
+fn under(entries: BTreeMap<String, String>, prefix: &str) -> BTreeMap<String, String> {
+    entries
+        .into_iter()
+        .filter_map(|(path, oid)| {
+            path.strip_prefix(prefix)
+                .filter(|rest| !rest.is_empty())
+                .map(|rest| (rest.to_owned(), oid))
+        })
+        .collect()
+}
+
+/// The regular files of `git ls-tree -r -z`: `<mode> blob <oid>\t<path>`, modes 100644 and
+/// 100755. Symbolic links and submodules are not files.
+fn parse_tree(bytes: &[u8]) -> BTreeMap<String, String> {
+    let mut entries = BTreeMap::new();
+    for record in bytes.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        let text = String::from_utf8_lossy(record);
+        let Some((meta, path)) = text.split_once('\t') else {
+            continue;
+        };
+        let mut fields = meta.split(' ');
+        let (Some(mode), Some(kind), Some(oid)) = (fields.next(), fields.next(), fields.next())
+        else {
+            continue;
+        };
+        if kind != "blob" || (mode != "100644" && mode != "100755") {
+            continue;
+        }
+        entries.insert(path.to_owned(), oid.to_owned());
+    }
+    entries
 }
 
 impl FileSource for GitSource {
@@ -303,7 +381,39 @@ impl Drop for BlobReader {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_index;
+    use super::{parse_index, parse_tree, under};
+
+    #[test]
+    fn the_files_under_a_prefix() {
+        let listing = [
+            "100644 blob a\ta.txt",
+            "100644 blob b\tws/b.txt",
+            "100644 blob c\twsx/c.txt",
+        ]
+        .map(|record| format!("{record}\u{0}"))
+        .concat();
+        let all = parse_tree(listing.as_bytes());
+        let ws = under(all.clone(), "ws/");
+        let paths: Vec<&str> = ws.keys().map(String::as_str).collect();
+        assert_eq!(paths, ["b.txt"]);
+        assert_eq!(under(all, "").len(), 3);
+    }
+
+    #[test]
+    fn the_tree_listing() {
+        let records = [
+            "100644 blob aaaa\ta.txt",
+            "100755 blob bbbb\tdir/run.sh",
+            "120000 blob cccc\tlink",
+            "160000 commit dddd\tsub",
+            "100644 blob f0\twith space.txt",
+        ];
+        let listing = records.map(|record| format!("{record}\u{0}")).concat();
+        let entries = parse_tree(listing.as_bytes());
+        let paths: Vec<&str> = entries.keys().map(String::as_str).collect();
+        assert_eq!(paths, ["a.txt", "dir/run.sh", "with space.txt"]);
+        assert_eq!(entries.get("dir/run.sh").map(String::as_str), Some("bbbb"));
+    }
 
     #[test]
     fn the_index_listing() {

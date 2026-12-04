@@ -3,7 +3,8 @@
 
 use std::ops::Range;
 
-/// The error codes of the contract (`CBK-01xx`, and `CBK-0539` for the workflows).
+/// The error codes of the contract (`CBK-01xx`, `CBK-0539` for the workflows and `CBK-0560`
+/// for `reports`).
 pub mod codes {
     /// The contract file cannot be read (reported by the caller, which does the I/O).
     pub const UNREADABLE: &str = "CBK-0100";
@@ -44,6 +45,60 @@ pub mod codes {
     /// A workflow with no steps, named like a task, with a step that names a workflow or a
     /// `codebase:` step that is no built-in (MIS-0033, `docs/plan.md`).
     pub const WORKFLOW: &str = "CBK-0539";
+    /// A `reports` entry of a task that is not `junit:<glob>` with a relative glob that does
+    /// not leave the project (MIS-0041, `docs/run.md`).
+    pub const REPORTS: &str = "CBK-0560";
+    /// A step table whose `id` is not valid (MIS-0050, `docs/plan.md`).
+    pub const STEP_ID: &str = "CBK-0566";
+    /// Two steps of a workflow with one id, or a table with the text of a string step.
+    pub const STEP_DUPLICATE: &str = "CBK-0567";
+    /// A `needs` entry of a step that names no step of the workflow.
+    pub const STEP_UNKNOWN_NEED: &str = "CBK-0568";
+    /// A step that needs itself.
+    pub const STEP_SELF_NEED: &str = "CBK-0569";
+    /// Steps that need each other in a cycle.
+    pub const STEP_CYCLE: &str = "CBK-0570";
+    /// A gate (`targets = []`) with no `needs`.
+    pub const STEP_GATE: &str = "CBK-0571";
+    /// An empty string in the `targets` of a step.
+    pub const STEP_EMPTY_TARGET: &str = "CBK-0572";
+    /// An axis of a `matrix` whose name is not valid, or a `matrix` of more than 4 axes
+    /// (MIS-0051, DEC-0058).
+    pub const MATRIX_AXIS: &str = "CBK-0573";
+    /// The values of an axis: none, a duplicate, one that is not valid, too many, or not a
+    /// list of strings.
+    pub const MATRIX_VALUES: &str = "CBK-0574";
+    /// The `project` axis of a `matrix` is not a selector (a string that reads as one).
+    pub const MATRIX_PROJECT: &str = "CBK-0575";
+    /// The `platform` axis of a `matrix` names an id that is not a platform.
+    pub const MATRIX_PLATFORM: &str = "CBK-0576";
+    /// A `matrix` on a gate (`targets = []`).
+    pub const MATRIX_GATE: &str = "CBK-0577";
+    /// A `when` that is not a CEL expression.
+    pub const WHEN_SYNTAX: &str = "CBK-0578";
+    /// A `when` that reads a name of `env` that `[env]` does not declare, or indexes `env`
+    /// with anything but a literal string.
+    pub const WHEN_ENV: &str = "CBK-0579";
+    /// The codes of `matrix` and `when`, in order (MIS-0051).
+    pub const MATRIX: [&str; 7] = [
+        MATRIX_AXIS,
+        MATRIX_VALUES,
+        MATRIX_PROJECT,
+        MATRIX_PLATFORM,
+        MATRIX_GATE,
+        WHEN_SYNTAX,
+        WHEN_ENV,
+    ];
+    /// The codes of the steps of a workflow, in order (MIS-0050).
+    pub const STEPS: [&str; 7] = [
+        STEP_ID,
+        STEP_DUPLICATE,
+        STEP_UNKNOWN_NEED,
+        STEP_SELF_NEED,
+        STEP_CYCLE,
+        STEP_GATE,
+        STEP_EMPTY_TARGET,
+    ];
 }
 
 /// Where the documentation of the codes will live. A placeholder host until the product

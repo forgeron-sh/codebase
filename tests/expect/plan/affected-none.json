@@ -1,0 +1,14 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "ci"
+  ],
+  "tasks": [],
+  "edges": [],
+  "affected": {
+    "base": "main",
+    "merge_base": "<merge-base>",
+    "head": "<head>",
+    "changed": []
+  }
+}

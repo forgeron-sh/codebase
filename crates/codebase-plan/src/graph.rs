@@ -5,16 +5,22 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 use codebase_model::Workspace;
 use codebase_model::contract::{
-    BUILTIN_PREFIX, BUILTINS, Contract, Step, WorkflowProblem, codes as contract_codes,
-    workflow_problems,
+    BUILTIN_PREFIX, BUILTINS, Contract, Step, StepEntry, Workflow, WorkflowProblem,
 };
+
+use codebase_rules::when::WhenValues;
 
 use crate::Repository;
 use crate::codes;
 use crate::reference::{Parsed, Selected, names as project_names, parse, select};
 use crate::resolve::Resolved;
 use crate::sources::Sources;
-use crate::types::{Builtin, CycleStep, Edge, Error, Origin, Plan, SCHEMA, Task, WorkflowStep};
+use crate::types::{
+    Builtin, CycleStep, Edge, Error, Origin, Plan, PlanStep, SCHEMA, SkipReason, Task, WhenInputs,
+    WorkflowStep,
+};
+
+mod instances;
 
 /// A task, as the graph orders it: project, then name.
 type Key = (String, String);
@@ -460,6 +466,33 @@ fn checked(projects: &Projects<'_>, resolved: &Resolved<'_>) -> (Graph, Vec<Erro
     (graph, errors)
 }
 
+/// The tasks in the order of a plan of all of them: each after every task it needs, ties by
+/// project then name.
+pub(crate) fn order_of(tasks: &[Task]) -> Vec<String> {
+    let key = |text: &str| -> Key {
+        let (project, name) = text.rsplit_once('#').unwrap_or((text, ""));
+        (project.to_owned(), name.to_owned())
+    };
+    let mut needs: BTreeMap<Key, BTreeMap<Key, Entry>> = BTreeMap::new();
+    for task in tasks {
+        let edges = needs
+            .entry((task.project.clone(), task.name.clone()))
+            .or_default();
+        for need in &task.needs {
+            edges.insert(
+                key(need),
+                Entry {
+                    raw: String::new(),
+                    origin: None,
+                },
+            );
+        }
+    }
+    let graph = Graph { needs };
+    let nodes: BTreeSet<Key> = graph.needs.keys().cloned().collect();
+    order(&graph, &nodes).iter().map(id).collect()
+}
+
 pub(crate) fn check(
     repository: &Repository<'_>,
     resolved: Resolved<'_>,
@@ -500,15 +533,35 @@ pub(crate) fn workflow_errors(
                     .cloned()
                     .flatten(),
             };
-            Error::new(
-                contract_codes::WORKFLOW,
-                problem.what,
-                problem.why,
-                problem.fix,
-                origin,
-            )
+            Error::new(problem.code, problem.what, problem.why, problem.fix, origin)
         })
         .collect()
+}
+
+/// A step of a planned workflow, before `--affected` and the order.
+#[derive(Clone)]
+struct StepNode {
+    workflow: String,
+    id: String,
+    position: u32,
+    targets: Vec<String>,
+    needs: Vec<String>,
+    gate: bool,
+    /// The tasks its targets select, each once.
+    keys: BTreeSet<Key>,
+    /// The built-in steps its targets name.
+    builtins: BTreeSet<String>,
+    /// For each task or built-in, the first target of the step that selects it.
+    selected_by: BTreeMap<Key, String>,
+    origin: Option<Origin>,
+    /// For an instance of a matrix step: the value of each axis.
+    matrix: BTreeMap<String, String>,
+    /// The `when` of the step and what it gave for this instance (MIS-0051).
+    when: Option<String>,
+    when_value: Option<bool>,
+    when_inputs: Option<WhenInputs>,
+    /// Why the instance is skipped before any task starts.
+    reason: Option<SkipReason>,
 }
 
 /// What the targets select: the tasks, each with the workflow steps that select it, and the
@@ -518,6 +571,77 @@ struct Selection {
     roots: BTreeSet<Key>,
     steps: BTreeMap<Key, BTreeSet<WorkflowStep>>,
     builtins: BTreeMap<String, BTreeSet<WorkflowStep>>,
+    /// The steps of the planned workflows that have a table step or a `needs`, each workflow
+    /// once, its steps after the steps they need.
+    nodes: Vec<StepNode>,
+    /// The workflows already selected: a workflow named twice is selected once.
+    selected: BTreeSet<String>,
+    /// The task instances of the matrix steps: each with the task it is an instance of and its
+    /// literal axes (MIS-0051).
+    instances: BTreeMap<Key, (Key, BTreeMap<String, String>)>,
+}
+
+/// Whether a workflow is a graph of steps: a table step or a `needs`. A list of strings is
+/// not, and is planned as before (MIS-0050).
+fn is_graph(workflow: &Workflow) -> bool {
+    workflow
+        .steps
+        .iter()
+        .any(|step| !step.is_text() || !step.needs().is_empty())
+}
+
+/// The steps in an order where each comes after the steps it needs, ties by position; steps
+/// that need an id the workflow lacks (reported already) or that are on a cycle (reported
+/// already) are put last, in their order.
+fn topological(nodes: Vec<StepNode>) -> Vec<StepNode> {
+    let mut by_id: BTreeMap<&str, usize> = BTreeMap::new();
+    for (index, node) in nodes.iter().enumerate() {
+        by_id.entry(node.id.as_str()).or_insert(index);
+    }
+    let mut waiting: Vec<usize> = nodes
+        .iter()
+        .map(|node| {
+            node.needs
+                .iter()
+                .filter(|need| by_id.contains_key(need.as_str()))
+                .count()
+        })
+        .collect();
+    let mut dependants: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
+    for (index, node) in nodes.iter().enumerate() {
+        for need in &node.needs {
+            if let Some(&to) = by_id.get(need.as_str())
+                && let Some(list) = dependants.get_mut(to)
+            {
+                list.push(index);
+            }
+        }
+    }
+    let mut ready: BTreeSet<usize> = waiting
+        .iter()
+        .enumerate()
+        .filter(|(_, count)| **count == 0)
+        .map(|(index, _)| index)
+        .collect();
+    let mut order: Vec<usize> = Vec::with_capacity(nodes.len());
+    while let Some(index) = ready.pop_first() {
+        order.push(index);
+        for &dependant in dependants.get(index).into_iter().flatten() {
+            if let Some(count) = waiting.get_mut(dependant) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    ready.insert(dependant);
+                }
+            }
+        }
+    }
+    let placed: BTreeSet<usize> = order.iter().copied().collect();
+    order.extend((0..nodes.len()).filter(|index| !placed.contains(index)));
+    let mut slots: Vec<Option<StepNode>> = nodes.into_iter().map(Some).collect();
+    order
+        .into_iter()
+        .filter_map(|index| slots.get_mut(index).and_then(Option::take))
+        .collect()
 }
 
 /// Adds what the target `text` selects: a workflow's steps, or the tasks of a target.
@@ -526,6 +650,7 @@ fn select_target(
     resolved: &Resolved<'_>,
     projects: &Projects<'_>,
     text: &str,
+    eval: &instances::Eval<'_>,
     selection: &mut Selection,
     errors: &mut Vec<Error>,
 ) {
@@ -536,74 +661,446 @@ fn select_target(
         }
         return;
     };
-    // The lines of the steps, found once, at the first step that fails.
+    // A workflow named twice among the targets is the same steps.
+    let graph = is_graph(workflow);
+    if graph && !selection.selected.insert(text.to_owned()) {
+        return;
+    }
+    // The lines of the steps, found once: at the first step that fails, or for the steps of a
+    // graph.
     let mut lines: Option<Vec<Option<Origin>>> = None;
-    for (index, raw) in workflow.steps.iter().enumerate() {
+    let mut nodes: Vec<StepNode> = Vec::new();
+    // The ids of the instances of each step that has a `matrix` or a `when`, in order.
+    let mut expanded: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for (index, entry) in workflow.steps.iter().enumerate() {
+        // A step with a `matrix` or a `when` selects its tasks through its instances.
+        let table = match entry {
+            StepEntry::Table(table) if table.matrix.is_some() || table.when.is_some() => {
+                Some(table)
+            }
+            StepEntry::Table(_) | StepEntry::Text(_) => None,
+        };
         let at = WorkflowStep {
             workflow: text.to_owned(),
             position: u32::try_from(index + 1).unwrap_or(u32::MAX),
-            step: raw.clone(),
+            step: entry.id().to_owned(),
         };
-        match Step::of(raw) {
-            Step::Builtin(name) => {
-                // A built-in that is not one is a problem of the contract, reported already.
-                if BUILTINS.contains(&name) {
-                    selection
-                        .builtins
-                        .entry(format!("{BUILTIN_PREFIX}{name}"))
-                        .or_default()
-                        .insert(at);
-                }
-            }
-            // A step that names a workflow is a problem of the contract, reported already.
-            Step::Target(step) if repository.contract.workflows.contains_key(step) => {}
-            Step::Target(step) => match target(resolved, projects, step) {
-                Ok(found) => {
-                    for key in found {
-                        selection
-                            .steps
-                            .entry(key.clone())
-                            .or_default()
-                            .insert(at.clone());
-                        selection.roots.insert(key);
+        let node = if graph && !nodes.iter().any(|node| node.id == entry.id()) {
+            let origin = lines
+                .get_or_insert_with(|| resolved.sources.steps(text, &workflow.steps))
+                .get(index)
+                .cloned()
+                .flatten();
+            nodes.push(StepNode {
+                workflow: text.to_owned(),
+                id: entry.id().to_owned(),
+                position: at.position,
+                targets: entry.targets().iter().map(|t| (*t).to_owned()).collect(),
+                needs: unique(entry.needs()),
+                gate: entry.is_gate(),
+                keys: BTreeSet::new(),
+                builtins: BTreeSet::new(),
+                selected_by: BTreeMap::new(),
+                origin,
+                matrix: BTreeMap::new(),
+                when: None,
+                when_value: None,
+                when_inputs: None,
+                reason: None,
+            });
+            nodes.last_mut()
+        } else {
+            nodes.iter_mut().find(|node| node.id == entry.id())
+        };
+        let mut node = node;
+        for step in entry.targets() {
+            match Step::of(step) {
+                Step::Builtin(name) => {
+                    // A built-in that is not one is a problem of the contract, reported
+                    // already.
+                    if BUILTINS.contains(&name) {
+                        let id = format!("{BUILTIN_PREFIX}{name}");
+                        if table.is_none() {
+                            selection
+                                .builtins
+                                .entry(id.clone())
+                                .or_default()
+                                .insert(at.clone());
+                        }
+                        if let Some(node) = node.as_deref_mut() {
+                            node.builtins.insert(id);
+                        }
                     }
                 }
-                Err(mut error) => {
-                    error.what = format!(
-                        "workflow `{text}`, step {} (`{step}`): {}",
-                        at.position, error.what
-                    );
-                    error.origin = lines
-                        .get_or_insert_with(|| resolved.sources.steps(text, &workflow.steps))
-                        .get(index)
-                        .cloned()
-                        .flatten();
-                    errors.push(error);
-                }
-            },
+                // A step that names a workflow is a problem of the contract, reported
+                // already.
+                Step::Target(step) if repository.contract.workflows.contains_key(step) => {}
+                // An empty target is a problem of the contract, reported already.
+                Step::Target("") => {}
+                Step::Target(step) => match target(resolved, projects, step) {
+                    Ok(found) => {
+                        for key in found {
+                            if table.is_none() {
+                                selection
+                                    .steps
+                                    .entry(key.clone())
+                                    .or_default()
+                                    .insert(at.clone());
+                                selection.roots.insert(key.clone());
+                            }
+                            if let Some(node) = node.as_deref_mut() {
+                                node.selected_by
+                                    .entry(key.clone())
+                                    .or_insert_with(|| step.to_owned());
+                                node.keys.insert(key);
+                            }
+                        }
+                    }
+                    Err(mut error) => {
+                        error.what = format!(
+                            "workflow `{text}`, step {} (`{}`): {}",
+                            at.position,
+                            entry.id(),
+                            error.what
+                        );
+                        error.origin = lines
+                            .get_or_insert_with(|| resolved.sources.steps(text, &workflow.steps))
+                            .get(index)
+                            .cloned()
+                            .flatten();
+                        errors.push(error);
+                    }
+                },
+            }
+        }
+        if let Some(table) = table
+            && let Some(position) = nodes.iter().position(|node| node.id == entry.id())
+        {
+            let base = nodes.remove(position);
+            let made = instances::expand(base, table, (projects, eval), selection, errors);
+            expanded.insert(
+                entry.id().to_owned(),
+                made.iter().map(|node| node.id.clone()).collect(),
+            );
+            nodes.splice(position..position, made);
         }
     }
+    // A step that needs a step with instances waits for every one of them.
+    if !expanded.is_empty() {
+        for node in &mut nodes {
+            if node.needs.iter().any(|need| expanded.contains_key(need)) {
+                node.needs = node
+                    .needs
+                    .iter()
+                    .flat_map(|need| {
+                        expanded
+                            .get(need)
+                            .cloned()
+                            .unwrap_or_else(|| vec![need.clone()])
+                    })
+                    .collect();
+            }
+        }
+    }
+    selection.nodes.extend(topological(nodes));
+}
+
+/// `list` without its repeats, in order.
+fn unique(list: &[String]) -> Vec<String> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    list.iter()
+        .filter(|item| seen.insert(item.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// A node of the graph of tasks and steps, for the cycles that go through both.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Node {
+    Task(Key),
+    Step(usize),
+}
+
+/// What a node waits for, and the entry that says so.
+struct Wait {
+    to: Node,
+    entry: String,
+    origin: Option<Origin>,
+}
+
+/// The name of a node in a message.
+fn shown(node: &Node, steps: &[StepNode]) -> String {
+    match node {
+        Node::Task((project, name)) if project.is_empty() => name.clone(),
+        Node::Task(key) => id(key),
+        Node::Step(index) => steps.get(*index).map_or_else(String::new, |step| {
+            format!("step {}/{}", step.workflow, step.id)
+        }),
+    }
+}
+
+/// The cycles that go through steps (DEC-0057 8): each task waits for the steps its step needs,
+/// and a step for its tasks (or, with none, for the steps it needs). One error for each cycle,
+/// naming each task or step and the entry that makes it wait for the next. Cycles among tasks
+/// alone are reported by [`cycles`].
+fn step_cycles(graph: &Graph, nodes: &BTreeSet<Key>, steps: &[StepNode], errors: &mut Vec<Error>) {
+    let index: BTreeMap<(&str, &str), usize> = steps
+        .iter()
+        .enumerate()
+        .map(|(i, step)| ((step.workflow.as_str(), step.id.as_str()), i))
+        .collect();
+    let member = |step: &StepNode| -> Vec<Key> {
+        step.builtins
+            .iter()
+            .map(|builtin| (String::new(), builtin.clone()))
+            .chain(step.keys.iter().cloned())
+            .collect()
+    };
+    let mut waits: BTreeMap<Node, Vec<Wait>> = BTreeMap::new();
+    for key in nodes {
+        let entry = waits.entry(Node::Task(key.clone())).or_default();
+        for (to, via) in graph.needs.get(key).into_iter().flatten() {
+            if nodes.contains(to) {
+                entry.push(Wait {
+                    to: Node::Task(to.clone()),
+                    entry: via.raw.clone(),
+                    origin: via.origin.clone(),
+                });
+            }
+        }
+    }
+    for (at, step) in steps.iter().enumerate() {
+        let tasks = member(step);
+        let needed: Vec<(usize, &String)> = step
+            .needs
+            .iter()
+            .filter_map(|need| {
+                index
+                    .get(&(step.workflow.as_str(), need.as_str()))
+                    .map(|to| (*to, need))
+            })
+            .collect();
+        if tasks.is_empty() {
+            // A gate, or a step no task of which is affected: it ends when the steps it needs
+            // have.
+            let entry = waits.entry(Node::Step(at)).or_default();
+            for (to, need) in &needed {
+                entry.push(Wait {
+                    to: Node::Step(*to),
+                    entry: format!("needs = [\"{need}\"]"),
+                    origin: step.origin.clone(),
+                });
+            }
+            continue;
+        }
+        let ends = waits.entry(Node::Step(at)).or_default();
+        for key in &tasks {
+            ends.push(Wait {
+                to: Node::Task(key.clone()),
+                entry: step
+                    .selected_by
+                    .get(key)
+                    .cloned()
+                    .unwrap_or_else(|| key.1.clone()),
+                origin: step.origin.clone(),
+            });
+        }
+        for key in tasks {
+            let entry = waits.entry(Node::Task(key)).or_default();
+            for (to, need) in &needed {
+                entry.push(Wait {
+                    to: Node::Step(*to),
+                    entry: format!("needs = [\"{need}\"] of step {}/{}", step.workflow, step.id),
+                    origin: step.origin.clone(),
+                });
+            }
+        }
+    }
+    // Kahn: what is left is on a cycle or needs one.
+    let mut count: BTreeMap<&Node, usize> = waits.iter().map(|(n, w)| (n, w.len())).collect();
+    let mut dependants: BTreeMap<&Node, Vec<&Node>> = BTreeMap::new();
+    for (node, list) in &waits {
+        for wait in list {
+            dependants.entry(&wait.to).or_default().push(node);
+        }
+    }
+    let mut ready: Vec<&Node> = count
+        .iter()
+        .filter(|(_, c)| **c == 0)
+        .map(|(n, _)| *n)
+        .collect();
+    let mut done: BTreeSet<&Node> = BTreeSet::new();
+    while let Some(node) = ready.pop() {
+        done.insert(node);
+        for dependant in dependants.get(node).into_iter().flatten() {
+            if let Some(c) = count.get_mut(dependant) {
+                *c = c.saturating_sub(1);
+                if *c == 0 {
+                    ready.push(dependant);
+                }
+            }
+        }
+    }
+    let left: BTreeSet<&Node> = waits.keys().filter(|n| !done.contains(n)).collect();
+    let reach = |from: &Node| -> BTreeSet<Node> {
+        let mut seen: BTreeSet<Node> = BTreeSet::new();
+        let mut stack = vec![from.clone()];
+        while let Some(node) = stack.pop() {
+            for wait in waits.get(&node).into_iter().flatten() {
+                if left.contains(&wait.to) && seen.insert(wait.to.clone()) {
+                    stack.push(wait.to.clone());
+                }
+            }
+        }
+        seen
+    };
+    let mut reported: BTreeSet<Node> = BTreeSet::new();
+    for start in &left {
+        if reported.contains(*start) {
+            continue;
+        }
+        let Some(path) = shortest(&waits, start, &left) else {
+            continue;
+        };
+        let ahead = reach(start);
+        for node in &left {
+            if node == start || (ahead.contains(*node) && reach(node).contains(*start)) {
+                reported.insert((*node).clone());
+            }
+        }
+        let cycle: Vec<CycleStep> = path
+            .windows(2)
+            .filter_map(|pair| match pair {
+                [from, to] => {
+                    let wait = waits
+                        .get(from)
+                        .and_then(|list| list.iter().find(|w| &w.to == to));
+                    Some(CycleStep {
+                        task: shown(from, steps),
+                        needs: shown(to, steps),
+                        entry: wait.map(|w| w.entry.clone()).unwrap_or_default(),
+                        origin: wait.and_then(|w| w.origin.clone()),
+                    })
+                }
+                _ => None,
+            })
+            .collect();
+        let names: Vec<String> = path.iter().map(|node| shown(node, steps)).collect();
+        let mut error = Error::new(
+            codes::CYCLE,
+            format!(
+                "tasks and steps wait for each other in a cycle: {}",
+                names.join(" -> ")
+            ),
+            "a task runs after the tasks it needs and after the steps its step needs, and a step ends after its tasks, so a cycle through them can never start",
+            "remove one of these entries (a task's `needs`, a step's `needs`), or move the task to a step that does not wait for the one that needs it",
+            cycle.first().and_then(|step| step.origin.clone()),
+        );
+        error.cycle = cycle;
+        errors.push(error);
+    }
+}
+
+/// The shortest path from `start` back to itself within `within`, both ends included.
+fn shortest(
+    waits: &BTreeMap<Node, Vec<Wait>>,
+    start: &Node,
+    within: &BTreeSet<&Node>,
+) -> Option<Vec<Node>> {
+    let mut parent: BTreeMap<&Node, &Node> = BTreeMap::new();
+    let mut queue: VecDeque<&Node> = VecDeque::new();
+    queue.push_back(start);
+    while let Some(node) = queue.pop_front() {
+        for wait in waits.get(node).into_iter().flatten() {
+            if &wait.to == start {
+                let mut path = vec![node.clone()];
+                let mut at = node;
+                while at != start {
+                    let previous = parent.get(at)?;
+                    at = previous;
+                    path.push(at.clone());
+                }
+                path.reverse();
+                path.push(start.clone());
+                return Some(path);
+            }
+            if within.contains(&wait.to) && !parent.contains_key(&wait.to) {
+                parent.insert(&wait.to, node);
+                queue.push_back(&wait.to);
+            }
+        }
+    }
+    None
+}
+
+/// The steps of the plan: each with its tasks (the built-ins first, then the tasks in the order
+/// of the plan), kept in the order of `nodes`.
+fn plan_steps(nodes: Vec<StepNode>, position: &BTreeMap<&Key, usize>) -> Vec<PlanStep> {
+    nodes
+        .into_iter()
+        .map(|node| {
+            let mut keys: Vec<&Key> = node.keys.iter().collect();
+            keys.sort_by_key(|key| position.get(key).copied().unwrap_or(usize::MAX));
+            let tasks: Vec<String> = node
+                .builtins
+                .iter()
+                .cloned()
+                .chain(keys.into_iter().map(id))
+                .collect();
+            PlanStep {
+                workflow: node.workflow,
+                not_affected: !node.gate && tasks.is_empty() && node.reason.is_none(),
+                id: node.id,
+                position: node.position,
+                targets: node.targets,
+                needs: node.needs,
+                gate: node.gate,
+                tasks,
+                matrix: node.matrix,
+                when: node.when,
+                when_value: node.when_value,
+                when_inputs: node.when_inputs,
+                reason: node.reason,
+                origin: node.origin,
+            }
+        })
+        .collect()
+}
+
+/// What `--affected` keeps of what the targets select (MIS-0039).
+pub(crate) struct Keep<'k> {
+    /// The ids of the affected tasks: the others are no roots.
+    pub(crate) affected: &'k BTreeSet<String>,
+    /// Whether the built-in steps stay: at least one path changed.
+    pub(crate) builtins: bool,
 }
 
 pub(crate) fn plan(
     repository: &Repository<'_>,
-    resolved: Resolved<'_>,
+    mut resolved: Resolved<'_>,
     targets: &[&str],
+    keep: Option<&Keep<'_>>,
+    values: &WhenValues,
 ) -> Result<Plan, Vec<Error>> {
     let projects = Projects::new(repository.workspace);
-    let (graph, mut errors) = checked(&projects, &resolved);
+    let (mut graph, mut errors) = checked(&projects, &resolved);
     errors.extend(workflow_errors(
         repository.contract,
-        workflow_problems(repository.contract),
+        crate::merged_problems(repository.contract),
         &resolved.sources,
     ));
     let mut selection = Selection::default();
+    let eval = instances::Eval {
+        values,
+        affected: keep.map(|keep| keep.affected),
+    };
     for text in targets {
         select_target(
             repository,
             &resolved,
             &projects,
             text,
+            &eval,
             &mut selection,
             &mut errors,
         );
@@ -612,13 +1109,47 @@ pub(crate) fn plan(
         return Err(errors);
     }
     let Selection {
-        roots,
+        mut roots,
         mut steps,
-        builtins,
+        mut builtins,
+        nodes: mut step_nodes,
+        instances: task_instances,
+        ..
     } = selection;
+    // A task instance is a task of its own in the graph, that needs what the task it is an
+    // instance of needs (the tasks it needs are not multiplied).
+    for (instance, (base, literal)) in &task_instances {
+        instances::add(&mut resolved, &mut graph, instance, base, literal);
+    }
+    // An instance is as affected as the task it is an instance of.
+    let affected_id = |key: &Key| -> String {
+        task_instances
+            .get(key)
+            .map_or_else(|| id(key), |(base, _)| id(base))
+    };
+    if let Some(keep) = keep {
+        roots.retain(|key| keep.affected.contains(&affected_id(key)));
+        if !keep.builtins {
+            builtins.clear();
+        }
+        for step in &mut step_nodes {
+            step.keys
+                .retain(|key| keep.affected.contains(&affected_id(key)));
+            if !keep.builtins {
+                step.builtins.clear();
+            }
+        }
+    }
     let nodes = closure(&graph, roots);
+    if !step_nodes.is_empty() {
+        step_cycles(&graph, &nodes, &step_nodes, &mut errors);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+    }
     let ordered = order(&graph, &nodes);
     let position: BTreeMap<&Key, usize> = ordered.iter().enumerate().map(|(i, k)| (k, i)).collect();
+    let plan_steps = plan_steps(step_nodes, &position);
     let mut tasks = finish(resolved, &graph);
     let mut edges = Vec::new();
     for key in &ordered {
@@ -652,5 +1183,7 @@ pub(crate) fn plan(
                 workflow_steps: steps.into_iter().collect(),
             })
             .collect(),
+        steps: plan_steps,
+        affected: None,
     })
 }

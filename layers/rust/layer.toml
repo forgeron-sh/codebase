@@ -1,11 +1,23 @@
 name = "rust"
-version = "1.0.0"
+version = "1.2.0"
 schema = 1
 language = "rust"
 
+# The channel of `files/rust-toolchain.toml`, for the Rust badge of the README of `base`. Never
+# asked; a test of xtask (`socle`) fails when the two differ.
+[[question]]
+id = "rust_toolchain"
+type = "str"
+default = "1.93.0"
+ask = false
+help = "The Rust toolchain of the repository, shown in the README badge."
+
 [files."codebase.toml"]
 ownership = "patch"
-patch = { toml_path = "kinds", merge = "deep" }
+# The kind `crate`, the cargo ecosystem, the tasks of the crates and the workflow `check`
+# (MIS-0043). Each key is merged by `codebase update`; a table the owner wrote under one of
+# them before this layer patched it (an own `[tasks.fmt]`) is kept.
+patch = { toml_paths = ["kinds", "ecosystems", "tasks", "workflows"], merge = "deep" }
 
 [files."Cargo.toml"]
 ownership = "seeded"

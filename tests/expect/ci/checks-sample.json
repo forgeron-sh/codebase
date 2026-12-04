@@ -1,0 +1,64 @@
+{
+  "create": {
+    "name": "codebase check",
+    "head_sha": "0123456789abcdef0123456789abcdef01234567",
+    "status": "in_progress",
+    "output": {
+      "title": "not conform: 2 errors, 2 warnings, 1 info",
+      "summary": "not conform: 2 errors, 2 warnings, 1 info\n\n4 findings are annotated on their files.\n\nFindings with no file:\n\n- info CBK-0341 extends: `extends` is not resolved by this version (fix: none yet)\n"
+    }
+  },
+  "updates": [
+    {
+      "status": "completed",
+      "conclusion": "failure",
+      "output": {
+        "title": "not conform: 2 errors, 2 warnings, 1 info",
+        "summary": "not conform: 2 errors, 2 warnings, 1 info\n\n4 findings are annotated on their files.\n\nFindings with no file:\n\n- info CBK-0341 extends: `extends` is not resolved by this version (fix: none yet)\n",
+        "annotations": [
+          {
+            "path": "docs/a b,c:d é.md",
+            "start_line": 1,
+            "end_line": 1,
+            "annotation_level": "warning",
+            "title": "CBK-0311 forbids-env-files",
+            "message": "`docs/a b,c:d é.md` is a file this project must not have\nfix: delete `docs/a b,c:d é.md`"
+          },
+          {
+            "path": "src/a.js",
+            "start_line": 7,
+            "end_line": 7,
+            "annotation_level": "failure",
+            "title": "CBK-0350 import-rules",
+            "message": "`src/a.js` must not import `src/b.js` (no-cross)\nfix: remove the import, or change `.dependency-cruiser.cjs` with the owner of the rule",
+            "raw_details": "tool: dependency-cruiser\nrule: no-cross"
+          },
+          {
+            "path": "apps/web/README.md",
+            "start_line": 1,
+            "end_line": 1,
+            "annotation_level": "failure",
+            "title": "CBK-0310 required-files",
+            "message": "`apps/web` is missing `README.md`\nfix: create the file `apps/web/README.md`"
+          },
+          {
+            "path": "packages/a/package.json",
+            "start_line": 12,
+            "end_line": 12,
+            "annotation_level": "warning",
+            "title": "CBK-0319 versions-exact",
+            "message": "`typescript` is `^5.4` in `packages/a` (100% of versions must be exact)\nfix: write `5.4.5`"
+          }
+        ]
+      }
+    }
+  ],
+  "complete": {
+    "status": "completed",
+    "conclusion": "failure",
+    "output": {
+      "title": "not conform: 2 errors, 2 warnings, 1 info",
+      "summary": "not conform: 2 errors, 2 warnings, 1 info\n\n4 findings are annotated on their files.\n\nFindings with no file:\n\n- info CBK-0341 extends: `extends` is not resolved by this version (fix: none yet)\n"
+    }
+  }
+}

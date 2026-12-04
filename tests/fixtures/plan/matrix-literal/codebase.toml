@@ -1,0 +1,20 @@
+schema = 1
+
+[kinds.crate]
+paths = ["a", "b", "c"]
+
+[tasks.gen]
+for = "*"
+run = "gen"
+
+[tasks.test]
+for = "*"
+run = "test"
+needs = ["gen"]
+
+# `a#gen` is needed by both instances of `a#test` and is planned once; the literal axis makes
+# a task instance of `test` for each value, in each project the `project` axis selects.
+[workflows.check]
+steps = [
+  { id = "unit", targets = ["test"], matrix = { project = "a | b", target = ["x86", "arm"] } },
+]

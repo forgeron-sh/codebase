@@ -1,0 +1,11 @@
+schema = 1
+name = {{ project_name | toml_quote }}
+extends = [{% for source in extends %}{{ source | toml_quote }}{% if not loop.last %}, {% endif %}{% endfor %}]
+
+[licences]
+default = {{ licence | toml_quote }}
+file = "LICENSE"
+
+[kinds.repository]
+description = "The repository itself: the files at its root."
+paths = ["."]

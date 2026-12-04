@@ -1,0 +1,25 @@
+schema = 1
+
+[tasks.fmt]
+for = "*"
+run = "cargo fmt --check"
+
+[tasks.test]
+for = "*"
+run = "cargo test"
+
+[workflows.mixed]
+steps = [
+  "codebase:check",
+  { id = "fmt" },
+  { id = "unit", targets = ["test"], needs = ["fmt"] },
+  { id = "done", targets = [], needs = ["unit", "fmt"] },
+]
+
+[[workflows.tables.steps]]
+id = "fmt"
+
+[[workflows.tables.steps]]
+id = "gate"
+targets = []
+needs = ["fmt"]

@@ -1,0 +1,17 @@
+schema = 1
+
+[kinds.package]
+paths = ["app", "lib"]
+
+[tasks.build]
+for = "*"
+run = "build"
+
+[tasks.test]
+for = "*"
+run = "test"
+needs = ["build"]
+
+# `test` needs `build`, which no step selects: it is planned and run, and belongs to no step.
+[workflows.check]
+steps = [{ id = "test", needs = [] }, { id = "done", targets = [], needs = ["test"] }]

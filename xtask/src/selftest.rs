@@ -206,6 +206,24 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "ureq-in-github",
+        root: k("codebase-github", &["ureq"], "MIT"),
+        others: &[k("ureq", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "github-outside-binary",
+        root: k("codebase-report", &["codebase-github"], "MIT"),
+        others: &[k("codebase-github", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "github-in-binary",
+        root: k("codebase", &["codebase-github"], "MIT"),
+        others: &[k("codebase-github", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "flate2-outside-fetch",
         root: k("codebase-rules", &["flate2"], "MIT"),
         others: &[k("flate2", &[], "MIT")],
@@ -299,6 +317,44 @@ const BAN_CASES: &[BanCase] = &[
         name: "broker-in-binary",
         root: k("codebase", &["codebase-broker"], "MIT"),
         others: &[k("codebase-broker", &[], "MIT")],
+        expect_failure: None,
+    },
+    // The XML parser of the JUnit reports (MIS-0041) is reached from `codebase-junit` only,
+    // which is reached from the scheduler crate and the binary only.
+    BanCase {
+        name: "roxmltree-outside-junit",
+        root: k("codebase-run", &["roxmltree"], "MIT"),
+        others: &[k("roxmltree", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "roxmltree-in-junit",
+        root: k("codebase-junit", &["roxmltree"], "MIT"),
+        others: &[k("roxmltree", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "junit-outside-run-and-binary",
+        root: k("codebase-report", &["codebase-junit"], "MIT"),
+        others: &[k("codebase-junit", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "junit-in-binary",
+        root: k("codebase", &["codebase-junit"], "MIT"),
+        others: &[k("codebase-junit", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "observe-outside-binary",
+        root: k("codebase-run", &["codebase-observe"], "MIT"),
+        others: &[k("codebase-observe", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "observe-in-binary",
+        root: k("codebase", &["codebase-observe"], "MIT"),
+        others: &[k("codebase-observe", &[], "MIT")],
         expect_failure: None,
     },
     BanCase {

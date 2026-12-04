@@ -1,0 +1,4 @@
+math.test.ts / math | math | adds | 0 | passed | None
+math.test.ts / math | math | subtracts wrongly | 0 | failed | Some("expect(received).toBe(expected)\n\nExpected: 1\nReceived: 2\n")
+math.test.ts / math | math | divides later | 0 | skipped | None
+math.test.ts / math | math | fails once then passes | 0 | failed | Some("first attempt fails")

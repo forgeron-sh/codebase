@@ -87,6 +87,15 @@ The toolchain half is done (MIS-0018 to MIS-0023). The engine half is cut conser
 | MIS-0026 run | `codebase run <target>`: scheduler (concurrency, `--continue`, fail-fast), strict environment from `exec`, process groups, timeout and Ctrl-C, logs; no cache | J1 `run` (ordering, failure), J2 `signals`, J3 `strict_env` | MIS-0025 | T2 |
 | MIS-0027 resource broker | machine-wide slots by advisory file locks, the `heavy` class, declared memory, the waiting message, wired into `run` | J1 `broker`, J2 `two_processes`, J3 `run_with_slots` | MIS-0026 | T2 |
 
+### 3.5 After INI-0011: workflows as a graph, then the local cache
+
+Decided on 2026-12-04 under the owner's delegation (DEC-0056). Two initiatives, in this order, each a strict chain of large missions written in `work/missions/`:
+
+1. **INI-0012, workflows as a graph** (`work/initiatives/INI-0012-workflows-as-a-graph.md`): steps with `needs` and gates (MIS-0050, DEC-0057), `matrix` and `when` in CEL (MIS-0051, DEC-0058), the run reported as checks (MIS-0052, DEC-0059), the layers and CI using it (MIS-0053). It builds the `design/06` §14 that §3.4 left out, in the form DEC-0057 settles.
+2. **INI-0004, the local cache behind a gate**, refreshed: the key and `explain hash` (MIS-0054, DEC-0060), the store and hits (MIS-0055, DEC-0061 to DEC-0063), `--summarize`, `stats`, `gc` and `verify` (MIS-0056), then the corpus and the soak (MIS-0057). The cache ships opt-in before the soak and is on by default only after it (DEC-0064, which supersedes DEC-0024); the table of §2 still reads "corpus clean 8 consecutive weeks → cache on by default", which is the gate of the default.
+
+MIS-0045 stays in INI-0011 (DEC-0056). The remote cache stays INI-0006, after the default.
+
 ## 4. What ships open source when
 
 | Milestone | Public artefact |

@@ -1,0 +1,17 @@
+[package]
+name = "codebase-observe"
+description = "Observe mode of `codebase run`: snapshots of the listed paths of a repository before and after a task, their diff, and the writes outside its declared outputs. No process, no git, no thread, no file content read."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codebase-model.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

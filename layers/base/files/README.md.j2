@@ -1,17 +1,46 @@
-# {{ project_name }}
+{%- set repo = "https://github.com/" ~ github_org ~ "/" ~ project_name -%}
+{%- if logo %}<p align="center">
+  <img src="{{ logo }}" alt="{{ project_name }} logo" width="96" height="96">
+</p>
 
-{{ project_name }} is a new repository made with Codebase. Say here what it is for.
+{% endif -%}
+<h1 align="center">{{ project_name }}</h1>
 
-## Install
+<p align="center">{{ description }}</p>
 
-Describe how to install and run it.
+<p align="center">
+{%- if ci_provider == 'github' %}
+  <a href="{{ repo }}/actions/workflows/check.yml"><img src="{{ repo }}/actions/workflows/check.yml/badge.svg" alt="check"></a>
+{%- endif %}
+{%- if rust_toolchain is defined %}
+  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-{{ rust_toolchain | replace('-', '--') }}-b7410e" alt="Rust {{ rust_toolchain }}"></a>
+{%- endif %}
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-{{ licence | replace('-', '--') }}-2f6fdb" alt="Licence: {{ licence }}"></a>
+</p>
 
-## Working here
+<p align="center">
+  <a href="docs/">Documentation</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
 
-- `codebase check` certifies that the repository follows its contract (`codebase.toml`).
-- `AGENTS.md` holds the instructions for agents and for new contributors.
-- See `CONTRIBUTING.md` before opening a pull request.
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `codebase.toml` | The contract of the repository, certified by `codebase check`. |
+| `AGENTS.md` | The instructions for agents and for new contributors. |
+| `docs/` | The documentation. |
+{%- if ci_provider == 'github' %}
+| `.github/` | The CI workflow and the templates of issues and pull requests. |
+{%- endif %}
+
+Status: in development. Run `codebase run check` before you open a pull request.
 
 ## Licence
 
-{{ licence }}. See `LICENSE`.
+{% if licence == 'Proprietary' -%}
+Proprietary: all rights reserved by {{ github_org }}. See [LICENSE](LICENSE).
+{%- else -%}
+{{ licence }}. See [LICENSE](LICENSE).
+{%- endif %}

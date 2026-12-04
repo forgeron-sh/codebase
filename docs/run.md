@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -15,8 +15,18 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 | `--fail-fast` | | after a failure, the running tasks are terminated as for a timeout |
 | `--kill-grace <duration>` | `10s` | the time between a termination request and the kill; a duration as the contract writes them (`500ms`, `10s`, `5m`, `1h`) |
 | `--platform <id>` | the machine's | the platform whose installed tools go on PATH |
+| `--affected --base <rev>` | | only the tasks the change from the merge base of `<rev>` and `HEAD` to the working tree can reach, and the tasks they need (`docs/plan.md`, "Affected tasks") |
+| `--observe` | | report the files each task wrote outside its outputs, the tasks one at a time (`docs/observe.md`) |
+| `--observe-report <file>` | | with `--observe`, also write that report as JSON (`docs/observe.md`) |
+| `--json <file>` | | also write the run as a `codebase-run/1` document to `<file>` ("The run as JSON", below) |
+| `--annotate github` | | after the summary, print the flaky tasks and tests as GitHub Actions workflow commands ("Annotations", below); `github` is the only value, any other is a usage error (exit 2) |
+| `--plain` | | never redraw the steps of a workflow in place: one line when a step starts and when it ends ("A workflow as checks", below) |
+| `--report-md <file>` | | append the final block of a workflow run as Markdown to `<file>`, for the step summary of GitHub Actions ("A workflow as checks", below) |
+| `--checks github` | | post one completed check run per step instance to the GitHub Checks API (`docs/ci.md`); `github` is the only value, any other is a usage error (exit 2) |
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
+
+With `--affected --base <rev>`, the plan is the plan of `codebase plan <target>... --affected --base <rev>`: the affected tasks the targets select and the tasks they need, which run too, affected or not (there is no cache yet: their outputs must be made). The change is analysed before any task starts, and everything below applies to that plan as to any other: order, slots, environment, failures, summary. No affected task: the summary of no task (`0 tasks: ...`), exit 0. A shallow clone that lacks the base or the merge base (CBK-0701), unrelated histories (CBK-0703) and a change `git` cannot read (CBK-0704) stop the run with exit 4 before anything starts, a base that names no commit (CBK-0702) with exit 2; never a fallback to every task or to none. `--affected` and `--base` go together: one without the other is a usage error (exit 2).
 
 ## Order and slots
 
@@ -98,11 +108,93 @@ A `run` or a `script` that holds `{{` is refused (CBK-0529): templates are not e
 
 ## Workflows
 
-`codebase run <workflow>` runs the plan of the workflow (`docs/plan.md`): every task its steps select, each once, and the tasks they need, as one graph, with everything above (the strict environment, the slots, `--continue`, `--fail-fast`, the timeouts and retries, the output and the summary). A step is not run before or after another: only the `needs` of the tasks order them, and a failing step fails the run as any failed task does. Targets may mix workflows and tasks.
+`codebase run <workflow>` runs the plan of the workflow (`docs/plan.md`): every task its steps select, each once, and the tasks they need, as one graph, with everything above (the strict environment, the slots, `--continue`, `--fail-fast`, the timeouts and retries, the output and the summary). A step written as a string is not run before or after another: only the `needs` of the tasks order them, and a failing step fails the run as any failed task does. A step written as a table with `needs` is a barrier (DEC-0057, `docs/plan.md`): no task of it starts before every step it needs has ended and passed, whatever the tasks' own `needs`. A step is a node with no process, no slot and no timeout of its own; it ends when its tasks have. Its state is, in this order, `cancelled` (the run was interrupted), `failure` (a task of it failed, or, for a gate, a step it needs did not pass), `timed_out`, `skipped`, `success`. It counts as passed when it is `success` or when it is skipped because no task of it is affected (`--affected`); a step skipped because it was blocked, or after a failure, does not. A task that never starts because a step it waits for did not pass is `skipped` and the summary says `needs step fmt, which failed`; a gate (`targets = []`) runs nothing and takes the state of the steps it needs. `--continue`, `--fail-fast` and Ctrl-C act on the tasks as before. A task that is in no step and is pulled in only by the `needs` of a task is not held by the barriers of the steps: it starts as soon as its own `needs` have passed. A workflow of strings runs and prints exactly as it did. Targets may mix workflows and tasks.
 
 The built-in step `codebase:check` is a task with no project, id `codebase:check`: the running `codebase` binary itself (the path the system gives for this process, not a `codebase` looked for on the PATH), with the one argument `check`, no shell, at the root of the repository. It is Codebase's own subcommand, not a task of the repository, so it runs with the environment and the PATH that `codebase run` itself received, exactly as a `codebase check` typed in its place would: the strict environment of the tasks (the allowlist, `[env]`, the PATH of the tools and the system directories) does not apply to it. Under the strict PATH, Windows would have no `git` (`%SystemRoot%\System32` holds none), and `codebase check` needs it (orchestrator decision, 2026-11-30, under the owner's standing delegation, over the words "under the strict environment of the run" of MIS-0033). It has no timeout, no retry and no class, takes one slot, needs nothing and nothing needs it; its lines are prefixed `codebase:check | `, and `codebase check`'s exit code is its own (1 when the repository does not conform, 2 an invalid contract, 4 the environment), so it fails like a task that exits with that code: by default no new task starts after it fails (the rule for any failure above, not a `needs`), and with `--continue` the others run. Among the tasks ready at the start with chains of the same length, it starts first (it has no project).
 
-Ordering between steps, `matrix`, `when` and the other forms of `design/06` section 14 are not supported; `codebase:check` is the only built-in step.
+A step with a `matrix` or a `when` (`design/06` section 14, DEC-0058) runs as its plan says (`docs/plan.md`, "`matrix` and `when`"): each instance is a step of its own, the task instances of a literal axis are tasks of their own (`a#test[target=x86]`) and each sees `CODEBASE_MATRIX_<AXIS>=<value>`, set after every other source, and no other `CODEBASE_MATRIX_*`: one of Codebase's own environment reaches no task. An instance whose `when` is false, or whose platform is not the run's (`--platform`, the machine's by default), is skipped when the plan is made, before any task starts: it is reported as skipped with `reason` `when` or `platform`, it never waits for the steps it needs, and it counts as passed, so the steps that need it run and a gate over it passes. `codebase:check` is the only built-in step.
+
+## A workflow as checks
+
+When a target is a workflow with at least one step written as a table or one `needs`, the run is reported as checks (DEC-0059, MIS-0052): one line per step instance, `<mark> <workflow> / <step>  <phrase>`, as the checks of a pull request read. A run of tasks, and a workflow of strings only, print exactly what they printed before, because the plan has no step graph for them (a step written as a string has no `needs` and no state of its own: the reporting needs the steps of the plan, `docs/plan.md`; a workflow of strings only is therefore not reported as checks, and `--report-md` and `--checks github` do nothing for it). The marks and the phrases:
+
+| Mark | Phrase |
+| --- | --- |
+| `.` | `queued`, or `waiting for <steps>` while a step it needs has not ended |
+| `*` | `in progress: <done> of <total> tasks, <duration>` |
+| `✓` | `successful in <duration>` (`successful` for a gate), `successful in <duration> (flaky)` when a task passed on a retry |
+| `✗` | `failing after <duration>: <task> <how it ended>`, `timed out after <duration>: <task>`, and for a gate `failing: <step> <word>`, where the step is the one that started the chain of blocks and the word is its conclusion (`failure`, `timed_out`, `cancelled`) |
+| `-` | `skipped: <reason>`: `when is false`, `not affected`, `platform <id>`, `blocked by <step or task>`, `after a failure` |
+| `!` | `cancelled`, or `cancelled after <duration>` (Ctrl-C, `--fail-fast`) |
+
+Every text that comes from the contract or the plan has its control characters written `\u{..}`, as the task lines have; nothing a task printed is in the report. The durations are rounded to 100 ms.
+
+**Live mode** is on when, and only when, standard output is a terminal, the system is Unix, `TERM` is set and is not `dumb`, and `--plain` is not given. The block of step lines is then the last thing on the screen: the one thread that writes erases it (the ANSI sequences for cursor up, `ESC [ 1 A`, and erase line, `ESC [ 2 K`, and no other), writes the lines of the tasks, and draws it again, at most 10 times a second and, while a step is in progress, once a second for its duration. The scheduler never draws: it hands the writer the latest frame. The width is `COLUMNS` when it is a positive number, else 80, and each line is cut to one less, so that a redraw never wraps. Colour (green, red, yellow, cyan, dim for the marks) is on unless `NO_COLOR` is set and not empty, and `CLICOLOR_FORCE` set to anything but `0` turns it on again; without colour the marks and the words stay. The block is erased for good before the summary of the tasks. A debug build also takes live mode when `CODEBASE_TEST_TERMINAL=1` (for the tests); a release build does not read that variable.
+
+**Anywhere else** (a pipe, a file, `--plain`, a system that is not Unix), no escape sequence is written: one line on standard error when an instance starts, `codebase: <workflow> / <step>: in progress`, and one when it ends, `codebase: <workflow> / <step>: <phrase>`, in the order of the events.
+
+After the summary of the tasks, on standard output, the last thing written in both modes, the **final block**: one line per instance, in the order of the plan, and a line of totals, `3 checks: 3 successful, 0 failing, 0 skipped, 0 cancelled`. A flaky instance counts as successful; a skipped one counts as skipped, whatever its reason.
+
+```text
+✗ ci / build  failing after 0.1s: packages/a#build exit 3
+- ci / test  skipped: blocked by build
+✗ ci / ready  failing: build failure
+3 checks: 0 successful, 2 failing, 1 skipped, 0 cancelled
+```
+
+`--report-md <file>` appends to `<file>` (created when absent) the Markdown of the final block: a heading `### <workflow>` per workflow of the targets, then a table with the columns mark, check, conclusion, duration and detail, one row per instance. It is how `$GITHUB_STEP_SUMMARY` is written: nothing else of the file is read or changed, and a second run appends a second report. The Markdown escapes the characters it treats as markup in the text it takes from the plan. A report past 1,000,000 bytes (a step summary holds 1 MiB, F11 of `research/github-reporting-limits.md`, and other steps of the job write to it too) is cut at a row, and its last row says `N more checks not shown`; a debug build reads the limit from `CODEBASE_TEST_REPORT_MD_LIMIT` for its tests. When the file does not end with a newline, one is written first, so that the heading starts a line. A file that cannot be opened for appending is one warning on standard error, CBK-0552, and changes nothing else: the summary, the final block and the exit code are those of a run without the option. With no workflow among the targets, nothing is written.
+
+The exit code is the run's, whatever the reporting does.
+
+## Observe
+
+`codebase run --observe` takes a snapshot of the working tree before and after each task, runs the tasks one at a time, and reports after the summary every file a task created, modified or removed outside its declared `outputs`; `--observe-report <file>` also writes it as JSON. It never changes the exit code. `docs/observe.md` says what it sees, its bounds and its limits.
+
+## The run as JSON
+
+With `--json <file>`, the run is also written to `<file>` as a `codebase-run/1` document (`schema/codebase-run-1.json`, generated from the types of `codebase_run::document` by `cargo run -p codebase-run --example generate-run-schema`). It is written once the run has started, whatever its end (a failed task, a timeout, a Ctrl-C), after the last task has ended and before the summary is printed, atomically: to a temporary file next to it, then renamed over it (`docs/store.md`). On a plan or contract error, or any error before a task can start, nothing is written and an existing file is left as it is. A file that cannot be written is said on standard error (CBK-0565) and changes neither the summary nor the exit code. The text output, the summary and the exit codes are the same with and without `--json`.
+
+The document has:
+
+- `schema` (`codebase-run/1`), `targets` as they were given, `exit_code`, `interrupted`, and `totals`, the totals of the summary (`tasks`, `ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`);
+- `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`), `attempts`, `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below). A task blocked by a step has `skipped` `{"reason": "blocked_by_step", "step": "<step id>"}`.
+- `steps`, only when a workflow of the targets has a step written as a table, or a step with `needs`: one entry per step of those workflows, in the order of the plan: `workflow`, `id`, `gate`, `state` (`success`, `failure`, `timed_out`, `cancelled`, `skipped`), `flaky` when a task of it passed on a retry, for a skipped step `reason` (`blocked` with `by` and `by_kind` `step` or `task`, `after_failure`, `not_affected`, `when`, `platform`), `tasks` (their ids), and `duration_ms` from the first start of a task of it to the last end, absent for a gate and for a step none of whose tasks started. Each step also has `conclusion` (its state again, under the name GitHub gives it: `success`, `failure`, `timed_out`, `cancelled`, `skipped`) and `title`, the phrase of its line of the report without the mark (`successful in 1.2s`, `failing: build failure`); both are absent from a document written before MIS-0052. `posted` (`true` or `false`) is there only when `--checks github` was given: whether a check run that reports the step was posted (`docs/ci.md`).
+
+`duration_ms`, `waited_ms` and the `title` of a step (its phrase holds a duration, rounded to 100 ms) are the only fields that change between two runs of the same plan; everything else is deterministic, and paths are relative to the root of the repository, with `/`.
+
+## Reports
+
+A task may name the JUnit XML reports its test runner writes: `reports = ["junit:<glob>", ...]` (`[tasks.<name>]` or a project's task, wherever `outputs` may be written; resolved and overridden as `outputs` is, `docs/plan.md`). The kind before the first `:` is `junit` only; the glob is relative to the project's directory, with `*`, `?` and `**`. An unknown kind, an empty glob, an absolute one or one holding a `..` segment is a contract error (CBK-0560, exit 2), which `codebase check` and every command that loads the contract report.
+
+After each attempt of the task has ended, and before its retry starts, Codebase finds and reads its reports:
+
+- **Finding.** The walk starts at the literal directory prefix of each glob (its segments before the first one holding a glob character), inside the project's directory, and never leaves it: it follows no symbolic link (a link on the prefix is not entered, and a link the glob matches is recorded, CBK-0562, and not read). The files are taken in name order, and at most 100 per attempt (CBK-0564 for the rest).
+- **This attempt's.** A file is read when its modification time is not earlier than the start of the attempt, truncated to the whole second, and its length, modification time and content are not those of a file already read for an earlier attempt of the task in this run. Any other matched file is recorded as `stale` and not read: a report left by an earlier run, or by an earlier attempt that this one did not rewrite. The limit of the rule: a report left by an earlier run within the same second as the start of the attempt is read as this one's.
+- **Size.** A file larger than 16 MiB is not read, and at most 64 MiB are read per attempt (CBK-0564).
+- **Reading.** A report is read by the crate `codebase-junit` with `roxmltree` (spike S6, `research/junit-xml.md`): bytes in, outcomes out. A document with a DTD is refused, so no entity, internal or external, is ever expanded or resolved, and no file or network is read; a report of more than 1 000 000 XML nodes is refused. A report that is not UTF-8, not well-formed, or whose root is neither `<testsuites>` nor `<testsuite>` is recorded (CBK-0563).
+- **Nothing found.** A glob that matches no file in an attempt is recorded (CBK-0561).
+
+Codebase never deletes, moves, creates or writes a file of the repository to do this. Each problem is recorded on the task, as a report with `status` `error`, its `error` and its `code`, the path relative to the root of the repository with `/`, and said once on standard error: `codebase: warning[CBK-05xx]: <task>: report `<path>` of attempt <n>: <why>; see docs/run.md`. **The state of a task and the exit code of the run never depend on its reports**: a task that exits 0 with failed tests is `ok`, and a task that fails with every test passed is `failed`, as without `reports`.
+
+The outcome of a test:
+
+- A test is identified by the `name` of every `<testsuite>` that encloses it (outermost first: bun nests one per `describe`), the `classname` and the `name` of its `<testcase>`; two cases with the same identity in one attempt (its reports put together) are kept apart by their `occurrence` (0, 1, ...).
+- `failed`: a `<failure>` or an `<error>`; else `skipped`: a `<skipped>`; else `flaky`: a `<flakyFailure>` or `<flakyError>` (nextest: it failed, then passed on its own rerun); else `passed`. Missing `time`, a lone `<testsuite>` root and unknown elements or attributes are ignored, not errors.
+- Across the attempts of the task, a test's outcome is that of the last attempt whose reports hold it, and `flaky` when an earlier result of it failed (or was flaky) and the last one passed.
+- The `message` of its first failure-like element is kept, cut to 1024 bytes on a character boundary; the bodies of `<failure>`, `<system-out>` and `<system-err>` are not kept (their size, and the secrets a test may print).
+
+In the JSON, `tests` has `reports` (each file: `path`, `attempt`, `status` `read`, `stale` or `error`, and for an error its `error` and `code`), `cases` (each test: `suites`, `classname`, `name`, `occurrence`, `outcome`, `attempts` with its outcome in each attempt, `message`) and `totals` (`tests`, `passed`, `failed`, `skipped`, `flaky`).
+
+## Annotations
+
+With `--annotate github`, after the summary, on standard output, one GitHub Actions workflow command per flaky task, in the order of the summary, then per flaky test (with `reports`), in the order of each task's cases:
+
+```text
+::warning title=flaky::flaky: packages/sdk#test passed on attempt 2 of 3
+::warning title=flaky::flaky: nextest / math::fails_once_then_passes in packages/sdk#test failed then passed
+```
+
+A test is named by its suites and its name, joined by ` / `. The text is escaped as `codebase check --format github` escapes it (`%`, CR and LF in the message; `%`, CR, LF, `:` and `,` in a property), so that a name cannot end the command or start another. A step shows at most 10 warnings as annotations (`design/08` section 5.1): every line is printed, and when there are more than 10, one last line says how many there are and that the run JSON has them all: `::notice title=flaky::11 flaky tasks and tests: a step shows 10 warnings as annotations; the run JSON (--json) has them all`. Nothing is printed without the option, nor when nothing is flaky. The annotations are not posted through the Checks API.
 
 ## What is carried and not enforced yet
 
@@ -114,6 +206,7 @@ Ordering between steps, `matrix`, `when` and the other forms of `design/06` sect
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
 | `ready_when` | not enforced yet |
+| `reports` | read after each attempt into the run JSON ("Reports", above); the state of a task and the exit code never depend on them |
 
 Nobody should read the contract as stronger than this.
 
@@ -146,8 +239,8 @@ The built-in steps of a workflow come first, then the tasks. The state (`ok`, `f
 | --- | --- |
 | 0 | every task succeeded (a flaky one included) |
 | 1 | a task failed, timed out or was skipped, the plan has an error, or a manifest of `tools/` is invalid |
-| 2 | `codebase.toml` or `codebase.lock` is invalid (a problem of a workflow, CBK-0539, included, also one that only the merge of the layers of `extends` shows), the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), or a usage error |
-| 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed |
+| 2 | `codebase.toml` or `codebase.lock` is invalid (a problem of a workflow, CBK-0539, included, also one that only the merge of the layers of `extends` shows), the contract asks for what this version refuses (CBK-0527 to CBK-0532, CBK-0535), a class name that is not valid (CBK-0536), `$CODEBASE_HOME/config.toml` is invalid (CBK-0537), `--base` names no commit (CBK-0702), or a usage error |
+| 4 | the environment: a tool not installed or not the lock's, a command not on the PATH of its task, no home of the store, the clock, the Ctrl-C handler cannot be installed; with `--affected`, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change `git` cannot read (CBK-0704) |
 | 130 | interrupted by Ctrl-C, or (Unix) by `SIGTERM` or `SIGHUP` |
 
 ## Error codes
@@ -164,9 +257,22 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 - CBK-0534: the program of a task was found and could not be started (not a program of this system, no permission). The task has failed.
 - CBK-0535: the `run` or the `script` of a task holds a NUL character, which no command line can hold; nothing is started. Remove it.
 
+The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565`: CBK-0560 is a code of the contract (`codebase_contract::codes::REPORTS`), the others are in `codebase_run::codes` and are warnings that change neither the state of a task nor the exit code.
+
+- CBK-0560: an entry of a task's `reports` is not `junit:<glob>`, or its glob is empty, absolute or holds a `..` segment; an error of the contract, exit 2. Write `junit:` and a glob relative to the project's directory, such as `junit:reports/*.xml`.
+- CBK-0561: a glob of `reports` matched no file after an attempt. Check that the test runner writes its JUnit report there, with that name.
+- CBK-0562: a report cannot be read, or the glob matches a symbolic link, or a directory of its literal prefix is one: a link is not followed. Have the runner write the report itself inside the project's directory.
+- CBK-0563: a report is not a JUnit XML document Codebase reads: not UTF-8, not well-formed, a DTD, more than 1 000 000 nodes, or a root other than `<testsuites>` or `<testsuite>`. Check the runner's JUnit options.
+- CBK-0564: a limit of the reports is reached: more than 100 files in one attempt, a file over 16 MiB, or 64 MiB read in one attempt; what is past the limit is not read. Narrow the glob, or split the reports.
+- CBK-0565: the run's JSON cannot be written to the file of `--json` (a directory that does not exist, no permission); the run's summary and exit code are unchanged. Give a path that can be written.
+
+- CBK-0552: the Markdown of `--report-md` cannot be appended to its file (a directory, no permission, a path that does not exist); the run's summary, final block and exit code are unchanged. Give a path that can be written. The other codes of the reporting of a workflow, CBK-0548 to CBK-0551, are those of `--checks github` (`docs/ci.md`).
+
 ## Limits
 
 - No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
-- Workflows: the form of `design/02` only (a list of string steps, one graph); `codebase:check` runs with Codebase's own environment, not the strict one (above).
+- Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
+- Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan, so it is not reported as checks.
+- Workflows: no nesting of workflows and no conditions on the outcome of a step (DEC-0057 11); `codebase:check` runs with Codebase's own environment, not the strict one (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

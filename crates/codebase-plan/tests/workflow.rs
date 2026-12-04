@@ -11,7 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codebase_ecosystems::build_workspace;
-use codebase_model::contract::{Contract, Workflow, parse};
+use codebase_model::contract::{Contract, StepEntry, Workflow, parse};
 use codebase_model::{MemorySource, Workspace};
 use codebase_plan::{Plan, Repository, Source, plan};
 use serde_json::{Value, json};
@@ -304,7 +304,7 @@ fn the_problems_of_a_workflow_in_the_merged_contract_are_refused() -> Test {
         fixture.contract.workflows.insert(
             name.to_owned(),
             Workflow {
-                steps: steps.iter().map(|s| (*s).to_owned()).collect(),
+                steps: steps.iter().map(|s| StepEntry::from(*s)).collect(),
             },
         );
         // Whatever the targets: a contract error stops every plan.

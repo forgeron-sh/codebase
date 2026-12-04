@@ -14,7 +14,7 @@
 
 use codebase_model::contract::Diagnostic;
 use codebase_template::{
-    AnswersFile, Ownership, PatchFormat, TemplateError, codes, merge_keys, sha256_hex,
+    AnswersFile, Ownership, PatchFormat, TemplateError, codes, merge_keys_kept, sha256_hex,
 };
 
 use crate::Result;
@@ -53,6 +53,9 @@ pub struct FileInputs<'a> {
     pub working: Option<&'a [u8]>,
     /// Set when the old version cannot be trusted as a base.
     pub two_way: Option<TwoWay<'a>>,
+    /// The tables under a patched key that an earlier update kept as the owner's
+    /// (`.codebase/answers.toml`, MIS-0047).
+    pub kept: &'a [String],
 }
 
 fn sha(bytes: &[u8]) -> String {
@@ -86,6 +89,7 @@ impl Context<'_> {
             content,
             conflict: None,
             kept_keys: Vec::new(),
+            owned_tables: None,
             diagnostics: Vec::new(),
         }
     }
@@ -243,13 +247,27 @@ impl Context<'_> {
             return self.file_conflict(ConflictKind::Unreadable);
         };
         let take_theirs = self.options.style == ConflictStyle::Theirs;
-        let Ok(merged) = merge_keys(self.inputs.path, format, &keys, o, w, n, take_theirs) else {
+        let Ok(merged) = merge_keys_kept(
+            self.inputs.path,
+            format,
+            &keys,
+            (o, w, n),
+            self.inputs.kept,
+            take_theirs,
+        ) else {
             return self.file_conflict(ConflictKind::Unreadable);
         };
         let content = write_or_leave(merged.text.as_bytes(), self.w);
         let mut outcome = if merged.conflicts.is_empty() {
             if content == Content::Leave {
-                self.outcome(OutcomeKind::Kept, Reason::UpstreamUnchanged, content)
+                // Upstream did change the file when the only thing left out is a table kept
+                // as the owner's: that is not `unchanged upstream` (F2 of the MIS-0047 review).
+                let reason = if self.o != self.n && !merged.kept.is_empty() {
+                    Reason::KeptTables
+                } else {
+                    Reason::UpstreamUnchanged
+                };
+                self.outcome(OutcomeKind::Kept, reason, content)
             } else {
                 self.outcome(OutcomeKind::Merged, Reason::LocalAndUpstream, content)
             }
@@ -261,7 +279,15 @@ impl Context<'_> {
             outcome
         };
         outcome.kept_keys = merged.kept;
+        outcome.owned_tables = Some(merged.owned);
         outcome
+    }
+
+    /// Tables are recorded as the owner's in this file, and both the working tree and the new
+    /// version have it: the keys are merged even when upstream did not change the file, so
+    /// that a table the owner deleted gets the layer's back (MIS-0047).
+    fn has_kept_tables(&self) -> bool {
+        !self.inputs.kept.is_empty() && self.w.is_some() && self.n.is_some() && self.has_patches()
     }
 
     fn has_patches(&self) -> bool {
@@ -282,7 +308,9 @@ impl Context<'_> {
                 Content::Write(n.to_vec()),
             );
         }
-        if self.has_patches() && self.w.is_some() && self.n.is_some() && self.o != self.n {
+        if (self.has_patches() && self.w.is_some() && self.n.is_some() && self.o != self.n)
+            || self.has_kept_tables()
+        {
             return self.patches();
         }
         self.outcome(OutcomeKind::Kept, Reason::Seeded, Content::Leave)
@@ -407,6 +435,9 @@ pub fn merge_file(inputs: &FileInputs<'_>, options: &UpdateOptions<'_>) -> Outco
             if let Some(two_way) = &inputs.two_way {
                 return context.two_way(two_way);
             }
+            if inputs.ownership == Ownership::Patch && context.has_kept_tables() {
+                return context.patches();
+            }
             let action = classify(inputs.ownership, context.o, context.w, context.n, true);
             context.by_action(action)
         }
@@ -491,6 +522,7 @@ pub fn merge_update_labelled(
                 new: inputs.new.files.get(path),
                 working: working.as_deref(),
                 two_way,
+                kept: inputs.record.kept.get(path).map_or(&[], Vec::as_slice),
             },
             &options,
         ));

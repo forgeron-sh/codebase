@@ -1,0 +1,50 @@
+schema = 1
+extends = ["path:layer"]
+
+[kinds.app]
+paths = ["apps/*"]
+
+[kinds.package]
+paths = ["packages/*"]
+
+[kinds.crate]
+paths = ["crates/*"]
+
+[env]
+files = ["ci.env"]
+
+[project."apps/web"]
+depends_on = ["cargo:engine"]
+
+# A project-relative input and a root input.
+[tasks.build]
+for = "*"
+run = "build"
+inputs = ["src/**", "/shared/config.json"]
+needs = ["^build"]
+
+[tasks.test]
+for = "kind:package | kind:app"
+run = "test"
+inputs = ["src/**", "test/**"]
+needs = ["build"]
+
+# No inputs: any change reaches it.
+[tasks.lint]
+for = "kind:package"
+run = "lint"
+
+# An entry the matcher does not read.
+[tasks.bundle]
+for = "kind:app"
+run = "bundle"
+inputs = ["^:outputs", "src/**"]
+
+# No `needs`: only the project edges reach it.
+[tasks.docs]
+for = "kind:app"
+run = "docs"
+inputs = ["docs/**"]
+
+[workflows.ci]
+steps = ["codebase:check", "test"]

@@ -1,0 +1,281 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "build"
+  ],
+  "tasks": [
+    {
+      "id": "apps/site#build",
+      "project": "apps/site",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "apps/site",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "lockfile",
+          "path": "package-lock.json",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "crates/engine#build",
+      "project": "crates/engine",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "crates/engine",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      }
+    },
+    {
+      "id": "packages/core#build",
+      "project": "packages/core",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "packages/core",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "lockfile",
+          "path": "package-lock.json",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "id": "packages/lib#build",
+      "project": "packages/lib",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "packages/lib",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [
+        "packages/core#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "lockfile",
+          "path": "package-lock.json",
+          "count": 1
+        },
+        {
+          "kind": "needs",
+          "task": "packages/core#build"
+        }
+      ]
+    },
+    {
+      "id": "apps/web#build",
+      "project": "apps/web",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "src/**",
+        "/shared/config.json"
+      ],
+      "outputs": [],
+      "needs": [
+        "crates/engine#build",
+        "packages/lib#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 20
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 23
+          }
+        ],
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 24
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 22
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "lockfile",
+          "path": "package-lock.json",
+          "count": 1
+        },
+        {
+          "kind": "needs",
+          "task": "packages/lib#build"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "packages/lib#build",
+      "to": "packages/core#build"
+    },
+    {
+      "from": "apps/web#build",
+      "to": "crates/engine#build"
+    },
+    {
+      "from": "apps/web#build",
+      "to": "packages/lib#build"
+    }
+  ],
+  "affected": {
+    "base": "main",
+    "merge_base": "<merge-base>",
+    "head": "<head>",
+    "changed": [
+      "package-lock.json"
+    ]
+  }
+}

@@ -2,13 +2,13 @@
 
 A repository made by `codebase new` and `codebase add` records the version of each layer it came from in `codebase.lock`, and what each generated file looked like in `.codebase/answers.toml`. `codebase update` brings it to a newer version of its layers: it renders the old version and the new one, then merges them into your working tree file by file, according to the ownership of each file (`managed`, `regions`, `seeded`, `patch`), runs the migrations of the layers, and ends with `codebase check`.
 
-The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.1.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
+The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.2.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
 
 ## Is there an update? `check-update`
 
 ```text
 $ codebase check-update
-base 1.0.0 → 1.1.0 available (minor).
+base 1.1.0 → 1.2.0 available (minor).
 ts 1.0.0 → 2.0.0 available (breaking).
 ```
 
@@ -27,8 +27,8 @@ codebase update --to base@v2.0.0 --to ts@v2.0.0 --to rust@v2.0.0
 ### Scenario 1: you changed nothing the layers changed
 
 ```text
-Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
-created   .github/dependabot.yml (new in base 1.1.0)
+Updating 3 layers: base 1.1.0 → 1.2.0, ts 1.0.0 → 2.0.0, rust 1.2.0 → 1.2.0
+created   .github/dependabot.yml (new in base 1.2.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -62,11 +62,11 @@ The update ends with `codebase check`, whose findings follow the listing. `codeb
 
 ### Scenario 2: you changed what the layers changed
 
-The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.1.0 of `base` changes the same line of the workflow and the same key:
+The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.2.0 of `base` changes the same line of the workflow and the same key:
 
 ```text
-Updating 3 layers: base 1.0.0 → 1.1.0, ts 1.0.0 → 2.0.0, rust 1.0.0 → 1.0.0
-created   .github/dependabot.yml (new in base 1.1.0)
+Updating 3 layers: base 1.1.0 → 1.2.0, ts 1.0.0 → 2.0.0, rust 1.2.0 → 1.2.0
+created   .github/dependabot.yml (new in base 1.2.0)
 conflict  .github/workflows/check.yml (both changed lines 10-15)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -91,6 +91,17 @@ The exit code is `1`. The update wrote everything that does not conflict and lef
 
 - A text file (`.github/workflows/check.yml`) holds git-style markers: `<<<<<<< yours`, `=======`, `>>>>>>> upstream <layer>@<version>`.
 - A file patched by key (`package.json`) holds no marker: it keeps your value for the key, and `codebase update --status` lists the key until you decide.
+
+A layer may patch several keys of one file (`patch = { toml_paths = [...] }`, MIS-0043), and a new version may patch a key the old one did not, as `rust` 1.1.0 does with `ecosystems`, `tasks` and `workflows` of `codebase.toml`. Each key is merged as above. A table directly under such a key that you wrote yourself, where the old version generated nothing (your own `[ecosystems.cargo]` or `[tasks.fmt]`), is yours: it is kept whole, nothing is added to it, and it is no conflict. The other tables of the key (a `[tasks.clippy]` you do not have) are added.
+
+When the layer would have written such a table otherwise, the update says so, one line per table, after the line of its file:
+
+```text
+merged    codebase.toml (local + upstream, no conflict)
+kept      tasks.fmt of codebase.toml: your table, the layer's was not applied
+```
+
+(A key that the new layers no longer patch and that you edited gets `kept <key> of <file>: yours, no layer patches it any more`.) The table is then recorded as yours in `.codebase/answers.toml`, under `[kept]` (`"codebase.toml" = ["tasks.fmt"]`), and every later update treats it the same way: a release that changes the layer's `fmt` keeps your table whole, is no conflict, and prints the `kept` line again (when the release changes nothing else in the file, that line is the only one for it). It stops being kept only when you delete the table: the next update, whatever the release changes, writes the layer's table in its place and drops it from `[kept]`. A table that is recorded and that you rewrote to equal the layer's stays recorded, and is not reported. `codebase update --status` lists the recorded tables, also when no update is pending (`kept      tasks.fmt of codebase.toml: your table, recorded in .codebase/answers.toml`), and `--status --json` gives them as `kept`, a list of `{"path", "key"}`; while an update is pending, the list is what the update will record once finished, and the text says `will be recorded`. A table the old version already generated (the layer's `[tasks.fmt]`, which you then edited) is not concerned: it is merged value by value, as any other key.
 
 ### Resolve by hand, or undo
 
@@ -125,7 +136,7 @@ tsconfig.base.json
 (`tsconfig.base.json` is listed because a migration wrote it: the agent may leave it as it is.) The agent resolves the two conflicts, keeping the local runner and the local script next to what upstream added, and runs `codebase update --continue`:
 
 ```text
-✓ updated to base 1.1.0, ts 2.0.0, rust 1.0.0 · codebase check: conform
+✓ updated to base 1.2.0, ts 2.0.0, rust 1.2.0 · codebase check: conform
 ```
 
 `.codebase/update/` is gone, the lock pins v2.0.0, and `codebase check-update` says `Up to date.` An agent that also edits a file the guide does not list (`README.md`), or that leaves a marker (`.github/workflows/check.yml:10`), is refused with exit `1` and the update stays pending: fix it, or `--abort`.

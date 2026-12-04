@@ -254,7 +254,10 @@ dependencies = [
  "codebase-contract",
  "codebase-ecosystems",
  "codebase-fetch",
+ "codebase-github",
+ "codebase-junit",
  "codebase-model",
+ "codebase-observe",
  "codebase-plan",
  "codebase-report",
  "codebase-rules",
@@ -311,6 +314,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "codebase-github"
+version = "0.0.0"
+dependencies = [
+ "serde_json",
+ "ureq",
+]
+
+[[package]]
+name = "codebase-junit"
+version = "0.0.0"
+dependencies = [
+ "roxmltree",
+]
+
+[[package]]
 name = "codebase-model"
 version = "0.0.0"
 dependencies = [
@@ -319,6 +337,16 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "codebase-observe"
+version = "0.0.0"
+dependencies = [
+ "codebase-model",
+ "schemars",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -344,6 +372,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -361,6 +390,12 @@ dependencies = [
 [[package]]
 name = "codebase-run"
 version = "0.0.0"
+dependencies = [
+ "jsonschema",
+ "schemars",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "codebase-store"
@@ -412,6 +447,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "toml",
 ]
 
 [[package]]
@@ -1197,6 +1233,15 @@ dependencies = [
  "libc",
  "untrusted",
  "windows-sys 0.52.0",
+]
+
+[[package]]
+name = "roxmltree"
+version = "0.21.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9da7f59328b09405b181fee1018925fad50f157afb43c0c0f5c522c256dd5907"
+dependencies = [
+ "memchr",
 ]
 
 [[package]]

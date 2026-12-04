@@ -1,0 +1,5 @@
+affected since <merge-base> (main): 1 changed paths
+step check/fmt  0 tasks  not affected
+step check/test  1 task
+gate check/done  needs fmt, test  0 tasks
+app#test  affected by input app/test/a.test.js

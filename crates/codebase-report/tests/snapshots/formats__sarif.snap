@@ -6,11 +6,17 @@ expression: to_sarif(&sample())
   "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
   "runs": [
     {
+      "automationDetails": {
+        "id": "codebase/check/"
+      },
       "results": [
         {
           "level": "note",
           "message": {
             "text": "`extends` is not resolved by this version"
+          },
+          "partialFingerprints": {
+            "codebaseFinding/v1": "553e8029658556555b5349bd4e6212d19170abb4bb3f475d4f0701523b110bb6"
           },
           "properties": {
             "code": "CBK-0341",
@@ -34,6 +40,9 @@ expression: to_sarif(&sample())
           ],
           "message": {
             "text": "`docs/a b,c:d é.md` is a file this project must not have"
+          },
+          "partialFingerprints": {
+            "codebaseFinding/v1": "0fcb7329dbdf5a46b3f071bb635d2da91b4a3ec9207196e4919b7a89374b51b9"
           },
           "properties": {
             "code": "CBK-0311",
@@ -61,6 +70,9 @@ expression: to_sarif(&sample())
           "message": {
             "text": "`src/a.js` must not import `src/b.js` (no-cross)"
           },
+          "partialFingerprints": {
+            "codebaseFinding/v1": "d9839ceee0082b7ccea8d71051c0117c3b2a289fb4f6363491437b5c21d551db"
+          },
           "properties": {
             "code": "CBK-0350",
             "detail": "tool: dependency-cruiser\nrule: no-cross",
@@ -84,6 +96,9 @@ expression: to_sarif(&sample())
           ],
           "message": {
             "text": "`apps/web` is missing `README.md`"
+          },
+          "partialFingerprints": {
+            "codebaseFinding/v1": "e84bd401182963c883faf0e5fc553e614e2a344a3365519dd2e1a1c2b4bcd3fa"
           },
           "properties": {
             "code": "CBK-0310",
@@ -111,6 +126,9 @@ expression: to_sarif(&sample())
           ],
           "message": {
             "text": "`typescript` is `^5.4` in `packages/a` (100% of versions must be exact)"
+          },
+          "partialFingerprints": {
+            "codebaseFinding/v1": "e00404158ad69a0da084a29e99ecda5d7a360420f1c8b71578620d2316cbbefd"
           },
           "properties": {
             "code": "CBK-0319",

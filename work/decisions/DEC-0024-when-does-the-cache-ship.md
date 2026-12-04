@@ -2,7 +2,7 @@
 id = "DEC-0024"
 title = "When does the cache ship?"
 kind = "process"
-status = "proposed"
+status = "superseded"
 supersedes = []
 affects = []
 +++

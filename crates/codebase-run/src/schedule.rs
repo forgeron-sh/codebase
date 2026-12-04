@@ -6,8 +6,8 @@
 use std::cmp::Ordering;
 
 use crate::types::{
-    Admission, AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError,
-    Report, Skip, State, Stop, Task,
+    Admission, AttemptEnd, Blocker, Event, Executor, Exit, Millis, OnFailure, Options, Outcome,
+    PlanError, Report, Skip, State, Step, StepOutcome, StepReport, StepSkip, StepState, Stop, Task,
 };
 
 /// A task that has started and not finished.
@@ -62,6 +62,18 @@ fn backoff(attempt: u32) -> Millis {
     (100_u64 << doublings).min(5_000)
 }
 
+/// What the scheduler knows of a step while the run goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Status {
+    /// Its tasks have not all ended, or a step it waits for has not.
+    Pending,
+    /// It has ended and counts as passed: the tasks waiting for it may start.
+    Open,
+    /// It can never be passed: a task of it failed, timed out or never starts, or a step it
+    /// waits for can never be passed. The tasks waiting for it never start.
+    Dead,
+}
+
 /// Where a task is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
@@ -74,6 +86,20 @@ enum Place {
 
 struct Scheduler<'a, E: Executor> {
     tasks: &'a [Task],
+    steps: &'a [Step],
+    /// For each task, the steps it belongs to.
+    member_of: Vec<Vec<usize>>,
+    /// For each task, the steps it waits for: those its steps need, each once.
+    barriers: Vec<Vec<usize>>,
+    /// For each step, the tasks of it that have not ended `ok` or `flaky`.
+    remaining: Vec<usize>,
+    /// For each step, whether a task of it can never pass.
+    dead_task: Vec<bool>,
+    status: Vec<Status>,
+    /// For each step, whether its end was told to the executor (MIS-0052).
+    announced: Vec<bool>,
+    /// For each task, when its last attempt ended.
+    last_end: Vec<Option<Millis>>,
     options: &'a Options,
     executor: &'a mut E,
     jobs: u32,
@@ -108,19 +134,94 @@ pub fn run<E: Executor>(
     options: &Options,
     executor: &mut E,
 ) -> Result<Outcome, PlanError> {
+    run_steps(tasks, &[], options, executor).map(|stepped| stepped.outcome)
+}
+
+/// Runs `tasks` and the barriers of `steps` (DEC-0057) through `executor`: no task of a step
+/// starts before every step it needs has ended and passed, and a task that never starts for
+/// that reason is skipped, blocked by the step. The steps are pure nodes: no process, no slot,
+/// no time. With no steps this is [`run`].
+///
+/// # Errors
+///
+/// A task that needs a task that does not come before it in the plan, a step that needs a step
+/// that does not come before it, or holds a task the plan lacks: nothing is started.
+pub fn run_steps<E: Executor>(
+    tasks: &[Task],
+    steps: &[Step],
+    options: &Options,
+    executor: &mut E,
+) -> Result<StepOutcome, PlanError> {
     let mut dependants = vec![Vec::new(); tasks.len()];
     for (index, task) in tasks.iter().enumerate() {
         for &need in &task.needs {
             match dependants.get_mut(need) {
                 Some(list) if need < index => list.push(index),
-                Some(_) | None => return Err(PlanError { task: index, need }),
+                Some(_) | None => {
+                    return Err(PlanError {
+                        task: index,
+                        need,
+                        step: false,
+                    });
+                }
             }
         }
     }
+    let mut member_of: Vec<Vec<usize>> = vec![Vec::new(); tasks.len()];
+    let mut remaining = vec![0_usize; steps.len()];
+    for (index, step) in steps.iter().enumerate() {
+        if let Some(&need) = step.needs.iter().find(|need| **need >= index) {
+            return Err(PlanError {
+                task: index,
+                need,
+                step: true,
+            });
+        }
+        for &task in &step.tasks {
+            match member_of.get_mut(task) {
+                Some(list) => {
+                    if !list.contains(&index) {
+                        list.push(index);
+                        if let Some(count) = remaining.get_mut(index) {
+                            *count += 1;
+                        }
+                    }
+                }
+                None => {
+                    return Err(PlanError {
+                        task: index,
+                        need: task,
+                        step: true,
+                    });
+                }
+            }
+        }
+    }
+    let barriers: Vec<Vec<usize>> = member_of
+        .iter()
+        .map(|of| {
+            let mut waits: Vec<usize> = of
+                .iter()
+                .filter_map(|step| steps.get(*step))
+                .flat_map(|step| step.needs.iter().copied())
+                .collect();
+            waits.sort_unstable();
+            waits.dedup();
+            waits
+        })
+        .collect();
     let rank = ranks(tasks, &dependants);
     let now = executor.now();
     let mut scheduler = Scheduler {
         tasks,
+        steps,
+        member_of,
+        barriers,
+        remaining,
+        dead_task: vec![false; steps.len()],
+        status: vec![Status::Pending; steps.len()],
+        announced: vec![false; steps.len()],
+        last_end: vec![None; tasks.len()],
         options,
         executor,
         jobs: options.jobs.max(1),
@@ -149,11 +250,17 @@ pub fn run<E: Executor>(
         interrupts: 0,
         events: Vec::new(),
     };
+    scheduler.refresh();
+    scheduler.announce_steps();
     scheduler.run();
-    Ok(Outcome {
-        reports: scheduler.reports,
-        interrupted: scheduler.interrupts > 0,
-        events: scheduler.events,
+    let step_reports = scheduler.step_reports();
+    Ok(StepOutcome {
+        outcome: Outcome {
+            reports: scheduler.reports,
+            interrupted: scheduler.interrupts > 0,
+            events: scheduler.events,
+        },
+        steps: step_reports,
     })
 }
 
@@ -242,6 +349,11 @@ impl<E: Executor> Scheduler<'_, E> {
 
     fn is_ready(&self, task: usize) -> bool {
         self.places.get(task) == Some(&Place::Waiting)
+            && self.barriers.get(task).is_none_or(|waits| {
+                waits
+                    .iter()
+                    .all(|s| self.status.get(*s) == Some(&Status::Open))
+            })
             && self.tasks.get(task).is_some_and(|t| {
                 t.needs.iter().all(|need| {
                     self.places.get(*need) == Some(&Place::Done)
@@ -650,6 +762,11 @@ impl<E: Executor> Scheduler<'_, E> {
     fn finish(&mut self, task: usize, state: State) {
         let at = self.now;
         let start = self.first_start.get(task).copied().flatten();
+        if start.is_some()
+            && let Some(end) = self.last_end.get_mut(task)
+        {
+            *end = Some(at);
+        }
         if let Some(place) = self.places.get_mut(task) {
             *place = Place::Done;
         }
@@ -661,6 +778,7 @@ impl<E: Executor> Scheduler<'_, E> {
             }
         }
         self.emit(Event::Finished { task, state, at });
+        self.note_steps(task, state);
     }
 
     /// A task failed for good: its dependants are skipped, naming it, and the run does what
@@ -679,6 +797,9 @@ impl<E: Executor> Scheduler<'_, E> {
         blocked.sort_unstable();
         for next in blocked {
             self.finish(next, State::Skipped(Skip::Blocked { by: task }));
+        }
+        if !self.steps.is_empty() {
+            self.block_through_steps();
         }
         if self.options.on_failure == OnFailure::FailFast && !self.fail_fast {
             self.fail_fast = true;
@@ -716,5 +837,306 @@ impl<E: Executor> Scheduler<'_, E> {
                 self.finish(task, State::Skipped(skip));
             }
         }
+    }
+}
+
+impl<E: Executor> Scheduler<'_, E> {
+    /// Counts a task that ended for the steps it belongs to, then looks at every step again.
+    fn note_steps(&mut self, task: usize, state: State) {
+        if self.steps.is_empty() {
+            return;
+        }
+        let passed = matches!(state, State::Ok | State::Flaky);
+        let dead = matches!(
+            state,
+            State::Failed
+                | State::TimedOut
+                | State::Skipped(Skip::Blocked { .. } | Skip::BlockedByStep { .. })
+        );
+        let of = self.member_of.get(task).cloned().unwrap_or_default();
+        for step in of {
+            if passed && let Some(count) = self.remaining.get_mut(step) {
+                *count = count.saturating_sub(1);
+            }
+            if dead && let Some(flag) = self.dead_task.get_mut(step) {
+                *flag = true;
+            }
+        }
+        self.refresh();
+        self.announce_steps();
+    }
+
+    /// Tells the executor of each step that has just ended, in the order of the steps, with the
+    /// report it will have in the outcome (MIS-0052). A step has ended when all of its tasks
+    /// have and the steps it needs have announced (a gate, or a step none of whose tasks is
+    /// affected, has no task), unless it was skipped when the plan was made, which ends it at
+    /// once. What a step's report reads (its tasks' states, the final states of the steps it
+    /// needs) does not change after that, so the event and the outcome agree.
+    fn announce_steps(&mut self) {
+        for index in 0..self.steps.len() {
+            if self.announced.get(index) != Some(&false) {
+                continue;
+            }
+            let Some(step) = self.steps.get(index) else {
+                continue;
+            };
+            let ended = if step.skip.is_some() {
+                true
+            } else {
+                // After the steps it needs, a step with tasks too: its line may name one of
+                // them (a gate's culprit), and a step is said to end after what it waited for.
+                step.needs
+                    .iter()
+                    .all(|need| self.announced.get(*need) == Some(&true))
+                    && step
+                        .tasks
+                        .iter()
+                        .all(|task| self.places.get(*task) == Some(&Place::Done))
+            };
+            if !ended {
+                continue;
+            }
+            if let Some(flag) = self.announced.get_mut(index) {
+                *flag = true;
+            }
+            if let Some(report) = self.report_for(index) {
+                let at = self.now;
+                self.emit(Event::StepFinished {
+                    step: index,
+                    report,
+                    at,
+                });
+            }
+        }
+    }
+
+    /// The report of one step, from the states of what it reads: its tasks, or the steps it
+    /// needs, through the steps that have no task.
+    fn report_for(&self, index: usize) -> Option<StepReport> {
+        let mut wanted = std::collections::BTreeSet::new();
+        let mut stack = vec![index];
+        while let Some(at) = stack.pop() {
+            if wanted.insert(at)
+                && let Some(step) = self.steps.get(at)
+                && step.tasks.is_empty()
+                && step.skip.is_none()
+            {
+                stack.extend(step.needs.iter().copied());
+            }
+        }
+        // Placeholders for the steps nothing reads.
+        let mut states = vec![StepState::Success; self.steps.len()];
+        let mut found = None;
+        for at in wanted {
+            let step = self.steps.get(at)?;
+            let (state, flaky) = self.state_of(step, &states);
+            if let Some(slot) = states.get_mut(at) {
+                *slot = state;
+            }
+            found = Some(self.report_of(step, state, flaky));
+        }
+        found
+    }
+
+    fn state_of(&self, step: &Step, states: &[StepState]) -> (StepState, bool) {
+        if step.tasks.is_empty() {
+            (self.state_of_empty(step, states), false)
+        } else {
+            self.state_of_tasks(step)
+        }
+    }
+
+    fn report_of(&self, step: &Step, state: StepState, flaky: bool) -> StepReport {
+        StepReport {
+            workflow: step.workflow.clone(),
+            id: step.id.clone(),
+            gate: step.gate,
+            tasks: step.tasks.clone(),
+            state,
+            flaky,
+            duration: self.duration_of(step),
+        }
+    }
+
+    /// The status of every step, from the tasks that have ended and the statuses of the steps
+    /// each needs (which come before it).
+    fn refresh(&mut self) {
+        for (index, step) in self.steps.iter().enumerate() {
+            let status = if step.tasks.is_empty() {
+                // A gate, or a step none of whose tasks is affected: it ends when the steps it
+                // needs have.
+                let mut status = Status::Open;
+                for need in &step.needs {
+                    match self.status.get(*need) {
+                        Some(Status::Dead) => {
+                            status = Status::Dead;
+                            break;
+                        }
+                        Some(Status::Open) => {}
+                        Some(Status::Pending) | None => status = Status::Pending,
+                    }
+                }
+                status
+            } else if self.dead_task.get(index) == Some(&true) {
+                Status::Dead
+            } else if self.remaining.get(index) == Some(&0) {
+                Status::Open
+            } else {
+                Status::Pending
+            };
+            if let Some(slot) = self.status.get_mut(index) {
+                *slot = status;
+            }
+        }
+    }
+
+    /// Why a task that waits can never start, from a step it waits for that is dead or a task
+    /// it needs that is skipped for the same reason.
+    fn blocked_by(&self, task: usize) -> Option<Skip> {
+        if let Some(step) = self
+            .barriers
+            .get(task)
+            .into_iter()
+            .flatten()
+            .find(|step| self.status.get(**step) == Some(&Status::Dead))
+        {
+            return Some(Skip::BlockedByStep { step: *step });
+        }
+        self.tasks.get(task)?.needs.iter().find_map(|need| {
+            let report = self.reports.get(*need)?;
+            if self.places.get(*need) != Some(&Place::Done) {
+                return None;
+            }
+            match report.state {
+                State::Failed | State::TimedOut => Some(Skip::Blocked { by: *need }),
+                State::Skipped(skip @ (Skip::Blocked { .. } | Skip::BlockedByStep { .. })) => {
+                    Some(skip)
+                }
+                State::Ok
+                | State::Flaky
+                | State::Interrupted
+                | State::Skipped(Skip::AfterFailure { .. } | Skip::AfterInterrupt) => None,
+            }
+        })
+    }
+
+    /// Skips the waiting tasks that wait for a step that can never be passed, and those that
+    /// need such a task, until nothing changes.
+    fn block_through_steps(&mut self) {
+        loop {
+            let mut changed = false;
+            for task in 0..self.tasks.len() {
+                if self.places.get(task) != Some(&Place::Waiting) {
+                    continue;
+                }
+                if let Some(skip) = self.blocked_by(task) {
+                    self.finish(task, State::Skipped(skip));
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+    }
+
+    /// The final state of every step (DEC-0057 6), from the final states of the tasks and of
+    /// the steps it needs.
+    fn step_reports(&self) -> Vec<StepReport> {
+        let mut states: Vec<StepState> = Vec::with_capacity(self.steps.len());
+        let mut reports = Vec::with_capacity(self.steps.len());
+        for step in self.steps {
+            let (state, flaky) = self.state_of(step, &states);
+            states.push(state);
+            reports.push(self.report_of(step, state, flaky));
+        }
+        reports
+    }
+
+    /// A gate, or a step none of whose tasks is affected: from the steps it needs alone.
+    fn state_of_empty(&self, step: &Step, states: &[StepState]) -> StepState {
+        if let Some(skip) = step.skip {
+            return StepState::Skipped(skip);
+        }
+        let needed = |index: &usize| states.get(*index).copied();
+        let cancelled = step
+            .needs
+            .iter()
+            .any(|need| needed(need) == Some(StepState::Cancelled));
+        let unpassed = step
+            .needs
+            .iter()
+            .find(|need| needed(need).is_some_and(|state| !state.passed()));
+        match (step.gate, cancelled, unpassed) {
+            (_, true, _) => StepState::Cancelled,
+            (true, false, Some(_)) => StepState::Failure,
+            (true, false, None) => StepState::Success,
+            (false, false, Some(need)) => {
+                StepState::Skipped(StepSkip::Blocked(Blocker::Step(*need)))
+            }
+            (false, false, None) => StepState::Skipped(StepSkip::NotAffected),
+        }
+    }
+
+    /// A step with tasks: the first of cancelled, failure, timed out, skipped, success that
+    /// applies to its tasks.
+    fn state_of_tasks(&self, step: &Step) -> (StepState, bool) {
+        let states: Vec<State> = step
+            .tasks
+            .iter()
+            .filter_map(|task| self.reports.get(*task).map(|report| report.state))
+            .collect();
+        let any = |test: fn(&State) -> bool| states.iter().any(test);
+        if any(|s| matches!(s, State::Interrupted | State::Skipped(Skip::AfterInterrupt))) {
+            return (StepState::Cancelled, false);
+        }
+        if any(|s| matches!(s, State::Failed)) {
+            return (StepState::Failure, false);
+        }
+        if any(|s| matches!(s, State::TimedOut)) {
+            return (StepState::TimedOut, false);
+        }
+        if states.iter().any(|s| matches!(s, State::Skipped(_))) {
+            // The first reason that names what blocked it: a step, then a task; else the stop
+            // after a failure elsewhere.
+            let by_step = states.iter().find_map(|s| match s {
+                State::Skipped(Skip::BlockedByStep { step }) => Some(Blocker::Step(*step)),
+                State::Ok
+                | State::Flaky
+                | State::Failed
+                | State::TimedOut
+                | State::Interrupted
+                | State::Skipped(_) => None,
+            });
+            let by_task = states.iter().find_map(|s| match s {
+                State::Skipped(Skip::Blocked { by }) => Some(Blocker::Task(*by)),
+                State::Ok
+                | State::Flaky
+                | State::Failed
+                | State::TimedOut
+                | State::Interrupted
+                | State::Skipped(_) => None,
+            });
+            let skip = by_step
+                .or(by_task)
+                .map_or(StepSkip::AfterFailure, StepSkip::Blocked);
+            return (StepState::Skipped(skip), false);
+        }
+        (StepState::Success, any(|s| matches!(s, State::Flaky)))
+    }
+
+    /// From the first start of a task of the step to the last end.
+    fn duration_of(&self, step: &Step) -> Option<Millis> {
+        let first = step
+            .tasks
+            .iter()
+            .filter_map(|task| self.first_start.get(*task).copied().flatten())
+            .min()?;
+        let last = step
+            .tasks
+            .iter()
+            .filter_map(|task| self.last_end.get(*task).copied().flatten())
+            .max()?;
+        Some(last.saturating_sub(first))
     }
 }

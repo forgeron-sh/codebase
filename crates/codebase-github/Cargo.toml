@@ -1,0 +1,15 @@
+[package]
+name = "codebase-github"
+description = "The GitHub Checks API client of `codebase check --annotate github`: the one crate that sends a token."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+ureq.workspace = true

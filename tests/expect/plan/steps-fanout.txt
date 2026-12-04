@@ -1,0 +1,11 @@
+step check/codebase:check  1 task
+step check/fmt  2 tasks
+step check/clippy  2 tasks
+step check/unit  1 task
+gate check/done  needs codebase:check, fmt, clippy, unit  0 tasks
+codebase:check
+app#clippy
+app#fmt
+lib#clippy
+lib#fmt
+lib#test

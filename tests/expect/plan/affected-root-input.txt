@@ -1,0 +1,10 @@
+affected since <merge-base> (main): 1 changed paths
+apps/site#build  affected by input shared/config.json
+apps/site#test  needs apps/site#build  affected by needs apps/site#build
+crates/engine#build  affected by input shared/config.json
+packages/core#build  affected by input shared/config.json
+packages/core#test  needs packages/core#build  affected by needs packages/core#build
+packages/lib#build  needs packages/core#build  affected by input shared/config.json
+apps/web#build  needs crates/engine#build, packages/lib#build  affected by input shared/config.json
+apps/web#test  needs apps/web#build  affected by needs apps/web#build
+packages/lib#test  needs packages/lib#build  affected by needs packages/lib#build

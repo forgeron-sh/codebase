@@ -1,0 +1,8 @@
+error[CBK-0521]: tasks and steps wait for each other in a cycle: app#x -> app#y -> step check/s1 -> app#x
+  --> codebase.toml:9
+   = cycle: app#x needs app#y (`y`, codebase.toml:9)
+   = cycle: app#y needs step check/s1 (`needs = ["s1"] of step check/s2`, codebase.toml:19)
+   = cycle: step check/s1 needs app#x (`x`, codebase.toml:18)
+   = why: a task runs after the tasks it needs and after the steps its step needs, and a step ends after its tasks, so a cycle through them can never start
+   = fix: remove one of these entries (a task's `needs`, a step's `needs`), or move the task to a step that does not wait for the one that needs it
+   = docs: https://docs.codebase.invalid/e/CBK-0521

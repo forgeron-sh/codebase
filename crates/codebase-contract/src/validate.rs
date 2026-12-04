@@ -17,8 +17,13 @@ const DEFAULT_WAIVER_DAYS: u32 = 90;
 /// The ecosystems of design/02 section 3.9.
 const ECOSYSTEMS: &[&str] = &["cargo", "npm", "go", "python"];
 
+/// More problems of the workflows, found by a caller that has what the contract crate lacks
+/// (the CEL engine, for the `when` of a step): they are placed at their lines like the others.
+pub type ExtraChecks<'f> = dyn Fn(&Contract) -> Vec<crate::workflow::WorkflowProblem> + 'f;
+
 struct Checker<'c, 'a, 'i> {
     contract: &'c Contract,
+    extra: Option<&'c ExtraChecks<'c>>,
     src: &'c str,
     locator: &'c Locator<'a, 'i>,
     today: Option<Date>,
@@ -30,8 +35,10 @@ pub(crate) fn validate(
     src: &str,
     locator: &Locator<'_, '_>,
     today: Option<Date>,
+    extra: Option<&ExtraChecks<'_>>,
 ) -> Vec<Diagnostic> {
     let mut checker = Checker {
+        extra,
         contract,
         src,
         locator,
@@ -79,6 +86,27 @@ fn is_secret_env_file(path: &str) -> bool {
             && !["example", "sample", "template", "dist"]
                 .iter()
                 .any(|suffix| name.ends_with(&format!(".{suffix}"))))
+}
+
+/// What is wrong with a `reports` entry, if anything: an unknown kind (only `junit` is
+/// known), an empty glob, an absolute one (`/`, `\`, a drive letter) or one with a `..`
+/// segment.
+fn report_problem(entry: &str) -> Option<&'static str> {
+    let Some(("junit", glob)) = entry.split_once(':') else {
+        return Some("the kind before `:` is not `junit`, the one kind of report Codebase reads");
+    };
+    if glob.is_empty() {
+        return Some("the glob after `junit:` is empty");
+    }
+    let mut chars = glob.chars();
+    let drive = chars.next().is_some_and(|c| c.is_ascii_alphabetic()) && chars.next() == Some(':');
+    if glob.starts_with(['/', '\\']) || drive {
+        return Some("the glob is absolute; it is relative to the project");
+    }
+    if glob.split(['/', '\\']).any(|segment| segment == "..") {
+        return Some("the glob has a `..` segment, which would leave the project");
+    }
+    None
 }
 
 impl Checker<'_, '_, '_> {
@@ -397,21 +425,68 @@ impl Checker<'_, '_, '_> {
                 env_path.push(key("env"));
                 self.env_files(env, &env_path);
             }
+            self.reports(task, &path);
+        }
+    }
+
+    /// `reports = ["junit:<glob>", ...]` (MIS-0041): the one kind is `junit`; the glob is
+    /// relative to the project and stays in it.
+    fn reports(&mut self, task: &Task, base: &[Seg]) {
+        for (index, entry) in task.reports.iter().enumerate() {
+            let Some(problem) = report_problem(entry) else {
+                continue;
+            };
+            let mut path = base.to_vec();
+            path.push(key("reports"));
+            let shown = render_path(&path);
+            path.push(Seg::Index(index));
+            let at = self.at_value(&path);
+            self.push(
+                codes::REPORTS,
+                format!("`{entry}` in `{shown}`: {problem}"),
+                "a report is read after each attempt from the project's directory, and never from outside it",
+                "write `junit:<glob>`, the glob relative to the project, such as `junit:reports/*.xml`"
+                    .to_owned(),
+                at,
+            );
         }
     }
 
     fn workflows(&mut self) {
-        for problem in crate::workflow::workflow_problems(self.contract) {
+        // A text with `extends` is only a part of its workflows: a table here replaces a
+        // layer's whole, and the steps and tasks of the layers are not in it. What needs the
+        // whole workflow (an unknown need, a cycle, no steps, the names and targets) is found
+        // on the merged contract (`codebase/src/extends.rs`); what depends on the text alone
+        // (ids, duplicates, self needs, gates, empty targets) is found here.
+        let partial = !self.contract.extends.is_empty();
+        let mut problems = crate::workflow::workflow_problems(self.contract);
+        if let Some(extra) = self.extra {
+            problems.extend(extra(self.contract));
+        }
+        for problem in problems {
+            if partial
+                && [codes::WORKFLOW, codes::STEP_UNKNOWN_NEED, codes::STEP_CYCLE]
+                    .contains(&problem.code)
+            {
+                continue;
+            }
             let mut path = vec![key("workflows"), key(&problem.workflow)];
             let at = match problem.step {
                 Some(index) => {
                     path.push(key("steps"));
                     path.push(Seg::Index(index));
-                    self.at_value(&path)
+                    let step = self.at_value(&path);
+                    match problem.key {
+                        Some(name) => {
+                            path.push(key(name));
+                            self.at_value(&path)
+                        }
+                        None => step,
+                    }
                 }
                 None => self.at(self.locator.span(&path)),
             };
-            self.push(codes::WORKFLOW, problem.what, problem.why, problem.fix, at);
+            self.push(problem.code, problem.what, problem.why, problem.fix, at);
         }
     }
 

@@ -1,5 +1,7 @@
 //! The `codebase` binary: command line and composition root. Nothing depends on it.
 
+mod affected;
+mod annotate;
 mod check;
 mod check_update;
 mod doctor;
@@ -25,7 +27,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use codebase_contract::{Date, Diagnostic, check, codes, parse};
+use codebase_contract::{Date, Diagnostic, codes, parse_with};
 use codebase_update::ConflictStyle;
 
 /// The exit status of a contract that is invalid or cannot be read.
@@ -78,6 +80,21 @@ fn command() -> Command {
                         .default_value("text")
                         .conflicts_with("contract")
                         .help("How findings are printed: text, json, sarif (2.1.0) or github (workflow commands)"),
+                )
+                .arg(
+                    Arg::new("annotate")
+                        .long("annotate")
+                        .value_name("FORGE")
+                        .value_parser(["github"])
+                        .conflicts_with("contract")
+                        .help("Also post the findings as annotations of a GitHub check run (GITHUB_TOKEN), or print workflow commands when that cannot be done; with --format text only (docs/ci.md)"),
+                )
+                .arg(
+                    Arg::new("sarif-category")
+                        .long("sarif-category")
+                        .value_name("CATEGORY")
+                        .conflicts_with("contract")
+                        .help("With --format sarif: the category of the run (default codebase/check; docs/ci.md)"),
                 )
                 .arg(today_arg()),
         )
@@ -312,7 +329,7 @@ fn command() -> Command {
         .subcommand(
             Command::new("plan")
                 .about("Print the tasks the targets need, in the order they can run; runs nothing")
-                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing; 2 codebase.toml is invalid; 4 no git repository.")
+                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\n--affected --base <rev>: only the tasks the change from the merge base of <rev> and HEAD to the working tree can reach, and the tasks they need (docs/plan.md, \"Affected tasks\").\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing, a matrix of more than 256 instances or with none; 2 codebase.toml is invalid, a `when` that cannot be evaluated, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change git cannot read (CBK-0704).")
                 .arg(
                     Arg::new("targets")
                         .value_name("TARGET")
@@ -327,7 +344,15 @@ fn command() -> Command {
                         .value_parser(["text", "json"])
                         .default_value("text")
                         .help("text (one line per task with what it needs) or json (codebase-plan/1)"),
-                ),
+                )
+                .arg(
+                    Arg::new("platform")
+                        .long("platform")
+                        .value_name("ID")
+                        .value_parser(setup::platform_ids())
+                        .help("The platform the `matrix` and `when` of the steps see instead of the machine's"),
+                )
+                .args(affected_args()),
         )
         .subcommand(run_command())
         .subcommand(
@@ -408,7 +433,7 @@ fn exec_command() -> Command {
 fn run_command() -> Command {
     Command::new("run")
         .about("Run the tasks the targets need, in the order of the plan, in parallel, with a strict environment")
-        .after_help("Targets: as `codebase plan` reads them, workflows included; the built-in step `codebase:check` runs this binary's `codebase check` with the environment of `codebase run`.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error; 4 the environment (a tool not installed, a command not found); 130 interrupted.")
+        .after_help("Targets: as `codebase plan` reads them, workflows included; the built-in step `codebase:check` runs this binary's `codebase check` with the environment of `codebase run`.\n--affected --base <rev>: runs the plan of `codebase plan --affected --base <rev>`: the affected tasks and the tasks they need.\nExit codes: 0 every task succeeded (a flaky one too); 1 a task failed, timed out or was skipped, or the plan has an error; 2 codebase.toml is invalid, or a usage error, or --base names no commit (CBK-0702); 4 the environment (a tool not installed, a command not found, a shallow clone without the base: CBK-0701, CBK-0703, CBK-0704); 130 interrupted.")
         .arg(
             Arg::new("targets")
                 .value_name("TARGET")
@@ -451,6 +476,72 @@ fn run_command() -> Command {
                 .value_parser(setup::platform_ids())
                 .help("Use the tools installed for this platform instead of the machine's"),
         )
+        .args(affected_args())
+        .arg(
+            Arg::new("observe")
+                .long("observe")
+                .action(ArgAction::SetTrue)
+                .help("Report the files each task wrote outside its declared outputs (docs/observe.md); the tasks run one at a time, and the exit code is unchanged"),
+        )
+        .arg(
+            Arg::new("observe-report")
+                .long("observe-report")
+                .value_name("FILE")
+                .requires("observe")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("With --observe: also write the report as JSON (codebase-observe/1) to FILE, after the last task"),
+        )
+        .arg(
+            Arg::new("json")
+                .long("json")
+                .value_name("FILE")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Also write the run as JSON (codebase-run/1) to FILE, once it has started"),
+        )
+        .arg(
+            Arg::new("annotate")
+                .long("annotate")
+                .value_name("FORMAT")
+                .value_parser(["github"])
+                .help("After the summary, print the flaky tasks and tests as annotations: github (workflow commands)"),
+        )
+        .arg(
+            Arg::new("plain")
+                .long("plain")
+                .action(ArgAction::SetTrue)
+                .help("Never redraw the steps of a workflow in place: one line when a step starts and when it ends (docs/run.md)"),
+        )
+        .arg(
+            Arg::new("report-md")
+                .long("report-md")
+                .value_name("FILE")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Append the final block of a workflow run as Markdown to FILE, for the step summary of GitHub Actions (docs/run.md)"),
+        )
+        .arg(
+            Arg::new("checks")
+                .long("checks")
+                .value_name("FORGE")
+                .value_parser(["github"])
+                .help("Post one completed check run per step of a workflow run to the GitHub Checks API (GITHUB_TOKEN; docs/ci.md)"),
+        )
+}
+
+/// `--affected` and `--base <rev>` of `plan` and `run` (MIS-0039): each requires the other, a
+/// usage error (exit 2) otherwise.
+fn affected_args() -> [Arg; 2] {
+    [
+        Arg::new("affected")
+            .long("affected")
+            .action(ArgAction::SetTrue)
+            .requires("base")
+            .help("Keep the tasks the change since --base can reach (inputs, manifests, lockfiles, dependency projects, definitions, needs), with the tasks they need; the working tree counts"),
+        Arg::new("base")
+            .long("base")
+            .value_name("REV")
+            .requires("affected")
+            .help("With --affected: the revision to compare with, through its merge base with HEAD (a sha, a branch, origin/main, a tag)"),
+    ]
 }
 
 fn parse_duration(text: &str) -> Result<u64, String> {
@@ -489,6 +580,44 @@ fn format_of(matches: &ArgMatches) -> check::Format {
     }
 }
 
+/// `--annotate` and `--sarif-category` of `codebase check` (MIS-0040): a usage error (exit 2)
+/// when they do not go with `--format`. The workflow commands of the fallback go to standard
+/// output, the one stream the runner reads them on (F4 of
+/// `research/github-reporting-limits.md`), so `--annotate github` takes the text form only.
+fn ci_of(matches: &ArgMatches) -> Result<check::Ci, ExitCode> {
+    let annotate = matches.get_one::<String>("annotate").is_some();
+    let sarif_category = matches.get_one::<String>("sarif-category").cloned();
+    let format = matches
+        .get_one::<String>("format")
+        .map_or("text", String::as_str);
+    if annotate && format != "text" {
+        eprintln!(
+            "error[{}]: `--annotate github` cannot go with `--format {format}`: the workflow commands of its fallback are printed on standard output, where the runner reads them\n   = fix: run `codebase check --annotate github` with the text form, and the `--format {format}` output in a step of its own\n   = docs: docs/ci.md",
+            codebase_github::codes::USAGE
+        );
+        return Err(ExitCode::from(EXIT_INVALID));
+    }
+    if sarif_category.is_some() && format != "sarif" {
+        eprintln!(
+            "error[{}]: `--sarif-category` goes with `--format sarif` only\n   = fix: add `--format sarif`, or remove `--sarif-category`\n   = docs: docs/ci.md",
+            codebase_report::codes::SARIF_CATEGORY
+        );
+        return Err(ExitCode::from(EXIT_INVALID));
+    }
+    // Checked here, not by a clap value parser: clap is built without `error-context` and would
+    // replace the message (and its code) with a generic one.
+    if let Some(category) = &sarif_category
+        && let Err(message) = codebase_report::sarif_category(category)
+    {
+        eprintln!("error{message}");
+        return Err(ExitCode::from(EXIT_INVALID));
+    }
+    Ok(check::Ci {
+        annotate,
+        sarif_category,
+    })
+}
+
 fn report(file: &str, source: &str, diagnostics: &[Diagnostic]) {
     for diagnostic in diagnostics {
         eprintln!("{}", diagnostic.render(file, source));
@@ -517,14 +646,17 @@ fn check_contract(matches: &ArgMatches) -> ExitCode {
             return ExitCode::from(EXIT_INVALID);
         }
     };
-    let result = match matches
+    // The `when` and `project` problems of the steps that need the CEL engine and the selector
+    // reader: the syntax is checked in this text alone, the names of `env` only when the text
+    // has no `extends` (a layer may declare them: they are found where the contract is merged).
+    let extra = |contract: &codebase_contract::Contract| {
+        codebase_plan::when_problems(contract, contract.extends.is_empty())
+    };
+    let today = matches
         .get_one::<Date>("today")
         .copied()
-        .or_else(check::system_today)
-    {
-        Some(today) => check(&source, today),
-        None => parse(&source),
-    };
+        .or_else(check::system_today);
+    let result = parse_with(&source, today, &extra);
     match result {
         Ok(contract) => {
             println!("{file}: contract ok (schema {})", contract.schema);
@@ -543,13 +675,19 @@ fn main() -> ExitCode {
         Some(("check", check_matches)) if check_matches.get_flag("contract") => {
             check_contract(check_matches)
         }
-        Some(("check", check_matches)) => check::run(&check::Options {
-            strict: check_matches.get_flag("strict"),
-            staged: check_matches.get_flag("staged"),
-            delegates: check_matches.get_flag("delegates"),
-            format: format_of(check_matches),
-            today: check_matches.get_one::<Date>("today").copied(),
-        }),
+        Some(("check", check_matches)) => match ci_of(check_matches) {
+            Ok(ci) => check::run_ci(
+                &check::Options {
+                    strict: check_matches.get_flag("strict"),
+                    staged: check_matches.get_flag("staged"),
+                    delegates: check_matches.get_flag("delegates"),
+                    format: format_of(check_matches),
+                    today: check_matches.get_one::<Date>("today").copied(),
+                },
+                &ci,
+            ),
+            Err(code) => code,
+        },
         Some(("rules", rules_matches)) => match rules_matches.subcommand() {
             Some(("test", test_matches)) => rules_test::run(
                 test_matches
@@ -673,7 +811,25 @@ fn main() -> ExitCode {
                 Some("json") => plan::Format::Json,
                 Some(_) | None => plan::Format::Text,
             };
-            plan::run(&targets, format)
+            plan::run(
+                &targets,
+                plan_matches.get_one::<String>("base").map(String::as_str),
+                plan_matches
+                    .get_one::<String>("platform")
+                    .and_then(|id| codebase_tools::Platform::from_id(id)),
+                format,
+            )
+        }
+        Some(("run", run_matches))
+            if run_matches.get_flag("observe")
+                && run_matches
+                    .get_one::<u32>("jobs")
+                    .is_some_and(|jobs| *jobs > 1) =>
+        {
+            print::stderr(
+                "error: --observe runs one task at a time: --jobs above 1 cannot be given with it\n",
+            );
+            ExitCode::from(workspace::EXIT_CONTRACT)
         }
         Some(("run", run_matches)) => run::run(&run::Options {
             targets: run_matches
@@ -697,6 +853,18 @@ fn main() -> ExitCode {
             platform: run_matches
                 .get_one::<String>("platform")
                 .and_then(|id| codebase_tools::Platform::from_id(id)),
+            base: run_matches.get_one::<String>("base").cloned(),
+            observe: run_matches.get_flag("observe"),
+            observe_report: run_matches
+                .get_one::<std::path::PathBuf>("observe-report")
+                .cloned(),
+            json: run_matches.get_one::<std::path::PathBuf>("json").cloned(),
+            annotate: run_matches.contains_id("annotate"),
+            plain: run_matches.get_flag("plain"),
+            report_md: run_matches
+                .get_one::<std::path::PathBuf>("report-md")
+                .cloned(),
+            checks: run_matches.contains_id("checks"),
         }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

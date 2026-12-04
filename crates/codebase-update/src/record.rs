@@ -13,6 +13,7 @@ use codebase_template::{
 };
 
 use crate::Result;
+use crate::outcome::Outcome;
 
 /// `codebase.lock` and `.codebase/answers.toml` after an update.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -112,6 +113,30 @@ pub fn bookkeeping(
             answers: answers.values().clone(),
             files,
             projects,
+            kept: old_record.kept.clone(),
         },
     })
+}
+
+/// The tables kept as the owner's after an update (MIS-0047): what `recorded` says, with each
+/// file whose keys the update merged set to what that merge found (an empty list drops the
+/// file). `outcomes` are those of the paths the update wrote or left.
+#[must_use]
+pub fn kept_tables(
+    recorded: &BTreeMap<String, Vec<String>>,
+    outcomes: &[Outcome],
+) -> BTreeMap<String, Vec<String>> {
+    let mut kept = recorded.clone();
+    for outcome in outcomes {
+        match &outcome.owned_tables {
+            Some(tables) if tables.is_empty() => {
+                kept.remove(&outcome.path);
+            }
+            Some(tables) => {
+                kept.insert(outcome.path.clone(), tables.clone());
+            }
+            None => {}
+        }
+    }
+    kept
 }

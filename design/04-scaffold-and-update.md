@@ -95,7 +95,7 @@ Layers apply in shape order (`base` → language layers → org layers → produ
 | path produced by two layers, both `managed` | error at layer resolution, unless the later declares `override = true` (then later wins entirely) |
 | `.gitignore`, `.gitattributes`, `.editorconfig`, `CODEOWNERS` | **line-set merge**: each layer contributes a block between `# >>> codebase:<layer>` / `# <<< codebase:<layer>` markers; blocks are concatenated in layer order |
 | `AGENTS.md` | **section merge**: each layer contributes a marked region; regions written by other tools are foreign and never touched |
-| JSON/TOML config co-owned (`package.json` scripts, `Cargo.toml` lints) | **structured patch**: a layer declares `patch = { toml_path = "workspace.lints.clippy", merge = "deep" }`; never a text template of a native manifest |
+| JSON/TOML config co-owned (`package.json` scripts, `Cargo.toml` lints) | **structured patch**: a layer declares `patch = { toml_path = "workspace.lints.clippy", merge = "deep" }`, or several keys of one file with `toml_paths = ["kinds", "ecosystems", "tasks", "workflows"]` (`json_path`, `json_paths` for JSON; exactly one of the four, a key named once and never inside another, MIS-0043); each key is patched in the order written and recorded in the lock (`patches = ["rust:kinds", "rust:ecosystems", ...]`); never a text template of a native manifest |
 | directories | union |
 
 The marked-region technique is what lets Codebase and any other tool that writes into `AGENTS.md` share it: Codebase owns the file skeleton and its own regions, and treats the other tool's region as opaque (DEC-0037, withdrawn: no such tool is a dependency today, the rule stays).
@@ -123,9 +123,13 @@ update(W, L_old, A_old, L_new):
         managed  → three_way(o, w, n)
         seeded   → if o absent and w absent: create n; else leave w   (never merged)
         regions  → three_way per region; text outside regions = w
-        patch    → reapply structured patch of L_new on w; conflict if the patched key was edited
+        patch    → reapply structured patch of L_new on w, key by key; conflict if the patched key was edited;
+                   a table directly under a patched key that w has and o has not is the owner's: kept whole (MIS-0043),
+                   reported in one line when n has it otherwise, and recorded in answers.toml [kept];
+                   a recorded table counts as absent from o, so it stays kept while w has it and n's comes
+                   back once the owner deletes it, even when n == o (MIS-0047)
   run migrations(L_old → L_new, phase = "after")
-  write answers.toml (A_new + new file hashes), codebase.lock (L_new)
+  write answers.toml (A_new + new file hashes + [kept]), codebase.lock (L_new)
   run codebase check; report
 
 three_way(o, w, n):

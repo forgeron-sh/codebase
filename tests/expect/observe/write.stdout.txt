@@ -1,0 +1,6 @@
+ok          packages/a#gen  1 attempt  <duration>
+1 task: 1 ok, 0 flaky, 0 failed, 0 timed out, 0 skipped, 0 interrupted
+observe: packages/a#gen wrote 2 files outside its outputs
+  created   packages/a/src/generated.rs
+  modified  packages/a/src/lib.rs
+observe: 1 task observed, 1 wrote outside its outputs (2 files)

@@ -324,12 +324,25 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
             .and_then(|digits| digits.parse().ok())
             .unwrap_or_default()
     };
-    let first = codebase_plan::codes::ALL
-        .first()
-        .map_or(0, |code| number(code));
-    assert_eq!(first, 517, "the first free code after CBK-0516 (MIS-0023)");
+    // The plan's codes from CBK-0517, the first free code after CBK-0516 (MIS-0023), then
+    // those of `--affected` from CBK-0701, the first of the `07xx` range of `design/10`
+    // section 4 (MIS-0039); each range without a gap.
+    let plan_codes = codebase_plan::codes::ALL
+        .iter()
+        .take_while(|code| number(code) < 700)
+        .count();
+    assert_eq!(
+        codebase_plan::codes::ALL.first().copied(),
+        Some("CBK-0517"),
+        "the first free code after CBK-0516 (MIS-0023)"
+    );
     for (index, code) in codebase_plan::codes::ALL.iter().enumerate() {
-        assert_eq!(number(code), first + index, "{code}");
+        let expected = if index < plan_codes {
+            517 + index
+        } else {
+            701 + index - plan_codes
+        };
+        assert_eq!(number(code), expected, "{code}");
     }
     let docs = fs::read_to_string(root().join("docs/plan.md"))?;
     let lines: Vec<&str> = docs.lines().filter(|l| l.starts_with("- CBK-")).collect();
@@ -861,5 +874,79 @@ fn a_valid_merged_contract_with_a_workflow_passes_check() -> Test {
     let output = plan(&repo.0, &["check"])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert_eq!(out(&output), "packages/a#lint\n");
+    Ok(())
+}
+
+/// MIS-0041 J3: `reports` is carried by the plan JSON when a task sets it, and the JSON still
+/// validates; a task without it has no `reports` key.
+#[test]
+fn the_plan_json_carries_reports_when_set() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("graph")?;
+    let contract = fs::read_to_string(repo.0.join("codebase.toml"))?.replace("\r\n", "\n");
+    rewrite(
+        &repo.0,
+        &[(
+            "codebase.toml",
+            &format!(
+                "{contract}\n[project.\"packages/lib\".tasks.codegen]\nreports = [\"junit:reports/*.xml\"]\n"
+            ),
+        )],
+    )?;
+    let output = plan(&repo.0, &["codegen", "--format", "json"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let text = out(&output);
+    assert!(valid(&text)?, "{text}");
+    let value: Value = serde_json::from_str(&text)?;
+    let tasks = value["tasks"].as_array().ok_or("no tasks")?;
+    let with: Vec<&Value> = tasks
+        .iter()
+        .filter(|t| t.get("reports").is_some())
+        .collect();
+    assert_eq!(with.len(), 1, "{text}");
+    assert_eq!(with[0]["id"], "packages/lib#codegen");
+    assert_eq!(
+        with[0]["reports"],
+        serde_json::json!(["junit:reports/*.xml"])
+    );
+    Ok(())
+}
+
+/// MIS-0041 J3: a `reports` entry the contract refuses is a contract error, CBK-0560, exit 2,
+/// through `codebase check` and through `codebase plan`.
+#[test]
+fn a_refused_reports_entry_is_a_contract_error() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("graph")?;
+    let contract = fs::read_to_string(repo.0.join("codebase.toml"))?.replace("\r\n", "\n");
+    for entry in ["xunit:x", "junit:", "junit:/abs", "junit:../x"] {
+        fs::write(
+            repo.0.join("codebase.toml"),
+            format!(
+                "{contract}\n[project.\"packages/lib\".tasks.codegen]\nreports = [\"{entry}\"]\n"
+            ),
+        )?;
+        for command in [&["check"][..], &["plan", "codegen"]] {
+            let output = codebase(&repo.0, command)?;
+            assert_eq!(
+                code(&output),
+                2,
+                "{entry} {command:?}: {}{}",
+                out(&output),
+                err(&output)
+            );
+            assert!(
+                err(&output).contains("CBK-0560"),
+                "{entry} {command:?}: {}",
+                err(&output)
+            );
+        }
+    }
     Ok(())
 }

@@ -1,0 +1,18 @@
+schema = 1
+
+[kinds.crate]
+paths = ["a", "b", "c"]
+
+[tasks.test]
+for = "*"
+run = "test"
+
+[tasks.build]
+for = "*"
+run = "build"
+
+# One instance of the step for each project of the kind.
+[workflows.check]
+steps = [
+  { id = "unit", targets = ["test"], matrix = { project = "kind:crate" } },
+]

@@ -1,0 +1,186 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "docs",
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "apps/site#docs",
+      "project": "apps/site",
+      "name": "docs",
+      "command": {
+        "run": "docs"
+      },
+      "cwd": "apps/site",
+      "inputs": [
+        "docs/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 44
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 47
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 46
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "everything"
+        }
+      ]
+    },
+    {
+      "id": "apps/web#docs",
+      "project": "apps/web",
+      "name": "docs",
+      "command": {
+        "run": "docs"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "docs/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 44
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 47
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 46
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "everything"
+        }
+      ]
+    },
+    {
+      "id": "packages/core#check",
+      "project": "packages/core",
+      "name": "check",
+      "command": {
+        "run": "check --all"
+      },
+      "cwd": "packages/core",
+      "inputs": [
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 3
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "rules/checks/rule.toml",
+            "layer": "path:layer",
+            "line": 6
+          }
+        ],
+        "run": [
+          {
+            "file": "rules/checks/rule.toml",
+            "layer": "path:layer",
+            "line": 5
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "everything"
+        }
+      ]
+    },
+    {
+      "id": "packages/lib#check",
+      "project": "packages/lib",
+      "name": "check",
+      "command": {
+        "run": "check --all"
+      },
+      "cwd": "packages/lib",
+      "inputs": [
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "rules/checks/rule.toml",
+          "layer": "path:layer",
+          "line": 3
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "rules/checks/rule.toml",
+            "layer": "path:layer",
+            "line": 6
+          }
+        ],
+        "run": [
+          {
+            "file": "rules/checks/rule.toml",
+            "layer": "path:layer",
+            "line": 5
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "everything"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "affected": {
+    "base": "main",
+    "merge_base": "<merge-base>",
+    "head": "<head>",
+    "changed": [
+      "codebase.lock",
+      "layer/rules/checks/rule.toml"
+    ],
+    "everything": "the `[[layer]]` entries of `codebase.lock` differ between the merge base and HEAD"
+  }
+}

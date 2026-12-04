@@ -1,0 +1,6 @@
+affected since <merge-base> (main): 1 changed paths
+apps/site#build  affected by lockfile package-lock.json
+crates/engine#build
+packages/core#build  affected by lockfile package-lock.json
+packages/lib#build  needs packages/core#build  affected by lockfile package-lock.json
+apps/web#build  needs crates/engine#build, packages/lib#build  affected by lockfile package-lock.json

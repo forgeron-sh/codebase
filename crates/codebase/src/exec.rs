@@ -95,6 +95,43 @@ pub(crate) const KEPT: [&str; 15] = [
 /// The prefix of the variables of Codebase, which `--strict` keeps.
 pub(crate) const KEPT_PREFIX: &str = "CODEBASE_";
 
+/// The prefix of the variables Codebase sets for the axes of a matrix (`CODEBASE_MATRIX_<AXIS>`,
+/// MIS-0051). Those of Codebase's own environment reach no task: `--strict` does not keep them,
+/// and a `pass` does not take them; only the plan sets them, after every other source.
+pub(crate) const MATRIX_PREFIX: &str = "CODEBASE_MATRIX_";
+
+/// True when `name` is of [`MATRIX_PREFIX`] (case ignored on Windows).
+pub(crate) fn is_matrix_name(name: &str, system: System) -> bool {
+    match system {
+        System::Unix => name.starts_with(MATRIX_PREFIX),
+        System::Windows => name
+            .get(..MATRIX_PREFIX.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(MATRIX_PREFIX)),
+    }
+}
+
+/// The variables the `pass` and `hashed` lists of `scopes` name that are set in `inherited`, in
+/// order of the lists: the one function that reads what `[env]` declares, for the environment of
+/// a task and for the `env` a `when` sees. A name of [`MATRIX_PREFIX`] is never one of them.
+pub(crate) fn declared_values(
+    inherited: &Environment,
+    scopes: &[Option<&codebase_model::contract::Env>],
+    system: System,
+) -> Vec<(String, OsString)> {
+    let mut out = Vec::new();
+    for scope in scopes.iter().flatten() {
+        for name in scope.pass.iter().chain(&scope.hashed) {
+            if is_matrix_name(name, system) {
+                continue;
+            }
+            if let Some(value) = lookup(inherited, name, system) {
+                out.push((name.clone(), value.clone()));
+            }
+        }
+    }
+    out
+}
+
 /// The system directories `--strict` puts after the tools on Unix.
 pub(crate) const UNIX_SYSTEM_DIRS: [&str; 2] = ["/usr/bin", "/bin"];
 
@@ -116,12 +153,13 @@ pub(crate) fn lookup<'a>(
 /// True when `--strict` keeps the variable `name`: a name of [`KEPT`], of [`KEPT_PREFIX`], or
 /// on Windows of [`WINDOWS_SYSTEM_VARIABLES`].
 pub(crate) fn is_kept(name: &str, system: System) -> bool {
-    let prefixed = match system {
-        System::Unix => name.starts_with(KEPT_PREFIX),
-        System::Windows => name
-            .get(..KEPT_PREFIX.len())
-            .is_some_and(|start| start.eq_ignore_ascii_case(KEPT_PREFIX)),
-    };
+    let prefixed = !is_matrix_name(name, system)
+        && match system {
+            System::Unix => name.starts_with(KEPT_PREFIX),
+            System::Windows => name
+                .get(..KEPT_PREFIX.len())
+                .is_some_and(|start| start.eq_ignore_ascii_case(KEPT_PREFIX)),
+        };
     let windows = system == System::Windows
         && WINDOWS_SYSTEM_VARIABLES
             .iter()

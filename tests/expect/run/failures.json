@@ -1,0 +1,108 @@
+{
+  "schema": "codebase-run/1",
+  "targets": [
+    "broken",
+    "flaky",
+    "slow",
+    "blocked",
+    "fine"
+  ],
+  "exit_code": 1,
+  "interrupted": false,
+  "totals": {
+    "tasks": 5,
+    "ok": 1,
+    "flaky": 1,
+    "failed": 1,
+    "timed_out": 1,
+    "skipped": 1,
+    "interrupted": 0
+  },
+  "tasks": [
+    {
+      "id": "packages/a#broken",
+      "project": "packages/a",
+      "task": "broken",
+      "state": "failed",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "exit",
+            "code": 3
+          }
+        }
+      ],
+      "duration_ms": 0
+    },
+    {
+      "id": "packages/a#blocked",
+      "project": "packages/a",
+      "task": "blocked",
+      "state": "skipped",
+      "attempts": 0,
+      "ends": [],
+      "skipped": {
+        "reason": "blocked",
+        "by": "packages/a#broken"
+      },
+      "duration_ms": 0
+    },
+    {
+      "id": "packages/a#fine",
+      "project": "packages/a",
+      "task": "fine",
+      "state": "ok",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "ok"
+          }
+        }
+      ],
+      "duration_ms": 0
+    },
+    {
+      "id": "packages/a#flaky",
+      "project": "packages/a",
+      "task": "flaky",
+      "state": "flaky",
+      "attempts": 2,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "exit",
+            "code": 1
+          }
+        },
+        {
+          "attempt": 2,
+          "end": {
+            "kind": "ok"
+          }
+        }
+      ],
+      "duration_ms": 0
+    },
+    {
+      "id": "packages/a#slow",
+      "project": "packages/a",
+      "task": "slow",
+      "state": "timed_out",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "timed_out"
+          }
+        }
+      ],
+      "duration_ms": 0
+    }
+  ]
+}

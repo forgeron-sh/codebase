@@ -133,7 +133,10 @@ pub struct FileDecl {
     pub ownership: Option<Ownership>,
     pub when: Option<String>,
     pub r#override: bool,
-    pub patch: Option<PatchSpec>,
+    /// The structured patches of the file, one per key path, in the order written: one for
+    /// `toml_path` or `json_path`, one per entry of `toml_paths` or `json_paths` (MIS-0043).
+    /// Empty when the file is not patched.
+    pub patches: Vec<PatchSpec>,
 }
 
 /// A line that a kind template adds to a file that already exists.
@@ -205,6 +208,8 @@ struct FileDef {
 struct PatchDef {
     toml_path: Option<String>,
     json_path: Option<String>,
+    toml_paths: Option<Vec<String>>,
+    json_paths: Option<Vec<String>>,
     merge: Option<String>,
 }
 
@@ -341,21 +346,9 @@ fn file_decl(path: &str, def: FileDef) -> Result<FileDecl> {
             )
         })?),
     };
-    let patch = match def.patch {
-        None => None,
+    let patches = match def.patch {
+        None => Vec::new(),
         Some(patch) => {
-            let target = match (patch.toml_path, patch.json_path) {
-                (Some(path), None) => PatchTarget::Toml(path),
-                (None, Some(path)) => PatchTarget::Json(path),
-                (Some(_), Some(_)) | (None, None) => {
-                    return Err(declaration(
-                        format!(
-                            "the `patch` of `{path}` needs exactly one of `toml_path` and `json_path`"
-                        ),
-                        "write `patch = { toml_path = \"a.b\", merge = \"deep\" }`",
-                    ));
-                }
-            };
             let merge = match patch.merge.as_deref() {
                 None | Some("deep") => Merge::Deep,
                 Some("replace") => Merge::Replace,
@@ -366,31 +359,107 @@ fn file_decl(path: &str, def: FileDef) -> Result<FileDecl> {
                     ));
                 }
             };
-            Some(PatchSpec { target, merge })
+            let targets =
+                patch_targets(path, patch).map_err(|(what, fix)| declaration(what, fix))?;
+            targets
+                .into_iter()
+                .map(|target| PatchSpec { target, merge })
+                .collect()
         }
     };
-    if ownership == Some(Ownership::Patch) && patch.is_none() {
+    if ownership == Some(Ownership::Patch) && patches.is_empty() {
         return Err(declaration(
             format!("`{path}` is `patch` but has no `patch` table"),
             "write `patch = { toml_path = \"a.b\" }` or `json_path`",
         ));
     }
-    if patch.is_some() && ownership.is_some_and(|o| o != Ownership::Patch) {
+    if !patches.is_empty() && ownership.is_some_and(|o| o != Ownership::Patch) {
         return Err(declaration(
             format!("`{path}` has a `patch` table and an ownership that is not `patch`"),
             "remove `ownership`, or set it to `patch`",
         ));
     }
     Ok(FileDecl {
-        ownership: if patch.is_some() {
-            Some(Ownership::Patch)
-        } else {
+        ownership: if patches.is_empty() {
             ownership
+        } else {
+            Some(Ownership::Patch)
         },
         when: def.when,
         r#override: def.r#override,
-        patch,
+        patches,
     })
+}
+
+/// The key paths of a `patch` table: exactly one of `toml_path`, `json_path`, `toml_paths` and
+/// `json_paths`; a list is not empty, names no key twice, and no key inside another (MIS-0043).
+/// The error is the message and the fix.
+fn patch_targets(
+    path: &str,
+    patch: PatchDef,
+) -> std::result::Result<Vec<PatchTarget>, (String, &'static str)> {
+    let fix = "write `patch = { toml_path = \"a.b\" }`, or `toml_paths = [\"a\", \"b\"]` for several keys";
+    let (format, keys) = match (
+        patch.toml_path,
+        patch.json_path,
+        patch.toml_paths,
+        patch.json_paths,
+    ) {
+        (Some(key), None, None, None) => (PatchFormat::Toml, vec![key]),
+        (None, Some(key), None, None) => (PatchFormat::Json, vec![key]),
+        (None, None, Some(keys), None) => (PatchFormat::Toml, keys),
+        (None, None, None, Some(keys)) => (PatchFormat::Json, keys),
+        _ => {
+            return Err((
+                format!(
+                    "the `patch` of `{path}` needs exactly one of `toml_path`, `json_path`, `toml_paths` and `json_paths`"
+                ),
+                fix,
+            ));
+        }
+    };
+    if keys.is_empty() {
+        return Err((
+            format!("the `patch` of `{path}` names no key"),
+            "name at least one key path",
+        ));
+    }
+    let mut seen: Vec<&str> = Vec::new();
+    for key in &keys {
+        if key.split('.').any(str::is_empty) {
+            return Err((
+                format!(
+                    "the `patch` of `{path}` has the key path `{key}`, which has an empty part"
+                ),
+                "write a dotted key path such as `a.b`",
+            ));
+        }
+        if seen.contains(&key.as_str()) {
+            return Err((
+                format!("the `patch` of `{path}` names `{key}` twice"),
+                "name each key once",
+            ));
+        }
+        seen.push(key);
+    }
+    for key in &keys {
+        if let Some(outer) = keys.iter().find(|other| {
+            key.strip_prefix(other.as_str())
+                .is_some_and(|rest| rest.starts_with('.'))
+        }) {
+            return Err((
+                format!("the `patch` of `{path}` names `{key}`, which is inside `{outer}`"),
+                "name the outer key only: a patch of it covers the keys inside",
+            ));
+        }
+    }
+    Ok(keys
+        .into_iter()
+        .map(|key| match format {
+            PatchFormat::Toml => PatchTarget::Toml(key),
+            PatchFormat::Json => PatchTarget::Json(key),
+        })
+        .collect())
 }
 
 /// A file of the layer that is rendered into the repository.

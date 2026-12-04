@@ -338,14 +338,28 @@ fn canary_shim(
 /// (MIS-0035 report).
 #[test]
 fn the_other_tasks_of_a_workflow_keep_the_strict_environment() -> Test {
+    strict_environment_of("strict-others", "[\"codebase:check\", \"show\"]")
+}
+
+/// The same canary for a task of a step written as a table, behind a barrier (MIS-0050 J4): the
+/// environment of a task of a step is that of a task outside a workflow.
+#[test]
+fn a_task_of_a_step_with_needs_keeps_the_strict_environment() -> Test {
+    strict_environment_of(
+        "strict-steps",
+        "[\"codebase:check\", { id = \"show\", targets = [\"show\"], needs = [\"codebase:check\"] }]",
+    )
+}
+
+fn strict_environment_of(label: &str, steps: &str) -> Test {
     if !has_git() {
         eprintln!("skipped: git is not available");
         return Ok(());
     }
     let repo = RunRepo::new(
-        "strict-others",
+        label,
         &contract(&format!(
-            "\n[tasks.show]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.check]\nsteps = [\"codebase:check\", \"show\"]\n",
+            "\n[tasks.show]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.check]\nsteps = {steps}\n",
             fx("env")
         )),
         &["a", "b"],
@@ -407,5 +421,79 @@ fn the_other_tasks_of_a_workflow_keep_the_strict_environment() -> Test {
             );
         }
     }
+    Ok(())
+}
+
+/// `--continue` and `--fail-fast` with steps that need each other (MIS-0050 J4): by default
+/// nothing starts after the failure; with `--continue` what does not wait for the failed step
+/// runs and what does is skipped, naming the step; with `--fail-fast` the running task is
+/// terminated and the gate behind it never runs.
+#[test]
+fn continue_and_fail_fast_act_on_the_tasks_of_steps() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let more = format!(
+        "\n[tasks.broken]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.fine]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.last]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.slow]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.stop]\nsteps = [\n  {{ id = \"b\", targets = [\"broken\"] }},\n  {{ id = \"f\", targets = [\"fine\"] }},\n  {{ id = \"l\", targets = [\"last\"], needs = [\"b\"] }},\n]\n\n[workflows.fast]\nsteps = [\n  {{ id = \"b\", targets = [\"broken\"] }},\n  {{ id = \"s\", targets = [\"slow\"] }},\n  {{ id = \"ready\", targets = [], needs = [\"b\", \"s\"] }},\n  {{ id = \"l\", targets = [\"last\"], needs = [\"ready\"] }},\n]\n",
+        fx("exit:3"),
+        fx("out:fine"),
+        fx("out:last"),
+        fx("sleep:30000"),
+    );
+    let repo = RunRepo::new("steps-continue", &contract(&more), &["a"])?;
+
+    let output = repo.run(&["run", "stop", "--jobs", "1"], &[])?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 1, "{stdout}{}", err(&output));
+    assert_eq!(
+        summary_line(&stdout, "packages/a#fine").as_deref(),
+        Some("skipped"),
+        "{stdout}"
+    );
+    assert_eq!(
+        summary_line(&stdout, "packages/a#last").as_deref(),
+        Some("skipped"),
+        "{stdout}"
+    );
+
+    let output = repo.run(&["run", "stop", "--jobs", "1", "--continue"], &[])?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 1, "{stdout}{}", err(&output));
+    assert_eq!(
+        summary_line(&stdout, "packages/a#fine").as_deref(),
+        Some("ok"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("needs step b, which failed"),
+        "the skip does not name the step: {stdout}"
+    );
+
+    let start = Instant::now();
+    let output = repo.run(
+        &[
+            "run",
+            "fast",
+            "--jobs",
+            "2",
+            "--fail-fast",
+            "--kill-grace",
+            "1s",
+        ],
+        &[],
+    )?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 1, "{stdout}{}", err(&output));
+    assert!(start.elapsed() < Duration::from_secs(25), "{stdout}");
+    assert_eq!(
+        summary_line(&stdout, "packages/a#slow").as_deref(),
+        Some("interrupted"),
+        "{stdout}"
+    );
+    assert!(
+        !stdout.contains("packages/a#last | "),
+        "the step behind the gate ran: {stdout}"
+    );
     Ok(())
 }

@@ -1,0 +1,322 @@
+//! MIS-0048: the layer `base` of the tree is released as 1.1.0, and a repository made from
+//! base 1.0.0 (before MIS-0044) updates to it. `tests/fixtures/update/base-1.0.0/` holds the
+//! `layer.toml` and `files/` of `layers/base` at daa7b16^, the last commit with base 1.0.0;
+//! its rules and migrations are those of the tree, which MIS-0044 did not change.
+//!
+//! The update asks or defaults the questions that are new (`description`, `github_org`,
+//! `logo`), keeps every seeded file the owner has (`README.md` edited, `LICENSE`, `SECURITY.md`,
+//! `CONTRIBUTING.md`), creates the logo, and does not fail on the `owner` answer that 1.0.0
+//! asked and 1.1.0 no longer asks.
+
+mod support;
+
+use std::error::Error;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use support::update::{TODAY, stage_all};
+use support::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
+
+/// The tag of the release of the tree, whatever version its `layer.toml` says: before the
+/// release (base 1.0.0 in the tree) the update finds nothing new and the checks below fail.
+const RELEASE: &str = "v1.1.0";
+
+fn copy_dir(from: &Path, to: &Path) -> Test {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
+/// The version of the layer `base` of the tree.
+fn tree_version() -> Result<String, Box<dyn Error>> {
+    let layer: toml::Table =
+        fs::read_to_string(repo_root().join("layers/base/layer.toml"))?.parse()?;
+    Ok(layer
+        .get("version")
+        .and_then(toml::Value::as_str)
+        .ok_or("layers/base/layer.toml has no version")?
+        .to_owned())
+}
+
+/// A policy repository with `base`, `rust` and the shapes of the tree. `v1.0.0` has base 1.0.0
+/// (the fixture's `layer.toml` and `files/` in place of the tree's, no `CHANGELOG.md`),
+/// [`RELEASE`] the layers of the tree.
+fn policy_repository(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    let repo = scratch.0.join("policy");
+    fs::create_dir_all(&repo)?;
+    git(&repo, &["init", "-q"])?;
+    for version in ["v1.0.0", RELEASE] {
+        for dir in ["layers", "shapes"] {
+            if repo.join(dir).exists() {
+                fs::remove_dir_all(repo.join(dir))?;
+            }
+        }
+        for layer in ["base", "rust"] {
+            copy_dir(
+                &repo_root().join("layers").join(layer),
+                &repo.join("layers").join(layer),
+            )?;
+        }
+        copy_dir(&repo_root().join("shapes"), &repo.join("shapes"))?;
+        if version == "v1.0.0" {
+            let base = repo.join("layers/base");
+            fs::remove_dir_all(base.join("files"))?;
+            fs::remove_file(base.join("layer.toml"))?;
+            let changelog = base.join("CHANGELOG.md");
+            if changelog.exists() {
+                fs::remove_file(changelog)?;
+            }
+            copy_dir(&repo_root().join("tests/fixtures/update/base-1.0.0"), &base)?;
+        }
+        stage_all(&repo)?;
+        git(
+            &repo,
+            &["commit", "-q", "-m", &format!("release {version}")],
+        )?;
+        git(&repo, &["tag", version])?;
+    }
+    Ok(repo)
+}
+
+fn answers(dir: &Path) -> Result<toml::Table, Box<dyn Error>> {
+    Ok(fs::read_to_string(dir.join(".codebase/answers.toml"))?.parse::<toml::Table>()?)
+}
+
+/// The answer `id` of the layer `base` in `.codebase/answers.toml`, wherever the file puts the
+/// answers of a layer (a table `[answers]` or `[layers.base.answers]`).
+fn answer(table: &toml::Table, id: &str) -> Option<String> {
+    let direct = table
+        .get("answers")
+        .and_then(|answers| answers.get(id))
+        .and_then(toml::Value::as_str);
+    let layered = table
+        .get("layers")
+        .and_then(|layers| layers.get("base"))
+        .and_then(|base| base.get("answers"))
+        .and_then(|answers| answers.get(id))
+        .and_then(toml::Value::as_str);
+    direct.or(layered).map(str::to_owned)
+}
+
+/// The seeded files a test compares byte for byte before and after the update, and whether
+/// 1.1.0 changed their render for the answers of the test (the Apache-2.0 `LICENSE` and
+/// `CODE_OF_CONDUCT.md` are the same in both versions).
+const SEEDED: [(&str, bool); 5] = [
+    ("README.md", true),
+    ("SECURITY.md", true),
+    ("CONTRIBUTING.md", true),
+    ("LICENSE", false),
+    ("CODE_OF_CONDUCT.md", false),
+];
+
+#[test]
+fn the_tree_releases_base_1_1_0_with_a_changelog() -> Test {
+    assert_eq!(tree_version()?, "1.1.0");
+    let changelog = fs::read_to_string(repo_root().join("layers/base/CHANGELOG.md"))?;
+    assert!(
+        changelog.starts_with("# Changelog of the layer base\n"),
+        "{changelog}"
+    );
+    assert!(changelog.contains("\n## 1.1.0\n"), "{changelog}");
+    assert!(changelog.contains("\n## 1.0.0\n"), "{changelog}");
+    assert!(
+        changelog.contains("`owner`"),
+        "the changelog says what happens to owner"
+    );
+    Ok(())
+}
+
+#[test]
+fn new_prints_base_1_1_0() -> Test {
+    let scratch = Scratch::new("base-release-new")?;
+    let policy = format!("path:{}", repo_root().to_string_lossy());
+    let output = codebase(
+        &scratch.0,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "simple",
+            "--policy",
+            &policy,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let printed = format!("{}{}", out(&output), err(&output));
+    assert!(printed.contains("base@1.1.0"), "{printed}");
+    Ok(())
+}
+
+#[test]
+fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answers() -> Test {
+    let scratch = Scratch::new("base-release-update")?;
+    let repo = policy_repository(&scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@v1.0.0", repo.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let made = format!("{}{}", out(&output), err(&output));
+    assert!(made.contains("base@1.0.0"), "{made}");
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+
+    // Made at 1.0.0: `owner` was asked and recorded, the new questions and the logo are not.
+    let before = answers(&dir)?;
+    assert_eq!(
+        answer(&before, "owner").as_deref(),
+        Some("@your-org/maintainers")
+    );
+    for id in ["description", "github_org", "logo"] {
+        assert!(answer(&before, id).is_none(), "{id} is new in 1.1.0");
+    }
+    assert!(!dir.join("docs/assets/logo.svg").exists());
+
+    // The owner wrote their own README.
+    let readme = fs::read_to_string(dir.join("README.md"))? + "\nOur own words.\n";
+    fs::write(dir.join("README.md"), &readme)?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "docs: our own words"])?;
+    let mut seeded = Vec::new();
+    for (path, changed) in SEEDED {
+        seeded.push((path, changed, fs::read(dir.join(path))?));
+    }
+
+    let output = codebase(
+        &dir,
+        &[
+            "update",
+            "--to",
+            &format!("base@{RELEASE}"),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+
+    // Nothing the owner has is rewritten, and the listing names the seeded files that changed
+    // upstream, and only those.
+    for (path, changed, bytes) in &seeded {
+        assert_eq!(&fs::read(dir.join(path))?, bytes, "{path} is the owner's");
+        assert_eq!(
+            listing.contains(&format!("kept      {path} (seeded: yours since creation)")),
+            *changed,
+            "{path}: {listing}"
+        );
+    }
+    // The logo is new in 1.1.0: it is created.
+    let logo = fs::read_to_string(dir.join("docs/assets/logo.svg"))?;
+    assert!(logo.contains("<svg"), "{logo}");
+    assert!(
+        listing.contains("created   docs/assets/logo.svg (new in base 1.1.0)"),
+        "{listing}"
+    );
+    assert!(listing.contains("base 1.0.0 → 1.1.0"), "{listing}");
+
+    // The answers get the new questions, with their defaults, and keep `owner`.
+    let after = answers(&dir)?;
+    assert_eq!(
+        answer(&after, "description").as_deref(),
+        Some("One sentence that says what demo is for.")
+    );
+    assert_eq!(answer(&after, "github_org").as_deref(), Some("your-org"));
+    assert_eq!(
+        answer(&after, "logo").as_deref(),
+        Some("docs/assets/logo.svg")
+    );
+    assert_eq!(
+        answer(&after, "owner").as_deref(),
+        Some("@your-org/maintainers")
+    );
+    let lock = fs::read_to_string(dir.join("codebase.lock"))?;
+    assert!(lock.contains("version = \"1.1.0\""), "{lock}");
+
+    // The update is finished: nothing is pending, and nothing else is newer.
+    let output = codebase(&dir, &["check-update"])?;
+    assert_eq!(code(&output), 0, "{}\n{}", out(&output), err(&output));
+    Ok(())
+}
+
+#[test]
+fn update_from_base_1_0_0_takes_the_new_answers_from_a_file() -> Test {
+    let scratch = Scratch::new("base-release-answers")?;
+    let repo = policy_repository(&scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@v1.0.0", repo.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    let file = scratch.0.join("answers.toml");
+    fs::write(
+        &file,
+        "description = \"The shop of Acme.\"\ngithub_org = \"acme\"\n",
+    )?;
+    let output = codebase(
+        &dir,
+        &[
+            "update",
+            "--to",
+            &format!("base@{RELEASE}"),
+            "--answers",
+            &file.to_string_lossy(),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(
+        code(&output),
+        0,
+        "update: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    let after = answers(&dir)?;
+    assert_eq!(
+        answer(&after, "description").as_deref(),
+        Some("The shop of Acme.")
+    );
+    assert_eq!(answer(&after, "github_org").as_deref(), Some("acme"));
+    Ok(())
+}

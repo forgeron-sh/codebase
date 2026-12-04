@@ -415,7 +415,7 @@ const GIT_ROOT_VARIABLE: &str = "CODEBASE_TEST_GIT_ROOT";
 /// `file://<root>/<host>/<path>`: a local bare repository of the tests, the one place a
 /// `file://` URL is used.
 fn git_url(url: &str) -> Result<String, StoreError> {
-    let Some(rest) = url.strip_prefix("https://") else {
+    let Some(_rest) = url.strip_prefix("https://") else {
         return Err(StoreError::from_diagnostic(problem(
             codebase_fetch::codes::URL_REFUSED,
             format!("the tags of {url} are not listed: only an `https://` repository is"),
@@ -437,7 +437,7 @@ fn git_url(url: &str) -> Result<String, StoreError> {
         let root = root.replace('\\', "/");
         let root = root.trim_end_matches('/');
         let slash = if root.starts_with('/') { "" } else { "/" };
-        return Ok(format!("file://{slash}{root}/{rest}"));
+        return Ok(format!("file://{slash}{root}/{_rest}"));
     }
     Ok(url.to_owned())
 }

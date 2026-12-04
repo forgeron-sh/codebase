@@ -1,7 +1,7 @@
 //! The texts of a run: durations, environment files, the escaping of a task's output and the
 //! summary.
 
-use crate::types::{AttemptEnd, Millis, Outcome, Skip, State};
+use crate::types::{AttemptEnd, Millis, Outcome, Skip, State, StepReport, StepState};
 
 /// A duration as the contract writes it, digits and a unit (`500ms`, `30s`, `5m`, `1h`), in
 /// milliseconds; `None` for anything else or a value too large.
@@ -120,6 +120,25 @@ fn state_name(state: State) -> &'static str {
 /// `ids` are the ids of the tasks, as they are printed (escaped).
 #[must_use]
 pub fn summary(ids: &[String], outcome: &Outcome) -> String {
+    summary_steps(ids, &[], outcome)
+}
+
+/// How a step that blocked a task is said to have ended, in `needs step fmt, which failed`.
+fn step_how(state: StepState) -> &'static str {
+    match state {
+        StepState::Success => "succeeded",
+        StepState::Failure => "failed",
+        StepState::TimedOut => "timed out",
+        StepState::Cancelled => "was cancelled",
+        StepState::Skipped(_) => "was skipped",
+    }
+}
+
+/// [`summary`] of a run with steps (DEC-0057): the same lines, and a task that never started
+/// because a step it waits for does not count as passed says so (`needs step fmt, which
+/// failed`), the one change of the text. The steps get no line of their own here.
+#[must_use]
+pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) -> String {
     let id = |index: usize| ids.get(index).map_or("?", String::as_str);
     let mut out = String::new();
     let mut counts = [0_usize; 6];
@@ -164,6 +183,12 @@ pub fn summary(ids: &[String], outcome: &Outcome) -> String {
                     .get(by)
                     .map_or("failed", |r| state_name(r.state));
                 format!("needs {}, which {how}", id(by))
+            }
+            State::Skipped(Skip::BlockedByStep { step }) => {
+                let (name, how) = steps.get(step).map_or(("?".to_owned(), "failed"), |s| {
+                    (escape_output(&s.id), step_how(s.state))
+                });
+                format!("needs step {name}, which {how}")
             }
             State::Skipped(Skip::AfterFailure { by }) => {
                 format!("not started: {} failed{waiting}", id(by))

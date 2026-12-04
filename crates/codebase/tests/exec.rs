@@ -186,10 +186,13 @@ fn allowed(name: &str) -> bool {
             a == b
         }
     };
+    // `CODEBASE_MATRIX_*` is set by Codebase for the axes of a matrix, never inherited
+    // (MIS-0051): the one name of the `CODEBASE_` prefix that `--strict` does not keep.
+    let matrix = name.to_ascii_uppercase().starts_with("CODEBASE_MATRIX_");
     NAMES.iter().any(|known| same(known, name))
         || (cfg!(windows) && WINDOWS_NAMES.iter().any(|known| same(known, name)))
-        || name.starts_with("CODEBASE_")
-        || (cfg!(windows) && name.to_ascii_uppercase().starts_with("CODEBASE_"))
+        || (name.starts_with("CODEBASE_") && !matrix)
+        || (cfg!(windows) && name.to_ascii_uppercase().starts_with("CODEBASE_") && !matrix)
 }
 
 /// The system directories of `--strict` on this system.
@@ -216,6 +219,8 @@ fn strict_reduces_path_and_the_environment_to_the_allowlist() -> Test {
         ("SECRET_OF_THE_TEST", "not kept"),
         ("RUSTUP_TOOLCHAIN", "nightly"),
         ("CANARY_OF_THE_TEST", "canary"),
+        // Set by Codebase for a matrix, never inherited: not kept, though it has the prefix.
+        ("CODEBASE_MATRIX_EVIL", "evil"),
     ];
     let output = repo.run(&exec_args(&["--strict"], "acme"), &env, &["GOTOOLCHAIN"])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
@@ -264,6 +269,7 @@ fn strict_reduces_path_and_the_environment_to_the_allowlist() -> Test {
     assert!(!names.contains("SECRET_OF_THE_TEST"));
     assert!(!names.contains("RUSTUP_TOOLCHAIN"));
     assert!(!names.contains(&normal("CANARY_OF_THE_TEST")));
+    assert!(!names.contains(&normal("CODEBASE_MATRIX_EVIL")), "{stdout}");
     Ok(())
 }
 

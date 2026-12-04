@@ -1,0 +1,21 @@
+schema = 1
+
+[kinds.package]
+paths = ["app", "lib"]
+
+[tasks.fmt]
+for = "*"
+run = "fmt"
+inputs = ["src/**"]
+
+[tasks.test]
+for = "*"
+run = "test"
+inputs = ["test/**"]
+
+[workflows.check]
+steps = [
+  { id = "fmt" },
+  { id = "test" },
+  { id = "done", targets = [], needs = ["fmt", "test"] },
+]

@@ -1,0 +1,104 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "build",
+    "test",
+    "docs",
+    "bundle"
+  ],
+  "tasks": [
+    {
+      "id": "apps/site#bundle",
+      "project": "apps/site",
+      "name": "bundle",
+      "command": {
+        "run": "bundle"
+      },
+      "cwd": "apps/site",
+      "inputs": [
+        "^:outputs",
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 38
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 41
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 40
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "unsupported-input",
+          "entry": "^:outputs"
+        }
+      ]
+    },
+    {
+      "id": "apps/web#bundle",
+      "project": "apps/web",
+      "name": "bundle",
+      "command": {
+        "run": "bundle"
+      },
+      "cwd": "apps/web",
+      "inputs": [
+        "^:outputs",
+        "src/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 38
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 41
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 40
+          }
+        ]
+      },
+      "affected_by": [
+        {
+          "kind": "unsupported-input",
+          "entry": "^:outputs"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "affected": {
+    "base": "main",
+    "merge_base": "<merge-base>",
+    "head": "<head>",
+    "changed": [
+      "apps/site/notes.md"
+    ]
+  }
+}

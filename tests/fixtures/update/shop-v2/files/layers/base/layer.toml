@@ -1,5 +1,5 @@
 name = "base"
-version = "1.1.0"
+version = "1.2.0"
 schema = 1
 
 [[question]]
@@ -9,26 +9,48 @@ default = "{{ dir_name }}"
 validate = "^[a-z][a-z0-9-]{1,40}$"
 help = "The name of the repository."
 
+# One sentence, shown under the name in README.md. No `<` or `>`: the README is HTML there.
+[[question]]
+id = "description"
+type = "str"
+default = "One sentence that says what {{ project_name }} is for."
+validate = "^[^<>\\r\\n]{1,160}$"
+help = "What the repository is for, in one sentence (shown under the name in README.md)."
+
+# `Proprietary` is for the project's own code (all rights reserved, the holder is
+# `github_org`). The licences of the dependencies keep their own policy (no GPL, AGPL or LGPL).
 [[question]]
 id = "licence"
 type = "choice"
-choices = ["Apache-2.0", "MIT"]
+choices = ["Apache-2.0", "MIT", "Proprietary"]
 default = "Apache-2.0"
-help = "The licence of the repository (DEC-0030: Apache-2.0 is the default of the layers)."
+help = "The licence of the repository (DEC-0030: Apache-2.0 is the default of the layers; Proprietary keeps all rights)."
+
+# A placeholder until the owner answers: the badges and links of README.md point to
+# github.com/<github_org>/<project_name>, and the proprietary licence names it as the holder.
+[[question]]
+id = "github_org"
+type = "str"
+default = "your-org"
+validate = "^[A-Za-z0-9][A-Za-z0-9-]{0,38}$"
+help = "The GitHub organisation (or user) that holds the repository."
 
 # A placeholder: `.invalid` is a reserved top-level domain that never resolves. The owner of
 # a repository answers with a real contact; the rule `security-contact` only asks that a
-# contact line exists, and it is a warning.
+# contact line exists, and it is a warning. The answer `github` sends reports to the private
+# vulnerability reporting of github.com/<github_org>/<project_name>.
 [[question]]
 id = "security_contact"
 type = "str"
 default = "security@example.invalid"
-help = "Where vulnerabilities are reported (a URL or a role address, not a person's name)."
+help = "Where vulnerabilities are reported: a URL, a role address (not a person's name), or `github` for GitHub's private vulnerability reporting."
 
+# Not asked: the team of the organisation is the usual answer. `--answers` can still give one.
 [[question]]
 id = "owner"
 type = "str"
-default = "@your-org/maintainers"
+default = "@{{ github_org }}/maintainers"
+ask = false
 help = "The default code owner, a GitHub user or team."
 
 [[question]]
@@ -37,11 +59,23 @@ type = "choice"
 choices = ["github", "none"]
 default = "github"
 
+# Not asked: base 1.0.0 already asks six questions, the limit.
 [[question]]
 id = "ci_timeout"
 type = "int"
 default = 15
+ask = false
 help = "The time limit of the check job of the CI, in minutes."
+
+# The logo shown at the top of README.md. The layer seeds a simple mark at the default path,
+# for the owner to replace; an empty answer shows no logo.
+[[question]]
+id = "logo"
+type = "str"
+default = "docs/assets/logo.svg"
+validate = "^([A-Za-z0-9_.-]+/)*[A-Za-z0-9_.-]+\\.(svg|png)$|^$"
+ask = false
+help = "The path of the logo in the repository, or empty for none."
 
 [[question]]
 id = "created"
@@ -65,6 +99,10 @@ ownership = "seeded"
 ownership = "seeded"
 
 [files."LICENSE"]
+ownership = "seeded"
+
+# A simple mark (the initials on a rounded square) that the owner replaces with the real logo.
+[files."docs/assets/logo.svg"]
 ownership = "seeded"
 
 [files."codebase.toml"]

@@ -1,0 +1,4 @@
+nextest | nextest | math::divides_later | 0 | skipped | None
+nextest | nextest | math::adds | 0 | passed | None
+nextest | nextest | math::subtracts_wrongly | 0 | failed | Some("thread 'math::subtracts_wrongly' (29870) panicked at src/lib.rs:16:9")
+nextest | nextest | math::fails_once_then_passes | 0 | failed | Some("thread 'math::fails_once_then_passes' (29871) panicked at src/lib.rs:31:13")

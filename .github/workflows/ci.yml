@@ -8,23 +8,92 @@ on:
 permissions:
   contents: read
 
+# L5 of MIS-0037: a new commit on a pull request cancels the run of the commit it replaces. On
+# main the group is the commit itself, so a run on main is never cancelled, nor left pending
+# behind the run of another commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # No debug information in the dev and test builds: a faster build, a smaller cache.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
 
 jobs:
+  # MIS-0037: every run starts `scope`. `scope` decides whether the three systems
+  # test this commit (`full`) or not (`reduced`), with one rule (L2) kept in scope.sh beside
+  # this file; its log prints B, B's run, the changed paths and the verdict. `reduced` only
+  # when the commit under test differs from a commit already tested in full, green on the three
+  # systems, in work/, design/ or research/ only (and, for a pull request, on the same base up
+  # to those trees). Everything else, an error included, is `full`.
+  #
+  # L4, a push on main: it runs `scope` always, and `check` on the three systems
+  # unless L2 proves that its tree differs from a fully tested commit only in those trees. Not
+  # "always full": a merge of an up-to-date green branch (the merge commit's tree is the branch
+  # head's) and a bookkeeping merge are reduced. Not "never": nothing forces a branch to be up
+  # to date before it merges, and parallel missions merge into each other, so the push on main
+  # is the only test of a merged tree that was never tested, and that run is full. No run on
+  # main is cancelled (its concurrency group above is the commit).
+  scope:
+    name: scope
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      mode: ${{ steps.decide.outputs.mode }}
+      base: ${{ steps.decide.outputs.base }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Decide full or reduced
+        id: decide
+        timeout-minutes: 5
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SCOPE_EVENT: ${{ github.event_name }}
+          SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+          SCOPE_REPO: ${{ github.repository }}
+          SCOPE_WORKFLOW: ci.yml
+          SCOPE_RUN_ID: ${{ github.run_id }}
+        run: bash .github/workflows/scope.sh
+
   check:
     name: check (${{ matrix.os }})
+    needs: scope
+    # Runs unless `scope` said `reduced`; an empty answer (scope failed) is `full`. When it is
+    # reduced, the job is skipped, not absent.
+    if: ${{ !cancelled() && needs.scope.outputs.mode != 'reduced' }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         os:
-          - blacksmith-4vcpu-ubuntu-2404
-          - blacksmith-6vcpu-macos-15
-          - blacksmith-4vcpu-windows-2025
+          - ubuntu-24.04
+          # macOS and Windows runners are expensive: off until reliability needs them (owner, 2026-12-03).
+          # - macos-15
+          # - windows-2025
     steps:
-      - uses: actions/checkout@v4.2.2
+      # The base this run tests the pull request on (the first parent of the merge commit), in
+      # the name of a step so that `scope` of a later run reads it from the API (L2, point 4).
+      # "none" on a push.
+      - name: "Base of the run: ${{ needs.scope.outputs.base || 'none' }}"
+        shell: bash
+        env:
+          SCOPE_BASE: ${{ needs.scope.outputs.base || 'none' }}
+          SCOPE_MODE: ${{ needs.scope.outputs.mode || 'not given, so full' }}
+        run: echo "base ${SCOPE_BASE}, mode ${SCOPE_MODE}"
+
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       # The toolchain (1.93.0, with rustfmt and clippy) comes from rust-toolchain.toml.
       - name: Show the toolchain
@@ -32,9 +101,25 @@ jobs:
           rustup show
           cargo --version
 
+      # The cargo registry and target/ (L6 of MIS-0037), per system, toolchain and lock, with a
+      # fallback on the same system and toolchain. A cache saved by a pull request is read by
+      # that pull request only; one saved on main is read by every branch.
+      - name: Cache the registry and the build
+        id: cargo-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+
       - name: Cache the installed tools
         id: tools
-        uses: actions/cache@v4.2.0
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
             ~/.cargo/bin/cargo-nextest*
@@ -50,7 +135,7 @@ jobs:
       # The delegate rules are certified with the real tools (MIS-0004): dependency-cruiser here,
       # cargo-deny above. A tool that is missing fails the tests instead of skipping them.
       - name: Install Node
-        uses: actions/setup-node@v4.1.0
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
         with:
           node-version: 22.12.0
 
@@ -102,18 +187,13 @@ jobs:
         env:
           CODEBASE_REQUIRE_DELEGATE_TOOLS: "1"
 
-      - name: Differential tests
-        run: cargo nextest run -p codebase-ecosystems --test differential --run-ignored only --locked
+      # The differential tests, the merge differential test and `codebase run --observe` on a
+      # repository of 100 000 files are slow and need no review of a pull request: they run every
+      # night (nightly.yml), on the commits that changed something.
 
-      # The merge is compared with `git merge-file` on 1,000 generated cases (TC-04, DEC-0051).
-      - name: Merge differential test
-        run: cargo nextest run -p codebase-update --test merge_differential --run-ignored only --locked
-
-      - name: Licences and bans
-        run: cargo deny check
-
-      - name: Lint self-test
-        run: cargo xtask lint-selftest
+      # `cargo deny check` and `cargo xtask lint-selftest` run once, inside the tests above:
+      # `xtask::j2` (cargo_deny_check_passes, lint_selftest_passes), on the three systems. The
+      # deny check runs at the workspace root, on every crate (cargo_deny_check_covers_every_crate_of_the_workspace).
 
       # Codebase certifies itself with its own layers (MIS-0007), built from this commit.
       - name: Codebase checks itself
@@ -121,3 +201,34 @@ jobs:
 
       - name: Codebase checks itself, strictly, with the delegate rules
         run: cargo run -p codebase --locked -- check --strict --delegates
+
+      # Only the third-party dependencies are worth keeping: the crates of the workspace are
+      # rebuilt anyway (a fresh checkout has new modification times), and the test binaries
+      # are the bulk of target/. Runs only when the cache is saved, on a miss.
+      - name: Keep only the dependencies in the cache
+        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=target/debug
+          [ -d "$dir" ] || exit 0
+          rm -rf "$dir/incremental" "$dir/examples"
+          find "$dir" -maxdepth 1 -type f -delete
+          for sub in deps .fingerprint build; do
+            rm -rf "$dir/$sub"/codebase* "$dir/$sub"/libcodebase* "$dir/$sub"/xtask* "$dir/$sub"/libxtask*
+          done
+          find "$dir/deps" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.pdb' -o ! -name '*.*' \) -delete
+          du -sh target ~/.cargo/registry 2>/dev/null || true
+
+      # Saved even when a step above failed (the restore step of actions/cache alone saves
+      # nothing then): the dependencies are the same whatever the verdict.
+      - name: Save the registry and the build
+        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}

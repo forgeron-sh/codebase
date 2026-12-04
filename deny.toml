@@ -58,10 +58,11 @@ wrappers = ["codebase-update"]
 
 # HTTP, TLS and archive libraries (MIS-0020) stay out of the crates that only read manifests and
 # locks: they are reached from the fetch crate only. `zip` is the one other crate that may
-# depend on `flate2` (its deflate reader).
+# depend on `flate2` (its deflate reader). The GitHub Checks API client (MIS-0040) is the one
+# other crate that may use `ureq`: it is the one that sends a token.
 [[bans.deny]]
 crate = "ureq"
-wrappers = ["codebase-fetch"]
+wrappers = ["codebase-fetch", "codebase-github"]
 
 [[bans.deny]]
 crate = "flate2"
@@ -76,7 +77,7 @@ crate = "zip"
 wrappers = ["codebase-fetch"]
 
 # Internal direction: contract <- model <- {ecosystems, vcs, rules, template, report} <- codebase,
-# template <- update <- codebase, and model, rules <- plan <- codebase.
+# template <- update <- codebase, model, rules <- plan <- codebase, and model <- observe <- codebase.
 [[bans.deny]]
 crate = "codebase-contract"
 wrappers = ["codebase-model", "codebase"]
@@ -91,6 +92,7 @@ wrappers = [
     "codebase-update",
     "codebase-report",
     "codebase-plan",
+    "codebase-observe",
     "codebase",
 ]
 
@@ -131,6 +133,11 @@ wrappers = ["codebase"]
 crate = "codebase-fetch"
 wrappers = ["codebase", "codebase-store"]
 
+# The GitHub Checks API client (MIS-0040), which holds the token, is used by the binary only.
+[[bans.deny]]
+crate = "codebase-github"
+wrappers = ["codebase"]
+
 # The scheduler of `codebase run` (MIS-0026) is used by the binary only.
 [[bans.deny]]
 crate = "codebase-run"
@@ -141,6 +148,22 @@ wrappers = ["codebase"]
 [[bans.deny]]
 crate = "codebase-broker"
 wrappers = ["codebase"]
+
+# Observe mode of `codebase run` (MIS-0042), the snapshots and the write diff, is used by the
+# binary only: the scheduler knows nothing of it.
+[[bans.deny]]
+crate = "codebase-observe"
+wrappers = ["codebase"]
+
+# JUnit XML reports (MIS-0041, spike S6): the XML parser is reached from the junit crate only,
+# and the junit crate from the scheduler's crate and the binary only.
+[[bans.deny]]
+crate = "roxmltree"
+wrappers = ["codebase-junit"]
+
+[[bans.deny]]
+crate = "codebase-junit"
+wrappers = ["codebase-run", "codebase"]
 
 # Process control of `codebase run` (MIS-0026, spike S1): the signals of a process group and the
 # Ctrl-C handler are reached from the binary only. `tempfile` (a dependency of `insta`, for tests)

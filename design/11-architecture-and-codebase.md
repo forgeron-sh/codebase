@@ -24,7 +24,7 @@ codebase/
     codebase-engine/         task graph, keys, scheduler, process supervision, local CAS/AC, resource broker
     codebase-sandbox/        Linux Landlock helper, observe tracer (Linux), write-diff (all)
     codebase-remote/         REAPI client (tonic), auth (OIDC, tokens)
-    codebase-report/         findings → text, JSON, SARIF, GitHub annotations; status JSON
+    codebase-report/         findings → text, JSON, SARIF, GitHub annotations; status JSON; a workflow run as checks (steps)
     codebase-mcp/            MCP server over the model and rules
     codebase-lsp/            language server (tier 2)
     codebase/                the binary: CLI (clap), config, composition root. Nothing depends on it.
@@ -53,6 +53,9 @@ mcp, lsp ── rules, model, report
 plan ── rules, model (and contract through it); used by the binary only (the task plan, MIS-0025)
 run ── nothing of the workspace; used by the binary only (the scheduler of `codebase run`, a state machine over an executor: no process, no clock, MIS-0026)
 broker ── nothing of the workspace, std only; used by the binary only (the machine-wide slots of task classes, files of $CODEBASE_HOME/locks/slots under advisory locks: no daemon, no process, MIS-0027)
+observe ── model (its one glob matcher); used by the binary only (observe mode of `codebase run`: snapshots of the listed paths, metadata only, and the writes outside a task's outputs; no process, no git, no thread, MIS-0042)
+junit ── nothing of the workspace; used by the binary only (JUnit XML reports into test outcomes, bytes in, outcomes out, `roxmltree`: MIS-0041)
+github ── nothing of the workspace; used by the binary only (the GitHub Checks API client of `codebase check --annotate github`, the one crate that sends a token, `ureq` as fetch does: MIS-0040)
 codebase (bin) ── everything; nothing depends on it
 ```
 

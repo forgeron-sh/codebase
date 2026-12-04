@@ -1,0 +1,6 @@
+step check/test  2 tasks
+gate check/done  needs test  0 tasks
+app#build
+app#test  needs app#build
+lib#build
+lib#test  needs lib#build

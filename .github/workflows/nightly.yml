@@ -1,0 +1,166 @@
+name: nightly
+
+# Everything that a pull request does not need and that must still be true: a full rebuild with
+# no build cache (what a stale cache could hide), every test including the slow and the ignored
+# ones (the differential tests, the merge differential test, `codebase run --observe` on a
+# repository of 100 000 files, the CEL timings in a release build), the three code checks of ci.yml and `cargo deny`. It runs every
+# night at 01:57 UTC when something changed (changed.sh), on a manual dispatch, and on a pull
+# request that edits this very file. tools-real.yml is the other nightly
+# workflow (the real downloads of the tools).
+on:
+  schedule:
+    - cron: "57 1 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/nightly.yml"
+      - ".github/workflows/changed.sh"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+
+jobs:
+  # Anything to test since the last good night? (changed.sh): not when the last successful
+  # scheduled run tested this commit, nor when only work/, design/ or research/ changed.
+  changed:
+    name: changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Anything changed since the last good night?
+        id: decide
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_EVENT: ${{ github.event_name }}
+          CHANGED_REPO: ${{ github.repository }}
+          CHANGED_WORKFLOW: nightly.yml
+          CHANGED_HEAD: ${{ github.sha }}
+        run: bash .github/workflows/changed.sh
+
+  full:
+    name: full rebuild (${{ matrix.os }})
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-24.04
+          # macOS and Windows are free on a public repository; add them here when their runs are
+          # wanted (owner's decision, 2026-12-04: Linux only for now).
+          # - macos-15
+          # - windows-2025
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      # The toolchain (with rustfmt and clippy) comes from rust-toolchain.toml. No cache of the
+      # registry or of target/: this run is the one that builds everything from nothing.
+      - name: Show the toolchain
+        run: |
+          rustup show
+          cargo --version
+
+      # Installing the tools is not what is tested here: their binaries are cached.
+      - name: Cache the installed tools
+        id: tools
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest*
+            ~/.cargo/bin/cargo-deny*
+          key: tools-${{ runner.os }}-nextest-0.9.152-deny-0.21.0
+
+      - name: Install cargo-nextest and cargo-deny
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          cargo install cargo-nextest --version 0.9.152 --locked
+          cargo install cargo-deny --version 0.21.0 --locked
+
+      - name: Install Node
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22.12.0
+
+      - name: Install dependency-cruiser
+        run: npm install --global dependency-cruiser@18.9.0
+
+      - name: Install gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=8.30.0
+          archive="gitleaks_${version}_linux_x64.tar.gz"
+          sha=79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e
+          cd "$RUNNER_TEMP"
+          curl --silent --show-error --fail --location --output "$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
+          echo "${sha}  ${archive}" > gitleaks.sha256
+          sha256sum --check gitleaks.sha256
+          mkdir gitleaks-bin
+          tar -xzf "$archive" -C gitleaks-bin
+          echo "$PWD/gitleaks-bin" >> "$GITHUB_PATH"
+
+      - name: Format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Every test
+        run: cargo nextest run --workspace --locked
+        env:
+          CODEBASE_REQUIRE_DELEGATE_TOOLS: "1"
+
+      # The ignored tests are selected one by one: two of them (in `codebase-fetch`) are
+      # helpers that the other tests start in a process of their own, and fail if run by themselves.
+      - name: Differential tests (cargo metadata, npm)
+        run: cargo nextest run -p codebase-ecosystems --test differential --run-ignored only --locked
+
+      - name: Merge differential test (git merge-file, 1,000 cases)
+        run: cargo nextest run -p codebase-update --test merge_differential --run-ignored only --locked
+
+      # `codebase run --observe` on a repository of 100 000 files (MIS-0042, J3): the bounds of
+      # time and memory, and a Ctrl-C during a snapshot.
+      - name: Observe on a large repository
+        run: cargo nextest run -p codebase --test observe_size --run-ignored only --locked
+
+      # The two timings of the CEL host are a release-build measure (see the header of the test).
+      # A shared runner can be slow for a moment: a timing that failed is run again twice, and
+      # fails the night only if it fails three times.
+      - name: CEL timings in a release build
+        run: cargo nextest run -p codebase-rules --test cel_speed --release --run-ignored only --retries 2 --locked
+
+      - name: Dependencies (licences, advisories, bans, sources)
+        run: cargo deny check
+
+      - name: Lint self-test
+        run: cargo xtask lint-selftest
+
+      - name: Examples are what the generator writes
+        run: cargo xtask shop --check
+
+      - name: Codebase checks itself, strictly, with the delegate rules
+        run: cargo run -p codebase --locked -- check --strict --delegates

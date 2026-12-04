@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use codebase_model::contract::{Contract, Task};
+use codebase_model::contract::{Contract, StepEntry, Task};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -58,6 +58,7 @@ pub(crate) fn list<'t>(task: &'t Task, field: &str) -> &'t [String] {
     match field {
         "inputs" => &task.inputs,
         "outputs" => &task.outputs,
+        "reports" => &task.reports,
         "needs" => &task.needs,
         "protected" => &task.protected,
         _ => &[],
@@ -205,7 +206,8 @@ impl<'a> Sources<'a> {
     /// - each later text first drops the entries that start with `!` and those its own `"!x"`
     ///   entries name, then appends each of its entries that does not start with `!` and is
     ///   not in the list yet (a step already there keeps the entry it came from);
-    /// - a text with no list, or an empty one, changes nothing.
+    /// - a text that does not state the workflow (or an empty list) changes nothing: the
+    ///   merge leaves an absent key alone, so a `!` entry of the first text stays.
     ///
     /// So with layer one `ci = ["all", "all"]` and layer two `ci = ["x", "all"]` the merged
     /// steps are `["all", "all", "x"]`: both `all` point at layer one, `x` at layer two.
@@ -215,8 +217,8 @@ impl<'a> Sources<'a> {
     /// of it in the last text whose list holds it that many times, else its last occurrence in
     /// the last text that holds it. Each text's list is read once, so that the lines of
     /// thousands of steps cost no more than the steps.
-    pub(crate) fn steps(&self, workflow: &str, steps: &[String]) -> Vec<Option<Origin>> {
-        let lists: Vec<&[String]> = self
+    pub(crate) fn steps(&self, workflow: &str, steps: &[StepEntry]) -> Vec<Option<Origin>> {
+        let lists: Vec<&[StepEntry]> = self
             .items
             .iter()
             .map(|item| {
@@ -240,11 +242,11 @@ impl<'a> Sources<'a> {
             && replayed
                 .iter()
                 .zip(steps)
-                .all(|((value, _, _), step)| *value == step.as_str())
+                .all(|((value, _, _, _), step)| *value == step.id())
         {
             return replayed
                 .into_iter()
-                .map(|(_, text, index)| line(self.items.get(text)?, index))
+                .map(|(_, _, text, index)| line(self.items.get(text)?, index))
                 .collect();
         }
         // For each text, the positions of each value in its list of steps, in order.
@@ -253,7 +255,7 @@ impl<'a> Sources<'a> {
             .map(|list| {
                 let mut found: HashMap<&str, Vec<usize>> = HashMap::new();
                 for (index, step) in list.iter().enumerate() {
-                    found.entry(step.as_str()).or_default().push(index);
+                    found.entry(step.id()).or_default().push(index);
                 }
                 found
             })
@@ -261,19 +263,16 @@ impl<'a> Sources<'a> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         steps
             .iter()
+            .map(StepEntry::id)
             .map(|value| {
-                let count = seen.entry(value.as_str()).or_default();
+                let count = seen.entry(value).or_default();
                 let occurrence = *count;
                 *count += 1;
                 let texts = || self.items.iter().zip(&positions).rev();
                 texts()
-                    .find_map(|(item, found)| {
-                        line(item, *found.get(value.as_str())?.get(occurrence)?)
-                    })
+                    .find_map(|(item, found)| line(item, *found.get(value)?.get(occurrence)?))
                     .or_else(|| {
-                        texts().find_map(|(item, found)| {
-                            line(item, *found.get(value.as_str())?.last()?)
-                        })
+                        texts().find_map(|(item, found)| line(item, *found.get(value)?.last()?))
                     })
             })
             .collect()
@@ -294,10 +293,21 @@ impl<'a> Sources<'a> {
 }
 
 /// The merge of the lists of steps of the texts, in order, by the rule of [`Sources::steps`]:
-/// each merged entry with the text (its position in `lists`) and the index in that text's
-/// list it comes from. Linear in the entries: membership is kept in a set of the values.
-fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
-    let mut merged: Vec<(&'s str, usize, usize)> = Vec::new();
+/// each merged entry with its id, whether it is a string, the text (its position in `lists`)
+/// and the index in that text's list it comes from. Linear in the entries: the position of
+/// each id is kept in a map.
+///
+/// An empty slice stands for a text that does not state the workflow (`Sources::steps` gives
+/// one for each such text), or for an empty list, which `parse` refuses. Such a text changes
+/// nothing, as the merge leaves an absent key alone: the entries already merged stay as they
+/// are, an entry that starts with `!` included, since only a later text that states the
+/// workflow drops those (MIS-0038).
+///
+/// The rule is `merge_steps` of `codebase-contract` (MIS-0050): a table replaces the entry of
+/// its id where it stands (and takes its text and index), a string whose id is listed is a
+/// no-op, and a `!x` removes the strings `x` only.
+fn replay<'s>(lists: &[&'s [StepEntry]]) -> Vec<(&'s str, bool, usize, usize)> {
+    let mut merged: Vec<(&'s str, bool, usize, usize)> = Vec::new();
     for (text, list) in lists.iter().enumerate() {
         if list.is_empty() {
             continue;
@@ -306,16 +316,41 @@ fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
             merged = list
                 .iter()
                 .enumerate()
-                .map(|(index, step)| (step.as_str(), text, index))
+                .map(|(index, step)| (step.id(), step.is_text(), text, index))
                 .collect();
             continue;
         }
-        let removed: HashSet<&str> = list.iter().filter_map(|s| s.strip_prefix('!')).collect();
-        merged.retain(|(value, _, _)| !value.starts_with('!') && !removed.contains(value));
-        let mut present: HashSet<&str> = merged.iter().map(|(value, _, _)| *value).collect();
+        let removed: HashSet<&str> = list
+            .iter()
+            .filter_map(|s| match s {
+                StepEntry::Text(text) => text.strip_prefix('!'),
+                StepEntry::Table(_) => None,
+            })
+            .collect();
+        merged.retain(|(id, is_text, _, _)| {
+            !*is_text || (!id.starts_with('!') && !removed.contains(id))
+        });
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        for (position, (id, _, _, _)) in merged.iter().enumerate() {
+            at.entry(id).or_insert(position);
+        }
         for (index, step) in list.iter().enumerate() {
-            if !step.starts_with('!') && present.insert(step.as_str()) {
-                merged.push((step.as_str(), text, index));
+            if matches!(step, StepEntry::Text(text) if text.starts_with('!')) {
+                continue;
+            }
+            let entry = (step.id(), step.is_text(), text, index);
+            match at.get(step.id()).copied() {
+                Some(position) => {
+                    if !step.is_text()
+                        && let Some(slot) = merged.get_mut(position)
+                    {
+                        *slot = entry;
+                    }
+                }
+                None => {
+                    at.insert(step.id(), merged.len());
+                    merged.push(entry);
+                }
             }
         }
     }
@@ -324,3 +359,86 @@ fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
 
 /// The first entry of an override's `inputs` that drops the inherited ones.
 pub(crate) const REPLACE: &str = "!replace";
+
+#[cfg(test)]
+mod tests {
+    use codebase_model::contract::{Contract, StepEntry, merge};
+
+    use super::{Sources, replay};
+    use crate::Source;
+
+    /// The steps of `ci` in the real merge of `texts`, folded from `Contract::default()` as
+    /// `extends.rs` does, and `replay` over the lists `Sources::steps` reads from them.
+    fn merged_and_replayed(texts: &[&str]) -> (Vec<String>, Vec<(String, usize, usize)>) {
+        let contracts: Vec<Contract> = texts
+            .iter()
+            .map(|text| toml::from_str(text).expect("a contract"))
+            .collect();
+        let merged = contracts
+            .iter()
+            .try_fold(Contract::default(), |merged, contract| {
+                merge(&merged, contract)
+            })
+            .expect("the texts merge");
+        let steps = merged
+            .workflows
+            .get("ci")
+            .map(|w| w.steps.iter().map(|s| s.id().to_owned()).collect())
+            .unwrap_or_default();
+        // As `Sources::steps` builds them: a text that does not state the workflow gives an
+        // empty slice.
+        let lists: Vec<&[StepEntry]> = contracts
+            .iter()
+            .map(|c| {
+                c.workflows
+                    .get("ci")
+                    .map_or(&[][..], |w| w.steps.as_slice())
+            })
+            .collect();
+        let replayed = replay(&lists)
+            .into_iter()
+            .map(|(value, _, text, index)| (value.to_owned(), text, index))
+            .collect();
+        (steps, replayed)
+    }
+
+    /// MIS-0038 J3: the empty branch of `replay` is reached by a text that does not state the
+    /// workflow, and decides there. The first text that states it is inserted whole by the
+    /// merge, its `!a` entry included; a later text without the workflow leaves it alone. Without
+    /// the branch, `replay` would drop `!a` at the second text.
+    #[test]
+    fn a_text_without_the_workflow_changes_nothing_as_in_the_real_merge() {
+        let none = "schema = 1\n";
+        let first = "schema = 1\n\n[workflows.ci]\nsteps = [\n  \"!a\",\n  \"b\",\n]\n";
+        let other = "schema = 1\n\n[workflows.other]\nsteps = [\"x\"]\n";
+        let later = "schema = 1\n\n[workflows.ci]\nsteps = [\"!b\", \"c\"]\n";
+
+        let (steps, replayed) = merged_and_replayed(&[none, first, other]);
+        assert_eq!(steps, ["!a", "b"], "the real merge keeps the `!` entry");
+        assert_eq!(
+            replayed,
+            [("!a".to_owned(), 1, 0), ("b".to_owned(), 1, 1)],
+            "the values and (text, index) pairs are those of the merge"
+        );
+        let values: Vec<&str> = replayed.iter().map(|(v, _, _)| v.as_str()).collect();
+        assert_eq!(values, steps);
+
+        // A later text that states the workflow drops `!` entries, in both.
+        let (steps, replayed) = merged_and_replayed(&[first, other, later]);
+        assert_eq!(steps, ["c"]);
+        assert_eq!(replayed, [("c".to_owned(), 2, 1)]);
+
+        // `Sources::steps` takes the replay: each step at its own entry of `first`.
+        let sources = [none, first, other].map(|text| Source {
+            layer: Some("layer"),
+            file: "codebase.toml",
+            text,
+        });
+        let lines: Vec<Option<u32>> = Sources::new(&sources)
+            .steps("ci", &["!a".into(), "b".into()])
+            .into_iter()
+            .map(|origin| origin.map(|o| o.line))
+            .collect();
+        assert_eq!(lines, [Some(5), Some(6)]);
+    }
+}

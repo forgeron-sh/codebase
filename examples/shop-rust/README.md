@@ -1,17 +1,34 @@
-# shop-rust
+<p align="center">
+  <img src="docs/assets/logo.svg" alt="shop-rust logo" width="96" height="96">
+</p>
 
-shop-rust is a new repository made with Codebase. Say here what it is for.
+<h1 align="center">shop-rust</h1>
 
-## Install
+<p align="center">One sentence that says what shop-rust is for.</p>
 
-Describe how to install and run it.
+<p align="center">
+  <a href="https://github.com/your-org/shop-rust/actions/workflows/check.yml"><img src="https://github.com/your-org/shop-rust/actions/workflows/check.yml/badge.svg" alt="check"></a>
+  <a href="rust-toolchain.toml"><img src="https://img.shields.io/badge/rust-1.93.0-b7410e" alt="Rust 1.93.0"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-Apache--2.0-2f6fdb" alt="Licence: Apache-2.0"></a>
+</p>
 
-## Working here
+<p align="center">
+  <a href="docs/">Documentation</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
 
-- `codebase check` certifies that the repository follows its contract (`codebase.toml`).
-- `AGENTS.md` holds the instructions for agents and for new contributors.
-- See `CONTRIBUTING.md` before opening a pull request.
+## Layout
+
+| Path | What it holds |
+| --- | --- |
+| `codebase.toml` | The contract of the repository, certified by `codebase check`. |
+| `AGENTS.md` | The instructions for agents and for new contributors. |
+| `docs/` | The documentation. |
+| `.github/` | The CI workflow and the templates of issues and pull requests. |
+
+Status: in development. Run `codebase run check` before you open a pull request.
 
 ## Licence
 
-Apache-2.0. See `LICENSE`.
+Apache-2.0. See [LICENSE](LICENSE).

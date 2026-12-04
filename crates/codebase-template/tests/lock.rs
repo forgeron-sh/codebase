@@ -170,6 +170,7 @@ fn answers_file() -> AnswersFile {
                 )]),
             },
         )]),
+        kept: BTreeMap::new(),
     }
 }
 
@@ -177,6 +178,30 @@ fn answers_file() -> AnswersFile {
 fn the_answers_file_is_written_as_specified_and_read_back() -> Test {
     assert_eq!(answers_file().to_toml(), ANSWERS);
     assert_eq!(AnswersFile::parse(ANSWERS)?, answers_file());
+    Ok(())
+}
+
+#[test]
+fn the_tables_kept_as_the_owners_are_written_last_and_read_back() -> Test {
+    let mut record = answers_file();
+    record.kept = BTreeMap::from([
+        (
+            "codebase.toml".to_owned(),
+            vec!["tasks.fmt".to_owned(), "workflows.check".to_owned()],
+        ),
+        ("package.json".to_owned(), Vec::new()),
+    ]);
+    let text = record.to_toml();
+    assert_eq!(
+        text,
+        format!("{ANSWERS}\n[kept]\n\"codebase.toml\" = [\"tasks.fmt\", \"workflows.check\"]\n")
+    );
+    // A file with no table is not written, and not read back.
+    record.kept.remove("package.json");
+    assert_eq!(AnswersFile::parse(&text)?, record);
+    let empty = format!("{ANSWERS}\n[kept]\n\"package.json\" = []\n");
+    assert_eq!(AnswersFile::parse(&empty)?, answers_file());
+    assert!(AnswersFile::parse(&format!("{ANSWERS}\n[kept]\n\"a\" = \"tasks\"\n")).is_err());
     Ok(())
 }
 

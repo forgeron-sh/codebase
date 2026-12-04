@@ -15,6 +15,11 @@
 //! immediately before its first process starts, without waiting: when every slot is held, the
 //! scheduler is told to wait and asks again. The slot is kept across the task's retries and
 //! released when the scheduler says the task finished, however it ended.
+//!
+//! With `--observe` (MIS-0042), the observer takes its snapshot before a task when the task is
+//! admitted for the first time, and after it when the scheduler says it finished; the time the
+//! snapshots take is left out of the clock the scheduler is given, so that it counts in no
+//! task's timeout or duration.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
@@ -23,9 +28,10 @@ use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use codebase_broker::{Holder, Slot, Taken, try_take};
+use codebase_run::document::Tests;
 use codebase_run::{
     Admission, AttemptEnd, Event, Executor, Exit, Millis, Stop, Wake, codes, duration_text,
     escape_output,
@@ -33,8 +39,11 @@ use codebase_run::{
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
-use super::output::{Activity, Output, Stream};
+use super::observe::Observer;
+use super::output::{Activity, Output, Panel, Stream};
 use super::prepare::{Broker, Prepared, Step};
+use super::reports::TaskReports;
+use super::steps::Tracker;
 use crate::tool_common::rendered;
 
 /// What the threads send to the scheduler's thread: few messages, never a line.
@@ -96,11 +105,21 @@ pub(super) struct Processes<'a> {
     kill_grace: Millis,
     last_stop: Vec<Option<Stop>>,
     last_end: Vec<Option<AttemptEnd>>,
+    /// How each attempt of each task ended, in order: for the run's JSON (MIS-0041).
+    ends: Vec<Vec<AttemptEnd>>,
+    /// The JUnit reports of each task that has `reports` (MIS-0041).
+    reports: Vec<Option<TaskReports>>,
     broker: Option<&'a Broker>,
     /// The slot of its class each task holds, from its admission until it finished.
     slots: Vec<Option<Slot>>,
     /// The tasks whose last admission failed on a slot file: said already, with its own code.
     slot_failed: Vec<bool>,
+    /// `--observe`: the snapshots before and after each task.
+    observer: Option<Observer>,
+    /// The time spent in the observer's snapshots, left out of the scheduler's clock.
+    paused: Duration,
+    /// The steps of the workflows as checks (MIS-0052): where each instance is.
+    tracker: Option<Tracker>,
 }
 
 impl<'a> Processes<'a> {
@@ -111,6 +130,7 @@ impl<'a> Processes<'a> {
         output: &'a Arc<Output>,
         kill_grace: Millis,
         broker: Option<&'a Broker>,
+        observer: Option<Observer>,
     ) -> Self {
         Self {
             tasks,
@@ -125,10 +145,89 @@ impl<'a> Processes<'a> {
             kill_grace,
             last_stop: vec![None; tasks.len()],
             last_end: vec![None; tasks.len()],
+            ends: vec![Vec::new(); tasks.len()],
+            reports: tasks.iter().map(|_| None).collect(),
             broker,
             slots: tasks.iter().map(|_| None).collect(),
             slot_failed: vec![false; tasks.len()],
+            observer,
+            paused: Duration::ZERO,
+            tracker: None,
         }
+    }
+
+    /// Reports the steps of a workflow run: the transition lines, or the live block.
+    pub(super) fn set_tracker(&mut self, tracker: Tracker) {
+        self.tracker = Some(tracker);
+        self.draw();
+    }
+
+    /// The tracker, once every task has ended.
+    pub(super) fn take_tracker(&mut self) -> Option<Tracker> {
+        self.tracker.take()
+    }
+
+    /// Hands the live block its latest frame, when there is one and it changed.
+    fn draw(&mut self) {
+        if !self.output.is_live() {
+            return;
+        }
+        if let Some(tracker) = self.tracker.as_mut()
+            && tracker.take_changed()
+        {
+            self.output.set_panel(Panel {
+                instances: tracker.instances(),
+                now_ms: tracker.now(),
+                at: Instant::now(),
+            });
+        }
+    }
+
+    /// The time of the scheduler: since the start, without the time of the snapshots.
+    fn clock(&self) -> Duration {
+        self.origin.elapsed().saturating_sub(self.paused)
+    }
+
+    /// Runs `step` of the observer, if there is one, out of the scheduler's clock, and says the
+    /// line it returns.
+    fn observe(&mut self, step: impl FnOnce(&mut Observer) -> Option<String>) {
+        let Some(observer) = self.observer.as_mut() else {
+            return;
+        };
+        let started = Instant::now();
+        let line = step(observer);
+        self.paused = self.paused.saturating_add(started.elapsed());
+        if let Some(line) = line {
+            self.say(line);
+        }
+    }
+
+    /// The observer, once every task has ended.
+    pub(super) fn take_observer(&mut self) -> Option<Observer> {
+        self.observer.take()
+    }
+
+    /// One of Codebase's own lines, on standard error, queued after what is queued already.
+    pub(super) fn say_line(&self, text: String) {
+        self.say(text);
+    }
+
+    /// How each attempt of each task ended, in order, one list per task of the plan.
+    pub(super) fn take_ends(&mut self) -> Vec<Vec<AttemptEnd>> {
+        std::mem::take(&mut self.ends)
+    }
+
+    /// The reports to read after each attempt, one entry per task of the plan.
+    pub(super) fn set_reports(&mut self, reports: Vec<Option<TaskReports>>) {
+        self.reports = reports;
+    }
+
+    /// The reports and tests of each task, one entry per task of the plan.
+    pub(super) fn take_tests(&mut self) -> Vec<Option<Tests>> {
+        std::mem::take(&mut self.reports)
+            .iter()
+            .map(|reports| reports.as_ref().map(TaskReports::tests))
+            .collect()
     }
 
     fn id(&self, task: usize) -> &str {
@@ -138,6 +237,8 @@ impl<'a> Processes<'a> {
     /// Queues `text` to be printed last, then waits until everything is written, or until a
     /// Ctrl-C, SIGTERM or SIGHUP gives up waiting (an output nobody reads); true when written.
     pub(super) fn finish(&mut self, stream: Stream, text: String) -> bool {
+        // The live block of steps, if there is one, is taken off the screen first.
+        self.output.end_panel();
         self.output.always(stream, text);
         let sender = self.sender.clone();
         self.output.flush(Box::new(move || {
@@ -482,14 +583,10 @@ fn unix_seconds() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-impl Executor for Processes<'_> {
-    type Handle = Handle;
-
-    fn now(&mut self) -> Millis {
-        millis(self.origin.elapsed())
-    }
-
-    fn admit(&mut self, task: usize, _attempt: u32) -> Admission {
+impl Processes<'_> {
+    /// The slot of its class a task takes before an attempt (`docs/resources.md`); every
+    /// attempt of a task with no class is granted.
+    fn admit_slot(&mut self, task: usize, _attempt: u32) -> Admission {
         let (Some(broker), Some(class)) = (
             self.broker,
             self.tasks.get(task).and_then(|t| t.class.as_ref()),
@@ -539,6 +636,23 @@ impl Executor for Processes<'_> {
             }
         }
     }
+}
+
+impl Executor for Processes<'_> {
+    type Handle = Handle;
+
+    fn now(&mut self) -> Millis {
+        millis(self.clock())
+    }
+
+    fn admit(&mut self, task: usize, attempt: u32) -> Admission {
+        let admission = self.admit_slot(task, attempt);
+        if admission == Admission::Granted {
+            // The first admission granted is immediately before the task's first process.
+            self.observe(|observer| observer.before(task));
+        }
+        admission
+    }
 
     fn waiting(&mut self, task: usize, class: &str, holder: &str, _waited: Millis) {
         self.say(format!(
@@ -547,14 +661,19 @@ impl Executor for Processes<'_> {
         ));
     }
 
-    fn start(&mut self, task: usize, _attempt: u32) -> Result<Handle, String> {
+    fn start(&mut self, task: usize, attempt: u32) -> Result<Handle, String> {
         let mut handle = Handle {
             task,
             next_step: 0,
             current: None,
             stopped: false,
         };
+        // Before its first process: a report it writes at once is this attempt's.
+        let now = SystemTime::now();
         self.spawn_next(&mut handle)?;
+        if let Some(Some(reports)) = self.reports.get_mut(task) {
+            reports.start(attempt, now);
+        }
         Ok(handle)
     }
 
@@ -620,7 +739,7 @@ impl Executor for Processes<'_> {
     }
 
     fn wait(&mut self, until: Option<Millis>) -> Wake {
-        let now = self.origin.elapsed();
+        let now = self.clock();
         let mut limit = now + TICK;
         if let Some(until) = until {
             limit = limit.min(Duration::from_millis(until));
@@ -637,24 +756,44 @@ impl Executor for Processes<'_> {
             }
         }
         Wake {
-            now: millis(self.origin.elapsed()),
+            now: millis(self.clock()),
             interrupts,
         }
     }
 
     fn event(&mut self, event: &Event) {
+        if let Some(tracker) = self.tracker.as_mut() {
+            let lines = tracker.event(event);
+            for line in lines {
+                self.say(line);
+            }
+            self.draw();
+        }
         let line = match event {
-            Event::Started { .. } => None,
+            Event::Started { .. } | Event::StepFinished { .. } => None,
             Event::Finished { task, .. } => {
                 // Its processes are reaped: the next task may take its slot.
                 if let Some(slot) = self.slots.get_mut(*task) {
                     *slot = None;
                 }
+                // Its last attempt has ended: the snapshot after it.
+                let task = *task;
+                self.observe(|observer| observer.after(task));
                 None
             }
-            Event::Ended { task, end, .. } => {
+            Event::Ended {
+                task, attempt, end, ..
+            } => {
+                if let Some(Some(reports)) = self.reports.get_mut(*task) {
+                    for line in reports.end(*attempt) {
+                        self.output.own(Stream::Err, line);
+                    }
+                }
                 if let Some(last) = self.last_end.get_mut(*task) {
                     *last = Some(end.clone());
+                }
+                if let Some(ends) = self.ends.get_mut(*task) {
+                    ends.push(end.clone());
                 }
                 match end {
                     AttemptEnd::Failed(text) => Some(format!("{}: failed: {text}", self.id(*task))),

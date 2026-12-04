@@ -6,6 +6,7 @@
 //! | scalar | later wins, unless the earlier layer locked it |
 //! | table | deep merge by key |
 //! | `[[rule]]`, `[[deps.rule]]` | merged by `id`; the same id overrides (forbidden if locked) |
+//! | `[workflows.<name>] steps` | merged by id (a string's id is its text): a table replaces the entry of its id whole, in place; a string already listed is a no-op; `"!x"` removes the string `x` (MIS-0050) |
 //! | plain array | concatenated, deduplicated; `"!x"` removes `x` (forbidden if locked) |
 
 use toml::{Table, Value};
@@ -193,7 +194,19 @@ fn id_of(value: &Value) -> Option<&str> {
     value.as_table()?.get("id")?.as_str()
 }
 
+/// The id of a step of a workflow: a string's text, a table's `id`.
+fn step_id(value: &Value) -> Option<&str> {
+    value.as_str().or_else(|| id_of(value))
+}
+
+fn is_steps(path: &[String]) -> bool {
+    matches!(path, [workflows, _, steps] if workflows == "workflows" && steps == "steps")
+}
+
 fn merge_arrays(base: &[Value], overlay: &[Value], path: &[String]) -> Vec<Value> {
+    if is_steps(path) {
+        return merge_steps(base, overlay);
+    }
     if is_path(path, BY_ID) {
         let mut merged = base.to_vec();
         for item in overlay {
@@ -225,6 +238,39 @@ fn merge_arrays(base: &[Value], overlay: &[Value], path: &[String]) -> Vec<Value
         }
         if !merged.contains(item) {
             merged.push(item.clone());
+        }
+    }
+    merged
+}
+
+/// The steps of a workflow: `"!x"` entries of the overlay drop the strings `x` of the base (and
+/// every `!` entry of the base); then each other entry of the overlay is placed by its id: a
+/// table replaces the entry of the same id where it stands, a string whose id is listed is a
+/// no-op, anything else is appended (MIS-0050, DEC-0057 9).
+fn merge_steps(base: &[Value], overlay: &[Value]) -> Vec<Value> {
+    let removals: Vec<&str> = overlay
+        .iter()
+        .filter_map(|v| v.as_str())
+        .filter_map(|s| s.strip_prefix('!'))
+        .collect();
+    let mut merged: Vec<Value> = base
+        .iter()
+        .filter(|v| {
+            v.as_str()
+                .is_none_or(|s| !s.starts_with('!') && !removals.contains(&s))
+        })
+        .cloned()
+        .collect();
+    for item in overlay {
+        if item.as_str().is_some_and(|s| s.starts_with('!')) {
+            continue;
+        }
+        let existing =
+            step_id(item).and_then(|id| merged.iter().position(|m| step_id(m) == Some(id)));
+        match (existing.and_then(|i| merged.get_mut(i)), item.is_table()) {
+            (Some(slot), true) => *slot = item.clone(),
+            (Some(_), false) => {}
+            (None, _) => merged.push(item.clone()),
         }
     }
     merged

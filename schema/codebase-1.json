@@ -1128,6 +1128,90 @@
         "info"
       ]
     },
+    "StepEntry": {
+      "description": "A step of a workflow (DEC-0057): a string, a target of `codebase plan` or a built-in step\n(its id is its text), or a table with an `id`, `targets` and `needs`.",
+      "anyOf": [
+        {
+          "description": "`\"fmt\"`, `\"app#test\"`, `\"codebase:check\"`.",
+          "type": "string"
+        },
+        {
+          "description": "`{ id = \"gate\", targets = [], needs = [\"fmt\"] }`.",
+          "$ref": "#/$defs/StepTable"
+        }
+      ]
+    },
+    "StepTable": {
+      "description": "A step written as a table (DEC-0057), with the `matrix` and `when` of DEC-0058.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "1 to 64 characters: ASCII letters, digits, `-`, `_` and `.`, starting with a letter or\na digit. Unique in the workflow.",
+          "type": "string"
+        },
+        "matrix": {
+          "description": "Expands the step into instances (DEC-0058): at most 4 axes, each a name of 1 to 32\nlowercase ASCII letters, digits and `_` starting with a letter. `project` is a selector,\n`platform` a list of platform ids, any other axis a list of 1 to 64 distinct strings.\nNot on a gate.",
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/-]{1,64}$"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "maxProperties": 4,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
+        },
+        "needs": {
+          "description": "The ids of the steps of the workflow that must succeed before any task of this step\nstarts.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "description": "The targets of the step, each read as `codebase plan` reads a target, or a built-in\nstep. Absent means the id; an empty list makes the step a gate.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "when": {
+          "description": "A CEL expression over `env` (declared names only), `ci`, `git`, `platform`, `workflow`,\n`matrix` and `affected`, evaluated once per instance before any task starts; false skips\nthe instance.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
     "Task": {
       "description": "A task, in Assay's vocabulary (DEC-0008).",
       "type": "object",
@@ -1200,6 +1284,13 @@
             "string",
             "null"
           ]
+        },
+        "reports": {
+          "description": "Test reports read after each attempt (MIS-0041): `junit:<glob>`, the glob relative to\nthe project. Not an input or an output of the task.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "resources": {
           "anyOf": [
@@ -1408,7 +1499,7 @@
         "steps": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/StepEntry"
           }
         }
       },

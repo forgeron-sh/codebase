@@ -269,7 +269,8 @@ fn started(tasks: &[Task], outcome: &Outcome) -> Vec<String> {
             | Event::Terminate { .. }
             | Event::Kill { .. }
             | Event::Interrupt { .. }
-            | Event::Finished { .. } => None,
+            | Event::Finished { .. }
+            | Event::StepFinished { .. } => None,
         })
         .collect()
 }
@@ -393,7 +394,8 @@ fn a_task_needing_more_cpus_than_jobs_runs_alone() -> Test {
             | Event::Terminate { .. }
             | Event::Kill { .. }
             | Event::Interrupt { .. }
-            | Event::Finished { .. } => None,
+            | Event::Finished { .. }
+            | Event::StepFinished { .. } => None,
         })
         .collect();
     let big_at = starts
@@ -632,7 +634,7 @@ fn a_timeout_asks_for_termination_then_kills_after_the_grace() -> Test {
                 | Event::Terminate { task: t, .. }
                 | Event::Kill { task: t, .. }
                 | Event::Finished { task: t, .. } => *t == task,
-                Event::Interrupt { .. } => false,
+                Event::Interrupt { .. } | Event::StepFinished { .. } => false,
             })
             .cloned()
             .collect()
@@ -849,7 +851,8 @@ fn ctrl_c_stops_the_retries_of_a_task_that_cannot_start_and_they_are_spaced() ->
             | Event::Terminate { .. }
             | Event::Kill { .. }
             | Event::Interrupt { .. }
-            | Event::Finished { .. } => None,
+            | Event::Finished { .. }
+            | Event::StepFinished { .. } => None,
         })
         .collect();
     assert!(ends.len() < 10, "{} attempts before the Ctrl-C", ends.len());
@@ -886,7 +889,8 @@ fn a_retry_is_announced_only_when_it_runs() -> Test {
             | Event::Terminate { .. }
             | Event::Kill { .. }
             | Event::Interrupt { .. }
-            | Event::Finished { .. } => {}
+            | Event::Finished { .. }
+            | Event::StepFinished { .. } => {}
         }
     }
     // Every attempt announced is one that was made: attempts 2.. of those that ended.

@@ -1,0 +1,177 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "app#lint",
+      "project": "app",
+      "name": "lint",
+      "command": {
+        "run": "lint"
+      },
+      "cwd": "app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "lint-only"
+        },
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "lint-and-test"
+        }
+      ]
+    },
+    {
+      "id": "app#test",
+      "project": "app",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "lint-and-test"
+        }
+      ]
+    },
+    {
+      "id": "lib#lint",
+      "project": "lib",
+      "name": "lint",
+      "command": {
+        "run": "lint"
+      },
+      "cwd": "lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "lint-only"
+        },
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "lint-and-test"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "lint-only",
+      "position": 1,
+      "targets": [
+        "lint"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "app#lint",
+        "lib#lint"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "lint-and-test",
+      "position": 2,
+      "targets": [
+        "lint",
+        "app#test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "app#lint",
+        "app#test",
+        "lib#lint"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 18
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "done",
+      "position": 3,
+      "targets": [],
+      "needs": [
+        "lint-only",
+        "lint-and-test"
+      ],
+      "gate": true,
+      "tasks": [],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    }
+  ]
+}

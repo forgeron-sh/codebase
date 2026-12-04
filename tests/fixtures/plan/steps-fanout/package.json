@@ -1,0 +1,8 @@
+{
+  "name": "steps-fanout",
+  "private": true,
+  "workspaces": [
+    "app",
+    "lib"
+  ]
+}

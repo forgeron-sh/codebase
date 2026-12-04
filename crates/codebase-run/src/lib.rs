@@ -6,18 +6,23 @@
 //!
 //! The pure parts of running a task live here too: the shell-less parser of `run`
 //! ([`parse_run`]), environment files ([`parse_env_file`]), durations, the escaping of a
-//! task's output and the summary.
+//! task's output and the summary; and the run as a JSON document, `codebase-run/1`
+//! ([`document`], MIS-0041).
 
 pub mod codes;
 mod command;
+pub mod document;
 mod schedule;
 mod text;
 mod types;
 
 pub use command::{CommandError, Segment, parse_run};
-pub use schedule::run;
-pub use text::{duration_text, escape_output, parse_duration, parse_env_file, summary};
+pub use schedule::{run, run_steps};
+pub use text::{
+    duration_text, escape_output, parse_duration, parse_env_file, summary, summary_steps,
+};
 pub use types::{
-    Admission, AttemptEnd, Event, Executor, Exit, Millis, OnFailure, Options, Outcome, PlanError,
-    Report, Skip, State, Stop, Task, Wake,
+    Admission, AttemptEnd, Blocker, Event, Executor, Exit, Millis, OnFailure, Options, Outcome,
+    PlanError, Report, Skip, State, Step, StepOutcome, StepReport, StepSkip, StepState, Stop, Task,
+    Wake,
 };

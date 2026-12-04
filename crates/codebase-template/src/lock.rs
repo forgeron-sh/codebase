@@ -276,6 +276,10 @@ pub struct AnswersFile {
     pub files: BTreeMap<String, String>,
     /// The projects `add` created, by path.
     pub projects: BTreeMap<String, ProjectRecord>,
+    /// The tables that `codebase update` kept as the owner's under a key a layer patches, by
+    /// file (MIS-0047): `"codebase.toml" = ["tasks.fmt"]`. A table stays the owner's until the
+    /// owner deletes it.
+    pub kept: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -288,6 +292,8 @@ struct RawAnswersFile {
     files: BTreeMap<String, String>,
     #[serde(default)]
     project: BTreeMap<String, RawProject>,
+    #[serde(default)]
+    kept: BTreeMap<String, Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -391,6 +397,15 @@ impl AnswersFile {
                 ));
             }
         }
+        let kept: String = self
+            .kept
+            .iter()
+            .filter(|(_, tables)| !tables.is_empty())
+            .map(|(path, tables)| format!("{} = {}\n", toml_quote(path), strings(tables)))
+            .collect();
+        if !kept.is_empty() {
+            blocks.push(format!("[kept]\n{kept}"));
+        }
         blocks.join("\n")
     }
 
@@ -434,6 +449,11 @@ impl AnswersFile {
             answers: read_answers(raw.answers)?,
             files: raw.files,
             projects,
+            kept: raw
+                .kept
+                .into_iter()
+                .filter(|(_, tables)| !tables.is_empty())
+                .collect(),
         })
     }
 }

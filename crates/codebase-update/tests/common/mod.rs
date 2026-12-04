@@ -78,6 +78,7 @@ pub fn made_from_v1() -> Result<Repo, Box<dyn Error>> {
             .map(|(path, file)| (path.clone(), sha(&file.content)))
             .collect(),
         projects: BTreeMap::new(),
+        kept: BTreeMap::new(),
     };
     let mut files: BTreeMap<String, Vec<u8>> = rendered
         .files

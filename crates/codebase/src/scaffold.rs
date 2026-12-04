@@ -17,11 +17,13 @@ use codebase_template::{
     Answers, AnswersFile, GeneratedFile, Layer, LayerSource, Lock, LockedLayer, Ownership,
     ProjectRecord, Question, QuestionKind, Rendered, Shape, TemplateError, Verdict, apply_insert,
     check_answer, codes, merge_regions, questions, render_kind, render_with, sha256_hex,
-    verify_pin, write_atomic,
+    verify_pin,
 };
 
 use crate::check::system_today;
 use crate::layers::{Failure, Resolved, Resolver};
+
+pub(crate) mod confined;
 
 pub(crate) const LOCK_FILE: &str = "codebase.lock";
 pub(crate) const ANSWERS_FILE: &str = ".codebase/answers.toml";
@@ -53,26 +55,6 @@ fn sha(bytes: &[u8]) -> String {
 
 pub(crate) fn io_error(what: &str, path: &Path, error: &std::io::Error) -> Failure {
     Failure::message(format!("cannot {what} `{}`: {error}", path.display()))
-}
-
-pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), Failure> {
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
-    }
-    fs::write(path, bytes).map_err(|error| io_error("write", path, &error))
-}
-
-/// Writes a file of the repository: `codebase.toml` and `codebase.lock` (`relative`, from its
-/// root) whole or not at all (MIS-0024), the others as [`write_file`] does.
-fn write_repository_file(root: &Path, relative: &str, bytes: &[u8]) -> Result<(), Failure> {
-    let path = root.join(relative);
-    if relative != CONTRACT_FILE && relative != LOCK_FILE {
-        return write_file(&path, bytes);
-    }
-    if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| io_error("create", parent, &error))?;
-    }
-    write_atomic(&path, bytes).map_err(|error| io_error("write", &path, &error))
 }
 
 fn not_empty(what: String, fix: &str) -> Failure {
@@ -239,6 +221,10 @@ pub(crate) fn locked(resolved: &Resolved) -> LockedLayer {
     }
 }
 
+/// Writes one generated file of `new`. Nothing is written through a link, below a component
+/// that is a link or not a directory, or into a special file (MIS-0046): such a path goes to
+/// `skipped` with its reason, and the other files are still written. A link to a file that
+/// exists is the owner's, kept as it is; a region merge reads and writes a regular file only.
 fn into_existing_write(
     target: &Path,
     path: &str,
@@ -246,27 +232,46 @@ fn into_existing_write(
     into_existing: bool,
     kept: &mut Vec<String>,
     merged: &mut Vec<String>,
+    skipped: &mut Vec<(String, String)>,
 ) -> Result<(), Failure> {
-    let full = target.join(path);
-    if !full.exists() {
-        return write_repository_file(target, path, &file.content);
-    }
-    if !into_existing {
-        return Err(not_empty(
-            format!("`{path}` already exists"),
-            "choose a directory that is empty",
-        ));
-    }
-    if file.ownership == Ownership::Regions && !file.regions.is_empty() {
-        let existing =
-            fs::read_to_string(&full).map_err(|error| io_error("read", &full, &error))?;
-        let text = merge_regions(Some(&existing), &file.regions);
-        if text != existing {
-            write_repository_file(target, path, text.as_bytes())?;
-            merged.push(path.to_owned());
+    use confined::Entry;
+    let atomic = path == CONTRACT_FILE || path == LOCK_FILE;
+    let entry = match confined::inspect(target, path) {
+        Ok(entry) => entry,
+        Err(reason) => {
+            skipped.push((path.to_owned(), reason));
+            return Ok(());
         }
-    } else {
-        kept.push(path.to_owned());
+    };
+    let bytes = match entry {
+        Entry::Absent => file.content.clone(),
+        _ if !into_existing => {
+            return Err(not_empty(
+                format!("`{path}` already exists"),
+                "choose a directory that is empty",
+            ));
+        }
+        Entry::File if file.ownership == Ownership::Regions && !file.regions.is_empty() => {
+            let full = target.join(path);
+            let existing =
+                fs::read_to_string(&full).map_err(|error| io_error("read", &full, &error))?;
+            let text = merge_regions(Some(&existing), &file.regions);
+            if text == existing {
+                return Ok(());
+            }
+            merged.push(path.to_owned());
+            text.into_bytes()
+        }
+        Entry::File | Entry::Link { dangling: false } => {
+            kept.push(path.to_owned());
+            return Ok(());
+        }
+        // Never written: `write` gives the reason.
+        Entry::Link { dangling: true } | Entry::Directory | Entry::Special => file.content.clone(),
+    };
+    if let Some(reason) = confined::write(target, path, &bytes, atomic)? {
+        merged.retain(|merged| merged != path);
+        skipped.push((path.to_owned(), reason));
     }
     Ok(())
 }
@@ -308,7 +313,8 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
             "choose an empty directory, or pass `--into-existing` to add the files that are missing",
         ));
     }
-    if target.join(LOCK_FILE).exists() {
+    // Any entry, a dangling link included, is a lock already there (MIS-0046).
+    if fs::symlink_metadata(target.join(LOCK_FILE)).is_ok() {
         return Err(not_empty(
             format!("`{}` already has a `{LOCK_FILE}`", options.dir),
             "this directory was made by `codebase new` already",
@@ -378,10 +384,12 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
             .map(|(path, file)| (path.clone(), sha(&file.content)))
             .collect(),
         projects: BTreeMap::new(),
+        kept: BTreeMap::new(),
     };
 
+    confined::require(&target, &[ANSWERS_FILE])?;
     fs::create_dir_all(&target).map_err(|error| io_error("create", &target, &error))?;
-    let (mut kept, mut merged) = (Vec::new(), Vec::new());
+    let (mut kept, mut merged, mut skipped) = (Vec::new(), Vec::new(), Vec::new());
     for (path, file) in &rendered.files {
         into_existing_write(
             &target,
@@ -390,10 +398,11 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
             options.into_existing,
             &mut kept,
             &mut merged,
+            &mut skipped,
         )?;
     }
-    write_repository_file(&target, LOCK_FILE, lock.to_toml().as_bytes())?;
-    write_file(&target.join(ANSWERS_FILE), record.to_toml().as_bytes())?;
+    confined::write_required(&target, LOCK_FILE, lock.to_toml().as_bytes(), true)?;
+    confined::write_required(&target, ANSWERS_FILE, record.to_toml().as_bytes(), false)?;
 
     let from: Vec<String> = resolved
         .iter()
@@ -403,7 +412,7 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
         "Created {}/ from {} ({} files). Answers in {ANSWERS_FILE}.",
         options.dir,
         from.join(" + "),
-        rendered.files.len() - kept.len()
+        rendered.files.len() - kept.len() - skipped.len()
     );
     for path in &merged {
         eprintln!("merged {path} (the blocks of the layers were added to the file that was there)");
@@ -411,11 +420,41 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     for path in &kept {
         eprintln!("kept {path} (it was already there and is not touched)");
     }
-    println!(
-        "Next: cd {} && git init && git add -A && codebase check",
-        options.dir
-    );
+    for (path, reason) in &skipped {
+        eprintln!("skipped {path} ({reason})");
+    }
+    // A fresh repository whose layers declare tasks for a kind (`fmt` of each crate) has no
+    // project of that kind yet: `codebase run check` selects no task until one is added
+    // (MIS-0047), so the first step is to add one.
+    match first_kind_with_tasks(&layers, &rendered).filter(|_| !options.into_existing) {
+        Some(kind) => println!(
+            "Next: cd {} && git init && codebase add {kind} <name> && git add -A && codebase run check",
+            options.dir
+        ),
+        None => println!(
+            "Next: cd {} && git init && git add -A && codebase check",
+            options.dir
+        ),
+    }
     Ok(())
+}
+
+/// The first kind, in the order of the layers, that a task of the rendered `codebase.toml` is
+/// declared for (`for = "kind:crate"`).
+fn first_kind_with_tasks(layers: &[Layer], rendered: &Rendered) -> Option<String> {
+    let file = rendered.files.get(CONTRACT_FILE)?;
+    let contract: toml::Table = std::str::from_utf8(&file.content).ok()?.parse().ok()?;
+    let tasks = contract.get("tasks").and_then(toml::Value::as_table)?;
+    let targeted: Vec<&str> = tasks
+        .values()
+        .filter_map(|task| task.get("for").and_then(toml::Value::as_str))
+        .filter_map(|target| target.strip_prefix("kind:"))
+        .collect();
+    layers
+        .iter()
+        .flat_map(Layer::kind_names)
+        .find(|kind| targeted.contains(kind))
+        .map(str::to_owned)
 }
 
 pub(crate) fn read_text(path: &Path, what: &str, fix: &str) -> Result<String, Failure> {
@@ -519,35 +558,56 @@ fn run_add(options: &AddOptions) -> Result<(), Failure> {
     }
     let output = render_kind(owner, &options.kind, &options.name, &answers, &extra)?;
 
-    let project = root.join(&output.dir);
-    if project.exists() {
+    // Any entry, a dangling link included, is a project already there (MIS-0046).
+    if fs::symlink_metadata(root.join(&output.dir)).is_ok() {
         return Err(not_empty(
             format!("`{}` already exists", output.dir),
             "choose another name, or remove the directory",
         ));
     }
+    // A project is never written through a link (`crates` a link to a directory outside):
+    // nothing at all is written then (MIS-0046).
+    let mut needed: Vec<&str> = output.files.keys().map(String::as_str).collect();
+    needed.push(ANSWERS_FILE);
+    if moved {
+        needed.push(LOCK_FILE);
+    }
+    confined::require(&root, &needed)?;
     let mut edits: Vec<(&str, String)> = Vec::new();
     for insert in &output.inserts {
         let path = root.join(&insert.file);
-        match fs::read_to_string(&path) {
-            Ok(text) => {
+        match confined::inspect(&root, &insert.file) {
+            Ok(confined::Entry::File) => {
+                let text =
+                    fs::read_to_string(&path).map_err(|error| io_error("read", &path, &error))?;
                 let edited = apply_insert(&text, insert);
                 if edited != text {
                     edits.push((&insert.file, edited));
                 }
             }
-            Err(_) => eprintln!(
+            Ok(confined::Entry::Absent) => eprintln!(
                 "warning: `{}` does not exist, so `{}` was not added to it",
+                insert.file, insert.line
+            ),
+            Ok(entry) => eprintln!(
+                "warning: `{}` is not a regular file ({}), so `{}` was not added to it",
+                insert.file,
+                confined::why(entry),
+                insert.line
+            ),
+            Err(reason) => eprintln!(
+                "warning: `{}` cannot be written ({reason}), so `{}` was not added to it",
                 insert.file, insert.line
             ),
         }
     }
 
     for (path, file) in &output.files {
-        write_file(&root.join(path), &file.content)?;
+        confined::write_required(&root, path, &file.content, false)?;
     }
     for (path, text) in &edits {
-        write_repository_file(&root, path, text.as_bytes())?;
+        let atomic = *path == CONTRACT_FILE || *path == LOCK_FILE;
+        confined::write_required(&root, path, text.as_bytes(), atomic)?;
     }
     record.projects.insert(
         output.dir.clone(),
@@ -562,14 +622,14 @@ fn run_add(options: &AddOptions) -> Result<(), Failure> {
                 .collect(),
         },
     );
-    write_file(&root.join(ANSWERS_FILE), record.to_toml().as_bytes())?;
+    confined::write_required(&root, ANSWERS_FILE, record.to_toml().as_bytes(), false)?;
     if moved {
         let new_lock = Lock {
             layers: updated,
             tools: lock.tools,
             files: lock.files,
         };
-        write_repository_file(&root, LOCK_FILE, new_lock.to_toml().as_bytes())?;
+        confined::write_required(&root, LOCK_FILE, new_lock.to_toml().as_bytes(), true)?;
     }
     println!(
         "Added {} `{}` in {}/ from {}@{} ({} files).",

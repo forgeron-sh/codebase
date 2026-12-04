@@ -1,3 +1,149 @@
 [kinds.crate]
 description = "A Rust crate of the workspace."
 paths = ["crates/*"]
+
+# Every crate of the workspace is a project; `codebase check` asks for exact versions
+# (`serde = "=1.0.228"`, not `"1"`).
+[ecosystems.cargo]
+projects = "members"
+exact_versions = "all"
+
+# The tasks of the crates, declared once for the kind. `codebase run` gives a task a strict PATH
+# that holds no cargo, so each script looks for it: rustup's directories first (only rustup's
+# cargo reads rust-toolchain.toml), then the PATH of the task, then Homebrew's and
+# /usr/local/bin; its directory goes first on the PATH, so a plain toolchain (Homebrew) finds
+# rustc, cargo-fmt and cargo-clippy (MIS-0049). The package is the one `cargo metadata` lists
+# with the crate's Cargo.toml as its manifest, as `cargo locate-project` writes it (MIS-0047).
+[tasks.fmt]
+for = "kind:crate"
+script = '''
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+manifest=$("$cargo" locate-project --message-format json) || exit 1
+case "$manifest" in
+  '{"root":"'*) ;;
+  *) echo "cargo locate-project gave no manifest path in $(pwd): '$manifest'" >&2; exit 1 ;;
+esac
+metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
+package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
+  s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
+  at = index(s, "\"manifest_path\":" m); if (at == 0) exit
+  while (match(s, /[{]"name":"[^"]+","version":"/) && RSTART < at) {
+    name = substr(s, RSTART + 9, RLENGTH - 22); s = substr(s, RSTART + RLENGTH); at -= RSTART + RLENGTH - 1
+  }
+  print name
+}')
+if [ -z "$package" ]; then
+  echo "cargo metadata lists no package for $(pwd)/Cargo.toml" >&2
+  exit 1
+fi
+exec "$cargo" fmt --check -p "$package"
+'''
+inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/rustfmt.toml", "/.rustfmt.toml", "/rust-toolchain.toml"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME"] }
+
+[tasks.clippy]
+for = "kind:crate"
+script = '''
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+manifest=$("$cargo" locate-project --message-format json) || exit 1
+case "$manifest" in
+  '{"root":"'*) ;;
+  *) echo "cargo locate-project gave no manifest path in $(pwd): '$manifest'" >&2; exit 1 ;;
+esac
+metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
+package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
+  s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
+  at = index(s, "\"manifest_path\":" m); if (at == 0) exit
+  while (match(s, /[{]"name":"[^"]+","version":"/) && RSTART < at) {
+    name = substr(s, RSTART + 9, RLENGTH - 22); s = substr(s, RSTART + RLENGTH); at -= RSTART + RLENGTH - 1
+  }
+  print name
+}')
+if [ -z "$package" ]; then
+  echo "cargo metadata lists no package for $(pwd)/Cargo.toml" >&2
+  exit 1
+fi
+exec "$cargo" clippy -p "$package" --all-targets -- -D warnings
+'''
+inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/clippy.toml", "/.clippy.toml", "/rust-toolchain.toml"]
+outputs = ["/target/**"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
+
+[tasks.test]
+for = "kind:crate"
+script = '''
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+manifest=$("$cargo" locate-project --message-format json) || exit 1
+case "$manifest" in
+  '{"root":"'*) ;;
+  *) echo "cargo locate-project gave no manifest path in $(pwd): '$manifest'" >&2; exit 1 ;;
+esac
+metadata=$("$cargo" metadata --no-deps --format-version 1 --manifest-path Cargo.toml) || exit 1
+package=$(printf '%s\n' "$metadata" | MANIFEST="$manifest" awk '{
+  s = $0; m = ENVIRON["MANIFEST"]; sub(/^[{]"root":/, "", m); sub(/[}]$/, "", m)
+  at = index(s, "\"manifest_path\":" m); if (at == 0) exit
+  while (match(s, /[{]"name":"[^"]+","version":"/) && RSTART < at) {
+    name = substr(s, RSTART + 9, RLENGTH - 22); s = substr(s, RSTART + RLENGTH); at -= RSTART + RLENGTH - 1
+  }
+  print name
+}')
+if [ -z "$package" ]; then
+  echo "cargo metadata lists no package for $(pwd)/Cargo.toml" >&2
+  exit 1
+fi
+exec "$cargo" test -p "$package"
+'''
+inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/rust-toolchain.toml"]
+outputs = ["/target/**"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
+
+# Licences, bans and advisories of the whole workspace, with deny.toml. Skipped, with a line,
+# when cargo-deny is not installed; add "deny" to the steps of `check` once the toolchain
+# declares it.
+[tasks.deny]
+for = "kind:repository"
+script = '''
+deny=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo-deny 2>/dev/null || echo /nonexistent/cargo-deny)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo-deny" ]; then deny="$dir/cargo-deny"; PATH="$dir:$PATH"; export PATH; break; fi
+done
+if [ -z "$deny" ]; then
+  echo "deny skipped: cargo-deny is not installed (looked in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin and /usr/local/bin)"
+  exit 0
+fi
+cargo=""
+for dir in ${CARGO_HOME:+"$CARGO_HOME/bin"} ${HOME:+"$HOME/.cargo/bin"} "$(dirname "$(command -v cargo 2>/dev/null || echo /nonexistent/cargo)")" /opt/homebrew/bin /usr/local/bin; do
+  if [ -x "$dir/cargo" ]; then cargo="$dir/cargo"; PATH="$dir:$PATH"; export PATH; break; fi
+done
+if [ -z "$cargo" ]; then
+  echo "cargo not found in \$CARGO_HOME/bin, ~/.cargo/bin, the PATH, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2
+  exit 127
+fi
+exec env CARGO="$cargo" "$deny" check
+'''
+inputs = ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/*/Cargo.toml"]
+env = { pass = ["CARGO_HOME", "RUSTUP_HOME"] }
+
+[workflows.check]
+steps = ["codebase:check", "fmt", "clippy", "test"]

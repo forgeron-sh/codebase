@@ -352,8 +352,13 @@ pub struct KeyMerge {
     pub text: String,
     /// The keys changed on both sides.
     pub conflicts: Vec<KeyConflict>,
-    /// The keys the new layers no longer patch and that were edited locally: they stay.
+    /// The keys the new layers no longer patch and that were edited locally, and the tables the
+    /// owner wrote under a patched key that the layers would write otherwise: they stay.
     pub kept: Vec<String>,
+    /// The tables under a patched key that are the owner's after this merge (MIS-0047): those
+    /// of `kept` that the owner wrote, and those recorded as the owner's that are still there.
+    /// The caller records them, and gives them back to the next merge of the file.
+    pub owned: Vec<String>,
 }
 
 /// One format of file, as far as the key merge needs it.
@@ -389,32 +394,103 @@ fn apply_change<D: Document>(
     }
 }
 
+/// The tables directly under the patched `key` that the owner wrote and the old render did not
+/// have (MIS-0043): a child of `key` with values under it in the working tree, none in the old
+/// render, and that is a table (its values are deeper than the child itself). A new version of
+/// a layer that starts to patch `key` leaves such a table as it is.
+fn owner_tables<L>(
+    key: &[String],
+    old: &BTreeMap<Vec<String>, L>,
+    working: &BTreeMap<Vec<String>, L>,
+) -> BTreeSet<Vec<String>> {
+    let depth = key.len() + 1;
+    let child = |path: &Vec<String>| path.get(..depth).map(<[String]>::to_vec);
+    let in_old: BTreeSet<Vec<String>> = old.keys().filter_map(child).collect();
+    working
+        .keys()
+        .filter(|path| path.len() > depth)
+        .filter_map(child)
+        .filter(|table| !in_old.contains(table))
+        .collect()
+}
+
+/// The owner's table of [`owner_tables`] that holds `path`, if any.
+fn owner_table_of<'a>(
+    key: &[String],
+    path: &[String],
+    owners: &'a BTreeSet<Vec<String>>,
+) -> Option<&'a Vec<String>> {
+    let table = path.get(..key.len() + 1)?;
+    owners.iter().find(|owner| owner.as_slice() == table)
+}
+
+struct Sides<'a> {
+    o: Option<&'a str>,
+    w: &'a str,
+    n: Option<&'a str>,
+}
+
 fn merge_document<D: Document>(
     file: &str,
     keys: &[String],
-    o: Option<&str>,
-    w: &str,
-    n: Option<&str>,
+    sides: &Sides<'_>,
+    recorded: &[String],
     take_theirs: bool,
 ) -> Result<KeyMerge> {
-    let old = D::parse(file, o.unwrap_or(""))?;
-    let new = D::parse(file, n.unwrap_or(""))?;
-    let mut working = D::parse(file, w)?;
+    let old = D::parse(file, sides.o.unwrap_or(""))?;
+    let new = D::parse(file, sides.n.unwrap_or(""))?;
+    let mut working = D::parse(file, sides.w)?;
     let mut conflicts = Vec::new();
     let mut kept = Vec::new();
+    let mut owned = Vec::new();
     let mut edited = false;
     let mut done: BTreeSet<Vec<String>> = BTreeSet::new();
     let wanted: BTreeSet<Vec<String>> = keys
         .iter()
         .map(|key| segments(key).into_iter().map(str::to_owned).collect())
         .collect();
+    let recorded: Vec<Vec<String>> = recorded
+        .iter()
+        .map(|table| segments(table).into_iter().map(str::to_owned).collect())
+        .collect();
     for key in &wanted {
-        let from_old = old.leaves(key);
+        // A table recorded as the owner's is not the layer's in the old render either: the
+        // owner's table replaced it. It stays the owner's while it is in the working tree, and
+        // the layer's comes back once the owner deletes it.
+        let mine = |path: &Vec<String>| {
+            recorded.iter().any(|table| {
+                table.len() == key.len() + 1 && table.starts_with(key) && path.starts_with(table)
+            })
+        };
+        let mut from_old = old.leaves(key);
+        from_old.retain(|path, _| !mine(path));
         let from_new = new.leaves(key);
         let from_working = working.leaves(key);
+        let owners = owner_tables(key, &from_old, &from_working);
+        for table in &owners {
+            // A table the owner wrote where the old render had nothing: it is theirs, and it
+            // is reported when the layer would have written it otherwise.
+            let under = |path: &&Vec<String>| path.starts_with(table);
+            let written_upstream = from_new.keys().any(|path| under(&path));
+            let differs = written_upstream
+                && from_working
+                    .keys()
+                    .chain(from_new.keys())
+                    .filter(under)
+                    .any(|path| !same_option::<D>(from_working.get(path), from_new.get(path)));
+            if differs {
+                kept.push(table.join("."));
+            }
+            if differs || recorded.contains(table) {
+                owned.push(table.join("."));
+            }
+        }
         let paths: BTreeSet<&Vec<String>> = from_old.keys().chain(from_new.keys()).collect();
         for path in paths {
             if !done.insert(path.clone()) {
+                continue;
+            }
+            if owner_table_of(key, path, &owners).is_some() {
                 continue;
             }
             let (ov, wv, nv) = (
@@ -452,10 +528,11 @@ fn merge_document<D: Document>(
         text: if edited {
             working.print()
         } else {
-            w.to_owned()
+            sides.w.to_owned()
         },
         conflicts,
         kept,
+        owned,
     })
 }
 
@@ -481,9 +558,34 @@ pub fn merge_keys(
     n: Option<&str>,
     take_theirs: bool,
 ) -> Result<KeyMerge> {
+    merge_keys_kept(file, format, keys, (o, w, n), &[], take_theirs)
+}
+
+/// [`merge_keys`], with the tables of `recorded` (dotted paths directly under a patched key)
+/// that an earlier update kept as the owner's (MIS-0047). Such a table is the owner's whatever
+/// the old render held there: while it is in `w` it is kept whole, and reported in
+/// [`KeyMerge::kept`] when `n` would write it otherwise; once the owner deleted it, `n`'s
+/// table is written. [`KeyMerge::owned`] says which tables to record for the next update.
+///
+/// # Errors
+///
+/// As [`merge_keys`].
+pub fn merge_keys_kept(
+    file: &str,
+    format: PatchFormat,
+    keys: &[String],
+    (o, w, n): (Option<&str>, &str, Option<&str>),
+    recorded: &[String],
+    take_theirs: bool,
+) -> Result<KeyMerge> {
+    let sides = Sides { o, w, n };
     match format {
-        PatchFormat::Toml => merge_document::<TomlDocument>(file, keys, o, w, n, take_theirs),
-        PatchFormat::Json => merge_document::<JsonDocument>(file, keys, o, w, n, take_theirs),
+        PatchFormat::Toml => {
+            merge_document::<TomlDocument>(file, keys, &sides, recorded, take_theirs)
+        }
+        PatchFormat::Json => {
+            merge_document::<JsonDocument>(file, keys, &sides, recorded, take_theirs)
+        }
     }
 }
 

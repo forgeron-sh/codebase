@@ -1,4 +1,14 @@
-{% if licence == 'MIT' %}MIT License
+{% if licence == 'Proprietary' %}Copyright (c) {{ created[:4] }} {{ github_org }}. All rights reserved.
+
+This software and its source code are the property of {{ github_org }}. They are
+confidential and proprietary. No part of them may be used, copied, modified, merged,
+published, distributed, sublicensed or sold, in any form or by any means, without the
+prior written permission of {{ github_org }}.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+IN NO EVENT SHALL {{ github_org }} BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY
+ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+{% elif licence == 'MIT' %}MIT License
 
 Copyright (c) {{ created[:4] }} {{ project_name }} contributors
 

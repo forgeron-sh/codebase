@@ -1,6 +1,8 @@
-//! The licence of a tool: an SPDX expression, with no GPL, AGPL or LGPL in it (the rule of
-//! the repository, `deny.toml`). In `A OR B` one acceptable side is enough, in `A AND B`
-//! every side must be acceptable.
+//! The licence of a tool: an SPDX expression, with no GPL, AGPL or LGPL in it. The manifests
+//! of this registry accept no tool whose own licence is GPL, AGPL or LGPL: a choice of the
+//! registry, distinct from the rule on the dependencies built into Codebase (`AGENTS.md`,
+//! `deny.toml`), which does not reach the tools a repository downloads and runs. In `A OR B`
+//! one acceptable side is enough, in `A AND B` every side must be acceptable.
 
 /// What is wrong with a licence.
 #[derive(Debug, PartialEq, Eq)]

@@ -1,0 +1,5 @@
+{
+  "name": "affected",
+  "private": true,
+  "workspaces": ["apps/*", "packages/*"]
+}

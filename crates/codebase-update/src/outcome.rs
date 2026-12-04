@@ -66,6 +66,9 @@ pub enum Reason {
     TwoWay,
     /// See the conflict.
     Conflict,
+    /// Upstream changed only tables kept as the owner's: the file stays as it is, and
+    /// `kept_keys` names them (MIS-0047).
+    KeptTables,
 }
 
 impl Reason {
@@ -84,6 +87,7 @@ impl Reason {
             Self::NotGenerated => "not-generated",
             Self::TwoWay => "two-way",
             Self::Conflict => "conflict",
+            Self::KeptTables => "kept-tables",
         }
     }
 }
@@ -191,8 +195,13 @@ pub struct Outcome {
     pub reason: Reason,
     pub content: Content,
     pub conflict: Option<Conflict>,
-    /// Keys that no layer patches any more and that were edited locally: they stay.
+    /// Keys that no layer patches any more and that were edited locally, and tables the owner
+    /// wrote under a patched key that the layers would write otherwise: they stay.
     pub kept_keys: Vec<String>,
+    /// The tables of the file that are the owner's after the update (MIS-0047), to record in
+    /// `.codebase/answers.toml`; `None` when the keys of the file were not merged, so that what
+    /// is recorded for it stays.
+    pub owned_tables: Option<Vec<String>>,
     /// `CBK-0412` when the base of the file was not reproduced.
     pub diagnostics: Vec<Diagnostic>,
 }

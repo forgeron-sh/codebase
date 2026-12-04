@@ -1,0 +1,10 @@
+step check/build (a)  1 task
+step check/build (b)  1 task
+step check/build (c)  1 task
+step check/unit (linux)  needs build (a), build (b), build (c)  1 task  when `matrix.os == 'linux'` is true
+step check/unit (mac)  needs build (a), build (b), build (c)  0 tasks  when `matrix.os == 'linux'` is false  skipped: when
+gate check/done  needs build (a), build (b), build (c), unit (linux), unit (mac)  0 tasks
+a#build
+a#test[os=linux]
+b#build
+c#build
