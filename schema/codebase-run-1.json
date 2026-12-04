@@ -19,6 +19,13 @@
       "description": "Always `codebase-run/1`.",
       "type": "string"
     },
+    "steps": {
+      "description": "The steps of the workflows of the targets that have a table step or a `needs`, in the\norder of the plan; absent when no target is such a workflow (MIS-0050).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/StepResult"
+      }
+    },
     "targets": {
       "description": "The targets, as given on the command line.",
       "type": "array",
@@ -66,6 +73,14 @@
       "required": [
         "attempt",
         "end"
+      ]
+    },
+    "ByKind": {
+      "description": "What blocked a step: a step of its workflow, or a task.",
+      "type": "string",
+      "enum": [
+        "step",
+        "task"
       ]
     },
     "End": {
@@ -261,6 +276,23 @@
           ]
         },
         {
+          "description": "A step it waits for, `step` (the id of a step of the workflow of the task), does not\ncount as passed.",
+          "type": "object",
+          "properties": {
+            "reason": {
+              "type": "string",
+              "const": "blocked_by_step"
+            },
+            "step": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "reason",
+            "step"
+          ]
+        },
+        {
           "description": "The run stopped starting tasks after `by` failed.",
           "type": "object",
           "properties": {
@@ -313,6 +345,133 @@
           "description": "It was running when Ctrl-C or `--fail-fast` stopped it.",
           "type": "string",
           "const": "interrupted"
+        }
+      ]
+    },
+    "StepReason": {
+      "description": "Why a step was skipped.",
+      "oneOf": [
+        {
+          "description": "A step it needs does not count as passed, or a task it waits for failed: `by` says which.",
+          "type": "string",
+          "const": "blocked"
+        },
+        {
+          "description": "The run stopped starting tasks after a failure elsewhere.",
+          "type": "string",
+          "const": "after_failure"
+        },
+        {
+          "description": "No task of it is affected (`--affected`): it counts as passed.",
+          "type": "string",
+          "const": "not_affected"
+        }
+      ]
+    },
+    "StepResult": {
+      "description": "One step of a workflow, as it ended.",
+      "type": "object",
+      "properties": {
+        "by": {
+          "description": "What blocked it, for `reason` `blocked`: the id of a step of the workflow, or of a task.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "by_kind": {
+          "description": "Whether `by` is a step or a task.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ByKind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration_ms": {
+          "description": "From the first start of a task of it to the last end; absent for a gate and for a step\nno task of which started.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
+        },
+        "flaky": {
+          "description": "A task of it passed on a retry (state `success` only); absent otherwise.",
+          "type": "boolean"
+        },
+        "gate": {
+          "description": "`targets = []`: no task, its state comes from the steps it needs.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "A string step's text, a table step's `id`.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it was skipped, for a skipped step.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/StepStateName"
+        },
+        "tasks": {
+          "description": "The ids of the tasks it holds (built-in steps included), in the order of the plan.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workflow": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "workflow",
+        "id",
+        "gate",
+        "state",
+        "tasks"
+      ]
+    },
+    "StepStateName": {
+      "description": "The final state of a step (DEC-0057 6).",
+      "oneOf": [
+        {
+          "description": "Every task of it ended `ok` or `flaky`, or it is a gate whose needed steps all passed.",
+          "type": "string",
+          "const": "success"
+        },
+        {
+          "description": "A task of it failed, or it is a gate one of whose needed steps did not pass.",
+          "type": "string",
+          "const": "failure"
+        },
+        {
+          "description": "A task of it timed out and none failed otherwise.",
+          "type": "string",
+          "const": "timed_out"
+        },
+        {
+          "description": "The run was interrupted before it ended.",
+          "type": "string",
+          "const": "cancelled"
+        },
+        {
+          "description": "It did not run: `reason` says why.",
+          "type": "string",
+          "const": "skipped"
         }
       ]
     },

@@ -9,7 +9,9 @@
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::types::{AttemptEnd, Millis, Outcome, Skip, State};
+use crate::types::{
+    AttemptEnd, Blocker, Millis, Outcome, Skip, State, StepReport, StepSkip, StepState,
+};
 
 /// The `schema` of the document.
 pub const RUN_SCHEMA: &str = "codebase-run/1";
@@ -31,6 +33,76 @@ pub struct RunDocument {
     /// One per line of the summary, in its order: the built-in steps first, then the tasks in
     /// the order of the plan.
     pub tasks: Vec<TaskResult>,
+    /// The steps of the workflows of the targets that have a table step or a `needs`, in the
+    /// order of the plan; absent when no target is such a workflow (MIS-0050).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepResult>,
+}
+
+/// The final state of a step (DEC-0057 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StepStateName {
+    /// Every task of it ended `ok` or `flaky`, or it is a gate whose needed steps all passed.
+    Success,
+    /// A task of it failed, or it is a gate one of whose needed steps did not pass.
+    Failure,
+    /// A task of it timed out and none failed otherwise.
+    TimedOut,
+    /// The run was interrupted before it ended.
+    Cancelled,
+    /// It did not run: `reason` says why.
+    Skipped,
+}
+
+/// Why a step was skipped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum StepReason {
+    /// A step it needs does not count as passed, or a task it waits for failed: `by` says which.
+    Blocked,
+    /// The run stopped starting tasks after a failure elsewhere.
+    AfterFailure,
+    /// No task of it is affected (`--affected`): it counts as passed.
+    NotAffected,
+}
+
+/// What blocked a step: a step of its workflow, or a task.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ByKind {
+    Step,
+    Task,
+}
+
+/// One step of a workflow, as it ended.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct StepResult {
+    pub workflow: String,
+    /// A string step's text, a table step's `id`.
+    pub id: String,
+    /// `targets = []`: no task, its state comes from the steps it needs.
+    pub gate: bool,
+    pub state: StepStateName,
+    /// A task of it passed on a retry (state `success` only); absent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub flaky: bool,
+    /// Why it was skipped, for a skipped step.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<StepReason>,
+    /// What blocked it, for `reason` `blocked`: the id of a step of the workflow, or of a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// Whether `by` is a step or a task.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_kind: Option<ByKind>,
+    /// The ids of the tasks it holds (built-in steps included), in the order of the plan.
+    pub tasks: Vec<String>,
+    /// From the first start of a task of it to the last end; absent for a gate and for a step
+    /// no task of which started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<Millis>,
 }
 
 /// The totals line of the summary.
@@ -95,6 +167,9 @@ pub struct Attempt {
 pub enum Skipped {
     /// It needs, directly or not, the task `by`, which failed or timed out.
     Blocked { by: String },
+    /// A step it waits for, `step` (the id of a step of the workflow of the task), does not
+    /// count as passed.
+    BlockedByStep { step: String },
     /// The run stopped starting tasks after `by` failed.
     AfterFailure { by: String },
     /// The run was interrupted before it started.
@@ -302,6 +377,69 @@ fn end_of(end: &AttemptEnd) -> End {
 /// The document of a run: `seen` has one entry per report of `outcome`, in the same order.
 #[must_use]
 pub fn document(targets: &[String], seen: &[Seen], outcome: &Outcome) -> RunDocument {
+    document_steps(targets, seen, outcome, &[])
+}
+
+fn step_result(
+    report: &StepReport,
+    steps: &[StepReport],
+    id: &dyn Fn(usize) -> String,
+) -> StepResult {
+    let (state, flaky, reason, by) = match report.state {
+        StepState::Success => (StepStateName::Success, report.flaky, None, None),
+        StepState::Failure => (StepStateName::Failure, false, None, None),
+        StepState::TimedOut => (StepStateName::TimedOut, false, None, None),
+        StepState::Cancelled => (StepStateName::Cancelled, false, None, None),
+        StepState::Skipped(StepSkip::Blocked(Blocker::Step(step))) => (
+            StepStateName::Skipped,
+            false,
+            Some(StepReason::Blocked),
+            Some((
+                steps.get(step).map_or_else(String::new, |s| s.id.clone()),
+                ByKind::Step,
+            )),
+        ),
+        StepState::Skipped(StepSkip::Blocked(Blocker::Task(task))) => (
+            StepStateName::Skipped,
+            false,
+            Some(StepReason::Blocked),
+            Some((id(task), ByKind::Task)),
+        ),
+        StepState::Skipped(StepSkip::AfterFailure) => (
+            StepStateName::Skipped,
+            false,
+            Some(StepReason::AfterFailure),
+            None,
+        ),
+        StepState::Skipped(StepSkip::NotAffected) => (
+            StepStateName::Skipped,
+            false,
+            Some(StepReason::NotAffected),
+            None,
+        ),
+    };
+    StepResult {
+        workflow: report.workflow.clone(),
+        id: report.id.clone(),
+        gate: report.gate,
+        state,
+        flaky,
+        reason,
+        by_kind: by.as_ref().map(|(_, kind)| *kind),
+        by: by.map(|(name, _)| name),
+        tasks: report.tasks.iter().map(|task| id(*task)).collect(),
+        duration_ms: report.duration,
+    }
+}
+
+/// [`document`] of a run with steps (DEC-0057): `steps` has one report per step of the plan.
+#[must_use]
+pub fn document_steps(
+    targets: &[String],
+    seen: &[Seen],
+    outcome: &Outcome,
+    steps: &[StepReport],
+) -> RunDocument {
     let id = |index: usize| seen.get(index).map_or_else(String::new, |s| s.id.clone());
     let mut totals = Totals {
         tasks: outcome.reports.len(),
@@ -319,6 +457,9 @@ pub fn document(targets: &[String], seen: &[Seen], outcome: &Outcome) -> RunDocu
         }
         let skipped = match report.state {
             State::Skipped(Skip::Blocked { by }) => Some(Skipped::Blocked { by: id(by) }),
+            State::Skipped(Skip::BlockedByStep { step }) => Some(Skipped::BlockedByStep {
+                step: steps.get(step).map_or_else(String::new, |s| s.id.clone()),
+            }),
             State::Skipped(Skip::AfterFailure { by }) => Some(Skipped::AfterFailure { by: id(by) }),
             State::Skipped(Skip::AfterInterrupt) => Some(Skipped::AfterInterrupt),
             State::Ok | State::Flaky | State::Failed | State::TimedOut | State::Interrupted => None,
@@ -358,6 +499,10 @@ pub fn document(targets: &[String], seen: &[Seen], outcome: &Outcome) -> RunDocu
         interrupted: outcome.interrupted,
         totals,
         tasks,
+        steps: steps
+            .iter()
+            .map(|step| step_result(step, steps, &id))
+            .collect(),
     }
 }
 

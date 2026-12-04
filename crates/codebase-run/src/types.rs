@@ -22,6 +22,24 @@ pub struct Task {
     pub timeout: Option<Millis>,
 }
 
+/// A step of a workflow as the scheduler sees it (DEC-0057): a node with no process, no slot,
+/// no class, no timeout and no attempt. It orders groups of tasks: no task of a step starts
+/// before every step it needs has ended and passed, and the step ends when its tasks have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// The workflow it belongs to, for the reports.
+    pub workflow: String,
+    /// The id of the step in its workflow.
+    pub id: String,
+    /// `targets = []`: it has no task, and its state comes from the steps it needs.
+    pub gate: bool,
+    /// The tasks its targets select, by position in the plan's tasks. A step with none that is
+    /// no gate is not affected (`--affected`): it counts as passed.
+    pub tasks: Vec<usize>,
+    /// The positions, among the steps, of the steps it needs; each comes before it.
+    pub needs: Vec<usize>,
+}
+
 /// What a failure does to the rest of the run (design/06 section 11).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OnFailure {
@@ -154,6 +172,9 @@ pub enum Skip {
     Blocked { by: usize },
     /// The run stopped starting tasks after the task at `by` failed.
     AfterFailure { by: usize },
+    /// A step the task waits for does not count as passed: the step at `step` failed, timed
+    /// out, was cancelled or was itself skipped for a reason that does not count as passed.
+    BlockedByStep { step: usize },
     /// The run was interrupted before it started.
     AfterInterrupt,
 }
@@ -257,20 +278,100 @@ impl Outcome {
     }
 }
 
-/// A plan the scheduler cannot run: a `needs` that is not an earlier task.
+/// What a step needs to be blocked by: the first step or task that did not pass.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Blocker {
+    /// A step it needs that does not count as passed.
+    Step(usize),
+    /// A task it waits for, outside the step, that failed or timed out.
+    Task(usize),
+}
+
+/// Why a step was skipped (DEC-0057 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepSkip {
+    /// A step it needs does not count as passed, or a task of it did not start because a task
+    /// it needs, outside the step, failed.
+    Blocked(Blocker),
+    /// The run stopped starting tasks after a failure elsewhere.
+    AfterFailure,
+    /// No task of it is affected (`--affected`). Counts as passed.
+    NotAffected,
+}
+
+/// The final state of a step, the first that applies in the order `Cancelled`, `Failure`,
+/// `TimedOut`, `Skipped`, `Success` (DEC-0057 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StepState {
+    /// Every task of it ended `ok` or `flaky`, or it is a gate whose needed steps all passed.
+    Success,
+    /// A task of it failed, or it is a gate one of whose needed steps did not pass.
+    Failure,
+    /// A task of it timed out and none failed otherwise.
+    TimedOut,
+    /// The run was interrupted (Ctrl-C, or `--fail-fast` stopped a task of it) before it ended.
+    Cancelled,
+    Skipped(StepSkip),
+}
+
+impl StepState {
+    /// Whether a step in this state counts as passed for the steps that need it: it succeeded,
+    /// or it was skipped because no task of it is affected.
+    #[must_use]
+    pub fn passed(self) -> bool {
+        matches!(self, Self::Success | Self::Skipped(StepSkip::NotAffected))
+    }
+}
+
+/// What happened to one step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepReport {
+    pub workflow: String,
+    pub id: String,
+    pub gate: bool,
+    /// The positions of its tasks, in the plan's tasks.
+    pub tasks: Vec<usize>,
+    pub state: StepState,
+    /// Success, and a task of it passed on a retry.
+    pub flaky: bool,
+    /// From the first start of a task of it to the last end; `None` when no task of it ran
+    /// (a gate, a skipped step).
+    pub duration: Option<Millis>,
+}
+
+/// The result of a run with steps: the tasks' [`Outcome`], and a report for each step, in the
+/// order of the steps given.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StepOutcome {
+    pub outcome: Outcome,
+    pub steps: Vec<StepReport>,
+}
+
+/// A plan the scheduler cannot run: a `needs` that is not an earlier task, or, with `step`
+/// set, a step whose `needs` is not an earlier step or that names a task the plan lacks.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanError {
     pub task: usize,
     pub need: usize,
+    /// `task` is the position of a step, and `need` that of what it needs or holds.
+    pub step: bool,
 }
 
 impl std::fmt::Display for PlanError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "task {} needs task {}, which does not come before it in the plan",
-            self.task, self.need
-        )
+        if self.step {
+            write!(
+                f,
+                "step {} needs or holds {}, which is not an earlier step or a task of the plan",
+                self.task, self.need
+            )
+        } else {
+            write!(
+                f,
+                "task {} needs task {}, which does not come before it in the plan",
+                self.task, self.need
+            )
+        }
     }
 }
 
