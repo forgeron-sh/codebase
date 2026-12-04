@@ -280,3 +280,79 @@ fn another_trigger_or_no_bound_fails() {
     let credential = text.replace("persist-credentials: false", "persist-credentials: true");
     fails_with(&credential, "keeps its credential");
 }
+
+// Review round 1, B1: the spellings that passed the line checks while granting more than
+// `contents: read`, naming the secrets or the token, or using an unpinned action.
+
+/// The committed file with `line` inserted before the env line of the replay step.
+fn with_env(line: &str) -> String {
+    let anchor = "          CODEBASE_BIN: ";
+    let text = committed();
+    assert!(text.contains(anchor));
+    text.replacen(anchor, &format!("          {line}\n{anchor}"), 1)
+}
+
+/// The committed file with `step` inserted as a step before `Install Node`.
+fn with_step(step: &str) -> String {
+    let anchor = "      - name: Install Node\n";
+    let text = committed();
+    assert!(text.contains(anchor));
+    text.replacen(anchor, &format!("      {step}\n{anchor}"), 1)
+}
+
+#[test]
+fn a_job_without_permissions_and_no_top_level_block_fails() {
+    let text = committed();
+    let top = "\npermissions:\n  contents: read\n";
+    assert!(text.contains(top));
+    let mut edited = text.replacen(top, "\n", 1);
+    edited.push_str("\n  other:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: echo hi\n");
+    fails_with(&edited, "no top-level `permissions:`");
+}
+
+#[test]
+fn the_secrets_context_in_any_spelling_fails() {
+    let word = "secrets";
+    for line in [
+        format!("ALL: ${{{{ toJSON({word}) }}}}"),
+        format!("ONE: ${{{{ {word}['SOME'] }}}}"),
+        format!("UP: ${{{{ {}.SOME }}}}", word.to_uppercase()),
+    ] {
+        fails_with(&with_env(&line), "names the `secrets` context");
+    }
+}
+
+#[test]
+fn the_github_context_other_than_by_a_property_fails() {
+    for line in [
+        "T: ${{ github['token'] }}",
+        "T: ${{ github[\"token\"] }}",
+        "T: ${{ toJSON(github) }}",
+        "T: ${{ GITHUB.TOKEN }}",
+        "T: ${{ github.* }}",
+    ] {
+        fails_with(&with_env(line), "names the GitHub token");
+    }
+}
+
+#[test]
+fn a_flow_collection_fails() {
+    fails_with(
+        &with_step("- { uses: actions/checkout@v4 }"),
+        "a flow collection",
+    );
+    let mut job = committed();
+    job.push_str(
+        "  other: { runs-on: ubuntu-24.04, permissions: write-all, steps: [ { uses: actions/checkout@v4 } ] }\n",
+    );
+    fails_with(&job, "a flow collection");
+}
+
+#[test]
+fn a_quoted_key_fails() {
+    fails_with(
+        &with_step("- \"uses\": actions/checkout@v4"),
+        "a quoted key",
+    );
+    fails_with(&with_step("- 'uses': actions/checkout@v4"), "a quoted key");
+}
