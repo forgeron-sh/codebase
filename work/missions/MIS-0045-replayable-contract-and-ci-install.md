@@ -5,9 +5,9 @@ initiative = "INI-0011"
 status = "ready"
 depends_on = []
 decided = ["DEC-0030", "DEC-0046"]
-touches = ["crates/codebase/src/scaffold.rs", "crates/codebase/src/main.rs", "crates/codebase/tests/", "layers/base/", "docs/", "xtask/", "examples/", "tests/", "work/notebook/"]
+touches = [".github/workflows/release.yml", "crates/codebase/src/scaffold.rs", "crates/codebase/src/main.rs", "crates/codebase/tests/", "layers/base/", "docs/", "xtask/", "examples/", "tests/", "work/notebook/"]
 risk = "T2"
-needs_owner = ["where the `codebase` binary is distributed from (a release of forgeron-sh/codebase, with a tag the layers are read at)"]
+needs_owner = []
 +++
 
 ## Objective
@@ -40,3 +40,5 @@ macOS and Windows binaries, a package manager (`brew`, `cargo binstall`), auto-u
 ## Log
 
 - 2026-12-03 created from the hand test of `demo-rust`.
+- 2026-12-04, owner (decision card in chat): the `codebase` binary is distributed as a GitHub release of forgeron-sh/codebase, a Linux binary and its SHA-256, at a tag the layers are read at; the generated CI installs the pinned version from it and verifies the checksum. `needs_owner` cleared.
+- 2026-12-04, orchestrator: `.github/workflows/release.yml` added to `touches` (Objective 3 asks for the workflow that builds on a tag). The tag push stays the owner's act: when a check needs a published release, the coder stops and asks for it through the orchestrator.
