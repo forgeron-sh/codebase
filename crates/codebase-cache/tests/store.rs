@@ -925,7 +925,13 @@ fn two_hundred_children_killed_at_a_stage_leave_a_sound_store() -> Test {
         let stage = *Stage::ALL
             .get(((index.wrapping_mul(2_654_435_761) >> 7) % 4) as usize)
             .ok_or("no stage")?;
-        let seed = index % 37;
+        // A child that stops after it named a blob must name one nobody named before: its seed
+        // is its own. The others repeat, so that several children write the same key.
+        let seed = if stage == Stage::BlobRenamed {
+            1_000 + index
+        } else {
+            index % 37
+        };
         let signal = scratch.0.join(format!("signal-{index}"));
         let child = spawn(&home, seed, stage, "hold:600000", &signal)?;
         running.push((child, signal));
@@ -946,10 +952,9 @@ fn two_hundred_children_killed_at_a_stage_leave_a_sound_store() -> Test {
         }
         child.wait()?;
     }
-    // Most children reach their stage: only a `BlobRenamed` of a blob some other child named
-    // first does not exist.
-    assert!(
-        killed >= 150,
+    // Every child reaches its stage and is killed there.
+    assert_eq!(
+        killed, 200,
         "only {killed} of 200 children were killed at a stage"
     );
     let store = store_in(&home)?;

@@ -70,7 +70,7 @@ The cache is **off by default and experimental** (DEC-0064). It keeps, on this m
 | `tmp/` | the temporary names of the writes, renamed when complete |
 | `.locks/store.lock` | the lock of the store |
 
-Every path is built from a digest or a fixed name, never from a name of the repository. A blob is written under a temporary name, synced and renamed; the record is written last, after every blob it names, so that no reader sees a record whose blob is missing, and a process killed at any point leaves only temporary names and blobs no record names. A blob is checked against its digest while it is copied back, and a record or blob that is missing or does not match is removed and the task runs (CBK-0606). A run holds the lock of the store shared from its first read to its last write (`std` file locking, as `docs/resources.md` does for classes), so a future collection can take it exclusively.
+Every path is built from a digest or a fixed name, never from a name of the repository. The directories the store makes are 0700 and its blobs 0400 on Unix, whatever the umask (an older directory keeps the mode it had). The store is the owner's, but it is not secret: logs and output files are stored verbatim and replayed, so a printed secret (the value of a variable a task echoes, a token in a file it writes) lives in the store, in the home of the user, until the store is cleaned, and is replayed on every hit, even after the value changed. A blob is written under a temporary name, synced and renamed; the record is written last, after every blob it names, so that no reader sees a record whose blob is missing, and a process killed at any point leaves only temporary names and blobs no record names. A blob is checked against its digest while it is copied back, and a record or blob that is missing or does not match is removed and the task runs (CBK-0606). A run holds the lock of the store shared from its first read to its last write (`std` file locking, as `docs/resources.md` does for classes), so a future collection can take it exclusively.
 
 ### What a hit does
 
@@ -78,15 +78,15 @@ For a task that is ready, in this order:
 
 1. The key is computed from the files as they are now, after what the task needs has run (DEC-0060 7).
 2. The record is read. No record: a miss, the task runs.
-3. The record is checked **before anything is touched**: every path is relative and plain, is covered by the `outputs` of the task as written now (a record can only write where the contract says the task writes), is not inside another recorded file or link, and every link points inside the project; every blob can be read and matches its digest. A record that fails is refused (CBK-0607, removed) and the task runs, with the working tree as it was.
-4. The files the `outputs` match are deleted (a stale file does not survive: DEC-0063 1), a link is removed, never what it points to; then the recorded directories, files (with their executable bit on Unix) and links are written.
+3. The record is checked **before anything is touched**: every path is relative and plain, is covered by the `outputs` of the task as written now (a record can only write where the contract says the task writes), is not inside another recorded file or link, and every link points inside the project; every blob (the two logs, the trees, and the bytes of each file) is read and matches its digest. A record that fails is refused and the task runs, with the working tree as it was: CBK-0607 for what it names, CBK-0606 for a blob that is missing or does not match, and in both cases the record is removed, and so is the blob that failed.
+4. The recorded directories are made and each file is written beside its place under a temporary name, copied from the store and verified while it is copied, with the permissions the umask leaves of 0644 (an owner-only file stays owner-only) and the executable bit where it is recorded, never a setuid or world-writable bit. A failure up to here takes back what was made and changes nothing else. Then the files the `outputs` match are deleted (a stale file does not survive: DEC-0063 1; a link is removed, never what it points to), the files are renamed to their names and the links are made. A failure in that last step (a rename the system refuses) cannot give the deleted files back: the temporary names are removed and the task runs.
 5. The logs are replayed through the same reader as a real run's, with the same prefix, escaping and cuts, and the task ends `ok` with 0 attempts: no process, no `started` or `ended` event, no job slot and no slot of a resource class (a class held by another process does not delay a hit). The summary says `cached` and the report says `successful in <time> (cached)`; the time is the clock's, spent restoring.
 
 The run JSON (`codebase-run/1`) gives each task `cache`: `status` (`hit`, `miss`, `uncacheable` or `off`), `key` (hex, when there is one) and `reason` (when the task ran and was not stored, or was not cacheable). The field is there when the cache is on.
 
 ### What a run stores
 
-On a miss the task runs as it does without the cache. When it ends `ok` on its first attempt, and none of the cases below holds, its outputs, its two logs and the record are stored. The key is computed again after the run and must equal the first (C7): a task that changed an input while it ran is not stored.
+On a miss the task runs from a clean tree: the paths its `outputs` cover are deleted before it starts, so that what is stored is what the task wrote, exactly the tree a hit restores, and not a file an older build left, which a record would ship to every other worktree as an output of a key that does not describe it. This is a difference from a run without the cache (DEC-0063 asked for none, the owner decided otherwise for the review of MIS-0055): a tool that keeps its own state in its outputs (an incremental build) starts from nothing for a task that is cached, which is the price of a key that describes its outputs. A task that must keep that state says `cache = false`, or keeps the state outside its `outputs`. A task that is not run with the cache is unchanged. When it ends `ok` on its first attempt, and none of the cases below holds, its outputs, its two logs and the record are stored. The key is computed again after the run and must equal the first (C7): a task that changed an input while it ran is not stored.
 
 ### What is never cached, and why
 
@@ -97,6 +97,7 @@ Each case says why in `cache.reason`, stores no record, and is not a hit on the 
 | `codebase:check` and the other built-in steps | `uncacheable` | they read the repository and the machine, not declared inputs |
 | `cache = false` on the task | `uncacheable` | the contract says so |
 | `persistent = true` | `uncacheable` | it does not end |
+| outputs that cover a tracked file, an input of the task, or the whole project or repository (`**`, `/**`) | `uncacheable` | a restore and the clean start delete what the outputs cover: a file git tracks, a file the key reads and a whole project are never deleted by the cache |
 | outputs that overlap another task's of the same run | `uncacheable` | a restore of one would delete what the other made |
 | a task with no key (CBK-0600 to CBK-0604) | `uncacheable` | schema 1 never guesses an input |
 | an output pattern that cannot be read (`^:outputs`, `@file:`, braces, brackets, a backslash, a `..` after a glob) | `uncacheable` | the same matcher as the observer reads (`docs/observe.md`) |
@@ -162,6 +163,10 @@ The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`
 - A name with `:` or `\` is not stored, and a link is not restored on Windows.
 - The tree of the outputs is listed again for each task that is ready after another ended, and for each task once more after its run: a repository with very many output files pays for it.
 - Only successes are stored; a failure runs every time.
+- An undeclared write (a file outside the `outputs`) is not stored and not restored: a hit does not make it. `codebase run --observe` shows what a task writes outside its outputs (`docs/observe.md`).
+- The interleaving of standard output and standard error is not kept: the record holds each log whole, so a replay prints all of one stream and then all of the other. Each stream is byte for byte.
+- A store inside the repository (`CODEBASE_HOME` under the root) is not refused: it shows as untracked files, and an output pattern like `**` that covers it is uncacheable.
+- A restore whose last step fails (above) cannot give back what it deleted; the task then runs and the cache stores what it wrote.
 - The keys of the tasks that need generated files are those of the files present now (above).
 - The mtime of a file, its permissions beyond the executable bit, and its owner are not read.
 - A link is keyed by its target; the file it points to is part of the key only when an input selects it by its own path.

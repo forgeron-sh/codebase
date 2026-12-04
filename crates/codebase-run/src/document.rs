@@ -296,7 +296,7 @@ pub struct TaskResult {
     /// The name of the task (of a built-in step, its id).
     pub task: String,
     pub state: StateName,
-    /// The attempts started (0 for a skipped task).
+    /// The attempts started: 0 for a skipped task and for a task whose result was restored from the cache (`ok` with 0 attempts, `cache.status` `hit`).
     pub attempts: u32,
     /// How each attempt ended, in order.
     pub ends: Vec<Attempt>,

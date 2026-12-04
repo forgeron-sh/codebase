@@ -83,3 +83,4 @@ DEC-0061, DEC-0062, DEC-0063, DEC-0064, DEC-0060, DEC-0054, DEC-0023, DEC-0059; 
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0061 to DEC-0064); `blocked` on `depends_on` (MIS-0054, MIS-0052).
 - 2026-12-04, coder: J1 to J6 done; the report is in the hand-back message; set `review`.
+- 2026-12-04, owner delegate (review round 1, B3): when the cache is on and a task is cacheable, the paths its `outputs` cover are deleted before a miss runs, so a record holds what the task wrote and nothing an older build left. This deviates from "a miss runs exactly as without the cache" (S2): an incremental tool loses its state in its outputs for a cached task. A task whose outputs cover a tracked file, an input or the whole project is uncacheable, never deleted, never restored. Said in `docs/cache.md`.

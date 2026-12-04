@@ -567,7 +567,7 @@
       "type": "object",
       "properties": {
         "attempts": {
-          "description": "The attempts started (0 for a skipped task).",
+          "description": "The attempts started: 0 for a skipped task and for a task whose result was restored from the cache (`ok` with 0 attempts, `cache.status` `hit`).",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
