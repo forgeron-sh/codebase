@@ -125,6 +125,16 @@ pub trait Executor {
         Admission::Granted
     }
 
+    /// Asked once for each task, as soon as every task it needs has ended and the run may still
+    /// start tasks, before it waits for a slot. Returns true when the executor restored the
+    /// task's result without a process (a hit of the cache, DEC-0063): the task then ends `ok`
+    /// with no attempt, takes no slot of `jobs` and no slot of a class, has no timeout, and
+    /// its dependants start after it as after any success. The time the restore took is the
+    /// time of [`Executor::now`] before and after the call. Never restores by default.
+    fn restore(&mut self, _task: usize) -> bool {
+        false
+    }
+
     /// Starts attempt `attempt` (from 1) of the task at `task` in the plan.
     ///
     /// # Errors
