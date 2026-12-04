@@ -26,7 +26,7 @@ A class has `max_concurrent` slots, 1 unless the configuration says more, for an
 - **across its retries**: the slot taken for the first attempt is kept through every later attempt and the waits between them (a start that failed is retried after a pause), so that a flaky task does not let another process in between its own attempts;
 - **on every failure**: a task that fails, cannot be started, times out, is killed, or is stopped by `--fail-fast` or Ctrl-C releases its slot when it has ended, before the next task of the run waits for it.
 
-A run that does not name a class takes no slot, does not read the configuration and does not need `$CODEBASE_HOME` for it.
+A run that does not name a class takes no slot and does not need `$CODEBASE_HOME` for it. A task that is a hit of the local cache (`docs/cache.md`) starts no process and takes no slot, of `--jobs` or of a class, so a class held by another process does not delay it; a task that is not a hit takes its slot as above.
 
 ## Waiting
 
@@ -63,7 +63,7 @@ Only the user who runs Codebase. A shared or world-writable `$CODEBASE_HOME` is 
 
 ## Configuration
 
-`max_concurrent` per class comes from `$CODEBASE_HOME/config.toml`, not from the repository: the resources of a machine are infrastructure (`design/05` section 8, `design/06` section 10). `design/06` names `~/.config/codebase/config.toml`; this version reads the file from `$CODEBASE_HOME` so that no new location is added, and the location may move later.
+`max_concurrent` per class comes from `$CODEBASE_HOME/config.toml`, not from the repository: the resources of a machine are infrastructure (`design/05` section 8, `design/06` section 10). `design/06` names `~/.config/codebase/config.toml`; this version reads the file from `$CODEBASE_HOME` so that no new location is added, and the location may move later. The same file holds the `[cache]` table of the local cache, `enabled = <bool>` and `max_size = "<size>"` (`docs/cache.md`), with one reader: a run reads it for the cache when it is given neither `--cache` nor `--no-cache`, and a file that is not understood and has no `[cache]` table is left to the classes, so a run that names no class still does not fail on it.
 
 ```toml
 [resources.class.heavy]
@@ -90,5 +90,5 @@ The file holds only `[resources.class.<name>]` tables, each with at most one `ma
 Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0536` to `CBK-0538`, in `codebase_broker::codes`.
 
 - CBK-0536: the `resources.class` of a task is not a valid class name (lower-case ASCII letters, digits, `-` and `_`, 1 to 64 characters, not starting with `-`, not `con`, `prn`, `aux`, `nul`, `com0` to `com9`, `lpt0` to `lpt9`); the message names the task. Nothing is started. Rename the class.
-- CBK-0537: `$CODEBASE_HOME/config.toml` cannot be read, is not UTF-8, or holds what this version does not read: another table or key, a `max_concurrent` that is not an integer from 1, a class name that is not valid, a table or a key written twice. The message has the file, the key and the line; nothing is started (exit 2). Write only `[resources.class.<name>]` tables with `max_concurrent = <integer>`, or remove the file.
+- CBK-0537: `$CODEBASE_HOME/config.toml` cannot be read, is not UTF-8, or holds what this version does not read: another table or key, a `max_concurrent` that is not an integer from 1, a class name that is not valid, a table or a key written twice. The message has the file, the key and the line; nothing is started (exit 2). Write only `[resources.class.<name>]` tables with `max_concurrent = <integer>` and a `[cache]` table with `enabled` and `max_size`, or remove the file.
 - CBK-0538: a slot file of `$CODEBASE_HOME/locks/slots`, or one of those directories, is not a regular file or a directory (a link, a FIFO), or cannot be created, opened or locked for another reason than another holder (permissions, another user's file, a full disk, a file system without locks). The message names the path relative to `$CODEBASE_HOME`. The task has failed to start. Remove what is not a directory or a regular file, check the permissions and the free space of `CODEBASE_HOME`, on a local file system and writable by you alone.

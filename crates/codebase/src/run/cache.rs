@@ -249,9 +249,8 @@ impl<'a> Cache<'a> {
         let count = inputs.offset + inputs.tasks.len();
         let mut never: Vec<Option<String>> = vec![None; count];
         let mut outputs: Vec<Option<TaskOutputs>> = (0..count).map(|_| None).collect();
-        for (index, slot) in never.iter_mut().enumerate().take(inputs.offset) {
+        for slot in never.iter_mut().take(inputs.offset) {
             *slot = Some(reason::BUILTIN.to_owned());
-            let _ = index;
         }
         for (position, task) in inputs.tasks.iter().enumerate() {
             let index = inputs.offset + position;

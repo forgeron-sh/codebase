@@ -363,7 +363,7 @@ fn command() -> Command {
                 .subcommand(
                     Command::new("hash")
                         .about("Print the key of each task the targets need, every component of it with its digest, and what the key leaves out; runs nothing, writes nothing")
-                        .after_help("The key is the task key, schema 1 (docs/cache.md). A task with no key says why (CBK-0600, CBK-0601, CBK-0603, CBK-0604); an input that matches no file is a warning (CBK-0602). With --platform the keys of another platform can be compared byte for byte, on any system. Nothing is cached yet: `codebase run` does not read keys.\nExit codes: 0 printed; 1 a plan error (a cycle, a task or a project that does not exist, a target that selects nothing); 2 codebase.toml is invalid, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a tool that is not installed, a shallow clone without the base (CBK-0701).")
+                        .after_help("The key is the task key, schema 1 (docs/cache.md). A task with no key says why (CBK-0600, CBK-0601, CBK-0603, CBK-0604); an input that matches no file is a warning (CBK-0602). With --platform the keys of another platform can be compared byte for byte, on any system. `codebase run --cache` uses these keys.\nExit codes: 0 printed; 1 a plan error (a cycle, a task or a project that does not exist, a target that selects nothing); 2 codebase.toml is invalid, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a tool that is not installed, a shallow clone without the base (CBK-0701).")
                         .arg(
                             Arg::new("targets")
                                 .value_name("TARGET")

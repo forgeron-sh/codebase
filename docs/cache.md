@@ -1,6 +1,6 @@
-# The task key and `codebase explain hash`
+# The task key, the local cache and `codebase explain hash`
 
-The key of a task is a SHA-256 over everything that decides what the task produces (DEC-0060, `design/06` section 4). Two runs with the same key may share their result; a run whose key differs must not. This document is the key as `key_schema = 1` fixes it, and the command that prints it. Nothing is stored or restored yet: `codebase run` does not read keys, every task still runs every time (`docs/run.md`), and `codebase plan` prints what it printed. The command is experimental until the cache ships opt-in (DEC-0064): the keys it prints are the keys the cache will use, and a change of them is a new `key_schema`.
+The key of a task is a SHA-256 over everything that decides what the task produces (DEC-0060, `design/06` section 4). Two runs with the same key may share their result; a run whose key differs must not. This document is the key as `key_schema = 1` fixes it, and the command that prints it. With the cache turned on (below), `codebase run` computes the key of each task when the task is ready and stores or restores its result by it; with the cache off, which is the default, nothing reads a key, every task runs every time (`docs/run.md`), and `codebase plan` prints what it printed. The cache is experimental (DEC-0064): the keys `explain hash` prints are the keys the cache uses, and a change of them is a new `key_schema`.
 
 ## `codebase explain hash <target>... [--platform <id>] [--affected --base <rev>] [--format text|json]`
 
@@ -46,6 +46,72 @@ Printed under "not in the key" for every task: the values of `pass`; the variabl
 
 To make a variable part of the key, declare it in `hashed`, for example `hashed = ["LANG"]` in `[env]` or in the task's `env`. A name in `pass` reaches the task, and a change of its value does not change the key: that is what `pass` means (DEC-0062).
 
+## The local cache: `codebase run --cache`
+
+The cache is **off by default and experimental** (DEC-0064). It keeps, on this machine, the result of a task under its key, and when a later run asks for the same key it does not start the task: it puts the recorded outputs back and replays the recorded logs. Two worktrees of one repository, and two repositories with the same task, share it, because the store is the machine's (DEC-0061).
+
+### Turning it on
+
+- `codebase run <target>... --cache` turns it on for the run, `--no-cache` turns it off, and both together are a usage error (exit 2). A flag decides alone: the configuration file is not read for it.
+- With neither flag, `[cache]` in `$CODEBASE_HOME/config.toml` decides: `enabled = true` turns it on. The file is the one `[resources]` is read from (`docs/resources.md`), with one reader. A file that has a `[cache]` table and holds a value this version does not read is CBK-0537, exit 2, as for a class. A file with no `[cache]` table that is not understood is left to the classes: a run that uses no class does not read it, as before.
+- `max_size = "10GiB"` is read and checked (digits and a unit, in double quotes: `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, `TiB`) and is kept for the collection of the store, which does not exist yet: until it does, the store only grows (see the limits).
+- Nothing in `codebase.toml` or in a layer turns it on, so a repository cannot decide that a machine caches.
+- When it is on, `codebase run` prints `codebase: the task cache is on (experimental, see docs/cache.md)` once on standard error, at the start.
+
+### The store
+
+`$CODEBASE_HOME/cache/` (`$CODEBASE_HOME` is the one of `docs/store.md`; a home that is not absolute is CBK-0493):
+
+| Path | What it holds |
+| --- | --- |
+| `cas/sha256/<2>/<hash>` | a blob: the bytes of an output file, of a log, or of the one empty tree a recorded empty directory names; named by its digest |
+| `ac/sha256/<2>/<key>` | the record of a key: an `ActionResult` of the format of DEC-0054 (REAPI), read back by the types of `codebase-cache`; its `stdout_digest` and `stderr_digest` name the logs, its `output_files`, `output_symlinks` and `output_directories` the outputs |
+| `last/<name>` | for each task of each worktree (the name is a digest of the root and the task id), the key of the last record it stored, kept for the collection of the store (MIS-0056) |
+| `tmp/` | the temporary names of the writes, renamed when complete |
+| `.locks/store.lock` | the lock of the store |
+
+Every path is built from a digest or a fixed name, never from a name of the repository. A blob is written under a temporary name, synced and renamed; the record is written last, after every blob it names, so that no reader sees a record whose blob is missing, and a process killed at any point leaves only temporary names and blobs no record names. A blob is checked against its digest while it is copied back, and a record or blob that is missing or does not match is removed and the task runs (CBK-0606). A run holds the lock of the store shared from its first read to its last write (`std` file locking, as `docs/resources.md` does for classes), so a future collection can take it exclusively.
+
+### What a hit does
+
+For a task that is ready, in this order:
+
+1. The key is computed from the files as they are now, after what the task needs has run (DEC-0060 7).
+2. The record is read. No record: a miss, the task runs.
+3. The record is checked **before anything is touched**: every path is relative and plain, is covered by the `outputs` of the task as written now (a record can only write where the contract says the task writes), is not inside another recorded file or link, and every link points inside the project; every blob can be read and matches its digest. A record that fails is refused (CBK-0607, removed) and the task runs, with the working tree as it was.
+4. The files the `outputs` match are deleted (a stale file does not survive: DEC-0063 1), a link is removed, never what it points to; then the recorded directories, files (with their executable bit on Unix) and links are written.
+5. The logs are replayed through the same reader as a real run's, with the same prefix, escaping and cuts, and the task ends `ok` with 0 attempts: no process, no `started` or `ended` event, no job slot and no slot of a resource class (a class held by another process does not delay a hit). The summary says `cached` and the report says `successful in <time> (cached)`; the time is the clock's, spent restoring.
+
+The run JSON (`codebase-run/1`) gives each task `cache`: `status` (`hit`, `miss`, `uncacheable` or `off`), `key` (hex, when there is one) and `reason` (when the task ran and was not stored, or was not cacheable). The field is there when the cache is on.
+
+### What a run stores
+
+On a miss the task runs as it does without the cache. When it ends `ok` on its first attempt, and none of the cases below holds, its outputs, its two logs and the record are stored. The key is computed again after the run and must equal the first (C7): a task that changed an input while it ran is not stored.
+
+### What is never cached, and why
+
+Each case says why in `cache.reason`, stores no record, and is not a hit on the next run.
+
+| Case | Status | Why |
+| --- | --- | --- |
+| `codebase:check` and the other built-in steps | `uncacheable` | they read the repository and the machine, not declared inputs |
+| `cache = false` on the task | `uncacheable` | the contract says so |
+| `persistent = true` | `uncacheable` | it does not end |
+| outputs that overlap another task's of the same run | `uncacheable` | a restore of one would delete what the other made |
+| a task with no key (CBK-0600 to CBK-0604) | `uncacheable` | schema 1 never guesses an input |
+| an output pattern that cannot be read (`^:outputs`, `@file:`, braces, brackets, a backslash, a `..` after a glob) | `uncacheable` | the same matcher as the observer reads (`docs/observe.md`) |
+| a task that failed, timed out, or passed only on a retry (flaky) | `miss` | a failure or an unstable result is not a result to reuse; failures are never cached |
+| a run interrupted by Ctrl-C | `miss` | the task did not end by itself |
+| an input changed during the run (C7) | `miss` | the key of the run is not the key of what it made |
+| outputs over the bounds of a record: 100 000 entries or 4 GiB, or a log over 64 MiB | `miss` | CBK-0609 |
+| outputs that could not be read or a write of the store that failed | `miss` | CBK-0608 |
+| `--observe` | `off` | the observer needs every task to run (`docs/observe.md`); the line `codebase: --observe runs every task for real: the task cache is not read or written` is said once |
+| a store that cannot be used | `off` | CBK-0605; the run goes on without the cache |
+
+### Outputs
+
+The `outputs` of a task are read with the matcher of `docs/observe.md` (`covers`: a pattern matches a path or one of its parents), from the project directory, or from the start of the pattern for a pattern that begins with `/`. Only the directories the patterns start in are walked, `.git` is skipped, and no link is followed. A link is stored as a link when its target is relative and stays inside that region; any other link, a file that is neither a file nor a link nor a directory, a name that is not valid UTF-8, or a path with a `:` or a `\` is CBK-0608, so the task is not stored. An empty directory is stored as an empty directory. Links are restored on Unix only: on Windows a record that holds one is refused (CBK-0607) and the task runs.
+
 ## The encoding
 
 `codebase-cache`, module `key`, writes the preimage and takes its SHA-256; nothing in it reads a file or the environment.
@@ -73,17 +139,29 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 
 ## Codes
 
-The codes of the keys, from `CBK-0600`:
+The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`:
 
 - CBK-0600: no key, the task has no `inputs` that select a file, or an entry of `inputs` is one the matcher cannot read (`^:outputs`, `@file:`, braces, brackets, a `..` after a glob). Write the entries as paths and globs, or leave the task without a key.
 - CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected, named by the start of an input, or in a project the task depends on.
 - CBK-0602: warning, an entry of `inputs` matched no file. The task has its key; the entry is probably misspelled or the files do not exist yet.
 - CBK-0603: no key, a task it needs has none; the message names it.
 - CBK-0604: no key, the `run` of the task cannot be split into words, or an environment file of `[env]` or of the task does not exist or cannot be read.
+- CBK-0605: warning, the store cannot be used: a directory or a file of it cannot be made, written or locked, or a link stands where it expects a directory. The run goes on without the cache. Fix: make `$CODEBASE_HOME/cache` writable by you, or remove it.
+- CBK-0606: warning, a record or a blob is missing or does not match its digest: it was removed and the task runs. Nothing to fix; if it repeats, the disk is failing.
+- CBK-0607: warning, a record was refused because it names a path or a link that the outputs of the task do not cover or that could leave the project, or because the working tree is in the way (a file or a link where a directory is needed): the task runs. A record that names what it must not is removed. Fix: nothing for a removed record; for a tree in the way, remove the file or link it names.
+- CBK-0608: warning, the outputs of a task could not be captured (an output that cannot be read, a link that leaves the project, a name that is not stored, a write of the store that failed): nothing is stored for the task and its result is as without the cache.
+- CBK-0609: warning, the outputs of a task are over the bounds of a record (100 000 entries, 4 GiB, or a log over 64 MiB): nothing is stored for the task.
 
 ## Limits
 
-- The key is printed, not used: no result is stored, restored or shared, and `codebase run` is unchanged.
+- The cache is off unless asked for, and the store only grows: there is no `cache stats`, no eviction and no `cache verify` yet, and `max_size` is read and not applied.
+- The allowlist of the strict environment (`TERM`, `HOME` and the like) is not in the key (DEC-0062): a task whose result depends on one needs it in `hashed`.
+- A tool a script finds outside the PATH Codebase builds, as the `rust` layer's scripts search for `cargo`, is known to the key only through `rust-toolchain.toml` and the identity of the native files.
+- The reports (`reports`) of a task are not among its outputs: a hit does not restore them, and a flaky or a failing task is never stored.
+- A restore checks each directory with `symlink_metadata` before it writes in it and creates each file with `create_new`, so it never writes through a link it can see. Between a check and a write, another process of the same user that swaps a directory for a link can still redirect the write: `std` has no `openat`. The store is for one user (`docs/resources.md`).
+- A name with `:` or `\` is not stored, and a link is not restored on Windows.
+- The tree of the outputs is listed again for each task that is ready after another ended, and for each task once more after its run: a repository with very many output files pays for it.
+- Only successes are stored; a failure runs every time.
 - The keys of the tasks that need generated files are those of the files present now (above).
 - The mtime of a file, its permissions beyond the executable bit, and its owner are not read.
 - A link is keyed by its target; the file it points to is part of the key only when an input selects it by its own path.

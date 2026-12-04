@@ -2,7 +2,7 @@
 //! [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github]
 //! [--observe [--observe-report <file>]]` (MIS-0026, MIS-0039, MIS-0041, MIS-0042): runs the tasks of the plan of the targets (`codebase plan`,
 //! a workflow expanded into its steps, its built-in steps run as tasks: MIS-0033) on this machine, in the order of the graph, in parallel up to a bound, each with a strict
-//! environment and the PATH of `codebase exec`. There is no cache: every task runs every time.
+//! environment and the PATH of `codebase exec`. The local cache (`docs/cache.md`) is off unless asked for; with it a hit starts no process.
 //!
 //! The decisions (order, slots, failures, retries, timeouts, Ctrl-C) are the scheduler's, in
 //! `codebase-run`; this module checks the contract, builds what each task needs before any

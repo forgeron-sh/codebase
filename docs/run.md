@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]] [--cache | --no-cache]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is a local cache, off unless asked for (`--cache`, or `[cache] enabled = true` in the configuration): with it a task whose key was stored does not run, its outputs are restored and its logs replayed (`docs/cache.md`); without it every task runs every time, and nothing in the output changes.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -26,7 +26,7 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
 
-With `--affected --base <rev>`, the plan is the plan of `codebase plan <target>... --affected --base <rev>`: the affected tasks the targets select and the tasks they need, which run too, affected or not (there is no cache yet: their outputs must be made). The change is analysed before any task starts, and everything below applies to that plan as to any other: order, slots, environment, failures, summary. No affected task: the summary of no task (`0 tasks: ...`), exit 0. A shallow clone that lacks the base or the merge base (CBK-0701), unrelated histories (CBK-0703) and a change `git` cannot read (CBK-0704) stop the run with exit 4 before anything starts, a base that names no commit (CBK-0702) with exit 2; never a fallback to every task or to none. `--affected` and `--base` go together: one without the other is a usage error (exit 2).
+With `--affected --base <rev>`, the plan is the plan of `codebase plan <target>... --affected --base <rev>`: the affected tasks the targets select and the tasks they need, which run too, affected or not (unless the cache restores them, `docs/cache.md`, their outputs must be made). The change is analysed before any task starts, and everything below applies to that plan as to any other: order, slots, environment, failures, summary. No affected task: the summary of no task (`0 tasks: ...`), exit 0. A shallow clone that lacks the base or the merge base (CBK-0701), unrelated histories (CBK-0703) and a change `git` cannot read (CBK-0704) stop the run with exit 4 before anything starts, a base that names no commit (CBK-0702) with exit 2; never a fallback to every task or to none. `--affected` and `--base` go together: one without the other is a usage error (exit 2).
 
 ## Order and slots
 
@@ -211,12 +211,18 @@ With `--annotate github`, after the summary, on standard output, one GitHub Acti
 
 A test is named by its suites and its name, joined by ` / `. The text is escaped as `codebase check --format github` escapes it (`%`, CR and LF in the message; `%`, CR, LF, `:` and `,` in a property), so that a name cannot end the command or start another. A step shows at most 10 warnings as annotations (`design/08` section 5.1): every line is printed, and when there are more than 10, one last line says how many there are and that the run JSON has them all: `::notice title=flaky::11 flaky tasks and tests: a step shows 10 warnings as annotations; the run JSON (--json) has them all`. Nothing is printed without the option, nor when nothing is flaky. The annotations are not posted through the Checks API.
 
+## The local cache
+
+`--cache` turns the task cache on for the run and `--no-cache` turns it off (both: exit 2); with neither, `[cache] enabled` of `$CODEBASE_HOME/config.toml` decides, and the default is off. When it is on, the line `codebase: the task cache is on (experimental, see docs/cache.md)` is printed once on standard error.
+
+A task whose key is stored is asked for before the scheduler looks at slots: it does not start a process, takes no `--jobs` slot and no slot of a resource class, and ends `ok` with 0 attempts. The summary shows `cached` where it shows the time of a run, and the run JSON has `cache` on every task (`status`, `key`, `reason`; `docs/cache.md`). Its outputs are restored and its stdout and stderr are replayed as the first run printed them, with the task's prefix. A task that is not a hit runs as it always did, and is stored when it succeeds on its first attempt and nothing of `docs/cache.md` ("What is never cached") applies. `--observe` runs every task for real: the cache is off for it, and the run says so once.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
 | --- | --- |
 | `persistent = true` | refused (CBK-0528): `ready_when` is not implemented |
-| `cache`, `inputs`, `outputs` | not enforced yet: there is no cache, every task runs every time |
+| `cache`, `inputs`, `outputs` | read by the local cache, which is off by default (`docs/cache.md`): `cache = false` keeps a task out of it; without `--cache` they change nothing |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
@@ -285,7 +291,7 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 
 ## Limits
 
-- No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
+- The cache is off by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
 - Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan, so it is not reported as checks.

@@ -51,7 +51,7 @@ contract ◄── model ◄── ecosystems
               fetch, tools ◄── store (the tool store, $CODEBASE_HOME/tools: install, lock, locate)
 mcp, lsp ── rules, model, report
 plan ── rules, model (and contract through it); used by the binary only (the task plan, MIS-0025)
-cache ── nothing of the workspace, `sha2` and `prost` (the REAPI messages, reached from this crate alone); used by the binary only (the task key, schema 1, its canonical encoding and the cache record as an `ActionResult`: pure, no file, no process, no clock: MIS-0054)
+cache ── nothing of the workspace, `sha2` and `prost` (the REAPI messages, reached from this crate alone); used by the binary only (the task key, schema 1, its canonical encoding and the cache record as an `ActionResult`: pure, no file, no process, no clock: MIS-0054; and, in its module `store` only, the local store `$CODEBASE_HOME/cache` of records and blobs, written atomically and read verified, with `std` file locking: MIS-0055)
 run ── nothing of the workspace; used by the binary only (the scheduler of `codebase run`, a state machine over an executor: no process, no clock, MIS-0026)
 broker ── nothing of the workspace, std only; used by the binary only (the machine-wide slots of task classes, files of $CODEBASE_HOME/locks/slots under advisory locks: no daemon, no process, MIS-0027)
 observe ── model (its one glob matcher); used by the binary only (observe mode of `codebase run`: snapshots of the listed paths, metadata only, and the writes outside a task's outputs; no process, no git, no thread, MIS-0042)
