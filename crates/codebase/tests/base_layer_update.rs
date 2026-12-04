@@ -1,5 +1,9 @@
-//! MIS-0048: the layer `base` of the tree is released as 1.1.0, and a repository made from
-//! base 1.0.0 (before MIS-0044) updates to it. `tests/fixtures/update/base-1.0.0/` holds the
+//! MIS-0048: the layer `base` is released as 1.1.0, and a repository made from
+//! base 1.0.0 (before MIS-0044) updates to it. MIS-0053 released 1.2.0 (`check.yml` runs the
+//! workflow `check` as checks when the layer `rust` is there): the tests that follow the tree
+//! name its version, and the last tests update from 1.1.0 (`tests/fixtures/update/base-1.1.0/`
+//! holds the `layer.toml` and the workflow template of 1.1.0).
+//! `tests/fixtures/update/base-1.0.0/` holds the
 //! `layer.toml` and `files/` of `layers/base` at daa7b16^, the last commit with base 1.0.0;
 //! its rules and migrations are those of the tree, which MIS-0044 did not change.
 //!
@@ -17,9 +21,8 @@ use std::path::{Path, PathBuf};
 use support::update::{TODAY, stage_all};
 use support::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
 
-/// The tag of the release of the tree, whatever version its `layer.toml` says: before the
-/// release (base 1.0.0 in the tree) the update finds nothing new and the checks below fail.
-const RELEASE: &str = "v1.1.0";
+/// The tag of the release of the tree, whatever version its `layer.toml` says.
+const RELEASE: &str = "v-tree";
 
 fn copy_dir(from: &Path, to: &Path) -> Test {
     fs::create_dir_all(to)?;
@@ -118,15 +121,17 @@ const SEEDED: [(&str, bool); 5] = [
 ];
 
 #[test]
-fn the_tree_releases_base_1_1_0_with_a_changelog() -> Test {
-    assert_eq!(tree_version()?, "1.1.0");
+fn the_tree_releases_base_1_2_0_with_a_changelog() -> Test {
+    assert_eq!(tree_version()?, "1.2.0");
     let changelog = fs::read_to_string(repo_root().join("layers/base/CHANGELOG.md"))?;
     assert!(
         changelog.starts_with("# Changelog of the layer base\n"),
         "{changelog}"
     );
+    assert!(changelog.contains("\n## 1.2.0\n"), "{changelog}");
     assert!(changelog.contains("\n## 1.1.0\n"), "{changelog}");
     assert!(changelog.contains("\n## 1.0.0\n"), "{changelog}");
+    assert!(changelog.contains("checks: write"), "{changelog}");
     assert!(
         changelog.contains("`owner`"),
         "the changelog says what happens to owner"
@@ -135,7 +140,7 @@ fn the_tree_releases_base_1_1_0_with_a_changelog() -> Test {
 }
 
 #[test]
-fn new_prints_base_1_1_0() -> Test {
+fn new_prints_base_1_2_0() -> Test {
     let scratch = Scratch::new("base-release-new")?;
     let policy = format!("path:{}", repo_root().to_string_lossy());
     let output = codebase(
@@ -154,7 +159,7 @@ fn new_prints_base_1_1_0() -> Test {
     )?;
     assert_eq!(code(&output), 0, "new: {}", err(&output));
     let printed = format!("{}{}", out(&output), err(&output));
-    assert!(printed.contains("base@1.1.0"), "{printed}");
+    assert!(printed.contains("base@1.2.0"), "{printed}");
     Ok(())
 }
 
@@ -234,10 +239,10 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
     let logo = fs::read_to_string(dir.join("docs/assets/logo.svg"))?;
     assert!(logo.contains("<svg"), "{logo}");
     assert!(
-        listing.contains("created   docs/assets/logo.svg (new in base 1.1.0)"),
+        listing.contains("created   docs/assets/logo.svg (new in base 1.2.0)"),
         "{listing}"
     );
-    assert!(listing.contains("base 1.0.0 → 1.1.0"), "{listing}");
+    assert!(listing.contains("base 1.0.0 → 1.2.0"), "{listing}");
 
     // The answers get the new questions, with their defaults, and keep `owner`.
     let after = answers(&dir)?;
@@ -255,7 +260,7 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
         Some("@your-org/maintainers")
     );
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
-    assert!(lock.contains("version = \"1.1.0\""), "{lock}");
+    assert!(lock.contains("version = \"1.2.0\""), "{lock}");
 
     // The update is finished: nothing is pending, and nothing else is newer.
     let output = codebase(&dir, &["check-update"])?;
@@ -318,5 +323,144 @@ fn update_from_base_1_0_0_takes_the_new_answers_from_a_file() -> Test {
         Some("The shop of Acme.")
     );
     assert_eq!(answer(&after, "github_org").as_deref(), Some("acme"));
+    Ok(())
+}
+
+// ----- from base 1.1.0 (MIS-0053) -----
+
+const OLD_TAG: &str = "v-old";
+
+/// A policy repository: `v-old` is the tree with the `layer.toml` and the workflow template of
+/// base 1.1.0 laid over `layers/base` (and no changelog), [`RELEASE`] the tree.
+fn policy_from_1_1_0(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    let repo = scratch.0.join("policy-1-1-0");
+    fs::create_dir_all(&repo)?;
+    git(&repo, &["init", "-q"])?;
+    for tag in [OLD_TAG, RELEASE] {
+        for dir in ["layers", "shapes"] {
+            if repo.join(dir).exists() {
+                fs::remove_dir_all(repo.join(dir))?;
+            }
+            copy_dir(&repo_root().join(dir), &repo.join(dir))?;
+        }
+        if tag == OLD_TAG {
+            let base = repo.join("layers/base");
+            copy_dir(&repo_root().join("tests/fixtures/update/base-1.1.0"), &base)?;
+            fs::remove_file(base.join("CHANGELOG.md"))?;
+        }
+        stage_all(&repo)?;
+        git(&repo, &["commit", "-q", "-m", &format!("release {tag}")])?;
+        git(&repo, &["tag", tag])?;
+    }
+    Ok(repo)
+}
+
+fn simple_at_1_1_0(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    let repo = policy_from_1_1_0(scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@{OLD_TAG}", repo.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "simple",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let made = format!("{}{}", out(&output), err(&output));
+    assert!(made.contains("base@1.1.0"), "{made}");
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    Ok(dir)
+}
+
+fn update_base(dir: &Path) -> Result<std::process::Output, Box<dyn Error>> {
+    codebase(
+        dir,
+        &[
+            "update",
+            "--to",
+            &format!("base@{RELEASE}"),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )
+}
+
+#[test]
+fn update_from_base_1_1_0_without_rust_leaves_check_yml_as_it_was() -> Test {
+    let scratch = Scratch::new("base-1-2-update-plain")?;
+    let dir = simple_at_1_1_0(&scratch)?;
+    let workflow = dir.join(".github/workflows/check.yml");
+    let before = fs::read(&workflow)?;
+    let output = update_base(&dir)?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+    assert!(listing.contains("base 1.1.0 → 1.2.0"), "{listing}");
+    let after = fs::read_to_string(&workflow)?;
+    assert_eq!(
+        after.as_bytes(),
+        before.as_slice(),
+        "no rust layer, no new step"
+    );
+    assert!(!after.contains("codebase run") && !after.contains("checks: write"));
+    let output = codebase(&dir, &["check-update"])?;
+    assert_eq!(code(&output), 0, "{}\n{}", out(&output), err(&output));
+    Ok(())
+}
+
+#[test]
+fn a_local_change_of_the_managed_workflow_is_merged_with_the_new_one() -> Test {
+    let scratch = Scratch::new("base-1-2-update-local")?;
+    let policy = policy_from_1_1_0(&scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@{OLD_TAG}", policy.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    // A change far from the lines 1.2.0 adds: a comment at the top of the file.
+    let path = dir.join(".github/workflows/check.yml");
+    let text = fs::read_to_string(&path)?;
+    fs::write(&path, format!("# our runner policy\n{text}"))?;
+    stage_all(&dir)?;
+    git(&dir, &["commit", "-q", "-m", "ci: a comment"])?;
+    let output = update_base(&dir)?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+    assert!(
+        listing.contains("merged    .github/workflows/check.yml (local + upstream, no conflict)"),
+        "{listing}"
+    );
+    let after = fs::read_to_string(&path)?;
+    assert!(after.starts_with("# our runner policy\n"), "{after}");
+    assert!(after.contains("checks: write"), "{after}");
+    assert!(
+        after.contains("codebase run check --report-md \"$GITHUB_STEP_SUMMARY\" --checks github"),
+        "{after}"
+    );
     Ok(())
 }

@@ -1,0 +1,25 @@
+name: demo-check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # `checks: write` lets `codebase run check --checks github` post one check run per step
+    # (a pull request from a fork has a read-only token: the report stays in the step summary).
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4.2.2
+      # `codebase` must be on the PATH of the runner: install it from the source your
+      # organisation distributes it from, then this step runs the contract.
+      - run: codebase check --strict
+      # The workflow `check` of the layer `rust` as checks: the report is the step summary of
+      # the job, and every step shows as a check run of the commit. No `--cache`.
+      - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

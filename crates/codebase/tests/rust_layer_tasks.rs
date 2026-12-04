@@ -158,13 +158,82 @@ fn the_contract_declares_the_ecosystem_the_tasks_once_and_the_check_workflow() -
         table.get("project").is_none(),
         "no task is written once per crate"
     );
-    let steps: Vec<&str> = at(&table, &["workflows", "check", "steps"])
+    // MIS-0053: the four steps are strings with no order between them, and a gate (a table,
+    // `targets = []`) needs all four. `clippy` and `test` no longer declare `outputs`.
+    let steps = at(&table, &["workflows", "check", "steps"])
         .and_then(toml::Value::as_array)
-        .ok_or("steps")?
+        .ok_or("steps")?;
+    let strings: Vec<&str> = steps.iter().filter_map(toml::Value::as_str).collect();
+    assert_eq!(strings, ["codebase:check", "fmt", "clippy", "test"]);
+    assert_eq!(steps.len(), 5, "{steps:?}");
+    let gate = steps.last().and_then(toml::Value::as_table).ok_or("gate")?;
+    assert_eq!(gate.get("id").and_then(toml::Value::as_str), Some("checks"));
+    assert_eq!(
+        gate.get("targets")
+            .and_then(toml::Value::as_array)
+            .map(Vec::len),
+        Some(0)
+    );
+    let needs: Vec<&str> = gate
+        .get("needs")
+        .and_then(toml::Value::as_array)
+        .ok_or("needs")?
         .iter()
         .filter_map(toml::Value::as_str)
         .collect();
-    assert_eq!(steps, ["codebase:check", "fmt", "clippy", "test"]);
+    assert_eq!(needs, ["codebase:check", "fmt", "clippy", "test"]);
+    for task in ["clippy", "test"] {
+        assert!(
+            at(&table, &["tasks", task, "outputs"]).is_none(),
+            "{task} declares no outputs"
+        );
+    }
+    Ok(())
+}
+
+/// MIS-0053 J1: the plan of `check` holds the four steps and the gate that needs them, and
+/// the tasks of `clippy` and `test` have no outputs (cargo's `target/` is not their result).
+#[test]
+fn plan_check_shows_the_four_steps_and_the_gate_and_no_outputs() -> Test {
+    let scratch = Scratch::new("rust-layer-plan-graph")?;
+    let dir = demo(&scratch)?;
+    let output = codebase(&dir, &["plan", "check", "--format", "json"])?;
+    assert_eq!(code(&output), 0, "{}\n{}", out(&output), err(&output));
+    let json: Value = serde_json::from_str(&out(&output))?;
+    let steps = json
+        .get("steps")
+        .and_then(Value::as_array)
+        .ok_or("the plan has no steps")?;
+    let ids: Vec<&str> = steps
+        .iter()
+        .filter_map(|step| step.get("id")?.as_str())
+        .collect();
+    assert_eq!(ids, ["codebase:check", "fmt", "clippy", "test", "checks"]);
+    for step in steps.iter().take(4) {
+        let needs = step.get("needs").and_then(Value::as_array).map(Vec::len);
+        assert_eq!(needs, Some(0), "no order between the four: {step}");
+        assert_eq!(step.get("gate").and_then(Value::as_bool), Some(false));
+    }
+    let gate = steps.last().ok_or("gate")?;
+    assert_eq!(gate.get("gate").and_then(Value::as_bool), Some(true));
+    let needs: Vec<&str> = gate
+        .get("needs")
+        .and_then(Value::as_array)
+        .ok_or("needs")?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+    assert_eq!(needs, ["codebase:check", "fmt", "clippy", "test"]);
+    for task in json.get("tasks").and_then(Value::as_array).ok_or("tasks")? {
+        let name = task.get("name").and_then(Value::as_str).unwrap_or("");
+        if name == "clippy" || name == "test" {
+            assert_eq!(
+                task.get("outputs").and_then(Value::as_array).map(Vec::len),
+                Some(0),
+                "{task}"
+            );
+        }
+    }
     Ok(())
 }
 
@@ -821,6 +890,120 @@ fn run_check_passes_then_names_the_fmt_of_the_crate_whose_formatting_broke() -> 
     assert_eq!(code(&output), 1, "{text}");
     assert!(text.contains("failed      crates/core#fmt"), "{text}");
     assert!(!text.contains("failed      crates/utils#fmt"), "{text}");
+    Ok(())
+}
+
+/// The `steps` of a run JSON as `(id, state)`, and the tasks' `duration_ms` summed.
+#[cfg(unix)]
+fn steps_and_work(path: &Path) -> Result<(Vec<(String, String)>, u64), Box<dyn Error>> {
+    let json: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
+    let steps = json
+        .get("steps")
+        .and_then(Value::as_array)
+        .ok_or("the run JSON has no steps")?
+        .iter()
+        .filter_map(|step| {
+            Some((
+                step.get("id")?.as_str()?.to_owned(),
+                step.get("state")?.as_str()?.to_owned(),
+            ))
+        })
+        .collect();
+    let work = json
+        .get("tasks")
+        .and_then(Value::as_array)
+        .ok_or("tasks")?
+        .iter()
+        .filter_map(|task| task.get("duration_ms")?.as_u64())
+        .sum();
+    Ok((steps, work))
+}
+
+/// MIS-0053 J1: `fmt`, `clippy` and `test` run together (no barrier between them) and the
+/// gate `checks` is `success`; with a formatting error `fmt` fails, `clippy` and `test` still
+/// end, and the gate is `failure`. The run JSON has no start times: the overlap is shown by
+/// the sum of the durations of the tasks, which is more than the wall clock of the run only
+/// when some tasks ran at the same time (a serial run cannot exceed its own wall clock).
+#[cfg(unix)]
+#[test]
+fn run_check_runs_the_three_steps_together_behind_the_gate() -> Test {
+    let Some(cargo_dir) = rustup_cargo() else {
+        eprintln!("skipped: no cargo in $CARGO_HOME/bin or ~/.cargo/bin");
+        return Ok(());
+    };
+    let scratch = Scratch::new("rust-layer-graph-run")?;
+    let dir = demo(&scratch)?;
+    let target = scratch.0.join("target");
+    let json = scratch.0.join("run.json");
+    let json_arg = json.to_string_lossy().into_owned();
+    let started = std::time::Instant::now();
+    let output = codebase_strict(
+        &dir,
+        &["run", "check", "--jobs", "4", "--json", &json_arg],
+        &cargo_dir,
+        &target,
+        None,
+    )?;
+    let wall = u64::try_from(started.elapsed().as_millis())?;
+    let text = format!("{}\n{}", out(&output), err(&output));
+    assert_eq!(code(&output), 0, "{text}");
+    let (steps, work) = steps_and_work(&json)?;
+    let states: Vec<(&str, &str)> = steps
+        .iter()
+        .map(|(id, state)| (id.as_str(), state.as_str()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("codebase:check", "success"),
+            ("fmt", "success"),
+            ("clippy", "success"),
+            ("test", "success"),
+            ("checks", "success"),
+        ],
+        "{text}"
+    );
+    assert!(
+        work > wall,
+        "the tasks ran one after the other: {work} ms of work in {wall} ms of wall clock"
+    );
+
+    let lib = dir.join("crates/core/src/lib.rs");
+    let source = fs::read_to_string(&lib)?;
+    fs::write(&lib, source + "pub fn  broken( ) {}\n")?;
+    let output = codebase_strict(
+        &dir,
+        &[
+            "run",
+            "check",
+            "--jobs",
+            "4",
+            "--continue",
+            "--json",
+            &json_arg,
+        ],
+        &cargo_dir,
+        &target,
+        None,
+    )?;
+    let text = format!("{}\n{}", out(&output), err(&output));
+    assert_eq!(code(&output), 1, "{text}");
+    let (steps, _) = steps_and_work(&json)?;
+    let states: Vec<(&str, &str)> = steps
+        .iter()
+        .map(|(id, state)| (id.as_str(), state.as_str()))
+        .collect();
+    assert_eq!(
+        states,
+        [
+            ("codebase:check", "success"),
+            ("fmt", "failure"),
+            ("clippy", "success"),
+            ("test", "success"),
+            ("checks", "failure"),
+        ],
+        "{text}"
+    );
     Ok(())
 }
 
