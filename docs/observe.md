@@ -13,7 +13,7 @@ The tasks run one at a time: `codebase: --observe runs one task at a time` says 
 
 ## Attribution
 
-Since one task runs at a time, every change between the snapshot before a task and the one after it is that task's. The snapshot before a task is taken immediately before its first attempt, and the one after it once its last attempt has ended: a file created by attempt 1 and removed by attempt 2 is not reported. The snapshot after one task stands for the one before the next, since nothing of the run executes between them. A failed or timed-out task is observed like a successful one. A task that never started (skipped, interrupted while it waited) is not observed, and the JSON says so (`observed: false`). The built-in steps of a workflow (`codebase:check`) are observed like tasks, with no outputs.
+Since one task runs at a time, every change between the snapshot before a task and the one after it is that task's. The snapshot before a task is taken immediately before its first attempt, and the one after it once its last attempt has ended: a file created by attempt 1 and removed by attempt 2 is not reported. The snapshot after one task stands for the one before the next, since nothing of the run executes between them. A failed or timed-out task is observed like a successful one. A task that never started (skipped, interrupted while it waited) is not observed, and the JSON says so (`observed: false`). The built-in steps of a workflow (`codebase:check`) are observed like tasks, with no outputs. Steps with `needs` change nothing here: a gate has no task to observe, and the tasks run one at a time in an order that respects the barriers.
 
 The time the snapshots and the diff take is not counted in a task's timeout nor in its duration in the summary.
 
