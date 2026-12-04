@@ -990,6 +990,12 @@ fn compare(
         cached_exit: cached.exit,
         tasks: uncached.tasks.len(),
         failed: uncached.tasks.values().filter(|t| t.state != "ok").count(),
+        failed_tasks: uncached
+            .tasks
+            .iter()
+            .filter(|(_, t)| t.state != "ok")
+            .map(|(id, _)| id.clone())
+            .collect(),
         hits: 0,
         misses: 0,
         uncacheable: 0,

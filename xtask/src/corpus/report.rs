@@ -71,6 +71,8 @@ pub(crate) struct Commit {
     pub tasks: usize,
     /// Tasks that did not end `ok` in the run without the cache.
     pub failed: usize,
+    /// Their ids: a repository whose install fails replays nothing, and says so here.
+    pub failed_tasks: Vec<String>,
     pub hits: u64,
     pub misses: u64,
     pub uncacheable: u64,
@@ -210,6 +212,16 @@ pub(crate) fn text(report: &Report) -> String {
                         "  {}: outputs differ without a hit (not a finding): {}",
                         commit.commit.get(..12).unwrap_or(&commit.commit),
                         commit.differ_without_hit.join(", ")
+                    ),
+                );
+            }
+            if !commit.failed_tasks.is_empty() {
+                put(
+                    &mut out,
+                    format!(
+                        "  {}: did not end ok without the cache (not a finding): {}",
+                        commit.commit.get(..12).unwrap_or(&commit.commit),
+                        commit.failed_tasks.join(", ")
                     ),
                 );
             }

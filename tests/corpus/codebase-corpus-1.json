@@ -48,6 +48,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "failed_tasks": {
+          "description": "Their ids: a repository whose install fails replays nothing, and says so here.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "hits": {
           "format": "uint64",
           "minimum": 0,
@@ -95,6 +102,7 @@
         "cached_exit",
         "tasks",
         "failed",
+        "failed_tasks",
         "hits",
         "misses",
         "uncacheable",

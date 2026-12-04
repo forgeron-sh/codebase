@@ -16,20 +16,20 @@ paths = ["."]
 # The binary, copied out of the shared target directory: the output the cache restores.
 [tasks.build]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo build --locked --bin fd && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/fd" dist/fd'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo build --locked --bin fd && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/fd" dist/fd'
 inputs = ["src/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 outputs = ["dist/**"]
 timeout = "30m"
 
 [tasks.test]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
 inputs = ["src/**", "tests/**", "build.rs", "Cargo.toml", "doc/**"]
 timeout = "30m"
 
 [tasks.fmt]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo fmt --check'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --check'
 inputs = ["src/**", "tests/**", "build.rs", "rustfmt.toml"]
 timeout = "30m"
 

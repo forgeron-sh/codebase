@@ -15,20 +15,20 @@ paths = ["."]
 
 [tasks.build]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo build --locked --bin hyperfine && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/hyperfine" dist/hyperfine'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo build --locked --bin hyperfine && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/hyperfine" dist/hyperfine'
 inputs = ["src/**", "build.rs", "Cargo.toml", "Cargo.lock"]
 outputs = ["dist/**"]
 timeout = "30m"
 
 [tasks.test]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
 inputs = ["src/**", "tests/**", "build.rs", "Cargo.toml"]
 timeout = "30m"
 
 [tasks.fmt]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo fmt --check'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --check'
 inputs = ["src/**", "tests/**", "build.rs"]
 timeout = "30m"
 

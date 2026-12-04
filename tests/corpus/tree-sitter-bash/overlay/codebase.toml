@@ -42,7 +42,7 @@ timeout = "30m"
 # The Rust binding: the parser compiled by cc, its tests.
 [tasks.test-rust]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
 inputs = ["src/**", "bindings/rust/**", "queries/**", "Cargo.toml", "tree-sitter.json"]
 timeout = "30m"
 

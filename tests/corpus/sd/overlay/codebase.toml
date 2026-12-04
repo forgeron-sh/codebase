@@ -23,20 +23,20 @@ projects = "members"
 # The binary, whichever crate holds it, copied out of the shared target directory.
 [tasks.build]
 for = "kind:workspace"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo build --locked --bin sd && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/sd" dist/sd'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo build --locked --bin sd && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/sd" dist/sd'
 inputs = ["**"]
 outputs = ["dist/**"]
 timeout = "30m"
 
 [tasks.test]
 for = "kind:workspace | kind:crate"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
 inputs = ["**", "/Cargo.toml"]
 timeout = "30m"
 
 [tasks.fmt]
 for = "kind:workspace"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo fmt --all --check'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --all --check'
 inputs = ["**"]
 timeout = "30m"
 

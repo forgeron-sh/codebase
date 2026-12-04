@@ -24,7 +24,7 @@ paths = ["crates/*"]
 # The binary, copied out of the shared target directory: the output the cache restores.
 [tasks.build]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo build --locked --bin rg && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/rg" dist/rg'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo build --locked --bin rg && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/rg" dist/rg'
 inputs = ["**"]
 outputs = ["dist/**"]
 timeout = "30m"
@@ -32,13 +32,13 @@ timeout = "30m"
 # The tests of each crate, run in its directory: its result is its exit status and its logs.
 [tasks.test]
 for = "kind:repository | kind:crate"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
 inputs = ["**", "/Cargo.toml"]
 timeout = "30m"
 
 [tasks.fmt]
 for = "kind:repository"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo fmt --all --check'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --all --check'
 inputs = ["**"]
 timeout = "10m"
 

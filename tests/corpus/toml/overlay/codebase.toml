@@ -23,20 +23,20 @@ projects = "members"
 # The documentation of the workspace, copied out of the shared target directory: the build output of a set of libraries.
 [tasks.doc]
 for = "kind:workspace"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo doc --workspace --no-deps --locked && rm -rf doc && cp -r "$CARGO_TARGET_DIR/doc" doc'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo doc --workspace --no-deps --locked && rm -rf doc && cp -r "$CARGO_TARGET_DIR/doc" doc'
 inputs = ["**"]
 outputs = ["doc/**"]
 timeout = "30m"
 
 [tasks.test]
 for = "kind:crate"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
 inputs = ["**", "/Cargo.toml"]
 timeout = "30m"
 
 [tasks.fmt]
 for = "kind:workspace"
-script = 'export PATH="$CORPUS_PATH:$PATH" && cargo fmt --all --check'
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --all --check'
 inputs = ["**"]
 timeout = "30m"
 
