@@ -248,10 +248,9 @@ fn the_preimage_and_the_log_segments_are_named_in_the_record() -> Test {
 }
 
 #[test]
-fn a_relative_home_is_refused_with_the_code_of_the_tool_store() {
+fn a_relative_home_is_refused() {
     let refused = Store::new(Path::new("relative/home"), Options::default());
-    assert_eq!(refused.err().map(|p| p.code), Some(codes::HOME));
-    assert_eq!(codes::HOME, "CBK-0493");
+    assert_eq!(refused.err().map(|p| p.code), Some(codes::UNUSABLE));
 }
 
 #[test]

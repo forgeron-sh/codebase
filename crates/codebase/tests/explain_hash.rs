@@ -1894,7 +1894,17 @@ fn the_codes_follow_cbk_0599_and_are_described_once_in_docs_cache() -> Test {
     }
     assert_eq!(codes::GLOB_MATCHED_NOTHING, "CBK-0602");
     let docs = fs::read_to_string(repo_root().join("docs/cache.md"))?;
-    let lines: Vec<&str> = docs.lines().filter(|l| l.starts_with("- CBK-")).collect();
+    // The codes of the keys only: the codes of the store (CBK-0605 on) are `codebase-cache`'s
+    // `store::codes`, checked by its own test.
+    let lines: Vec<&str> = docs
+        .lines()
+        .filter(|l| {
+            l.strip_prefix("- CBK-")
+                .and_then(|rest| rest.get(..4))
+                .and_then(|digits| digits.parse::<usize>().ok())
+                .is_some_and(|n| n < 605)
+        })
+        .collect();
     assert_eq!(lines.len(), codes::ALL.len(), "{lines:#?}");
     for code in codes::ALL {
         let count = lines

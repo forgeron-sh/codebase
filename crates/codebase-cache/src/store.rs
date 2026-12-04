@@ -43,8 +43,6 @@ pub mod codes {
     pub const CAPTURE_FAILED: &str = "CBK-0608";
     /// The outputs of a task are over the bounds of a record: nothing was stored.
     pub const LIMITS: &str = "CBK-0609";
-    /// The home is not an absolute path: the code of the tool store (`docs/store.md`).
-    pub const HOME: &str = "CBK-0493";
 
     /// Every code of the cache from MIS-0055, in order.
     pub const ALL: [&str; 5] = [UNUSABLE, CORRUPT, REFUSED, CAPTURE_FAILED, LIMITS];
@@ -278,11 +276,12 @@ impl Store {
     ///
     /// # Errors
     ///
-    /// The home is not an absolute path ([`codes::HOME`]).
+    /// The home is not an absolute path ([`codes::UNUSABLE`]; the binary reads the home with
+    /// `codebase-store`, which refuses such a path first, `docs/store.md`).
     pub fn new(home: &Path, options: Options) -> Result<Self, Problem> {
         if !home.is_absolute() {
             return Err(Problem::new(
-                codes::HOME,
+                codes::UNUSABLE,
                 "the home of the store is not an absolute path: a relative one would move with the current directory, and two runs would use two stores",
             ));
         }
