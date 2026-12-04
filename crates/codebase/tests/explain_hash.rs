@@ -1227,6 +1227,79 @@ fn an_unselected_name_that_is_not_utf_8_next_to_a_literal_input_changes_nothing(
     an_unselected_name_changes_nothing(b"shared/config.json\xff")
 }
 
+const BUILD_INPUTS: &str = "inputs = [\"src/**\", \"/shared/config.json\", \"!src/**/*.test.ts\"]";
+const TEST_INPUTS: &str = "inputs = [\"src/**\", \"scripts/*.sh\", \"missing/**/*.rs\"]";
+
+/// `build` and `test` of every project read `inputs`: `app#build` is then the task to look at.
+fn set_inputs(repo: &Repo, inputs: &[&str]) -> Test {
+    let line = inputs_of_app_test(inputs);
+    repo.replace("codebase.toml", BUILD_INPUTS, &line)?;
+    repo.replace("codebase.toml", TEST_INPUTS, &line)
+}
+
+fn inputs_of_app_test(inputs: &[&str]) -> String {
+    let quoted: Vec<String> = inputs.iter().map(|i| format!("\"{i}\"")).collect();
+    format!("inputs = [{}]", quoted.join(", "))
+}
+
+#[test]
+fn a_wildcard_above_a_submodule_gives_no_key_in_both_commits() -> Test {
+    need_git!();
+    for glob in [
+        "src/**/*.ts",
+        "**/*.ts",
+        "src/**/f.txt",
+        "**/f.txt",
+        "src/s?/f.txt",
+        "src/*/*.txt",
+    ] {
+        let repo = Repo::new("repo-basic")?;
+        let source = submodule_source("sm-source-e")?;
+        add_submodule(&repo, &source, "app/src/sm")?;
+        set_inputs(&repo, &[glob])?;
+        for round in 0..2 {
+            let report = repo.report(&["app#build"], &[])?;
+            let reason = no_key(&report, "app#build")?;
+            assert_eq!(reason["code"], "CBK-0601", "{glob}: {reason}");
+            let text = reason["reason"].as_str().unwrap_or_default();
+            assert!(
+                text.contains("submodule") && text.contains("app/src/sm"),
+                "{glob}: {reason}"
+            );
+            if round == 0 {
+                move_submodule(&repo, "app/src/sm", "two\n")?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn an_input_that_cannot_reach_the_submodule_keeps_its_key() -> Test {
+    need_git!();
+    let cases: [(&str, &[&str]); 4] = [
+        // A submodule selected by nothing.
+        ("app/docs/sm", &["src/**"]),
+        ("app/docs/sm", &["src/**/*.ts"]),
+        // A literal file next to the submodule.
+        ("app/src/sm", &["src/util.ts"]),
+        // The submodule is excluded.
+        ("app/src/sm", &["src/**/*.ts", "!src/sm"]),
+    ];
+    for (place, inputs) in cases {
+        let repo = Repo::new("repo-basic")?;
+        let source = submodule_source("sm-source-f")?;
+        add_submodule(&repo, &source, place)?;
+        set_inputs(&repo, inputs)?;
+        let first = key_of(&repo.report(&["app#build"], &[])?, "app#build")?;
+        move_submodule(&repo, place, "two\n")?;
+        let second = key_of(&repo.report(&["app#build"], &[])?, "app#build")?;
+        assert_eq!(first, second, "{place} {inputs:?}");
+        assert_eq!(first.len(), 64);
+    }
+    Ok(())
+}
+
 #[test]
 fn an_input_that_reaches_only_inside_a_submodule_gives_no_key() -> Test {
     need_git!();
