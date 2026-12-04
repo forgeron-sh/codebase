@@ -794,7 +794,14 @@ fn check_events(steps: &[Step], outcome: &StepOutcome) -> Result<(), String> {
             .enumerate()
             .filter_map(|(at, event)| match event {
                 Event::StepFinished { step, report, .. } if *step == index => Some((at, report)),
-                _ => None,
+                Event::Started { .. }
+                | Event::Ended { .. }
+                | Event::Retry { .. }
+                | Event::Terminate { .. }
+                | Event::Kill { .. }
+                | Event::Interrupt { .. }
+                | Event::Finished { .. }
+                | Event::StepFinished { .. } => None,
             })
             .collect();
         let [(at, report)] = ended.as_slice() else {
