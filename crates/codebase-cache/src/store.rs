@@ -395,10 +395,14 @@ impl Store {
             }
             Ok(_) | Err(_) => {}
         }
-        let file = OpenOptions::new()
-            .create(true)
-            .write(true)
-            .truncate(false)
+        let mut options = OpenOptions::new();
+        options.create(true).write(true).truncate(false);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options
             .open(&path)
             .or_else(|_| File::open(&path))
             .map_err(|error| {

@@ -14,7 +14,7 @@ use codebase_cache::record::{
 };
 use codebase_cache::store::{Problem, Store, codes, set_preimage};
 
-use super::outputs::{Kind, Limits, TaskOutputs, WalkError, valid_path};
+use super::outputs::{Kind, Limits, TaskOutputs, WalkError, is_leftover, valid_path};
 
 /// Why a capture failed, with its code (`CBK-0608`, or `CBK-0609` for a bound).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -65,6 +65,10 @@ pub(crate) fn capture(
     let mut result = ActionResult::default();
     let mut empty_tree: Option<Digest> = None;
     for entry in entries {
+        // The temporary name of a restore that was killed is never an output.
+        if is_leftover(&entry.path) {
+            continue;
+        }
         if !valid_path(&entry.path) {
             return Err(Failure::failed(format!(
                 "`{}` is not a path a record can hold",

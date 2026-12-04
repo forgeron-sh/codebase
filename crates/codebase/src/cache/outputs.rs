@@ -97,6 +97,25 @@ pub(crate) struct TaskOutputs {
     starts: Vec<String>,
     /// A pattern is all of the project directory, or of one that holds it.
     everything: bool,
+    /// Why the patterns can never be cached, whatever the disk holds.
+    refusal: Option<String>,
+    /// The directory of the store, repository-relative, when it is inside the repository.
+    store: Option<String>,
+}
+
+/// The name a restore gives a file while it is written beside its place.
+pub(crate) const LEFTOVER: &str = ".codebase-restore-";
+
+/// Whether `path` is the temporary name of a restore (one a killed process left).
+pub(crate) fn is_leftover(path: &str) -> bool {
+    path.rsplit('/')
+        .next()
+        .is_some_and(|name| name.starts_with(LEFTOVER))
+}
+
+/// Whether a component of `path` is `.git`.
+fn in_git(path: &str) -> bool {
+    path.split('/').any(|part| part == ".git")
 }
 
 /// The repository-relative pattern a readable `pattern` of a task of `project_dir` is.
@@ -179,12 +198,79 @@ impl TaskOutputs {
             outputs,
             starts,
             everything,
+            refusal: refusal(project_dir, patterns),
+            store: None,
         }
     }
 
     /// The patterns the matcher cannot read, as written.
     pub(crate) fn unreadable(&self) -> &[String] {
         self.outputs.unreadable()
+    }
+
+    /// Tells the outputs where the store is (repository-relative), so that nothing in it is
+    /// walked, deleted, captured or restored.
+    pub(crate) fn set_store(&mut self, store: Option<String>) {
+        self.store = store;
+    }
+
+    /// Why these outputs are never cached, when the patterns or the disk say so: they start with
+    /// a wildcard, start inside `.git`, inside the store, or inside a nested repository.
+    pub(crate) fn guard(&self, root: &Path) -> Option<String> {
+        if let Some(why) = &self.refusal {
+            return Some(why.clone());
+        }
+        if let Some(store) = &self.store
+            && self
+                .starts
+                .iter()
+                .any(|start| is_prefix(store, start) || is_prefix(start, store))
+        {
+            return Some("its outputs are, or hold, the directory of the cache store".to_owned());
+        }
+        for start in &self.starts {
+            let mut so_far = String::new();
+            for part in start.split('/').filter(|part| *part != ".") {
+                if !so_far.is_empty() {
+                    so_far.push('/');
+                }
+                so_far.push_str(part);
+                if root.join(&so_far).join(".git").symlink_metadata().is_ok() {
+                    return Some(format!(
+                        "its outputs start inside a nested git repository (`{}`)",
+                        codebase_store::escape_control(&so_far)
+                    ));
+                }
+            }
+        }
+        None
+    }
+
+    /// Whether a restore or a walk must leave `path` alone: a `.git` among its components, the
+    /// store, or a nested git repository (a directory below the root that holds its own `.git`).
+    pub(crate) fn shielded(&self, root: &Path, path: &str) -> bool {
+        if in_git(path) {
+            return true;
+        }
+        if self
+            .store
+            .as_ref()
+            .is_some_and(|store| is_prefix(store, path))
+        {
+            return true;
+        }
+        let mut so_far = String::new();
+        let parts: Vec<&str> = path.split('/').collect();
+        for part in parts.iter().take(parts.len().saturating_sub(1)) {
+            if !so_far.is_empty() {
+                so_far.push('/');
+            }
+            so_far.push_str(part);
+            if root.join(&so_far).join(".git").symlink_metadata().is_ok() {
+                return true;
+            }
+        }
+        false
     }
 
     /// Whether a pattern is all of the project directory, or of a directory that holds it.
@@ -280,6 +366,21 @@ impl TaskOutputs {
             Err(error) => return Err(WalkError::Io(format!("`{path}`: {error}"))),
         };
         let file_type = meta.file_type();
+        // One rule for the capture, the clean start and the stale removal of a hit: what is in
+        // `.git`, in the store or in a nested repository is nobody's output.
+        if path != "." {
+            if in_git(path)
+                || self
+                    .store
+                    .as_ref()
+                    .is_some_and(|store| is_prefix(store, path))
+            {
+                return Ok(());
+            }
+            if file_type.is_dir() && full.join(".git").symlink_metadata().is_ok() {
+                return Ok(());
+            }
+        }
         let covered = path != "." && self.covers(path);
         if file_type.is_symlink() {
             if covered {
@@ -432,7 +533,34 @@ pub(crate) fn valid_path(path: &str) -> bool {
         && path
             .split('/')
             .all(|part| !part.is_empty() && part != "." && part != "..")
-        && path.split('/').next() != Some(".git")
+        && !in_git(path)
+}
+
+/// Why `patterns`, whatever the disk holds, can never be cached: one that starts with a wildcard
+/// would let a hit delete files it does not own, one that starts inside `.git` would delete the
+/// repository.
+fn refusal(project_dir: &str, patterns: &[String]) -> Option<String> {
+    for pattern in patterns.iter().filter(|pattern| !pattern.starts_with('!')) {
+        let body = pattern.strip_prefix('/').unwrap_or(pattern);
+        let body = body.strip_prefix("./").unwrap_or(body);
+        if body
+            .split('/')
+            .next()
+            .is_some_and(|first| first.contains(['*', '?']))
+        {
+            return Some(format!(
+                "outputs must start with a literal directory so that a hit never deletes files it does not own: `{}`",
+                codebase_store::escape_control(pattern)
+            ));
+        }
+        if resolved(project_dir, pattern).is_some_and(|path| in_git(&literal_start(&path))) {
+            return Some(format!(
+                "its outputs are inside `.git`: `{}`",
+                codebase_store::escape_control(pattern)
+            ));
+        }
+    }
+    None
 }
 
 /// The first of `others` whose outputs overlap `outputs`.

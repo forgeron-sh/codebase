@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use codebase_cache::record::{ActionResult, Digest};
 use codebase_cache::store::{BlobError, Store, is_hex_digest};
 
-use super::outputs::{Entry, Kind, Limits, TaskOutputs, WalkError, valid_path};
+use super::outputs::{Entry, Kind, LEFTOVER, Limits, TaskOutputs, WalkError, valid_path};
 
 /// The most bytes of one log a record may hold, as the capture bounds them.
 pub(crate) const LOG_LIMIT: u64 = 64 * 1024 * 1024;
@@ -45,6 +45,17 @@ pub(crate) enum Refusal {
 }
 
 impl Refusal {
+    /// A blob that could not be read, or a file that could not be written: only a blob that is
+    /// missing or does not match its digest is the store's fault.
+    fn of_blob(digest: &Digest, error: BlobError) -> Self {
+        match error {
+            BlobError::Io(what) => Self::Io(format!("a blob cannot be read or written: {what}")),
+            error @ (BlobError::Missing | BlobError::Corrupt(_)) => {
+                Self::Blob(digest.clone(), error)
+            }
+        }
+    }
+
     /// The words of the warning.
     pub(crate) fn what(&self) -> String {
         match self {
@@ -123,7 +134,7 @@ pub(crate) fn plan(
         )?;
         let tree = store
             .read_tree(&digest)
-            .map_err(|error| Refusal::Blob(digest.clone(), error))?;
+            .map_err(|error| Refusal::of_blob(&digest, error))?;
         let empty = tree.children.is_empty()
             && tree.root.as_ref().is_none_or(|root| {
                 root.files.is_empty() && root.directories.is_empty() && root.symlinks.is_empty()
@@ -163,13 +174,13 @@ pub(crate) fn plan(
     for (_, digest, _) in &files {
         store
             .verify_blob(digest)
-            .map_err(|error| Refusal::Blob(digest.clone(), error))?;
+            .map_err(|error| Refusal::of_blob(digest, error))?;
     }
     let log = |digest: Option<&Digest>, what: &str| -> Result<Vec<u8>, Refusal> {
         let digest = hex_digest(digest, what)?;
         store
             .read_bytes(&digest, LOG_LIMIT)
-            .map_err(|error| Refusal::Blob(digest.clone(), error))
+            .map_err(|error| Refusal::of_blob(&digest, error))
     };
     Ok(Plan {
         files,
@@ -201,7 +212,24 @@ fn remove(root: &Path, entries: &[Entry], keep: &BTreeSet<String>) -> Result<(),
             // A directory that holds what the outputs do not cover (a `!` pattern) stays.
             Kind::Dir { .. } => {
                 if !keep.contains(&entry.path) {
-                    fs::remove_dir(&full).ok();
+                    match fs::remove_dir(&full) {
+                        Ok(()) => {}
+                        // A directory that still holds what the outputs do not cover (a `!`
+                        // pattern, a file of a nested repository) stays, and so does one that is
+                        // gone already.
+                        Err(error)
+                            if matches!(
+                                error.kind(),
+                                std::io::ErrorKind::NotFound
+                                    | std::io::ErrorKind::DirectoryNotEmpty
+                            ) => {}
+                        Err(error) => {
+                            return Err(Refusal::Io(format!(
+                                "`{}` cannot be removed: {error}",
+                                entry.path
+                            )));
+                        }
+                    }
                 }
             }
         }
@@ -251,6 +279,18 @@ pub(crate) fn apply(
     outputs: &TaskOutputs,
     plan: &Plan,
 ) -> Result<(), Refusal> {
+    let named = plan
+        .directories
+        .iter()
+        .chain(plan.files.iter().map(|(path, _, _)| path))
+        .chain(plan.links.iter().map(|(path, _)| path));
+    for path in named {
+        if outputs.shielded(root, path) {
+            return Err(Refusal::Record(format!(
+                "`{path}` is in `.git`, in the store or in a nested repository: a restore never writes there"
+            )));
+        }
+    }
     let entries = stale(root, outputs)?;
     // The files and links that will go: a directory a record needs may stand where one is.
     let going: BTreeSet<String> = entries
@@ -320,6 +360,7 @@ fn stage(
     for path in &plan.directories {
         make_directories(root, path, going, &mut work.directories)?;
     }
+    let mut swept: BTreeSet<PathBuf> = BTreeSet::new();
     for (path, digest, executable) in &plan.files {
         let parent = match path.rsplit_once('/') {
             Some((parent, _)) => {
@@ -328,8 +369,11 @@ fn stage(
             }
             None => root.to_path_buf(),
         };
+        if swept.insert(parent.clone()) {
+            sweep(&parent);
+        }
         let temporary = parent.join(format!(
-            ".codebase-restore-{}-{}",
+            "{LEFTOVER}{}-{}",
             std::process::id(),
             NEXT.fetch_add(1, Ordering::Relaxed)
         ));
@@ -346,13 +390,80 @@ fn stage(
             .open(&temporary)
             .map_err(|error| Refusal::Tree(format!("`{path}` cannot be made: {error}")))?;
         work.staged.push((temporary.clone(), root.join(path)));
-        store
-            .copy_to(digest, &mut file)
-            .map_err(|error| Refusal::Blob(digest.clone(), error))?;
+        copy(store, digest, &mut file)?;
         drop(file);
         set_executable(&temporary, *executable)?;
     }
     Ok(())
+}
+
+/// Makes one directory: 0755 as the umask leaves it (Unix), never more.
+fn make_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o755).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(path)
+    }
+}
+
+/// Copies the blob into `file`. Only a blob that is missing or does not match its digest is the
+/// store's fault: a read or a write that fails (a full disk) says nothing against it.
+fn copy(store: &Store, digest: &Digest, file: &mut std::fs::File) -> Result<(), Refusal> {
+    #[cfg(debug_assertions)]
+    let result = if std::env::var("CODEBASE_TEST_RESTORE_FAIL").is_ok_and(|v| v == "write") {
+        store.copy_to(digest, &mut FullDisk)
+    } else {
+        store.copy_to(digest, file)
+    };
+    #[cfg(not(debug_assertions))]
+    let result = store.copy_to(digest, file);
+    match result {
+        Ok(()) => Ok(()),
+        Err(error) => Err(Refusal::of_blob(digest, error)),
+    }
+}
+
+/// A destination that is full, for the test that a failed write keeps the record.
+#[cfg(debug_assertions)]
+struct FullDisk;
+
+#[cfg(debug_assertions)]
+impl std::io::Write for FullDisk {
+    fn write(&mut self, _bytes: &[u8]) -> std::io::Result<usize> {
+        Err(std::io::Error::other("No space left on device"))
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// How old the temporary name of a restore is before it is taken for one a killed process left.
+const LEFTOVER_AGE: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// Removes the temporary names a killed restore left in `dir`: older than [`LEFTOVER_AGE`], so
+/// that the one of a restore that is running now stays. Best effort: a name that stays is
+/// removed by the next clean, when the outputs cover it, and is never captured.
+fn sweep(dir: &Path) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let old = entry
+            .metadata()
+            .and_then(|meta| meta.modified())
+            .ok()
+            .and_then(|time| time.elapsed().ok())
+            .is_some_and(|age| age > LEFTOVER_AGE);
+        if old && name.to_str().is_some_and(|n| n.starts_with(LEFTOVER)) {
+            fs::remove_file(entry.path()).ok();
+        }
+    }
 }
 
 /// Makes each directory of `path` (relative, checked) that is not there, and refuses a link or
@@ -371,7 +482,7 @@ fn make_directories(
         so_far.push_str(part);
         let full = root.join(&so_far);
         let make = |created: &mut Vec<PathBuf>| -> Result<(), Refusal> {
-            fs::create_dir(&full)
+            make_dir(&full)
                 .map_err(|error| Refusal::Tree(format!("`{so_far}` cannot be made: {error}")))?;
             created.push(full.clone());
             Ok(())

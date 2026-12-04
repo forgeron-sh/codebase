@@ -706,7 +706,16 @@ impl Executor for Processes<'_> {
         // Before the files are written: a report restored is newer than this.
         let before = SystemTime::now();
         let restored = match self.cache.as_mut().map(|cache| cache.restore(task)) {
-            Some(Restore::Hit { stdout, stderr }) => Some((stdout, stderr)),
+            Some(Restore::Hit {
+                stdout,
+                stderr,
+                lines,
+            }) => {
+                for line in lines {
+                    self.say(line);
+                }
+                Some((stdout, stderr))
+            }
             Some(Restore::No(lines)) => {
                 for line in lines {
                     self.say(line);

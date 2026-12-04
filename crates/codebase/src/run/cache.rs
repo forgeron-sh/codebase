@@ -136,7 +136,11 @@ struct Pending {
 /// What a lookup came to.
 pub(super) enum Restore {
     /// The result was restored: replay these logs.
-    Hit { stdout: Vec<u8>, stderr: Vec<u8> },
+    Hit {
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+        lines: Vec<String>,
+    },
     /// The task runs; these lines are said first.
     No(Vec<String>),
 }
@@ -255,10 +259,27 @@ impl<'a> Cache<'a> {
         for slot in never.iter_mut().take(inputs.offset) {
             *slot = Some(reason::BUILTIN.to_owned());
         }
+        // Where the store is, when it is inside the repository: nothing there is an output.
+        let store_inside = [
+            inputs.root.clone(),
+            inputs.root.canonicalize().unwrap_or_default(),
+        ]
+        .iter()
+        .find_map(|root| {
+            store
+                .root()
+                .strip_prefix(root)
+                .ok()
+                .and_then(|path| path.to_str())
+                .map(|path| path.replace('\\', "/"))
+        })
+        .filter(|path| !path.is_empty());
         for (position, task) in inputs.tasks.iter().enumerate() {
             let index = inputs.offset + position;
             if let Some(slot) = outputs.get_mut(index) {
-                *slot = Some(TaskOutputs::new(&task.cwd, &task.outputs));
+                let mut mine = TaskOutputs::new(&task.cwd, &task.outputs);
+                mine.set_store(store_inside.clone());
+                *slot = Some(mine);
             }
         }
         for (position, task) in inputs.tasks.iter().enumerate() {
@@ -273,6 +294,8 @@ impl<'a> Cache<'a> {
                         "an output pattern is not one the matcher reads: `{}`",
                         codebase_store::escape_control(pattern)
                     ))
+                } else if let Some(why) = mine.guard(&inputs.root) {
+                    Some(why)
                 } else {
                     let others = inputs
                         .tasks
@@ -477,12 +500,13 @@ impl On<'_> {
         match outcome {
             Ok(plan) => {
                 self.store.touch(&task_key);
-                self.last(index, &task_key);
+                let lines = self.last(index, &task_key).into_iter().collect();
                 (
                     CacheResult::hit(&hex),
                     Restore::Hit {
                         stdout: plan.stdout,
                         stderr: plan.stderr,
+                        lines,
                     },
                 )
             }
@@ -545,7 +569,8 @@ impl On<'_> {
     }
 
     /// `last/<worktree and task>` names the key the task last used.
-    fn last(&self, index: usize, task_key: &Sum) {
+    /// A warning when it cannot be written (the record is stored all the same).
+    fn last(&self, index: usize, task_key: &Sum) -> Option<String> {
         let name = Sum::of(
             format!(
                 "{}\0{}",
@@ -554,7 +579,14 @@ impl On<'_> {
             )
             .as_bytes(),
         );
-        self.store.write_last(&name, task_key).ok();
+        self.store.write_last(&name, task_key).err().map(|problem| {
+            warning(
+                problem.code,
+                &self.id(index),
+                &problem.what,
+                "the record is kept",
+            )
+        })
     }
 
     fn finished(
@@ -630,10 +662,7 @@ impl On<'_> {
                 })
         });
         match stored {
-            Ok(()) => {
-                self.last(index, &pending.key);
-                (None, Vec::new())
-            }
+            Ok(()) => (None, self.last(index, &pending.key).into_iter().collect()),
             Err(failure) => {
                 let why = if failure.code == codes::LIMITS {
                     format!("its outputs are over the bound: {}", failure.what)

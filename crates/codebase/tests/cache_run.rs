@@ -1301,14 +1301,14 @@ fn outputs_that_cover_a_tracked_file_an_input_or_the_project_are_never_cached() 
             "project",
             "outputs = [\"**\"]",
             None,
-            "project",
+            "literal directory",
             "packages/a/src/in.txt",
         ),
         (
             "root",
             "outputs = [\"/**\"]",
             None,
-            "project",
+            "literal directory",
             "packages/b/package.json",
         ),
     ];
@@ -1702,7 +1702,7 @@ fn outputs_inside_the_store_are_never_cached_and_the_store_survives() -> Test {
         );
         let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
         assert!(said.contains("store"), "`{said}`");
-        assert!(home.join("cache/cas").exists(), "the store was deleted");
+        assert!(home.join("cache/.locks").exists(), "the store was deleted");
     }
     Ok(())
 }
