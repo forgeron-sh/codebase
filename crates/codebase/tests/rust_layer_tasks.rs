@@ -895,7 +895,10 @@ fn run_check_passes_then_names_the_fmt_of_the_crate_whose_formatting_broke() -> 
 
 /// The `steps` of a run JSON as `(id, state)`, and the tasks' `duration_ms` summed.
 #[cfg(unix)]
-fn steps_and_work(path: &Path) -> Result<(Vec<(String, String)>, u64), Box<dyn Error>> {
+type StepsAndWork = (Vec<(String, String)>, u64);
+
+#[cfg(unix)]
+fn steps_and_work(path: &Path) -> Result<StepsAndWork, Box<dyn Error>> {
     let json: Value = serde_json::from_str(&fs::read_to_string(path)?)?;
     let steps = json
         .get("steps")

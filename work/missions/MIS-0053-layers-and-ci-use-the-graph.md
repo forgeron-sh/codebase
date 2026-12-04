@@ -2,7 +2,7 @@
 id = "MIS-0053"
 title = "The layers and CI use the graph: `rust` 1.3.0 checks in parallel behind a gate, `base` 1.2.0's `check.yml` publishes the steps, and Codebase's own CI shows them on a pull request"
 initiative = "INI-0012"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0052"]
 decided = ["DEC-0057", "DEC-0058", "DEC-0059", "DEC-0063", "DEC-0064", "DEC-0056", "DEC-0030", "DEC-0039"]
 touches = ["layers/rust/", "layers/base/", "crates/codebase-template/", "crates/codebase-update/", "crates/codebase/src/scaffold.rs", "crates/codebase/src/update.rs", "crates/codebase/tests/", "examples/", "xtask/", "tests/fixtures/update/", "tests/fixtures/run/", "tests/expect/", "tests/golden/", "codebase.lock", "codebase.toml", ".github/workflows/ci.yml", ".github/workflows/scope.sh", "docs/run.md", "docs/ci.md", "docs/update.md", "docs/examples.md", "design/04-scaffold-and-update.md", "Cargo.lock", "work/notebook/", "work/runs/MIS-0053/"]
@@ -92,3 +92,4 @@ DEC-0057, DEC-0058, DEC-0059, DEC-0063 7, DEC-0064 6, DEC-0056; `docs/update.md`
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0056, DEC-0059, DEC-0063); `blocked` on `depends_on` (MIS-0052).
+- 2026-12-04, coder: done, status `review`. rust 1.3.0 and base 1.2.0 released, the update from 1.2.0 and 1.1.0 needs no change to `codebase-update`, `checks-report` job added to ci.yml, Codebase gets its own `[workflows.check]` (its task `check` renamed `suite`). Report in `work/runs/MIS-0053/report.md`.
