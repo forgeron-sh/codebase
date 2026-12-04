@@ -2,7 +2,7 @@
 id = "DEC-0022"
 title = "Digest function"
 kind = "architecture"
-status = "proposed"
+status = "superseded"
 supersedes = []
 affects = []
 +++
