@@ -71,6 +71,20 @@ Because the fallback is printed on standard output, `--annotate github` with `--
 - **The fallback** is one line on standard error, `codebase: warning[CBK-05..]: the check runs were not posted ...: <reason>; <n> of <m> check runs posted, and the report above is complete`. The final block on standard output and `--report-md` hold the same report, and are written whatever happens to the posting. After a refusal (`403`, `404`) or a failure no more is tried.
 - **The JSON** of the run (`--json`) has `posted` on each step: `true` when a check run that reports it was posted.
 
+### The workflow the layers generate, and Codebase's own CI
+
+The layer `base` (1.2.0) generates `.github/workflows/check.yml`; when the repository has the layer `rust` (which declares the workflow `check` as a graph, `docs/run.md`), the job has the permission `checks: write` and, after `codebase check --strict`, the step
+
+```yaml
+      - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+```
+
+so that a pull request shows the table in the summary of the job and one check run per step (`check / fmt`, `check / clippy`, ..., `check / checks`, the gate to require). The step never passes `--cache` (the cache is not part of this report, DEC-0064). Installing `codebase` on the runner stays the repository's: the file says where. A workflow written only as strings is **not** reported as checks (the plan has no steps for it): the step runs the workflow, writes nothing to the summary, posts nothing and says `codebase: --checks github posts nothing: ...` on standard error.
+
+Codebase's own `ci` workflow has a job `checks-report` that runs the same command, with the binary built from the commit, on `tests/fixtures/run/checks-report/` (a fan-out of three steps, a `project` matrix over two projects, a step skipped by `when`, a gate; nothing fails), so that a pull request of this repository shows the report and its check runs (`check / fan-a`, `check / per-project (packages/a)`, ...). The job has `contents: read` and `checks: write` only, gives `GITHUB_TOKEN` to the one step that posts, runs beside the `check` job, and is skipped when `scope` says the run is `reduced`. On a pull request whose head is this repository, the job fails when the run's standard error holds CBK-0548 to CBK-0551 (the posting fell back); a pull request from a fork has a read-only token, falls back as expected, and passes.
+
 ## `codebase check --format sarif`
 
 One run, SARIF 2.1.0 (F5), one result per finding in report order, the rules of the results sorted by id in `tool.driver.rules`, locations relative to `%SRCROOT%`.
