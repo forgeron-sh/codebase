@@ -168,6 +168,8 @@ pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) ->
                 format!(" while waiting for slot {class}")
             });
         let detail = match report.state {
+            // No attempt and ok: the result was restored from the cache, not run.
+            State::Ok if report.attempts == 0 => "cached".to_owned(),
             State::Ok | State::TimedOut | State::Interrupted => attempts(report.attempts),
             State::Flaky => {
                 format!(

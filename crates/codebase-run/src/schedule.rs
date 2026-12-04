@@ -110,6 +110,8 @@ struct Scheduler<'a, E: Executor> {
     places: Vec<Place>,
     reports: Vec<Report>,
     first_start: Vec<Option<Millis>>,
+    /// For each task, whether the executor was asked to restore it (once, when it was ready).
+    asked: Vec<bool>,
     /// Sorted by task.
     running: Vec<Running<E::Handle>>,
     /// Sorted by task.
@@ -240,6 +242,7 @@ pub fn run_steps<E: Executor>(
             tasks.len()
         ],
         first_start: vec![None; tasks.len()],
+        asked: vec![false; tasks.len()],
         running: Vec::new(),
         pending: Vec::new(),
         queued: Vec::new(),
@@ -380,6 +383,7 @@ impl<E: Executor> Scheduler<'_, E> {
     /// not starved by smaller ones. A task whose class has no free slot gives its slots back
     /// and waits: the next ones may pass it.
     fn start_ready(&mut self) {
+        self.restore_ready();
         while self.may_start() {
             let next = (0..self.tasks.len())
                 .filter(|task| self.is_ready(*task) || self.is_due(*task))
@@ -404,6 +408,36 @@ impl<E: Executor> Scheduler<'_, E> {
                 .map(|index| self.queued.remove(index));
             let attempt = queued.as_ref().map_or(1, |q| q.attempt);
             self.attempt(task, attempt, slots, queued);
+        }
+    }
+
+    /// Asks the executor, once for each task and in their order, whether it restores the task
+    /// that is ready (a hit of the cache). A restored task ends `ok` with no attempt, without a
+    /// slot of `jobs` or of a class; its dependants may be ready at once, so it goes on until
+    /// no task is restored.
+    fn restore_ready(&mut self) {
+        while self.may_start() {
+            let next = (0..self.tasks.len())
+                .filter(|task| self.is_ready(*task) && self.asked.get(*task) == Some(&false))
+                .min_by(|a, b| self.compare(*a, *b));
+            let Some(task) = next else {
+                break;
+            };
+            if let Some(asked) = self.asked.get_mut(task) {
+                *asked = true;
+            }
+            let before = self.executor.now().max(self.now);
+            if !self.executor.restore(task) {
+                continue;
+            }
+            self.now = self.now.max(self.executor.now());
+            if let Some(first) = self.first_start.get_mut(task) {
+                *first = Some(before);
+            }
+            if let Some(report) = self.reports.get_mut(task) {
+                report.attempts = 0;
+            }
+            self.finish(task, State::Ok);
         }
     }
 
