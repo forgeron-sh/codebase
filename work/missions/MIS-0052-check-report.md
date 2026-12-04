@@ -2,7 +2,7 @@
 id = "MIS-0052"
 title = "Workflow runs as checks: live and final step lines, `--report-md` for the GitHub step summary, `steps` in the run JSON, and `--checks github`"
 initiative = "INI-0012"
-status = "blocked"
+status = "running"
 depends_on = ["MIS-0051"]
 decided = ["DEC-0059", "DEC-0057", "DEC-0058", "DEC-0056", "DEC-0053", "DEC-0036", "DEC-0039", "DEC-0033"]
 touches = ["research/github-reporting-limits.md", "crates/codebase-report/", "crates/codebase-github/", "crates/codebase-run/", "schema/codebase-run-1.json", "crates/codebase/Cargo.toml", "crates/codebase/src/main.rs", "crates/codebase/src/run/", "crates/codebase/src/annotate.rs", "crates/codebase/src/print.rs", "crates/codebase/tests/", "tests/fixtures/run/", "tests/expect/run/", "tests/expect/ci/", "docs/run.md", "docs/ci.md", "docs/cli.md", "design/11-architecture-and-codebase.md", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", "examples/", "work/notebook/", "work/runs/MIS-0052/"]
@@ -90,3 +90,4 @@ DEC-0059 (the whole of it), DEC-0057, DEC-0058, DEC-0053, DEC-0033 (secrets); `d
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0059); `blocked` on `depends_on` (MIS-0051).
+- 2026-12-04, coder: MIS-0051 is done on the base (bfd59eb); status set `running` as the orchestrator authorised. S1 passed: GitHub documents 1 MiB per step summary, upload fails past it (recorded in `research/github-reporting-limits.md`, F11).

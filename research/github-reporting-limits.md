@@ -48,3 +48,11 @@ The parenthetical does not settle it on its own: `primaryLocationLineHash` is no
 3. Write both keys.
 
 `design/08` §5.1 does not mention fingerprints, so it needs no correction; the contract's fingerprint line does.
+
+## 4. Step summaries (MIS-0052, spike S1)
+
+Read on 2026-12-04 on docs.github.com with the web tools of the session.
+
+| Fact | What the documentation states | URL | Quotation | Verdict |
+| --- | --- | --- | --- | --- |
+| F11 size of a step summary | 1 MiB per step; past it the upload of that step fails and an error annotation is created, with no effect on the status of the step or the job; at most 20 step summaries are displayed per job; no per-job size limit is stated | https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-commands | "Job summaries are isolated between steps and each step is restricted to a maximum size of 1MiB."; "If more than 1MiB of content is added for a step, then the upload for the step will fail"; "A maximum of 20 job summaries from steps are displayed per job." | verified. `codebase run --report-md` writes at most 1 MiB (1,048,576 bytes) in one run; other writes of the same step count too, which Codebase cannot see |
