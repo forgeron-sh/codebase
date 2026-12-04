@@ -414,8 +414,7 @@ pub enum StepEntry {
     Table(StepTable),
 }
 
-/// A step written as a table. `matrix` and `when` come with DEC-0058 and are unknown keys
-/// until then.
+/// A step written as a table (DEC-0057), with the `matrix` and `when` of DEC-0058.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StepTable {
@@ -430,6 +429,44 @@ pub struct StepTable {
     /// starts.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub needs: Vec<String>,
+    /// Expands the step into instances (DEC-0058): at most 4 axes, each a name of 1 to 32
+    /// lowercase ASCII letters, digits and `_` starting with a letter. `project` is a selector,
+    /// `platform` a list of platform ids, any other axis a list of 1 to 64 distinct strings.
+    /// Not on a gate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "matrix_schema")]
+    pub matrix: Option<BTreeMap<String, serde_json::Value>>,
+    /// A CEL expression over `env` (declared names only), `ci`, `git`, `platform`, `workflow`,
+    /// `matrix` and `affected`, evaluated once per instance before any task starts; false skips
+    /// the instance.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+}
+
+/// The JSON Schema of a `matrix`: an object of at most 4 axes.
+fn matrix_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({
+        "type": "object",
+        "maxProperties": 4,
+        "propertyNames": { "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+        "properties": {
+            "project": { "type": "string", "minLength": 1 },
+            "platform": {
+                "type": "array",
+                "items": { "type": "string" },
+                "minItems": 1,
+                "maxItems": 64,
+                "uniqueItems": true
+            }
+        },
+        "additionalProperties": {
+            "type": "array",
+            "items": { "type": "string", "pattern": "^[A-Za-z0-9._/-]{1,64}$" },
+            "minItems": 1,
+            "maxItems": 64,
+            "uniqueItems": true
+        }
+    })
 }
 
 impl StepEntry {

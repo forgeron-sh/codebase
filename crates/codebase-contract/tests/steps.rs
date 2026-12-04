@@ -1,6 +1,6 @@
 //! MIS-0050 J1: a step of a workflow is a string or a table with `id`, `targets` and `needs`
 //! (DEC-0057). The problems a contract alone shows each have a code from CBK-0566, the line of
-//! the step, and `matrix` and `when` are unknown keys until MIS-0051. Across `extends`, steps
+//! the step (`matrix` and `when` are read since MIS-0051, `tests/matrix.rs`). Across `extends`, steps
 //! are merged by id.
 
 use std::error::Error;
@@ -36,6 +36,7 @@ fn table(id: &str, targets: Option<&[&str]>, needs: &[&str]) -> StepEntry {
         id: id.to_owned(),
         targets: targets.map(|t| t.iter().map(|s| (*s).to_owned()).collect()),
         needs: needs.iter().map(|s| (*s).to_owned()).collect(),
+        ..StepTable::default()
     })
 }
 
@@ -87,18 +88,10 @@ fn an_inline_table_may_span_lines() -> Test {
     Ok(())
 }
 
+/// `matrix` and `when` were unknown keys until MIS-0051; any other key still is, with the
+/// suggestion of the existing one.
 #[test]
-fn matrix_and_when_are_unknown_keys_until_mis_0051() {
-    for key in ["matrix", "when"] {
-        let found = problems(&format!(
-            "[workflows.check]\nsteps = [{{ id = \"fmt\", {key} = 1 }}]\n"
-        ));
-        assert_eq!(found.len(), 1, "{found:#?}");
-        let what = &found[0].what;
-        assert_eq!(found[0].code, codes::UNKNOWN_KEY);
-        assert!(what.starts_with(&format!("unknown key `{key}`")), "{what}");
-        assert!(what.contains("steps"), "{what}");
-    }
+fn an_unknown_key_of_a_step_is_refused_with_a_suggestion() {
     let found = problems("[workflows.check]\nsteps = [{ id = \"fmt\", need = [\"x\"] }]\n");
     assert_eq!(found.len(), 1, "{found:#?}");
     assert!(

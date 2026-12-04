@@ -1142,12 +1142,45 @@
       ]
     },
     "StepTable": {
-      "description": "A step written as a table. `matrix` and `when` come with DEC-0058 and are unknown keys\nuntil then.",
+      "description": "A step written as a table (DEC-0057), with the `matrix` and `when` of DEC-0058.",
       "type": "object",
       "properties": {
         "id": {
           "description": "1 to 64 characters: ASCII letters, digits, `-`, `_` and `.`, starting with a letter or\na digit. Unique in the workflow.",
           "type": "string"
+        },
+        "matrix": {
+          "description": "Expands the step into instances (DEC-0058): at most 4 axes, each a name of 1 to 32\nlowercase ASCII letters, digits and `_` starting with a letter. `project` is a selector,\n`platform` a list of platform ids, any other axis a list of 1 to 64 distinct strings.\nNot on a gate.",
+          "type": "object",
+          "properties": {
+            "platform": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "maxItems": 64,
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "project": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9._/-]{1,64}$"
+            },
+            "maxItems": 64,
+            "minItems": 1,
+            "uniqueItems": true
+          },
+          "maxProperties": 4,
+          "propertyNames": {
+            "pattern": "^[a-z][a-z0-9_]{0,31}$"
+          }
         },
         "needs": {
           "description": "The ids of the steps of the workflow that must succeed before any task of this step\nstarts.",
@@ -1165,6 +1198,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "when": {
+          "description": "A CEL expression over `env` (declared names only), `ci`, `git`, `platform`, `workflow`,\n`matrix` and `affected`, evaluated once per instance before any task starts; false skips\nthe instance.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false,

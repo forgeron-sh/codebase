@@ -67,6 +67,23 @@ pub(crate) struct Expr {
     text: String,
 }
 
+impl Expr {
+    pub(crate) fn program(&self) -> &Program {
+        &self.program
+    }
+
+    /// `line:column` (1-based) where `node` is written, or where its `field` is for a field
+    /// read.
+    pub(crate) fn offset_of(
+        &self,
+        node: &Expression,
+        field: Option<&str>,
+    ) -> Option<(usize, usize)> {
+        let (start, _) = self.program.source_info().offset_for(node.id)?;
+        locate(&self.text, start as usize, field)
+    }
+}
+
 /// Compiles an expression. The error says where the syntax is wrong, as `line:column: what`.
 pub(crate) fn compile(text: &str) -> Result<Expr, String> {
     match Program::compile(text) {
@@ -361,7 +378,7 @@ fn outcome(expr: &Expr, result: Result<Value, ExecutionError>) -> Outcome {
 /// A message that is the same on every machine: the text of the error, without the values the
 /// engine prints with it (their order is not stable).
 #[expect(clippy::wildcard_enum_match_arm)]
-fn describe(error: &ExecutionError) -> String {
+pub(crate) fn describe(error: &ExecutionError) -> String {
     match error {
         ExecutionError::NoSuchKey(key) => format!("no such key `{key}`"),
         ExecutionError::UndeclaredReference(name) => {
@@ -397,7 +414,7 @@ enum Seek<'a> {
 
 /// `line:column` (1-based) of the node the error is about, when the error names one.
 #[expect(clippy::wildcard_enum_match_arm)]
-fn position(expr: &Expr, error: &ExecutionError) -> Option<(usize, usize)> {
+pub(crate) fn position(expr: &Expr, error: &ExecutionError) -> Option<(usize, usize)> {
     let seek = match error {
         ExecutionError::NoSuchKey(key) => Seek::Field(key.as_str()),
         ExecutionError::UndeclaredReference(name) => Seek::Name(name.as_str()),
@@ -433,7 +450,7 @@ fn position(expr: &Expr, error: &ExecutionError) -> Option<(usize, usize)> {
 }
 
 /// The sub-expressions of a node.
-fn children<'a>(node: &'a Expression, out: &mut Vec<&'a Expression>) {
+pub(crate) fn children<'a>(node: &'a Expression, out: &mut Vec<&'a Expression>) {
     match &node.expr {
         Node::Call(call) => {
             out.extend(call.target.as_deref());

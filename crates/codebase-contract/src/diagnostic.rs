@@ -62,6 +62,33 @@ pub mod codes {
     pub const STEP_GATE: &str = "CBK-0571";
     /// An empty string in the `targets` of a step.
     pub const STEP_EMPTY_TARGET: &str = "CBK-0572";
+    /// An axis of a `matrix` whose name is not valid, or a `matrix` of more than 4 axes
+    /// (MIS-0051, DEC-0058).
+    pub const MATRIX_AXIS: &str = "CBK-0573";
+    /// The values of an axis: none, a duplicate, one that is not valid, too many, or not a
+    /// list of strings.
+    pub const MATRIX_VALUES: &str = "CBK-0574";
+    /// The `project` axis of a `matrix` is not a selector (a string that reads as one).
+    pub const MATRIX_PROJECT: &str = "CBK-0575";
+    /// The `platform` axis of a `matrix` names an id that is not a platform.
+    pub const MATRIX_PLATFORM: &str = "CBK-0576";
+    /// A `matrix` on a gate (`targets = []`).
+    pub const MATRIX_GATE: &str = "CBK-0577";
+    /// A `when` that is not a CEL expression.
+    pub const WHEN_SYNTAX: &str = "CBK-0578";
+    /// A `when` that reads a name of `env` that `[env]` does not declare, or indexes `env`
+    /// with anything but a literal string.
+    pub const WHEN_ENV: &str = "CBK-0579";
+    /// The codes of `matrix` and `when`, in order (MIS-0051).
+    pub const MATRIX: [&str; 7] = [
+        MATRIX_AXIS,
+        MATRIX_VALUES,
+        MATRIX_PROJECT,
+        MATRIX_PLATFORM,
+        MATRIX_GATE,
+        WHEN_SYNTAX,
+        WHEN_ENV,
+    ];
     /// The codes of the steps of a workflow, in order (MIS-0050).
     pub const STEPS: [&str; 7] = [
         STEP_ID,
