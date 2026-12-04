@@ -189,6 +189,8 @@ fn hook(stage: Stage) -> Result<(), String> {
         Stage::BlobRenamed => "blob-renamed",
         Stage::RecordSynced => "record-synced",
         Stage::RecordRenamed => "record-renamed",
+        Stage::GcRecordRemoved => "gc-record-removed",
+        Stage::GcBlobRemoved => "gc-blob-removed",
     };
     match std::env::var("CODEBASE_TEST_CACHE_FAIL") {
         Ok(value) if value == name => Err(format!("the disk refused the write at `{name}`")),

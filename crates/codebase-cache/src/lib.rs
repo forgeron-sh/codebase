@@ -15,4 +15,5 @@
 
 pub mod key;
 pub mod record;
+pub mod size;
 pub mod store;

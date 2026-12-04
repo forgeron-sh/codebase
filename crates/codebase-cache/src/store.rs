@@ -43,9 +43,24 @@ pub mod codes {
     pub const CAPTURE_FAILED: &str = "CBK-0608";
     /// The outputs of a task are over the bounds of a record: nothing was stored.
     pub const LIMITS: &str = "CBK-0609";
+    /// The store is in use: a collection waited ten minutes for the lock and did not get it.
+    pub const BUSY: &str = "CBK-0610";
+    /// `cache verify` found a task whose outputs are not what its record says.
+    pub const NOT_REPRODUCIBLE: &str = "CBK-0611";
+    /// `cache verify` could not re-run a task: nothing is said of its record.
+    pub const NOT_RERUN: &str = "CBK-0612";
 
     /// Every code of the cache from MIS-0055, in order.
-    pub const ALL: [&str; 5] = [UNUSABLE, CORRUPT, REFUSED, CAPTURE_FAILED, LIMITS];
+    pub const ALL: [&str; 8] = [
+        UNUSABLE,
+        CORRUPT,
+        REFUSED,
+        CAPTURE_FAILED,
+        LIMITS,
+        BUSY,
+        NOT_REPRODUCIBLE,
+        NOT_RERUN,
+    ];
 }
 
 /// What went wrong, with its code.
@@ -87,6 +102,11 @@ pub enum Stage {
     RecordSynced,
     /// A record has been renamed to its name.
     RecordRenamed,
+    /// A collection removed one record (not in [`Stage::ALL`], which lists the stages of a
+    /// write).
+    GcRecordRemoved,
+    /// A collection removed one blob.
+    GcBlobRemoved,
 }
 
 impl Stage {
@@ -145,6 +165,15 @@ pub enum Found {
 /// ends, however it ends.
 pub struct Lock {
     _file: File,
+    exclusive: bool,
+}
+
+impl Lock {
+    /// Whether the lock is the collection's: no run holds the store while it is.
+    #[must_use]
+    pub fn is_exclusive(&self) -> bool {
+        self.exclusive
+    }
 }
 
 /// The `type_url` of the `Any` of `auxiliary_metadata` that names the preimage blob of the key.
@@ -273,6 +302,10 @@ const MAX_RECORD: u64 = 16 * 1024 * 1024;
 const MAX_PREIMAGE: u64 = 16 * 1024 * 1024;
 /// The most bytes a tree blob may hold when it is read.
 const MAX_TREE_BYTES: u64 = 16 * 1024 * 1024;
+
+mod gc;
+
+pub use gc::{Collected, Usage};
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -429,7 +462,12 @@ impl Store {
         let mut told = false;
         loop {
             match file.try_lock_shared() {
-                Ok(()) => return Ok(Lock { _file: file }),
+                Ok(()) => {
+                    return Ok(Lock {
+                        _file: file,
+                        exclusive: false,
+                    });
+                }
                 Err(TryLockError::WouldBlock) => {}
                 Err(TryLockError::Error(error)) => {
                     return Err(Problem::unusable(format!(
