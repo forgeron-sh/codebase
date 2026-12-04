@@ -3,9 +3,11 @@
 useDefault = true
 
 [allowlist]
-description = "Build output, and the fixture that must contain something that looks like a secret."
+description = "Build output, the fixture that must contain something that looks like a secret, and the expected task keys (SHA-256 digests that look like API keys)."
 paths = [
   '''(^|/)target/''',
   '''(^|/)node_modules/''',
   '''layers/base/rules/no-secrets/fail/''',
+  '''^tests/expect/cache/''',
+  '''^tests/fixtures/cache/key-schema-1/''',
 ]
