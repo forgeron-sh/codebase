@@ -1,0 +1,23 @@
+# Every task declares what it reads. `build` also writes a random stamp, declared not
+# reproducible in corpus.toml.
+schema = 1
+name = "honest"
+
+[kinds.repository]
+description = "The fixture."
+paths = ["."]
+
+[tasks.build]
+for = "kind:repository"
+script = "mkdir -p dist && cat src/a.txt src/b.txt > dist/out.txt && od -An -N8 -tx8 /dev/urandom > dist/stamp.txt"
+inputs = ["src/**"]
+outputs = ["dist/**"]
+
+[tasks.test]
+for = "kind:repository"
+script = "grep -q a1 dist/out.txt || grep -q a0 dist/out.txt"
+inputs = ["src/**"]
+needs = ["build"]
+
+[workflows.corpus]
+steps = ["build", "test"]

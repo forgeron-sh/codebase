@@ -1,0 +1,17 @@
+# marked: TypeScript bundled by esbuild into lib/, tests that load the bundle.
+name = "marked"
+url = "https://github.com/markedjs/marked.git"
+licence = "MIT AND BSD-3-Clause"
+licence_files = ["LICENSE"]
+ecosystems = ["npm"]
+workflow = "corpus"
+start = "6d51a1b6759b259672cbc94e0d3a2c0178670b56"
+replay = 5
+commits = [
+  "efaf4dbfd8be85cde648a4ab6ac2f57acf8b179f",
+  "aff65afaf7c3259d6dcdf544a64d29f181ad4fb6",
+  "002336a54bf96948bd54057e25a0e16c71ec6e95",
+  "5d1556c323e021313e4b1a5258ece0c0c3f7b310",
+  "471f274b62b76f00a2860931ddcf3b4b7ea814f3",
+]
+why = "A TypeScript library bundled by esbuild and dts-bundle-generator into lib/, with spec and unit tests that load the build."

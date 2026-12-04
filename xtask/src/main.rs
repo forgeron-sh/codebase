@@ -1,5 +1,6 @@
-//! Repository tasks: `cargo xtask check`, `lint-selftest` and `shop`.
+//! Repository tasks: `cargo xtask check`, `lint-selftest`, `shop` and `corpus`.
 
+mod corpus;
 mod selftest;
 mod shop;
 
@@ -35,6 +36,10 @@ fn check() -> bool {
 }
 
 fn main() -> ExitCode {
+    if std::env::args().nth(1).as_deref() == Some("corpus") {
+        let rest: Vec<String> = std::env::args().skip(2).collect();
+        return ExitCode::from(corpus::run(&rest));
+    }
     let ok = match std::env::args().nth(1).as_deref() {
         Some("check") => check(),
         Some("lint-selftest") => match selftest::run() {
@@ -59,7 +64,9 @@ fn main() -> ExitCode {
             false
         }
         None => {
-            eprintln!("usage: cargo xtask check | lint-selftest | shop [--check]");
+            eprintln!(
+                "usage: cargo xtask check | lint-selftest | shop [--check] | corpus [--help]"
+            );
             false
         }
     };

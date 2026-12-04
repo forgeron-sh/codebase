@@ -113,7 +113,7 @@ Copied from Fonderie's workspace (`unsafe_code = "forbid"`, deny `unwrap_used`, 
 | rule self-tests | `codebase rules test` | every rule, pass and fail fixtures (03 §9) |
 | model differential | xtask corpus | manifest parsers vs `cargo metadata`, `bun pm ls` |
 | key golden + fuzz | insta + cargo-fuzz | 06 §15 |
-| cache differential | xtask corpus | 06 §15, weekly + before release |
+| cache differential | xtask corpus | 06 §15, weekly + before release; built by MIS-0057 (`docs/corpus.md`, `.github/workflows/corpus.yml`) with the superset check of `--affected` |
 | adversarial | fixtures | malicious archives, escaping symlinks, hostile cache server, injection text in READMEs read by rules (Fonderie rule 19 [I2]) |
 | e2e CLI | `assert_cmd` + temp repos | transcripts in 10 are e2e tests |
 

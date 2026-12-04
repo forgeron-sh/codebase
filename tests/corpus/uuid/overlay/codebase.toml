@@ -1,0 +1,45 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for uuid.
+schema = 1
+name = "corpus-uuid"
+
+[env]
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[kinds.repository]
+description = "The uuid package."
+paths = ["."]
+
+# The dependencies, from the lockfile: never cached (node_modules is not an output).
+[tasks.install]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm ci --ignore-scripts --no-audit --no-fund'
+cache = false
+network = "any"
+timeout = "20m"
+
+[tasks.build]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm run build -- --no-pack'
+inputs = ["src/**", "scripts/build.sh", "tsconfig.json", "package.json"]
+outputs = ["dist/**", "dist-node/**"]
+timeout = "20m"
+
+[tasks.test]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && node --test --enable-source-maps dist-node/test/*.js'
+inputs = ["src/**", "package.json"]
+needs = ["build"]
+timeout = "20m"
+
+[tasks.lint]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx biome check .'
+inputs = ["**"]
+timeout = "20m"
+
+[workflows.corpus]
+steps = [
+  { id = "install", targets = ["install"] },
+  { id = "check", targets = ["build", "test", "lint"], needs = ["install"] },
+]

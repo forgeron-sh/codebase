@@ -1,0 +1,17 @@
+# tree-sitter-typescript: a tree-sitter grammar with a Node and a Rust binding.
+name = "tree-sitter-typescript"
+url = "https://github.com/tree-sitter/tree-sitter-typescript.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm", "cargo"]
+workflow = "corpus"
+start = "f975a621f4e7f532fe322e13c4f79495e0a7b2e7"
+replay = 5
+commits = [
+  "45af49560396d67a710b21a3ce315fcaa09006ff",
+  "8e13e1db35b941fc57f2bd2dd4628180448c17d5",
+  "64a5d69dbcb131fff72152cad4aa28fa4c5ff0a3",
+  "410947e9d2ca8e032cd2419bf1241406c7e6f9bb",
+  "75b3874edb2dc714fb1fd77a32013d0f8699989f",
+]
+why = "A tree-sitter repository of two grammars (TypeScript and TSX) sharing a common file, each with its own parser."

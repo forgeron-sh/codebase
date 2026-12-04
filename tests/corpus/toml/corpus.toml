@@ -1,0 +1,18 @@
+# toml: a Cargo workspace of libraries that depend on each other.
+name = "toml"
+url = "https://github.com/toml-rs/toml.git"
+licence = "MIT OR Apache-2.0"
+licence_files = ["LICENSE-MIT", "LICENSE-APACHE"]
+ecosystems = ["cargo"]
+several_projects = true
+workflow = "corpus"
+start = "59f68fa17235a1f0458b5c7058f9f642575746a9"
+replay = 5
+commits = [
+  "04da1d184d4d0027f978a42e0fde9c084aa04bf2",
+  "23bd8f1290ba88362568a322c21725986a67d37e",
+  "3830c598655c5e2ef0c22ca53e032ac78a4c96b0",
+  "e8a0687f61303a43ac0540dcd3b51d5fc651adb8",
+  "bb7cf00b39c785431b978ae1179bbbc888a84f00",
+]
+why = "A Cargo workspace of library crates that depend on each other by path, with snapshot tests over many fixture files."

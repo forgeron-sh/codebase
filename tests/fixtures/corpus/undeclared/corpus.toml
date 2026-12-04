@@ -1,0 +1,7 @@
+# A fixture of the corpus harness (MIS-0057 J2); the test adds url, start, replay and commits.
+name = "undeclared"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm"]
+workflow = "corpus"
+why = "A fixture of the harness's own tests."

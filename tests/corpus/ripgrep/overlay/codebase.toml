@@ -1,0 +1,46 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for ripgrep: a binary at
+# the root and eight library crates under crates/, each a project of the Cargo workspace.
+schema = 1
+name = "corpus-ripgrep"
+
+[env]
+# The tools of the machine (docs/corpus.md): their directories, not hashed, and their versions,
+# hashed, so that the identity of the toolchain is in every key. The CA variables let a task
+# reach the registries behind a proxy; their values are not hashed.
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[ecosystems.cargo]
+projects = "members"
+
+[kinds.repository]
+description = "The ripgrep binary, at the root of the workspace."
+paths = ["."]
+
+[kinds.crate]
+description = "A library crate of the workspace."
+paths = ["crates/*"]
+
+# The binary, copied out of the shared target directory: the output the cache restores.
+[tasks.build]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo build --locked --bin rg && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/rg" dist/rg'
+inputs = ["**"]
+outputs = ["dist/**"]
+timeout = "30m"
+
+# The tests of each crate, run in its directory: its result is its exit status and its logs.
+[tasks.test]
+for = "kind:repository | kind:crate"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
+inputs = ["**", "/Cargo.toml"]
+timeout = "30m"
+
+[tasks.fmt]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --all --check'
+inputs = ["**"]
+timeout = "10m"
+
+[workflows.corpus]
+steps = ["build", "test", "fmt"]

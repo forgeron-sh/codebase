@@ -1,0 +1,414 @@
+{
+  "$defs": {
+    "Commit": {
+      "additionalProperties": false,
+      "description": "One replayed commit.",
+      "properties": {
+        "affected": {
+          "description": "Tasks `codebase plan --affected --base <previous commit>` reports; absent for `start`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cached_exit": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "cached_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "changed": {
+          "description": "Tasks whose outputs changed since the previous commit, by the runs without the cache;\nabsent for `start`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "commit": {
+          "description": "The commit of the repository.",
+          "type": "string"
+        },
+        "differ_without_hit": {
+          "description": "Tasks that ran in both runs (no hit) and whose outputs still differ outside the\nnon-reproducible files: not a finding (nothing was restored), said for the triage.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "description": "Tasks that did not end `ok` in the run without the cache.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed_tasks": {
+          "description": "Their ids: a repository whose install fails replays nothing, and says so here.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "hits": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "misses": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks": {
+          "description": "Tasks of the plan of the workflow.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "tasks_differ": {
+          "description": "Tasks that are in one run and not in the other.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "uncacheable": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uncached_exit": {
+          "format": "int32",
+          "type": "integer"
+        },
+        "uncached_ms": {
+          "description": "The run without the cache, then the run with it.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "commit",
+        "uncached_ms",
+        "cached_ms",
+        "uncached_exit",
+        "cached_exit",
+        "tasks",
+        "failed",
+        "failed_tasks",
+        "hits",
+        "misses",
+        "uncacheable",
+        "differ_without_hit",
+        "tasks_differ"
+      ],
+      "type": "object"
+    },
+    "Finding": {
+      "additionalProperties": false,
+      "description": "A false hit or a missed affected.",
+      "properties": {
+        "commit": {
+          "description": "The commit of the repository.",
+          "type": "string"
+        },
+        "detail": {
+          "description": "What each side holds.",
+          "type": "string"
+        },
+        "key": {
+          "description": "The task key of the run with the cache (lower-case hex), when it had one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/Kind"
+        },
+        "path": {
+          "description": "The first path that differs, or `(exit status)`.",
+          "type": "string"
+        },
+        "repository": {
+          "type": "string"
+        },
+        "task": {
+          "description": "The task id, as `codebase plan` names it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "repository",
+        "commit",
+        "task",
+        "path",
+        "detail"
+      ],
+      "type": "object"
+    },
+    "Kind": {
+      "description": "The kinds of finding.",
+      "oneOf": [
+        {
+          "const": "false_hit",
+          "description": "A task that hit and whose restored outputs or exit status differ from the run without\nthe cache at the same commit (`design/06` §15: a release blocker).",
+          "type": "string"
+        },
+        {
+          "const": "missed_affected",
+          "description": "A task whose outputs or exit status changed since the previous commit, that `codebase\nplan --affected --base <previous commit>` did not report (C16).",
+          "type": "string"
+        }
+      ]
+    },
+    "NonReproducible": {
+      "additionalProperties": false,
+      "description": "An output file left out of the comparisons.",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "path",
+        "source"
+      ],
+      "type": "object"
+    },
+    "Repository": {
+      "additionalProperties": false,
+      "description": "One repository of the corpus.",
+      "properties": {
+        "commits": {
+          "description": "One per replayed commit, `start` first.",
+          "items": {
+            "$ref": "#/$defs/Commit"
+          },
+          "type": "array"
+        },
+        "disk_bytes": {
+          "description": "The bytes the repository used in the work directory (its clone, checkout, store and\nbuild directories), measured before they are removed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duration_ms": {
+          "description": "From the fetch to the last comparison.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "edges": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "error": {
+          "description": "Why the harness could not replay the repository to its end; absent when it did.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "hit_rate": {
+          "description": "`hits / (hits + misses)`, 0 when there is neither.",
+          "format": "double",
+          "type": "number"
+        },
+        "hits": {
+          "description": "Hits, misses and tasks that cannot be cached, over the runs with the cache.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "misses": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "type": "string"
+        },
+        "non_reproducible": {
+          "description": "The output files excluded from every comparison, and why.",
+          "items": {
+            "$ref": "#/$defs/NonReproducible"
+          },
+          "type": "array"
+        },
+        "projects": {
+          "description": "Projects and project edges of the workspace model at `start` (`codebase workspace`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start": {
+          "description": "The pinned commit, the first replayed.",
+          "type": "string"
+        },
+        "uncacheable": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "url": {
+          "type": "string"
+        },
+        "workflow": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "url",
+        "start",
+        "workflow",
+        "projects",
+        "edges",
+        "commits",
+        "hits",
+        "misses",
+        "uncacheable",
+        "hit_rate",
+        "non_reproducible",
+        "duration_ms",
+        "disk_bytes"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "description": "Why a file is not compared.",
+      "oneOf": [
+        {
+          "const": "declared",
+          "description": "`non_reproducible` of `corpus.toml` covers it.",
+          "type": "string"
+        },
+        {
+          "const": "measured",
+          "description": "Two runs without the cache at `start` wrote different bytes.",
+          "type": "string"
+        }
+      ]
+    },
+    "Totals": {
+      "additionalProperties": false,
+      "description": "Counts over the run.",
+      "properties": {
+        "commits": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "duration_ms": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "errors": {
+          "description": "Repositories the harness could not replay to their end.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "false_hits": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "hits": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "missed_affected": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "misses": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repositories": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "repositories",
+        "commits",
+        "false_hits",
+        "missed_affected",
+        "errors",
+        "hits",
+        "misses",
+        "duration_ms"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A run of the corpus.",
+  "properties": {
+    "codebase": {
+      "description": "`codebase --version` of the binary under test.",
+      "type": "string"
+    },
+    "findings": {
+      "description": "Every false hit and missed affected, in the order found.",
+      "items": {
+        "$ref": "#/$defs/Finding"
+      },
+      "type": "array"
+    },
+    "repositories": {
+      "description": "One per repository, in name order.",
+      "items": {
+        "$ref": "#/$defs/Repository"
+      },
+      "type": "array"
+    },
+    "schema": {
+      "description": "Always `codebase-corpus/1`.",
+      "type": "string"
+    },
+    "tools": {
+      "description": "The versions of the tools of the machine the tasks use (`CORPUS_TOOLS`, part of every key).",
+      "type": "string"
+    },
+    "totals": {
+      "$ref": "#/$defs/Totals",
+      "description": "Counts over the whole run."
+    }
+  },
+  "required": [
+    "schema",
+    "codebase",
+    "tools",
+    "repositories",
+    "findings",
+    "totals"
+  ],
+  "title": "Report",
+  "type": "object"
+}

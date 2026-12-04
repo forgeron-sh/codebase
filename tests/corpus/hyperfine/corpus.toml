@@ -1,0 +1,17 @@
+# hyperfine: a Rust binary with a build script.
+name = "hyperfine"
+url = "https://github.com/sharkdp/hyperfine.git"
+licence = "MIT OR Apache-2.0"
+licence_files = ["LICENSE-MIT", "LICENSE-APACHE"]
+ecosystems = ["cargo"]
+workflow = "corpus"
+start = "25b0b54a5d67baa41916a978a61a2b3e8396e259"
+replay = 5
+commits = [
+  "067ee70f20a4b93e1f76c6b9f661800309a54c53",
+  "6dddb02d73de28517cc2a228f5053271be7416ca",
+  "26760e8365f5a7122fa9533d5120d8953dd68c1b",
+  "b33755fe1fca8bcc1f182c773ca3ab040bfe517d",
+  "c5161524980522320c7d3425e714cc0965a869a5",
+]
+why = "A Rust binary with a build script that generates shell completions, and features added in its commits."

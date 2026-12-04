@@ -1,0 +1,18 @@
+# mdx: an npm workspace of packages that depend on each other.
+name = "mdx"
+url = "https://github.com/mdx-js/mdx.git"
+licence = "MIT"
+licence_files = ["license"]
+ecosystems = ["npm"]
+several_projects = true
+workflow = "corpus"
+start = "cdc324737b8522f70478bd81d5a9b952bc94ea2d"
+replay = 5
+commits = [
+  "8846e1768be8b7d71539ee756f31ed795e66c9d7",
+  "a2edddcee3a4d1a4e65ee138bdb27c37190f1adf",
+  "685627a819567c0788eadb85f5f57065bcc81c2c",
+  "26d31c6c2d4e9b67592481ccc460efc79a594cb7",
+  "52285a6758fa078ec57f3d4bd8803d9cbfb12065",
+]
+why = "An npm workspace of nine packages that depend on each other (dep_projects through workspace manifests), each tested on its own, and a docs bundle built by esbuild from them."

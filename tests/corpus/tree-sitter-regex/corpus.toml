@@ -1,0 +1,17 @@
+# tree-sitter-regex: a tree-sitter grammar with a Node and a Rust binding.
+name = "tree-sitter-regex"
+url = "https://github.com/tree-sitter/tree-sitter-regex.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm", "cargo"]
+workflow = "corpus"
+start = "14e8b652612f9371a68e304b84861b55225ceae0"
+replay = 5
+commits = [
+  "b638d29335ef41215b86732dd51be34c701ef683",
+  "cf769a1b4d712590eefbe613c3431e82c1cf04f7",
+  "ed782cb75b333b4d6082410376b46f75119775ba",
+  "8b29d5158dc16f8e656b668baca4a6b786853dfa",
+  "b2ac15e27fce703d2f37a79ccd94a5c0cbe9720b",
+]
+why = "A tree-sitter grammar with bindings updated and the parser regenerated in its commits."

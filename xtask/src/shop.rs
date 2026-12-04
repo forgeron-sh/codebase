@@ -60,7 +60,7 @@ const EXAMPLES: &[Example] = &[
     },
 ];
 
-fn repo_root() -> Result<PathBuf> {
+pub(crate) fn repo_root() -> Result<PathBuf> {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .map(Path::to_path_buf)
@@ -68,7 +68,7 @@ fn repo_root() -> Result<PathBuf> {
 }
 
 /// The `codebase` binary, built from the current sources.
-fn codebase_binary(root: &Path) -> Result<PathBuf> {
+pub(crate) fn codebase_binary(root: &Path) -> Result<PathBuf> {
     if let Some(path) = std::env::var_os("CODEBASE_BIN") {
         return Ok(PathBuf::from(path));
     }

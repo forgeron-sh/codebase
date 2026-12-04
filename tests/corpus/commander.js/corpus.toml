@@ -1,0 +1,17 @@
+# commander.js: a JavaScript library with typings, tested by node --test.
+name = "commander.js"
+url = "https://github.com/tj/commander.js.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm"]
+workflow = "corpus"
+start = "2e76741f46de787518b2ce321d0ab4d02d1501e3"
+replay = 5
+commits = [
+  "a09ea496b090135af595ec618ea2215bd84b778a",
+  "16f4e456f5d48a2d06dd8b7263cf92f1221660ce",
+  "85190885b455eb3e427ddbe8126e7f811d73c0c0",
+  "3431f071fa6f829c6c233a130096653ff86f11dc",
+  "a5a7dc084d4d2b7932e85ca049c5204e50a2c721",
+]
+why = "A JavaScript library with TypeScript typings: tests by node --test, type checks by tsc and tsd, a packed tarball as the build output."

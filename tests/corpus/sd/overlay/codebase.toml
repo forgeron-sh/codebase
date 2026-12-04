@@ -1,0 +1,44 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for sd.
+schema = 1
+name = "corpus-sd"
+
+[env]
+# The tools of the machine (docs/corpus.md): their directories, not hashed, and their versions,
+# hashed, so that the identity of the toolchain is in every key. The CA variables let a task
+# reach the registries behind a proxy; their values are not hashed.
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[kinds.workspace]
+description = "The root of the Cargo workspace (the sd package itself before the split)."
+paths = ["."]
+
+[kinds.crate]
+description = "A crate of the workspace."
+paths = ["sd", "sd-cli", "xtask"]
+
+[ecosystems.cargo]
+projects = "members"
+
+# The binary, whichever crate holds it, copied out of the shared target directory.
+[tasks.build]
+for = "kind:workspace"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo build --locked --bin sd && mkdir -p dist && cp "$CARGO_TARGET_DIR/debug/sd" dist/sd'
+inputs = ["**"]
+outputs = ["dist/**"]
+timeout = "30m"
+
+[tasks.test]
+for = "kind:workspace | kind:crate"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo test --locked'
+inputs = ["**", "/Cargo.toml"]
+timeout = "30m"
+
+[tasks.fmt]
+for = "kind:workspace"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export CARGO_INCREMENTAL=0 && cargo fmt --all --check'
+inputs = ["**"]
+timeout = "30m"
+
+[workflows.corpus]
+steps = ["build", "test", "fmt"]

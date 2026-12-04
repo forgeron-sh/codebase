@@ -1,0 +1,54 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for commander.js.
+schema = 1
+name = "corpus-commander-js"
+
+[env]
+# The tools of the machine (docs/corpus.md): their directories, not hashed, and their versions,
+# hashed, so that the identity of the toolchain is in every key. The CA variables let a task
+# reach the registries behind a proxy; their values are not hashed.
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[kinds.repository]
+description = "The commander package."
+paths = ["."]
+
+# The dependencies, from the lockfile: never cached (node_modules is not an output).
+[tasks.install]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm ci --ignore-scripts --no-audit --no-fund'
+cache = false
+network = "any"
+timeout = "20m"
+
+# The package as npm publishes it: npm writes the tarball with fixed times.
+[tasks.pack]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && mkdir -p dist && npm pack --ignore-scripts --pack-destination dist'
+inputs = ["**"]
+outputs = ["dist/**"]
+timeout = "30m"
+
+[tasks.test]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && node --test'
+inputs = ["lib/**", "index.js", "esm.mjs", "tests/**", "package.json"]
+timeout = "30m"
+
+[tasks.typecheck]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx tsc -p tsconfig.js.json && npx tsd && npx tsc -p tsconfig.ts.json'
+inputs = ["lib/**", "index.js", "esm.mjs", "typings/**", "tests/**", "tsconfig*.json", "package.json"]
+timeout = "30m"
+
+[tasks.lint]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx eslint .'
+inputs = ["**"]
+timeout = "30m"
+
+[workflows.corpus]
+steps = [
+  { id = "install", targets = ["install"] },
+  { id = "check", targets = ["pack", "test", "typecheck", "lint"], needs = ["install"] },
+]

@@ -1,0 +1,17 @@
+# tree-sitter-css: a tree-sitter grammar with a Node and a Rust binding.
+name = "tree-sitter-css"
+url = "https://github.com/tree-sitter/tree-sitter-css.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm", "cargo"]
+workflow = "corpus"
+start = "a1ca8a4921d13130f3b15118e0112da882f835ea"
+replay = 5
+commits = [
+  "4a9aab1668bf13d024710420648ef9a9ee6ccc17",
+  "8748c80ae3a11ec0e741cebc136a5f9faa8e8780",
+  "1eb85daed0b1b6da036e1096db020ec7c7f1f7ba",
+  "5b5da7388d53a4d8510ec8a4738284bb8d84c5a8",
+  "dda5cfc5722c429eaba1c910ca32c2c0c5bb1a3f",
+]
+why = "A tree-sitter grammar with an external scanner, regenerated for a new ABI in its commits."

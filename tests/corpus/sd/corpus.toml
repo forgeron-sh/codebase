@@ -1,0 +1,17 @@
+# sd: a Rust binary split into a workspace in its replayed commits.
+name = "sd"
+url = "https://github.com/chmln/sd.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["cargo"]
+workflow = "corpus"
+start = "25c4aac1a8f588abd0d0f93d58ff12c4c497ecde"
+replay = 5
+commits = [
+  "4b6b74786d3aead32f09a507bc23cc1ac74069a7",
+  "fee9c587a547a94bf9616779c39da1cf884944a7",
+  "87d1ba5b3401329a07c1874e49a822026e1cbf3f",
+  "4a7b216552d64134c0fa17a59b9d557d89019f0f",
+  "44febdf86343c653255ae4f20f5e1882dad6be17",
+]
+why = "A Rust binary that its replayed commits split into a library crate and a binary crate of one workspace (projects appear between two commits)."

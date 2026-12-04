@@ -1,0 +1,17 @@
+# uuid: TypeScript compiled by tsc, tested with node --test, linted by biome.
+name = "uuid"
+url = "https://github.com/uuidjs/uuid.git"
+licence = "MIT"
+licence_files = ["LICENSE.md"]
+ecosystems = ["npm"]
+workflow = "corpus"
+start = "993ff7b64a289ef7f921ccafc8bb98ef9461d214"
+replay = 5
+commits = [
+  "b9ed7c753ec7c6db913849a7117be0efc0a3c186",
+  "1bc9b091d3255fcb8a33ee7bac2b08090679a740",
+  "3b70ec29ef9067be33384a16dcd48dc77a0efdf4",
+  "8eed10acf6b1a43778bb70ea3ed3f40e8a7a6d7b",
+  "766d0d29c1646f37cb2261bbee723f0daf94e44a",
+]
+why = "A TypeScript library built by tsc into two output trees and tested from the build, with source fixes and documentation-only commits (hits)."

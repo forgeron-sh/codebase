@@ -1,0 +1,17 @@
+# markdown-it: TypeScript bundled into dist/.
+name = "markdown-it"
+url = "https://github.com/markdown-it/markdown-it.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm"]
+workflow = "corpus"
+start = "3c51991c32aaa2b002a52c009334ebe5752c84b3"
+replay = 5
+commits = [
+  "48fbc465812c440020c663f040ab22deaf8f1eca",
+  "928bc8c11ded60181c0e7fc5aa954eec582e8e79",
+  "46d8b52016da1c423f4bdeecaa2d69d51c4156c1",
+  "e9504a4f1cb42a09d6f4e53d12d89c96d57ee9d4",
+  "a8c00d474ec9b304fad9b71c16d6fa8b4909279e",
+]
+why = "A TypeScript library bundled by vite and rolldown into dist/, with CommonMark spec tests on the sources and tests of the build itself."
