@@ -277,6 +277,23 @@ fn reason(why: &Why) -> String {
     }
 }
 
+/// Whether the instance is a step that succeeded and whose tasks were all restored from the
+/// cache (`ok` with no attempt, DEC-0063 1). A gate has no task: never cached.
+fn cached(instance: &Instance) -> bool {
+    matches!(
+        &instance.status,
+        Status::Done(Done {
+            end: End::Success,
+            gate: false,
+            ..
+        })
+    ) && !instance.tasks.is_empty()
+        && instance
+            .tasks
+            .iter()
+            .all(|task| task.state == TaskEnd::Ok && task.attempts == 0)
+}
+
 fn after(done: &Done) -> String {
     duration_text(done.duration_ms.unwrap_or(0))
 }
@@ -333,6 +350,9 @@ pub fn phrase(instance: &Instance, now_ms: u64) -> String {
                 End::Success => match (done.gate, done.duration_ms) {
                     (false, Some(ms)) if done.flaky => {
                         format!("successful in {} (flaky)", duration_text(ms))
+                    }
+                    (false, Some(ms)) if cached(instance) => {
+                        format!("successful in {} (cached)", duration_text(ms))
                     }
                     (false, Some(ms)) => format!("successful in {}", duration_text(ms)),
                     (true, _) | (false, None) => "successful".to_owned(),
@@ -483,7 +503,11 @@ fn row(instance: &Instance) -> String {
         "| {} | {} | {} | {} | {} |\n",
         mark(&instance.status),
         escape_md(&instance.id),
-        word_of(&instance.status),
+        if cached(instance) {
+            "success (cached)"
+        } else {
+            word_of(&instance.status)
+        },
         duration,
         escape_md(&detail)
     )
@@ -582,6 +606,8 @@ fn summary_of(instance: &Instance) -> String {
         .map(|task| {
             let attempts = if task.attempts == 1 {
                 "1 attempt".to_owned()
+            } else if task.attempts == 0 && task.state == TaskEnd::Ok {
+                "cached".to_owned()
             } else {
                 format!("{} attempts", task.attempts)
             };
