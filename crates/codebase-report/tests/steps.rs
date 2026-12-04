@@ -9,8 +9,8 @@ use std::path::Path;
 
 use codebase_report::steps::{
     Culprit, End, Ended, MAX_CHECK_RUNS, Status, TaskEnd, TaskLine, Why, check_runs, done_of,
-    duration_text, end_line, final_block, frame, instances, line, mark, markdown, phrase,
-    start_line, totals, word,
+    end_line, final_block, frame, instances, line, mark, markdown, phrase, start_line, totals,
+    word,
 };
 use serde_json::{Value, json};
 
