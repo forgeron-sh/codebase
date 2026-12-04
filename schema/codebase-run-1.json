@@ -87,8 +87,15 @@
       "description": "The `cache` of a task, present only when the cache was on.",
       "type": "object",
       "properties": {
+        "key": {
+          "description": "The key of the task (lower-case hex), for `hit` and `miss`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reason": {
-          "description": "Why nothing was stored, for `not_stored`.",
+          "description": "Why nothing was stored (`miss`), or why the task is not cached (`off`, `uncacheable`).",
           "type": [
             "string",
             "null"
@@ -112,14 +119,19 @@
           "const": "hit"
         },
         {
-          "description": "The task ran and its result was stored.",
+          "description": "The key was looked up and not found: the task ran. With a `reason`, nothing was stored.",
           "type": "string",
-          "const": "stored"
+          "const": "miss"
         },
         {
-          "description": "The task ran (or was a hit that could not be used) and nothing was stored; `reason`\nsays why.",
+          "description": "The cache was on but not used for this run (`--observe`); `reason` says why.",
           "type": "string",
-          "const": "not_stored"
+          "const": "off"
+        },
+        {
+          "description": "The task can never be cached; `reason` says why.",
+          "type": "string",
+          "const": "uncacheable"
         }
       ]
     },

@@ -69,11 +69,12 @@ impl RunDocument {
 pub enum CacheStatus {
     /// The result was restored: no process ran.
     Hit,
-    /// The task ran and its result was stored.
-    Stored,
-    /// The task ran (or was a hit that could not be used) and nothing was stored; `reason`
-    /// says why.
-    NotStored,
+    /// The key was looked up and not found: the task ran. With a `reason`, nothing was stored.
+    Miss,
+    /// The cache was on but not used for this run (`--observe`); `reason` says why.
+    Off,
+    /// The task can never be cached; `reason` says why.
+    Uncacheable,
 }
 
 /// The `cache` of a task, present only when the cache was on.
@@ -81,35 +82,52 @@ pub enum CacheStatus {
 #[schemars(deny_unknown_fields)]
 pub struct CacheResult {
     pub status: CacheStatus,
-    /// Why nothing was stored, for `not_stored`.
+    /// The key of the task (lower-case hex), for `hit` and `miss`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Why nothing was stored (`miss`), or why the task is not cached (`off`, `uncacheable`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
 }
 
 impl CacheResult {
-    /// A hit.
+    /// A hit on `key`.
     #[must_use]
-    pub fn hit() -> Self {
+    pub fn hit(key: &str) -> Self {
         Self {
             status: CacheStatus::Hit,
+            key: Some(key.to_owned()),
             reason: None,
         }
     }
 
-    /// A task that ran and was stored.
+    /// A miss on `key`: the task ran; `not_stored` says why its result was not stored, when it
+    /// was not.
     #[must_use]
-    pub fn stored() -> Self {
+    pub fn miss(key: &str, not_stored: Option<&str>) -> Self {
         Self {
-            status: CacheStatus::Stored,
-            reason: None,
+            status: CacheStatus::Miss,
+            key: Some(key.to_owned()),
+            reason: not_stored.map(str::to_owned),
         }
     }
 
-    /// A task that ran and was not stored, for `reason`.
+    /// A task that is never cached, for `reason`.
     #[must_use]
-    pub fn not_stored(reason: &str) -> Self {
+    pub fn uncacheable(reason: &str) -> Self {
         Self {
-            status: CacheStatus::NotStored,
+            status: CacheStatus::Uncacheable,
+            key: None,
+            reason: Some(reason.to_owned()),
+        }
+    }
+
+    /// A run that does not use the cache, for `reason`.
+    #[must_use]
+    pub fn off(reason: &str) -> Self {
+        Self {
+            status: CacheStatus::Off,
+            key: None,
             reason: Some(reason.to_owned()),
         }
     }

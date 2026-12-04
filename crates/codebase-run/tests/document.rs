@@ -382,8 +382,8 @@ fn a_step_has_its_conclusion_its_title_and_posted_only_when_checks_were_asked() 
     Ok(())
 }
 
-/// MIS-0055 (DEC-0063 1): with the cache on, each task says whether it was a hit, was stored,
-/// or was not stored and why. Without the cache the document has no `cache` at all.
+/// MIS-0055 (DEC-0063 1): with the cache on, each task says whether it was a hit, a miss (with
+/// the reason nothing was stored, if so), uncacheable or off, and why. Without the cache the document has no `cache` at all.
 #[test]
 fn the_cache_of_a_task_is_in_its_entry_only_when_it_was_told() -> Test {
     let (seen, outcome) = five();
@@ -398,20 +398,29 @@ fn the_cache_of_a_task_is_in_its_entry_only_when_it_was_told() -> Test {
     );
     doc.set_cache(&[
         None,
-        Some(CacheResult::hit()),
-        Some(CacheResult::stored()),
-        Some(CacheResult::not_stored("the task failed")),
+        Some(CacheResult::hit("ab12")),
+        Some(CacheResult::miss("cd34", None)),
+        Some(CacheResult::miss("ef56", Some("the task failed"))),
+        Some(CacheResult::uncacheable("it has no inputs")),
+        Some(CacheResult::off("--observe runs every task")),
     ]);
     let value: Value = serde_json::from_str(&to_json(&doc))?;
     let tasks = value["tasks"].as_array().ok_or("no tasks")?;
     assert!(tasks[0].get("cache").is_none());
-    assert_eq!(tasks[1]["cache"], json!({"status": "hit"}));
-    assert_eq!(tasks[2]["cache"], json!({"status": "stored"}));
+    assert_eq!(tasks[1]["cache"], json!({"status": "hit", "key": "ab12"}));
+    assert_eq!(tasks[2]["cache"], json!({"status": "miss", "key": "cd34"}));
     assert_eq!(
         tasks[3]["cache"],
-        json!({"status": "not_stored", "reason": "the task failed"})
+        json!({"status": "miss", "key": "ef56", "reason": "the task failed"})
     );
-    assert!(tasks[4].get("cache").is_none());
+    assert_eq!(
+        tasks[4]["cache"],
+        json!({"status": "uncacheable", "reason": "it has no inputs"})
+    );
+    assert_eq!(
+        tasks[5]["cache"],
+        json!({"status": "off", "reason": "--observe runs every task"})
+    );
     let schema: Value = serde_json::from_str(&fs::read_to_string(
         root().join("schema/codebase-run-1.json"),
     )?)?;
