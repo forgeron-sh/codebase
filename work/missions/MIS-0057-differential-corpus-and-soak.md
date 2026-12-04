@@ -7,7 +7,7 @@ depends_on = ["MIS-0056"]
 decided = ["DEC-0064", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0055", "DEC-0030", "DEC-0033", "DEC-0039"]
 touches = ["xtask/", "tests/corpus/", "tests/fixtures/corpus/", ".github/workflows/corpus.yml", ".github/workflows/ci.yml", ".github/workflows/scope.sh", "docs/cache.md", "docs/corpus.md", "design/11-architecture-and-codebase.md", "research/corpus-repositories.md", "crates/codebase/tests/", "crates/codebase/src/cache/", "crates/codebase/src/run/", "Cargo.toml", "Cargo.lock", "deny.toml", "codebase.toml", "examples/", "work/notebook/", "work/runs/MIS-0057/"]
 risk = "T2"
-needs_owner = ["the runner budget of the weekly corpus job (minutes per week, and whether it runs on Blacksmith or GitHub-hosted runners)"]
+needs_owner = []
 +++
 
 ## Objective
@@ -72,3 +72,4 @@ DEC-0064 (the gate), DEC-0060 to DEC-0063, DEC-0055; `design/06` §15 (the failu
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0064); `blocked` on `depends_on` (MIS-0056) and on the owner's budget for the weekly job.
+- 2026-12-04, owner (in chat): no runner budget limit. The weekly job runs on GitHub-hosted runners, timeout 360 minutes; S8 passes on any projection that fits that timeout. Mission stays `blocked` on MIS-0056 only.
