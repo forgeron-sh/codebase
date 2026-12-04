@@ -3,7 +3,7 @@ name: nightly
 # Everything that a pull request does not need and that must still be true: a full rebuild with
 # no build cache (what a stale cache could hide), every test including the slow and the ignored
 # ones (the differential tests, the merge differential test, `codebase run --observe` on a
-# repository of 100 000 files), the three code checks of ci.yml and `cargo deny`. It runs every
+# repository of 100 000 files, the CEL timings in a release build), the three code checks of ci.yml and `cargo deny`. It runs every
 # night at 01:57 UTC when something changed (changed.sh), on a manual dispatch, and on a pull
 # request that edits this very file. observe.yml and tools-real.yml are the two other nightly
 # workflows (the real downloads of the tools, `--observe` on Codebase itself).
@@ -129,12 +129,27 @@ jobs:
       - name: Clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
 
-      # Every test, the ignored ones too (the differential tests, the merge differential test,
-      # `codebase run --observe` on 100 000 files).
-      - name: Every test, ignored ones included
-        run: cargo nextest run --workspace --locked --run-ignored all
+      - name: Every test
+        run: cargo nextest run --workspace --locked
         env:
           CODEBASE_REQUIRE_DELEGATE_TOOLS: "1"
+
+      # The ignored tests are selected one by one: two of them (in `codebase-fetch`) are
+      # helpers that the other tests start in a process of their own, and fail if run by themselves.
+      - name: Differential tests (cargo metadata, npm)
+        run: cargo nextest run -p codebase-ecosystems --test differential --run-ignored only --locked
+
+      - name: Merge differential test (git merge-file, 1,000 cases)
+        run: cargo nextest run -p codebase-update --test merge_differential --run-ignored only --locked
+
+      # `codebase run --observe` on a repository of 100 000 files (MIS-0042, J3): the bounds of
+      # time and memory, and a Ctrl-C during a snapshot.
+      - name: Observe on a large repository
+        run: cargo nextest run -p codebase --test observe_size --run-ignored only --locked
+
+      # The two timings of the CEL host are a release-build measure (see the header of the test).
+      - name: CEL timings in a release build
+        run: cargo nextest run -p codebase-rules --test cel_speed --release --run-ignored only --locked
 
       - name: Dependencies (licences, advisories, bans, sources)
         run: cargo deny check
