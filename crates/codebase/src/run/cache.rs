@@ -23,16 +23,18 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use codebase_cache::key::{Components, Sum, key, preimage};
+use codebase_cache::key::why::{NO_EARLIER, first_difference};
+use codebase_cache::key::{Components, Sum, decode, key, preimage};
 use codebase_cache::record::ActionResult;
+use codebase_cache::store::stats::{self, RunStats};
 use codebase_cache::store::{Found, Lock, Options, Stage, Store, codes};
 use codebase_model::Workspace;
 use codebase_model::contract::Contract;
 use codebase_plan::Task as PlanTask;
 use codebase_run::State;
-use codebase_run::document::CacheResult;
+use codebase_run::document::{CacheResult, CacheStatus};
 use codebase_tools::Platform;
 
 use super::output::Stream;
@@ -156,10 +158,27 @@ pub(super) struct Cache<'a> {
     results: Vec<Option<CacheResult>>,
 }
 
+/// Where the time of the cache went in a run: the keys (the files listed and read, hashed), the
+/// reads of the store (a lookup, with the checks of a record), and the restores (the checks of
+/// the files, the files written, the logs). With `CODEBASE_CACHE_TIMING` set, the run says it on
+/// standard error at its end; it measures the cost of hashing (MIS-0056 J5).
+#[derive(Default)]
+struct Spent {
+    keys: Duration,
+    reads: Duration,
+    restores: Duration,
+}
+
 /// The cache while it is used.
 struct On<'a> {
     store: Store,
+    home: PathBuf,
     _lock: Lock,
+    /// The bytes restored by the hits of the run, and stored by its misses.
+    restored: u64,
+    stored: u64,
+    /// Where the time of the cache went (`CODEBASE_CACHE_TIMING`, docs/cache.md).
+    spent: Spent,
     root: PathBuf,
     platform: Platform,
     contract: &'a Contract,
@@ -177,6 +196,8 @@ struct On<'a> {
     tree: Option<DiskTree>,
     pending: Vec<Option<Pending>>,
     logs: Vec<Option<Arc<Logs>>>,
+    /// For each task of the run that missed, why (`--summarize`, `cache.miss`).
+    missed: Vec<Option<String>>,
 }
 
 #[cfg(debug_assertions)]
@@ -186,6 +207,8 @@ fn hook(stage: Stage) -> Result<(), String> {
         Stage::BlobRenamed => "blob-renamed",
         Stage::RecordSynced => "record-synced",
         Stage::RecordRenamed => "record-renamed",
+        Stage::GcRecordRemoved => "gc-record-removed",
+        Stage::GcBlobRemoved => "gc-blob-removed",
     };
     match std::env::var("CODEBASE_TEST_CACHE_FAIL") {
         Ok(value) if value == name => Err(format!("the disk refused the write at `{name}`")),
@@ -336,7 +359,11 @@ impl<'a> Cache<'a> {
             results: vec![None; count],
             on: Some(On {
                 store,
+                home: inputs.home.clone(),
                 _lock: lock,
+                restored: 0,
+                stored: 0,
+                spent: Spent::default(),
                 root: inputs.root,
                 platform: inputs.platform,
                 contract: inputs.contract,
@@ -353,13 +380,70 @@ impl<'a> Cache<'a> {
                 tree: None,
                 pending: (0..count).map(|_| None).collect(),
                 logs: (0..count).map(|_| None).collect(),
+                missed: vec![None; count],
             }),
         })
     }
 
     /// What the cache did for each task of the run.
     pub(super) fn results(&self) -> Vec<Option<CacheResult>> {
-        self.results.clone()
+        self.results
+            .iter()
+            .enumerate()
+            .map(|(index, result)| {
+                let detail = self
+                    .on
+                    .as_ref()
+                    .and_then(|on| on.missed.get(index).cloned().flatten());
+                result.clone().map(|result| {
+                    if result.status == CacheStatus::Miss {
+                        result.with_miss(detail)
+                    } else {
+                        result
+                    }
+                })
+            })
+            .collect()
+    }
+
+    /// The run is over: what the cache did for each task, and the lines to say. The store lock is
+    /// let go, then, when this run stored something and the store is over its limit, the store is
+    /// collected if its lock is free right now (DEC-0061 6); when another process holds it, the
+    /// collection is skipped and says nothing. It happens after the last task, so no task's
+    /// duration counts it.
+    pub(super) fn finish(self) -> (Vec<Option<CacheResult>>, Vec<String>) {
+        let results = self.results();
+        let mut lines = Vec::new();
+        let Some(on) = self.on else {
+            return (results, lines);
+        };
+        let (store, home, stored) = (on.store.clone(), on.home.clone(), on.stored);
+        let counters = on.counters(&results);
+        if std::env::var_os("CODEBASE_CACHE_TIMING").is_some() {
+            lines.push(format!(
+                "codebase: cache timing: keys {} ms, store reads {} ms, restores {} ms\n",
+                on.spent.keys.as_millis(),
+                on.spent.reads.as_millis(),
+                on.spent.restores.as_millis()
+            ));
+        }
+        drop(on);
+        // The counters of the run (DEC-0061 7), written before the collection so that they are
+        // in the store it looks at; a failure to write them is a warning, never the run's.
+        if let Err(problem) = store.write_stats(&counters) {
+            lines.push(warning(
+                codes::UNUSABLE,
+                "the counters of the run",
+                &problem.what,
+                "`cache stats` will not count this run",
+            ));
+        }
+        if stored > 0
+            && let Some(line) = collect_if_over(&store, &home)
+        {
+            lines.push(line);
+        }
+        (results, lines)
     }
 
     /// The logs to capture for the attempt that starts, when the task may be stored.
@@ -397,6 +481,42 @@ impl<'a> Cache<'a> {
 }
 
 impl On<'_> {
+    /// What this run did, as `cache stats` counts it.
+    fn counters(&self, results: &[Option<CacheResult>]) -> RunStats {
+        let count = |status: CacheStatus| {
+            results
+                .iter()
+                .flatten()
+                .filter(|result| result.status == status)
+                .count()
+        };
+        let count = |status: CacheStatus| u64::try_from(count(status)).unwrap_or(u64::MAX);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        RunStats {
+            schema: stats::RUN_SCHEMA.to_owned(),
+            run: format!(
+                "{}-{}-{}",
+                now.as_nanos(),
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ),
+            time: now.as_secs(),
+            worktree: Sum::of(self.root.to_string_lossy().as_bytes()).hex(),
+            name: self
+                .root
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            hits: count(CacheStatus::Hit),
+            misses: count(CacheStatus::Miss),
+            uncacheable: count(CacheStatus::Uncacheable),
+            bytes_restored: self.restored,
+            bytes_stored: self.stored,
+        }
+    }
+
     fn id(&self, index: usize) -> String {
         self.ids.get(index).cloned().unwrap_or_default()
     }
@@ -436,6 +556,7 @@ impl On<'_> {
             return nothing(CacheResult::uncacheable(reason::BUILTIN), Vec::new());
         };
         let id = self.id(index);
+        let started = Instant::now();
         let gathered = match self.gather(task) {
             Ok(gathered) => gathered,
             Err(what) => {
@@ -455,6 +576,7 @@ impl On<'_> {
             }
         };
         let task_key = key(&components);
+        self.spent.keys += started.elapsed();
         self.keys.insert(task.id.clone(), Some(task_key));
         if let Some(why) = self.never.get(index).cloned().flatten() {
             return nothing(CacheResult::uncacheable(&why), Vec::new());
@@ -467,8 +589,16 @@ impl On<'_> {
         }
         let hex = task_key.hex();
         let mut lines = Vec::new();
+        let reading = Instant::now();
         let found = self.store.find(&task_key);
+        self.spent.reads += reading.elapsed();
         let miss = |mut lines: Vec<String>, this: &mut Self| {
+            // Why the key is not the one of the last record of this task here, from the store
+            // alone: read for a miss only, so that a hit does not pay for it.
+            let why = this.why(index, &task_key, &components);
+            if let Some(slot) = this.missed.get_mut(index) {
+                *slot = Some(why);
+            }
             // The task will run: from the tree a real run starts from, so that what is stored is
             // what the task wrote (the paths the outputs cover are deleted first).
             let cleaned = this
@@ -504,12 +634,15 @@ impl On<'_> {
             }
             Found::Hit(record) => record,
         };
+        let restoring = Instant::now();
         let outcome = restore::plan(&self.store, outputs, &record).and_then(|plan| {
             restore::apply(&self.store, &self.root, outputs, &plan).map(|()| plan)
         });
+        self.spent.restores += restoring.elapsed();
         match outcome {
             Ok(plan) => {
                 self.store.touch(&task_key);
+                self.restored = self.restored.saturating_add(record_bytes(&record));
                 let lines = self.last(index, &task_key).into_iter().collect();
                 (
                     CacheResult::hit(&hex),
@@ -578,17 +711,39 @@ impl On<'_> {
             })
     }
 
-    /// `last/<worktree and task>` names the key the task last used.
-    /// A warning when it cannot be written (the record is stored all the same).
-    fn last(&self, index: usize, task_key: &Sum) -> Option<String> {
-        let name = Sum::of(
+    /// The name of `last/<worktree and task>`: a digest of the root and the id of the task.
+    fn last_name(&self, index: usize) -> Sum {
+        Sum::of(
             format!(
                 "{}\0{}",
                 self.root.display(),
                 self.ids.get(index).map_or("", String::as_str)
             )
             .as_bytes(),
-        );
+        )
+    }
+
+    /// Why `components` is not the key of the last record of the task in this worktree: the
+    /// first component that differs, from the two preimages. A `last` entry, a record or a
+    /// preimage that is missing, forged or unreadable is "no earlier record", never an error.
+    fn why(&self, index: usize, task_key: &Sum, components: &Components) -> String {
+        let compared = self
+            .store
+            .read_last(&self.last_name(index))
+            .filter(|previous| previous != task_key)
+            .and_then(|previous| self.store.preimage_of_key(&previous))
+            .and_then(|bytes| decode(&bytes))
+            .and_then(|old| first_difference(&old, components));
+        compared.map_or_else(
+            || NO_EARLIER.to_owned(),
+            |sentence| codebase_store::escape_control(&sentence),
+        )
+    }
+
+    /// `last/<worktree and task>` names the key the task last used.
+    /// A warning when it cannot be written (the record is stored all the same).
+    fn last(&self, index: usize, task_key: &Sum) -> Option<String> {
+        let name = self.last_name(index);
         self.store.write_last(&name, task_key).err().map(|problem| {
             warning(
                 problem.code,
@@ -666,13 +821,17 @@ impl On<'_> {
         .and_then(|record| {
             self.store
                 .put_record(&pending.key, &record)
+                .map(|()| record_bytes(&record))
                 .map_err(|problem| Failure {
                     code: codes::CAPTURE_FAILED,
                     what: problem.what,
                 })
         });
         match stored {
-            Ok(()) => (None, self.last(index, &pending.key).into_iter().collect()),
+            Ok(bytes) => {
+                self.stored = self.stored.saturating_add(bytes);
+                (None, self.last(index, &pending.key).into_iter().collect())
+            }
             Err(failure) => {
                 let why = if failure.code == codes::LIMITS {
                     format!("its outputs are over the bound: {}", failure.what)
@@ -691,4 +850,66 @@ impl On<'_> {
             }
         }
     }
+}
+
+/// The lines of `--summarize`, in the order of the plan: one for each task that missed, was not
+/// stored, or is never cached; nothing for a hit. `cache  <id>  miss: <why>[; not stored:
+/// <reason>]`, `cache  <id>  not cached: <reason>`. A value is never printed: a variable of
+/// `hashed` is named with the change of its digest (DEC-0062 4).
+pub(super) fn summarize(ids: &[String], results: &[Option<CacheResult>]) -> String {
+    let mut text = String::new();
+    for (id, result) in ids.iter().zip(results) {
+        let Some(result) = result else { continue };
+        let reason = result.reason.as_deref().unwrap_or("it is not cached");
+        let what = match result.status {
+            CacheStatus::Hit => continue,
+            CacheStatus::Miss => {
+                let why = result.miss.as_deref().unwrap_or(NO_EARLIER);
+                match result.reason.as_deref() {
+                    Some(reason) => format!("miss: {why}; not stored: {reason}"),
+                    None => format!("miss: {why}"),
+                }
+            }
+            CacheStatus::Off | CacheStatus::Uncacheable => format!("not cached: {reason}"),
+        };
+        text.push_str(&format!("cache  {id}  {what}\n"));
+    }
+    text
+}
+
+/// The bytes a record restores or stores: its files and its two logs.
+fn record_bytes(record: &ActionResult) -> u64 {
+    let size = |digest: &Option<codebase_cache::record::Digest>| {
+        digest
+            .as_ref()
+            .and_then(|d| u64::try_from(d.size_bytes).ok())
+            .unwrap_or(0)
+    };
+    record
+        .output_files
+        .iter()
+        .map(|file| size(&file.digest))
+        .chain([size(&record.stdout_digest), size(&record.stderr_digest)])
+        .fold(0_u64, u64::saturating_add)
+}
+
+/// The automatic collection (DEC-0061 6): when the store is over its limit and its lock is free
+/// right now, collect it; otherwise do nothing and say nothing. A line only when something was
+/// removed.
+fn collect_if_over(store: &Store, home: &std::path::Path) -> Option<String> {
+    let limit = codebase_broker::Config::load_for_cache(home)
+        .ok()
+        .and_then(|config| config.cache_max_size())
+        .unwrap_or(codebase_cache::store::DEFAULT_MAX_BYTES);
+    if store.usage().ok()?.bytes <= limit {
+        return None;
+    }
+    let lock = store.try_lock_exclusive().ok()??;
+    let done = store.gc(&lock, limit, std::time::SystemTime::now()).ok()?;
+    (done.records + done.blobs > 0).then(|| {
+        format!(
+            "codebase: the task cache was over its limit and was collected: {} record(s), {} blob(s), {} byte(s) removed (docs/cache.md)\n",
+            done.records, done.blobs, done.bytes
+        )
+    })
 }

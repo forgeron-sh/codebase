@@ -54,7 +54,7 @@ The cache is **off by default and experimental** (DEC-0064). It keeps, on this m
 
 - `codebase run <target>... --cache` turns it on for the run, `--no-cache` turns it off, and both together are a usage error (exit 2). A flag decides alone: the configuration file is not read for it.
 - With neither flag, `[cache]` in `$CODEBASE_HOME/config.toml` decides: `enabled = true` turns it on. The file is the one `[resources]` is read from (`docs/resources.md`), with one reader. A file that has a `[cache]` table and holds a value this version does not read is CBK-0537, exit 2, as for a class. A file with no `[cache]` table that is not understood is left to the classes: a run that uses no class does not read it, as before.
-- `max_size = "10GiB"` is read and checked (digits and a unit, in double quotes: `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, `TiB`) and is kept for the collection of the store, which does not exist yet: until it does, the store only grows (see the limits).
+- `max_size = "10GiB"` is the limit of the store (digits and a unit, in double quotes: `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, `TiB`; default 10 GiB). It is read by `cache gc`, by the collection at the end of a run and by `cache stats` (below).
 - Nothing in `codebase.toml` or in a layer turns it on, so a repository cannot decide that a machine caches.
 - When it is on, `codebase run` prints `codebase: the task cache is on (experimental, see docs/cache.md)` once on standard error, at the start.
 
@@ -118,6 +118,67 @@ What a pattern may start with: **an `outputs` pattern must start with a literal 
 
 The temporary names of a restore (`.codebase-restore-<pid>-<n>`) are never captured; a process killed during a restore can leave some, and the next restore, and `sweep`, remove those older than ten minutes in the output directories, whoever made them, and the clean start and the stale removal remove those the outputs cover. A link is stored as a link when its target is relative and stays inside that region; any other link, a file that is neither a file nor a link nor a directory, a name that is not valid UTF-8, or a path with a `:` or a `\` is CBK-0608, so the task is not stored. An empty directory is stored as an empty directory. Links are restored on Unix only: on Windows a record that holds one is refused (CBK-0607) and the task runs.
 
+### Why a task missed: `--summarize`
+
+`codebase run <target>... --cache --summarize` adds, after the summary, one line for each task that missed or was not stored, in plan order, and nothing for a hit:
+
+```
+cache  packages/sdk#build  miss: input packages/sdk/src/index.ts changed (9c1e… → 41ab…)
+cache  packages/sdk#test  miss: no earlier record
+cache  packages/web#build  miss: hashed variable CI_MODE changed (3f0a… → 77d1…); not stored: the task failed
+cache  packages/web#lint  not cached: the task says `cache = false`
+```
+
+The line compares the key of the task with the key of the last record of the same task in this worktree (`last/<name>` of the store, whether it was stored or hit there; the record names the preimage of its key, so the two keys are compared component by component, in the order of "What the key holds", from the store alone, without reading old files). The first component that differs is named: for inputs, the first path (in path order) that was added, removed or changed, with the two digests cut to 12 digits; a symbolic link, a variable that is `hashed`, a `pass` name, an environment file, a needed task, a dependency project, a manifest, a lockfile, `codebase.lock`, an output glob, `network` and the other components say what changed. A value is never printed: a `hashed` variable is its name and the two digests. No earlier record (the first run of the task here, a record gone, a `last` entry or a preimage that is missing, unreadable or does not match: never an error) is said `no earlier record`. After `; not stored:` comes the reason of "What is never cached", and a task that is never cached says `not cached:` and why. The same text is `cache.miss` of the task in the run JSON, with or without `--summarize`, whenever the cache is on. `--summarize` without the cache is a usage error (exit 2), and so is `--summarize --no-cache`.
+
+### What the store holds: `cache stats`
+
+`codebase cache stats [--format text|json]` prints the size of the store (records, blobs, bytes, against the limit) and, over the last 30 days, the runs with the cache on, their hits, misses and tasks that cannot be cached, and the bytes restored and stored, in total and for each worktree. It writes nothing and makes no store: a home with no store says so (the JSON form has zeros). It takes the store lock shared, so a collection is not in the middle of what it counts.
+
+Each run with the cache on writes, at its end, one file `stats/<run id>.json` (`codebase-cache-run/1`: the run id, the time, the digest of the root path of the worktree and the name of its directory, the three counts and the two byte counts), under a temporary name, synced and renamed, so a run killed on the way leaves none. A run with the cache off, or that stops before the cache is opened (a plan error), writes none. The files are read with every field checked and no link followed; one that is not what a run writes (garbage, a link, a directory, an unknown field, another schema, a name that is not its run id, over 64 KiB) is counted, skipped and said (`2 counter files could not be read and were skipped`), never fatal. Files older than 90 days are removed by the collection. The only path in a counter file is the name of the directory of the worktree; the root is a digest, so that a file shared in a report says nothing of the machine.
+
+`--format json` is `codebase-cache-stats/1`, with the schema generated from the types (`schema/codebase-cache-stats-1.json`): `store` (`records`, `blobs`, `bytes`, `limit_bytes`), `runs` (`runs`, `hits`, `misses`, `uncacheable`, `bytes_restored`, `bytes_stored`), `worktrees` (the same by `worktree` digest and `name`, by name), `window_days` and `unreadable`. The hits of a worktree on records another worktree stored are in its `hits`: that is what the store being the machine's is for.
+
+### Keeping the store small: `cache gc`
+
+`codebase cache gc [--max <size>]` collects the store (DEC-0061 6). The limit is `--max` (digits and a unit as for `max_size`, or `0`), else `[cache] max_size`, else 10 GiB. It takes the store lock **exclusively**, waiting up to ten minutes for the runs that hold it shared and saying so after two seconds (CBK-0610 after ten minutes), and then:
+
+1. lists the records, newest use first: the modification time of a record is its last use, which a hit sets and a store sets (a record read for `cache verify` or `cache stats` is not a use);
+2. keeps records, newest first, while they and the blobs they reach fit the limit, counting a blob once however many records reach it, and stops at the first record that does not fit (so a record is never kept over an older one);
+3. removes the other records, **records first**: a record is removed before any blob it names, so that a collection stopped at any point (`kill -9`, a full disk, a power cut) leaves at worst blobs no record names, and never a record whose blob is gone;
+4. then removes every blob no kept record reaches, and the `last/` entries whose record is gone, the counter files older than 90 days and the temporary names older than one hour (a write in progress is younger).
+
+It prints what it removed and what is left (`removed 12 records, 31 blobs, 4.2 MB`, `kept ...`, `that is 9.9 GiB of a limit of 10.0 GiB`), and `--max 0` empties the store. Exit 0 when done, also when there is no store (nothing is made); 1 when a name could not be removed (a directory of the store its owner cannot write: the rest is still collected); 2 for a bad `--max` or a `[cache]` that is not understood (CBK-0537); 4 when the store cannot be used or the lock is not had (CBK-0605, CBK-0610). It never follows a link: a link in the store is removed as a link, a store directory that is itself a link is refused, and it touches nothing outside `cache/`, and nothing of `cache/releases/` (the answers of the sources of versions), `.locks/`, `$CODEBASE_HOME/config.toml`, a worktree or its `.git`. It does not need the lock of a run to be released between records: a run holds the lock shared from its first read to its last write, so a collection cannot start in the middle of a restore and cannot remove a blob a restore is copying.
+
+**At the end of a run** with the cache on that stored something, when the store is over its limit, the run collects as `cache gc` does if it can take the exclusive lock **without waiting**; if another process holds the store, the collection is skipped, with no line, and the next run or `cache gc` does it. It happens after the last task, so no task's duration counts it; when it removed something the run says so on standard error. A run that stored nothing does not look at the store.
+
+### Checking a record: `cache verify`
+
+`codebase cache verify [--sample <n>] [<target>...] [--fix]` re-runs tasks without the cache and checks that they make what their record says (`design/06` §15 C6). The tasks are those of the targets (every task the contract names when none is given) that have a key now and a record in the store that passes the checks of a hit; they are taken **in the order of their keys**, `--sample` of them (default 10), so that two verifications of the same store pick the same tasks. A record that cannot be used is skipped with a line, never removed by `verify` (the collection does it).
+
+Each task is re-run in a **temporary copy of the working tree**, never in the working tree: a private directory (0700) of the system's temporary directory holds the copy (files with their modes, `.git`, links copied as links and never followed, the store left out when it is inside the repository, no socket or device), an empty store of its own, and the logs of the re-run. Inside, `codebase run <task> --cache --cache-home <empty home>` (a hidden flag of `run` that only names the home whose `cache/` is the store of the run, for this command) runs with the environment and the PATH `verify` received, so the plan, the keys and the tools are the user's, against that empty store, so nothing is restored; the task runs (and the tasks it needs) from a clean start and captures its outputs with the code that made the record. The two records are compared by what a restore would write: the exit status (a record is of a success), and the output tree: the bytes of each file, its executable bit, each link and its target, each empty directory, by path. The logs are not compared, since they hold times. The key of the task in the copy must be the one that was looked up: when a task it needs is not reproducible its key changes, and the task is said not re-run.
+
+```
+reproducible      packages/a#build  3f2a9c01d4be
+NOT REPRODUCIBLE  packages/a#stamp  91c0aa7e5d12: error[CBK-0611]: file out/now.txt changed (5b1c… → e07a…)
+verified 2 of 14 tasks with a record: 1 reproducible, 1 not reproducible, 0 not re-run
+```
+
+Exit 1 when a task is not reproducible (CBK-0611: the exit status or the first path that differs), 0 otherwise; a task that could not be re-run (CBK-0612: the copy could not be made, the run did not start, a task it needs failed) is a warning and does not change the exit. `--fix` removes the records proven wrong, one by one and under the store lock taken shared, and only a record that is still the one that was compared (a record another run stored meanwhile is kept and said). Nothing else of the store changes: `verify` writes nothing to it, takes no use of a record, and holds the lock only while it reads the records and while it removes, never while a task re-runs, so a collection is not kept waiting. The working tree, `.git` and the files a link points to are only read.
+
+The copy is removed when a verification ends, and on Ctrl-C, SIGTERM and SIGHUP (the re-run is told to stop, the copy is removed after it ended, exit 130). A copy left by a `kill -9` is a directory `codebase-verify-<pid>-<n>-<time>` of the temporary directory: it can be removed by hand. A task that writes outside its `outputs`, or reads what its `inputs` do not name, is seen by `codebase run --observe` (`docs/observe.md`) and not by `verify`, which compares outputs only. The copy costs the size of the working tree for each task re-run, node_modules included, so the default sample is small.
+
+### The cost of hashing
+
+The key of a task reads its input files and hashes them. MIS-0056 measured what that costs on a **warm** run, where every task is a hit, with `CODEBASE_CACHE_TIMING=1`, which makes a run with the cache on print on standard error, at its end, the time spent on keys, on reads of the store and on restores (a development aid: its output is not a contract). Release build, a task `noop` (`run = "true"`, `inputs = ["**"]` or `["src/**"]`, no outputs) in every project, `--jobs 8`, one machine, three warm runs each:
+
+| Repository | Files | Tasks | `plan` | warm run | keys | store reads | restores | listing once |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| this repository | 2,443 | 318 | 63 ms | 5.1 s | 4.6 s (90 %) | 12 ms | 4 ms | 0.7 s, keys 0.3 s (40 %) |
+| generated | 10,002 | 2,000 | 110 ms | 91 s | 85.5 s (94 %) | 114 ms | 34 ms | 6.6 s, keys 4.0 s (61 %) |
+
+The "listing once" column is the same run with the files of the repository listed once instead of after every task that ended, to tell what the key costs from what its repetition costs (a measurement, not the shipped code). So: **hashing is above the 10 % budget of DEC-0021 and DEC-0060 on a warm no-op**, by far, and nearly all of it is the files being listed again (`git ls-files`, then the files read again) before each key that is computed after a task ended, hits included, since a hit has written files too. The store reads (a record and its checks) and the restores are 1 % or less; the rest of a warm run is the scheduler and the output. A persistent cache of the hashes of the files, keyed by the path, the size, the modification time and the inode (the stat cache of `design/06` §12), and a listing that is updated by the paths a task wrote instead of made again, are proposed as a new decision in `work/notebook/` and are not built here. Until then a repository with many tasks pays the cost on a warm run; `cache = false` on tasks that are cheaper to run than to key is the way out.
+
 ## The encoding
 
 `codebase-cache`, module `key`, writes the preimage and takes its SHA-256; nothing in it reads a file or the environment.
@@ -145,7 +206,7 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 
 ## Codes
 
-The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`:
+The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`, then those of its upkeep, from `CBK-0610`:
 
 - CBK-0600: no key, the task has no `inputs` that select a file, or an entry of `inputs` is one the matcher cannot read (`^:outputs`, `@file:`, braces, brackets, a `..` after a glob). Write the entries as paths and globs, or leave the task without a key.
 - CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected, named by the start of an input, or in a project the task depends on.
@@ -157,10 +218,17 @@ The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`
 - CBK-0607: warning, a record was refused because it names a path or a link that the outputs of the task do not cover or that could leave the project, or because the working tree is in the way (a file or a link where a directory is needed): the task runs. A record that names what it must not is removed. Fix: nothing for a removed record; for a tree in the way, remove the file or link it names.
 - CBK-0608: warning, the outputs of a task could not be captured (an output that cannot be read, a link that leaves the project, a name that is not stored, a write of the store that failed): nothing is stored for the task and its result is as without the cache.
 - CBK-0609: warning, the outputs of a task are over the bounds of a record (100 000 entries, 4 GiB, or a log over 64 MiB): nothing is stored for the task.
+- CBK-0610: error, `cache gc` or `cache verify` waited ten minutes for the lock of the store, which runs hold shared, and did not get it. Fix: wait for the runs to end, then run it again.
+- CBK-0611: error, `cache verify` re-ran a task and its outputs or its exit status are not what its record says: the task is not reproducible (it reads the clock, a random number, a file outside its inputs). The message names the first path that differs. Fix: declare what it reads, or make the task deterministic; `--fix` removes the record.
+- CBK-0612: warning, `cache verify` could not re-run a task (it could not copy the working tree, or the run did not start): nothing is said of its record.
 
 ## Limits
 
-- The cache is off unless asked for, and the store only grows: there is no `cache stats`, no eviction and no `cache verify` yet, and `max_size` is read and not applied.
+- The cache is off unless asked for, and the store is collected by `cache gc` and, when it is over its limit, at the end of a run that stored something (above).
+- A run lists the files of the repository again before each key computed after a task ended, hits included, and that is most of the time of a warm run (above, "The cost of hashing"): there is no persistent cache of the hashes of files yet.
+- `cache verify` compares outputs and the exit status only: a task that reads something its `inputs` do not name and writes the same outputs is reproducible for it. It copies the working tree for each task it re-runs, and runs the plan, the keys and the tools of the machine it is on: it checks a task, not a machine.
+- The least recently used record goes first, by the modification time of its file: a copy of the store made without the times, or a file system that does not keep them, orders the records as it finds them.
+- The automatic collection looks at the size of the store, a walk of its names, only after a run that stored something; a store that grows by other means is collected by `cache gc`.
 - The allowlist of the strict environment (`TERM`, `HOME` and the like) is not in the key (DEC-0062): a task whose result depends on one needs it in `hashed`.
 - A tool a script finds outside the PATH Codebase builds, as the `rust` layer's scripts search for `cargo`, is known to the key only through `rust-toolchain.toml` and the identity of the native files.
 - The reports (`reports`) of a task are not among its outputs: a hit does not restore them, and a flaky or a failing task is never stored.

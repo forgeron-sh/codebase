@@ -414,6 +414,8 @@ fn make_dir(path: &Path) -> std::io::Result<()> {
 /// store's fault: a read or a write that fails (a full disk) says nothing against it.
 fn copy(store: &Store, digest: &Digest, file: &mut std::fs::File) -> Result<(), Refusal> {
     #[cfg(debug_assertions)]
+    hold_for_the_test();
+    #[cfg(debug_assertions)]
     let result = if std::env::var("CODEBASE_TEST_RESTORE_FAIL").is_ok_and(|v| v == "write") {
         store.copy_to(digest, &mut FullDisk)
     } else {
@@ -424,6 +426,27 @@ fn copy(store: &Store, digest: &Digest, file: &mut std::fs::File) -> Result<(), 
     match result {
         Ok(()) => Ok(()),
         Err(error) => Err(Refusal::of_blob(digest, error)),
+    }
+}
+
+/// For the tests of the collection: with `CODEBASE_TEST_RESTORE_HOLD=<file>` the first blob a
+/// restore copies waits until `<file>.go` exists (up to a minute), after it made `<file>.reached`,
+/// so that a test can start a collection in the middle of a restore. Debug builds only.
+#[cfg(debug_assertions)]
+fn hold_for_the_test() {
+    use std::sync::atomic::AtomicBool;
+    static HELD: AtomicBool = AtomicBool::new(false);
+    let Ok(base) = std::env::var("CODEBASE_TEST_RESTORE_HOLD") else {
+        return;
+    };
+    if HELD.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    fs::write(format!("{base}.reached"), "").ok();
+    let go = PathBuf::from(format!("{base}.go"));
+    let start = std::time::Instant::now();
+    while !go.exists() && start.elapsed() < std::time::Duration::from_secs(60) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
     }
 }
 

@@ -59,6 +59,12 @@ pub(crate) struct Options {
     /// `--cache` (`Some(true)`) or `--no-cache` (`Some(false)`); `None` leaves it to
     /// `[cache] enabled` of `$CODEBASE_HOME/config.toml` (MIS-0055).
     pub(crate) cache: Option<bool>,
+    /// `--summarize`: after the summary, one line for each task that missed or was not cached,
+    /// saying why (MIS-0056). Needs the cache.
+    pub(crate) summarize: bool,
+    /// The hidden `--cache-home <dir>`: the home whose `cache/` is the store of this run, instead
+    /// of `$CODEBASE_HOME`. `cache verify` re-runs a task against an empty store of its own.
+    pub(crate) cache_home: Option<PathBuf>,
     /// `--observe-report <file>`, relative to the current directory.
     pub(crate) observe_report: Option<PathBuf>,
     /// `--json <file>`: where the run's `codebase-run/1` document is written (MIS-0041).
@@ -71,6 +77,12 @@ pub(crate) struct Options {
     pub(crate) report_md: Option<PathBuf>,
     /// `--checks github`: one completed check run per step instance.
     pub(crate) checks: bool,
+}
+
+/// What to print for a `[cache]` table of `config.toml` that this version does not read
+/// (CBK-0537), for the commands of the cache (`cache gc`, MIS-0056).
+pub(crate) fn config_error(error: &codebase_broker::BrokerError) -> String {
+    crate::tool_common::rendered(&prepare::broker_diagnostic(error))
 }
 
 /// The most bytes of Markdown one run appends: below the 1 MiB a step summary may hold (F11 of
@@ -310,7 +322,13 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     let mut ends = processes.take_ends().into_iter();
     let mut tests = processes.take_tests().into_iter();
-    let cache_results = processes.take_cache();
+    let (cache_results, cache_lines) = match processes.take_cache() {
+        Some((results, lines)) => (Some(results), lines),
+        None => (None, Vec::new()),
+    };
+    for line in cache_lines {
+        processes.say_line(line);
+    }
     let seen: Vec<Seen> = plan
         .builtins
         .iter()
@@ -366,6 +384,11 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         append_markdown(&mut processes, file, &instances);
     }
     let mut text = summary_steps(&ids, &step_reports, &outcome);
+    if options.summarize
+        && let Some(results) = &cache_results
+    {
+        text.push_str(&cache::summarize(&ids, results));
+    }
     if options.annotate {
         text.push_str(&annotations(&ids, &tasks, &seen, &outcome));
     }
@@ -425,9 +448,18 @@ fn cache_for<'a>(
         },
     };
     if !enabled {
+        if options.summarize {
+            crate::print::stderr(
+                "error: --summarize says why the task cache missed, and the cache is not on: add --cache (docs/cache.md)\n",
+            );
+            return Err(ExitCode::from(EXIT_CONTRACT));
+        }
         return Ok(None);
     }
-    let home = home()?;
+    let home = match &options.cache_home {
+        Some(path) => path.clone(),
+        None => home()?,
+    };
     let count = ready.tasks.len();
     if options.observe {
         return Ok(Some((

@@ -357,6 +357,61 @@ fn command() -> Command {
                 .args(affected_args()),
         )
         .subcommand(
+            Command::new("cache")
+                .about("The local task cache: `cache gc` collects the store (docs/cache.md)")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("gc")
+                        .about("Remove the least recently used records of the task cache until the store fits its limit, then every blob no record reaches")
+                        .after_help("The limit is --max, else `[cache] max_size` of $CODEBASE_HOME/config.toml, else 10GiB. It waits up to 10 minutes for the runs that hold the store (CBK-0610); `--max 0` empties the store; `cache/releases/` is never touched.\nExit codes: 0 done; 1 a name could not be removed; 2 a usage error or an unreadable config.toml (CBK-0537); 4 the store cannot be used (CBK-0605) or is held (CBK-0610).")
+                        .arg(
+                            Arg::new("max")
+                                .long("max")
+                                .value_name("SIZE")
+                                .allow_hyphen_values(true)
+                                .value_parser(parse_cache_size)
+                                .help("The most the store may hold: digits and a unit (`10GiB`, `512MB`), or `0`"),
+                        ),
+                )
+                .subcommand(
+                    Command::new("verify")
+                        .about("Re-run a sample of the tasks that have a record, without the cache and in a copy of the working tree, and say whether they make what their record says")
+                        .after_help("The tasks are those of the targets (the whole plan when none is given) that have a key and a usable record, taken by key, `--sample` of them (10). Each runs in a temporary copy of the working tree against an empty store of its own; the exit status and the output tree (bytes, executable bits, links) are compared with the record, the logs are not. The working tree, `.git` and the store are only read. The copy is removed at the end and on Ctrl-C. `--fix` removes the records proven wrong.\nExit codes: 0 every task verified is reproducible, or there was nothing to verify; 1 a task is not reproducible (CBK-0611); 2 a usage error or an invalid contract; 4 the store cannot be used or the plan cannot be made; 130 interrupted.")
+                        .arg(
+                            Arg::new("sample")
+                                .long("sample")
+                                .value_name("N")
+                                .value_parser(clap::value_parser!(u32).range(1..))
+                                .default_value("10")
+                                .help("How many tasks to re-run, taken by key"),
+                        )
+                        .arg(
+                            Arg::new("fix")
+                                .long("fix")
+                                .action(ArgAction::SetTrue)
+                                .help("Remove the records of the tasks that are not reproducible"),
+                        )
+                        .arg(
+                            Arg::new("targets")
+                                .value_name("TARGET")
+                                .num_args(0..)
+                                .help("Tasks or projects to verify; the whole plan when none"),
+                        ),
+                )
+                .subcommand(
+                    Command::new("stats")
+                        .about("Print the size of the task cache and what the runs of the last 30 days did with it, in total and per worktree")
+                        .after_help("Reads the counters each run with the cache writes in `cache/stats/`; writes nothing. `--format json` is `codebase-cache-stats/1` (schema/codebase-cache-stats-1.json). A counter file that cannot be read is counted and skipped.\nExit codes: 0 printed (also when there is no store); 2 a usage error or an unreadable config.toml (CBK-0537); 4 the store cannot be used (CBK-0605) or is held (CBK-0610).")
+                        .arg(
+                            Arg::new("format")
+                                .long("format")
+                                .value_name("FORMAT")
+                                .value_parser(["text", "json"])
+                                .default_value("text"),
+                        ),
+                ),
+        )
+        .subcommand(
             Command::new("explain")
                 .about("Explain what Codebase decides: `explain hash` prints the key of each task")
                 .subcommand_required(true)
@@ -538,6 +593,22 @@ fn run_command() -> Command {
                 .long("no-cache")
                 .action(ArgAction::SetTrue)
                 .help("Do not use the task cache for this run, whatever `[cache] enabled` says in $CODEBASE_HOME/config.toml"),
+        )
+        .arg(
+            Arg::new("cache-home")
+                .long("cache-home")
+                .value_name("DIR")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .requires("cache")
+                .hide(true)
+                .help("Internal: the home whose `cache/` is the store of this run; `cache verify` re-runs a task against an empty one"),
+        )
+        .arg(
+            Arg::new("summarize")
+                .long("summarize")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("no-cache")
+                .help("With the task cache: after the summary, one line for each task that missed or was not cached, saying why (docs/cache.md)"),
         )
         .arg(
             Arg::new("json")
@@ -910,6 +981,10 @@ fn main() -> ExitCode {
             } else {
                 None
             },
+            summarize: run_matches.get_flag("summarize"),
+            cache_home: run_matches
+                .get_one::<std::path::PathBuf>("cache-home")
+                .cloned(),
             observe_report: run_matches
                 .get_one::<std::path::PathBuf>("observe-report")
                 .cloned(),
@@ -921,6 +996,33 @@ fn main() -> ExitCode {
                 .cloned(),
             checks: run_matches.contains_id("checks"),
         }),
+        Some(("cache", cache_matches)) => match cache_matches.subcommand() {
+            Some(("gc", gc_matches)) => cache::command::gc(&cache::command::GcOptions {
+                max: gc_matches.get_one::<u64>("max").copied(),
+            }),
+            Some(("verify", verify_matches)) => {
+                cache::verify::verify(&cache::verify::VerifyOptions {
+                    sample: verify_matches
+                        .get_one::<u32>("sample")
+                        .map_or(10, |n| usize::try_from(*n).unwrap_or(usize::MAX)),
+                    targets: verify_matches
+                        .get_many::<String>("targets")
+                        .into_iter()
+                        .flatten()
+                        .cloned()
+                        .collect(),
+                    fix: verify_matches.get_flag("fix"),
+                })
+            }
+            Some(("stats", stats_matches)) => {
+                cache::command::stats(&cache::command::StatsOptions {
+                    json: stats_matches
+                        .get_one::<String>("format")
+                        .is_some_and(|format| format == "json"),
+                })
+            }
+            Some(_) | None => ExitCode::from(2),
+        },
         Some(("explain", explain_matches)) => match explain_matches.subcommand() {
             Some(("hash", hash_matches)) => {
                 let targets: Vec<&str> = hash_matches
@@ -951,6 +1053,13 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// A size for `--max`: digits and a unit, or `0`.
+fn parse_cache_size(text: &str) -> Result<u64, String> {
+    codebase_cache::size::parse(text).ok_or_else(|| {
+        "write a size as digits with no leading zero and a unit, `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB` or `TiB` (`10GiB`), or `0`".to_owned()
+    })
 }
 
 #[cfg(test)]

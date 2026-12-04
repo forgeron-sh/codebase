@@ -88,9 +88,21 @@ pub struct CacheResult {
     /// Why nothing was stored (`miss`), or why the task is not cached (`off`, `uncacheable`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// For a `miss`: why the key is not the one of the task's last record in this worktree, as
+    /// `--summarize` says it (`input packages/a/src/in.txt changed (9c1e… → 41ab…)`, or
+    /// `no earlier record`) (MIS-0056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub miss: Option<String>,
 }
 
 impl CacheResult {
+    /// The same result with the detail of a miss.
+    #[must_use]
+    pub fn with_miss(mut self, miss: Option<String>) -> Self {
+        self.miss = miss;
+        self
+    }
+
     /// A hit on `key`.
     #[must_use]
     pub fn hit(key: &str) -> Self {
@@ -98,6 +110,7 @@ impl CacheResult {
             status: CacheStatus::Hit,
             key: Some(key.to_owned()),
             reason: None,
+            miss: None,
         }
     }
 
@@ -109,6 +122,7 @@ impl CacheResult {
             status: CacheStatus::Miss,
             key: Some(key.to_owned()),
             reason: not_stored.map(str::to_owned),
+            miss: None,
         }
     }
 
@@ -119,6 +133,7 @@ impl CacheResult {
             status: CacheStatus::Uncacheable,
             key: None,
             reason: Some(reason.to_owned()),
+            miss: None,
         }
     }
 
@@ -129,6 +144,7 @@ impl CacheResult {
             status: CacheStatus::Off,
             key: None,
             reason: Some(reason.to_owned()),
+            miss: None,
         }
     }
 }

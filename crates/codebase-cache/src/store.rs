@@ -43,9 +43,24 @@ pub mod codes {
     pub const CAPTURE_FAILED: &str = "CBK-0608";
     /// The outputs of a task are over the bounds of a record: nothing was stored.
     pub const LIMITS: &str = "CBK-0609";
+    /// The store is in use: a collection waited ten minutes for the lock and did not get it.
+    pub const BUSY: &str = "CBK-0610";
+    /// `cache verify` found a task whose outputs are not what its record says.
+    pub const NOT_REPRODUCIBLE: &str = "CBK-0611";
+    /// `cache verify` could not re-run a task: nothing is said of its record.
+    pub const NOT_RERUN: &str = "CBK-0612";
 
     /// Every code of the cache from MIS-0055, in order.
-    pub const ALL: [&str; 5] = [UNUSABLE, CORRUPT, REFUSED, CAPTURE_FAILED, LIMITS];
+    pub const ALL: [&str; 8] = [
+        UNUSABLE,
+        CORRUPT,
+        REFUSED,
+        CAPTURE_FAILED,
+        LIMITS,
+        BUSY,
+        NOT_REPRODUCIBLE,
+        NOT_RERUN,
+    ];
 }
 
 /// What went wrong, with its code.
@@ -87,6 +102,11 @@ pub enum Stage {
     RecordSynced,
     /// A record has been renamed to its name.
     RecordRenamed,
+    /// A collection removed one record (not in [`Stage::ALL`], which lists the stages of a
+    /// write).
+    GcRecordRemoved,
+    /// A collection removed one blob.
+    GcBlobRemoved,
 }
 
 impl Stage {
@@ -145,6 +165,15 @@ pub enum Found {
 /// ends, however it ends.
 pub struct Lock {
     _file: File,
+    exclusive: bool,
+}
+
+impl Lock {
+    /// Whether the lock is the collection's: no run holds the store while it is.
+    #[must_use]
+    pub fn is_exclusive(&self) -> bool {
+        self.exclusive
+    }
 }
 
 /// The `type_url` of the `Any` of `auxiliary_metadata` that names the preimage blob of the key.
@@ -261,6 +290,10 @@ fn make_writable(path: &Path) {
     }
 }
 
+/// The size the store may hold unless `[cache] max_size` of `config.toml` says otherwise (DEC-0061
+/// 6): 10 GiB.
+pub const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
 /// Whether `text` is 64 lower-case hex digits: the only thing a path of the store is made of.
 #[must_use]
 pub fn is_hex_digest(text: &str) -> bool {
@@ -273,6 +306,18 @@ const MAX_RECORD: u64 = 16 * 1024 * 1024;
 const MAX_PREIMAGE: u64 = 16 * 1024 * 1024;
 /// The most bytes a tree blob may hold when it is read.
 const MAX_TREE_BYTES: u64 = 16 * 1024 * 1024;
+
+mod gc;
+pub mod stats;
+
+pub use gc::{Collected, Usage};
+
+/// Why a lock was not taken.
+enum Locking {
+    /// It was not free for this many seconds.
+    Busy(u64),
+    Failed(Problem),
+}
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -398,14 +443,75 @@ impl Store {
         after: Duration,
         notice: &mut dyn FnMut(),
     ) -> Result<Lock, Problem> {
-        let dir = self.ensure_dir(&[".locks"])?;
+        self.lock(wait, after, notice, false)
+            .map_err(|problem| match problem {
+                Locking::Busy(waited) => Problem::unusable(format!(
+                    "the store was being collected for more than {waited} s"
+                )),
+                Locking::Failed(problem) => problem,
+            })
+    }
+
+    /// The store lock, exclusive, waiting up to `wait` for the runs that hold it shared (and for
+    /// another collection): a collection runs alone.
+    ///
+    /// # Errors
+    ///
+    /// [`codes::BUSY`] after `wait`; the lock file cannot be made or opened.
+    pub fn lock_exclusive(&self, wait: Duration) -> Result<Lock, Problem> {
+        self.lock_exclusive_noticing(wait, Duration::MAX, &mut || {})
+    }
+
+    /// As [`Store::lock_exclusive`], calling `notice` once when the wait has lasted `after`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::lock_exclusive`].
+    pub fn lock_exclusive_noticing(
+        &self,
+        wait: Duration,
+        after: Duration,
+        notice: &mut dyn FnMut(),
+    ) -> Result<Lock, Problem> {
+        self.lock(wait, after, notice, true)
+            .map_err(|problem| match problem {
+                Locking::Busy(waited) => Problem::new(
+                    codes::BUSY,
+                    format!("the store is in use: its lock was not free after {waited} s"),
+                ),
+                Locking::Failed(problem) => problem,
+            })
+    }
+
+    /// The store lock, exclusive, when it is free now; `None` when a run or another collection
+    /// holds it.
+    ///
+    /// # Errors
+    ///
+    /// The lock file cannot be made or opened.
+    pub fn try_lock_exclusive(&self) -> Result<Option<Lock>, Problem> {
+        match self.lock(Duration::ZERO, Duration::MAX, &mut || {}, true) {
+            Ok(lock) => Ok(Some(lock)),
+            Err(Locking::Busy(_)) => Ok(None),
+            Err(Locking::Failed(problem)) => Err(problem),
+        }
+    }
+
+    fn lock(
+        &self,
+        wait: Duration,
+        after: Duration,
+        notice: &mut dyn FnMut(),
+        exclusive: bool,
+    ) -> Result<Lock, Locking> {
+        let dir = self.ensure_dir(&[".locks"]).map_err(Locking::Failed)?;
         let path = dir.join("store.lock");
         match fs::symlink_metadata(&path) {
             Ok(meta) if !meta.file_type().is_file() => {
-                return Err(Problem::unusable(format!(
+                return Err(Locking::Failed(Problem::unusable(format!(
                     "`{}` is a link or not a file: the store lock is not taken through it",
                     path.display()
-                )));
+                ))));
             }
             Ok(_) | Err(_) => {}
         }
@@ -420,22 +526,32 @@ impl Store {
             .open(&path)
             .or_else(|_| File::open(&path))
             .map_err(|error| {
-                Problem::unusable(format!(
+                Locking::Failed(Problem::unusable(format!(
                     "the store lock `{}` cannot be opened: {error}",
                     path.display()
-                ))
+                )))
             })?;
         let start = Instant::now();
         let mut told = false;
         loop {
-            match file.try_lock_shared() {
-                Ok(()) => return Ok(Lock { _file: file }),
+            let taken = if exclusive {
+                file.try_lock()
+            } else {
+                file.try_lock_shared()
+            };
+            match taken {
+                Ok(()) => {
+                    return Ok(Lock {
+                        _file: file,
+                        exclusive,
+                    });
+                }
                 Err(TryLockError::WouldBlock) => {}
                 Err(TryLockError::Error(error)) => {
-                    return Err(Problem::unusable(format!(
+                    return Err(Locking::Failed(Problem::unusable(format!(
                         "the store lock `{}` cannot be taken: {error}",
                         path.display()
-                    )));
+                    ))));
                 }
             }
             let waited = start.elapsed();
@@ -444,11 +560,7 @@ impl Store {
                 notice();
             }
             if waited >= wait {
-                return Err(Problem::unusable(format!(
-                    "the store was being collected for more than {} s (lock `{}`)",
-                    wait.as_secs(),
-                    path.display()
-                )));
+                return Err(Locking::Busy(wait.as_secs()));
             }
             std::thread::sleep(Duration::from_millis(25).min(wait.saturating_sub(waited)));
         }
@@ -777,13 +889,39 @@ impl Store {
     /// The record of `key`, if there is a usable one. A record that is not usable is removed.
     #[must_use]
     pub fn find(&self, key: &Sum) -> Found {
+        self.examine(key, true)
+    }
+
+    /// As [`Store::find`], changing nothing: a record that is not usable is reported and kept
+    /// (`cache verify` and `--summarize` read the store and never write to it).
+    #[must_use]
+    pub fn peek(&self, key: &Sum) -> Found {
+        self.examine(key, false)
+    }
+
+    /// The preimage of `key`, read verified from the record of `key`, when there is a usable
+    /// record. Nothing is removed or written.
+    #[must_use]
+    pub fn preimage_of_key(&self, key: &Sum) -> Option<Vec<u8>> {
+        let Found::Hit(record) = self.peek(key) else {
+            return None;
+        };
+        self.read_bytes(&preimage_of(&record)?, MAX_PREIMAGE).ok()
+    }
+
+    fn examine(&self, key: &Sum, remove: bool) -> Found {
         let path = self.record_path(key);
         let short = key.hex().chars().take(12).collect::<String>();
         let bad = |why: &str| {
-            fs::remove_file(&path).ok();
+            if remove {
+                fs::remove_file(&path).ok();
+            }
             Found::Bad(Problem::new(
                 codes::CORRUPT,
-                format!("the record `{short}` {why}: it was removed"),
+                format!(
+                    "the record `{short}` {why}{}",
+                    if remove { ": it was removed" } else { "" }
+                ),
             ))
         };
         let meta = match fs::symlink_metadata(&path) {
@@ -830,7 +968,9 @@ impl Store {
                 )));
             }
             Err(BlobError::Missing | BlobError::Corrupt(_)) => {
-                self.remove_blob(&preimage);
+                if remove {
+                    self.remove_blob(&preimage);
+                }
                 return bad("holds a preimage that is missing or corrupt");
             }
         }
@@ -857,12 +997,19 @@ impl Store {
     }
 
     /// Sets the modification time of the record of `key` to now: its last use (DEC-0061 5).
+    /// A record the owner can only read (mode 0400) is touched all the same: setting a time
+    /// needs the owner, not the write permission, on Unix.
     pub fn touch(&self, key: &Sum) {
         let path = self.record_path(key);
-        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file())
+        if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file()) {
+            return;
+        }
+        let now = SystemTime::now();
+        let done = File::open(&path).and_then(|file| file.set_modified(now));
+        if done.is_err()
             && let Ok(file) = OpenOptions::new().write(true).open(&path)
         {
-            file.set_modified(SystemTime::now()).ok();
+            file.set_modified(now).ok();
         }
     }
 

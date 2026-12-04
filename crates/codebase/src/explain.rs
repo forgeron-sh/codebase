@@ -65,6 +65,44 @@ pub(crate) fn toolchain_identity(platform: Platform) -> Result<(Sum, String), Ex
     Ok((sum, identity.hash))
 }
 
+/// The key of each task of the plan of `targets` for this system, in plan order: what `explain
+/// hash` prints, as data, for `cache verify`. `None` for a task with no key. Nothing is run,
+/// stored or written.
+pub(crate) fn task_keys(targets: &[&str]) -> Result<Vec<(String, Option<Sum>)>, ExitCode> {
+    let platform = platform_or_fail(None)?;
+    let (plan, contract, workspace) = build_with_workspace(targets, None, Some(platform))?;
+    let (toolchain_sum, _) = toolchain_identity(platform)?;
+    let tree = DiskTree::open(Path::new(".")).map_err(|error| {
+        crate::print::stderr(&format!(
+            "error: the files of the repository cannot be listed: {}\n",
+            error.message
+        ));
+        ExitCode::from(EXIT_ENVIRONMENT)
+    })?;
+    let inherited: Environment = std::env::vars_os().collect();
+    let setup = Setup::new(
+        platform,
+        &contract,
+        &workspace,
+        &tree,
+        toolchain_sum,
+        &inherited,
+        System::host(),
+    );
+    let mut keys: HashMap<String, Option<Sum>> = HashMap::new();
+    let mut found = Vec::new();
+    for task in &plan.tasks {
+        let gathered = setup.gather(task, &keys);
+        let key = task_report(&task.id, &gathered, &[])
+            .key
+            .as_deref()
+            .and_then(Sum::from_hex);
+        keys.insert(task.id.clone(), key);
+        found.push((task.id.clone(), key));
+    }
+    Ok(found)
+}
+
 fn explain(options: &Options<'_>) -> Result<(), ExitCode> {
     let platform = platform_or_fail(options.platform)?;
     let (plan, contract, workspace) =

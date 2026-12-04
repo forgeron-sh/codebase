@@ -94,6 +94,13 @@
             "null"
           ]
         },
+        "miss": {
+          "description": "For a `miss`: why the key is not the one of the task's last record in this worktree, as\n`--summarize` says it (`input packages/a/src/in.txt changed (9c1e… → 41ab…)`, or\n`no earlier record`) (MIS-0056).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "reason": {
           "description": "Why nothing was stored (`miss`), or why the task is not cached (`off`, `uncacheable`).",
           "type": [
