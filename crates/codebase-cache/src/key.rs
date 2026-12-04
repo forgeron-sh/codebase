@@ -317,7 +317,7 @@ impl Writer {
         self.text(&pair.1);
     }
 
-    fn encode(&mut self, c: &Components) {
+    fn header(&mut self) {
         self.text(DOMAIN);
         let schema = if self.mutation == Some(Mutation::ChangeSchema) {
             SCHEMA + 1
@@ -325,10 +325,26 @@ impl Writer {
             SCHEMA
         };
         self.field(&schema.to_le_bytes());
+    }
+
+    fn encode(&mut self, c: &Components) {
+        self.header();
+        for (_, write) in PARTS {
+            write(self, c);
+        }
+    }
+
+    fn platform(&mut self, c: &Components) {
         self.text(&c.platform);
+    }
+
+    fn task(&mut self, c: &Components) {
         self.text(&c.project);
         self.text(&c.task);
         self.sorted(&c.matrix, Clone::clone, Self::pair);
+    }
+
+    fn command(&mut self, c: &Components) {
         match &c.command {
             Command::Run { segments } => {
                 self.bytes.push(0);
@@ -343,31 +359,73 @@ impl Writer {
                 self.text(text);
             }
         }
+    }
+
+    fn cwd(&mut self, c: &Components) {
         if self.mutation != Some(Mutation::SkipComponent) {
             self.text(&c.cwd);
         }
+    }
+
+    fn toolchain(&mut self, c: &Components) {
         self.sum(&c.toolchain);
+    }
+
+    fn env_hashed(&mut self, c: &Components) {
         self.sorted(&c.env_hashed, Clone::clone, |w, var| {
             w.text(&var.name);
             w.present(var.value.as_ref(), Self::sum);
         });
+    }
+
+    fn env_pass_names(&mut self, c: &Components) {
         self.sorted(&c.env_pass_names, Clone::clone, |w, name| w.text(name));
+    }
+
+    fn env_files(&mut self, c: &Components) {
         self.ordered(&c.env_files, Self::named);
+    }
+
+    fn inputs(&mut self, c: &Components) {
         self.sorted(&c.inputs, Clone::clone, |w, file| {
             w.text(&file.path);
             w.flag(file.executable);
             w.sum(&file.digest);
         });
+    }
+
+    fn input_symlinks(&mut self, c: &Components) {
         self.sorted(&c.input_symlinks, Clone::clone, |w, link| {
             w.text(&link.path);
             w.text(&link.target);
         });
+    }
+
+    fn dep_keys(&mut self, c: &Components) {
         self.sorted(&c.dep_keys, Clone::clone, Self::named);
+    }
+
+    fn dep_projects(&mut self, c: &Components) {
         self.sorted(&c.dep_projects, Clone::clone, Self::named);
+    }
+
+    fn manifests(&mut self, c: &Components) {
         self.sorted(&c.manifests, Clone::clone, Self::named);
+    }
+
+    fn lockfiles(&mut self, c: &Components) {
         self.sorted(&c.lockfiles, Clone::clone, Self::named);
+    }
+
+    fn global(&mut self, c: &Components) {
         self.sorted(&c.global, Clone::clone, Self::named);
+    }
+
+    fn outputs_decl(&mut self, c: &Components) {
         self.sorted(&c.outputs_decl, Clone::clone, |w, glob| w.text(glob));
+    }
+
+    fn options(&mut self, c: &Components) {
         self.present(c.options.network.as_ref(), |w, network| w.text(network));
         self.sorted(&c.options.protected, Clone::clone, |w, path| w.text(path));
     }
@@ -381,10 +439,42 @@ pub enum FileEntry {
     Link(Link),
 }
 
-/// The digest of the list of files of a project (`dep_projects`, DEC-0060 4).
+/// The domain tag of the digest of a project's list of files.
+pub const FILE_LIST_DOMAIN: &str = "codebase-file-list";
+
+/// The digest of the list of files of a project (`dep_projects`, DEC-0060 4): the domain tag
+/// [`FILE_LIST_DOMAIN`], `key_schema`, then the entries sorted by path, each a tag byte (`0` a
+/// file, `1` a link) and its fields as the key encodes them. A change of a byte, of the
+/// executable bit, of a link's target, of a name or of a kind of any entry changes it.
 #[must_use]
-pub fn file_list_digest(_entries: &[FileEntry]) -> Sum {
-    Sum([0; 32])
+pub fn file_list_digest(entries: &[FileEntry]) -> Sum {
+    let mut out = Writer {
+        bytes: Vec::new(),
+        mutation: None,
+    };
+    out.text(FILE_LIST_DOMAIN);
+    out.field(&SCHEMA.to_le_bytes());
+    out.sorted(
+        entries,
+        |entry| match entry {
+            FileEntry::File(file) => file.path.clone(),
+            FileEntry::Link(link) => link.path.clone(),
+        },
+        |w, entry| match entry {
+            FileEntry::File(file) => {
+                w.bytes.push(0);
+                w.text(&file.path);
+                w.flag(file.executable);
+                w.sum(&file.digest);
+            }
+            FileEntry::Link(link) => {
+                w.bytes.push(1);
+                w.text(&link.path);
+                w.text(&link.target);
+            }
+        },
+    );
+    Sum::of(&out.bytes)
 }
 
 /// One component of a key as it is written in the preimage.
@@ -399,15 +489,75 @@ pub struct Part {
 /// The bytes before the first component: the domain tag and `key_schema`.
 #[must_use]
 pub fn header() -> Vec<u8> {
-    Vec::new()
+    let mut out = Writer {
+        bytes: Vec::new(),
+        mutation: None,
+    };
+    out.header();
+    out.bytes
 }
 
 /// The components as the preimage holds them, in the order of DEC-0060 4: the preimage is
 /// [`header`] then the bytes of each.
 #[must_use]
-pub fn parts(_components: &Components) -> Vec<Part> {
-    Vec::new()
+pub fn parts(components: &Components) -> Vec<Part> {
+    PARTS
+        .iter()
+        .map(|(name, write)| {
+            let mut out = Writer {
+                bytes: Vec::new(),
+                mutation: None,
+            };
+            write(&mut out, components);
+            Part {
+                name,
+                count: list_len(name, components),
+                bytes: out.bytes,
+            }
+        })
+        .collect()
 }
+
+/// The length of the list a component is, `None` for the others.
+fn list_len(name: &str, c: &Components) -> Option<usize> {
+    match name {
+        "env_hashed" => Some(c.env_hashed.len()),
+        "env_pass_names" => Some(c.env_pass_names.len()),
+        "env_files" => Some(c.env_files.len()),
+        "inputs" => Some(c.inputs.len()),
+        "input_symlinks" => Some(c.input_symlinks.len()),
+        "dep_keys" => Some(c.dep_keys.len()),
+        "dep_projects" => Some(c.dep_projects.len()),
+        "manifests" => Some(c.manifests.len()),
+        "lockfiles" => Some(c.lockfiles.len()),
+        "global" => Some(c.global.len()),
+        "outputs_decl" => Some(c.outputs_decl.len()),
+        _ => None,
+    }
+}
+
+type Write = fn(&mut Writer, &Components);
+
+/// The components in the order of DEC-0060 4, each with the function that writes it.
+const PARTS: [(&str, Write); 17] = [
+    ("platform", Writer::platform),
+    ("task", Writer::task),
+    ("command", Writer::command),
+    ("cwd", Writer::cwd),
+    ("toolchain", Writer::toolchain),
+    ("env_hashed", Writer::env_hashed),
+    ("env_pass_names", Writer::env_pass_names),
+    ("env_files", Writer::env_files),
+    ("inputs", Writer::inputs),
+    ("input_symlinks", Writer::input_symlinks),
+    ("dep_keys", Writer::dep_keys),
+    ("dep_projects", Writer::dep_projects),
+    ("manifests", Writer::manifests),
+    ("lockfiles", Writer::lockfiles),
+    ("global", Writer::global),
+    ("outputs_decl", Writer::outputs_decl),
+    ("options", Writer::options),
+];
 
 impl Components {
     /// The same components with every list sorted as the encoding sorts it (all but the words
