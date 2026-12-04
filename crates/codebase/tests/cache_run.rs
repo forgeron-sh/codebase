@@ -1458,6 +1458,27 @@ fn the_documents_say_what_a_replay_and_a_hit_do_not_keep() -> Test {
 // Review round 2 (MIS-0055): what the cache may delete is what the task owns.
 // ---------------------------------------------------------------------------------------------
 
+/// Every file under `.git` but the index (which git itself refreshes), with its bytes.
+fn git_snapshot(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, Box<dyn Error>> {
+    fn walk(root: &Path, dir: &Path, into: &mut Vec<(String, Vec<u8>)>) -> Test {
+        let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
+        entries.sort_by_key(std::fs::DirEntry::file_name);
+        for entry in entries {
+            let path = entry.path();
+            let name = path.strip_prefix(root)?.to_string_lossy().into_owned();
+            if entry.file_type()?.is_dir() {
+                walk(root, &path, into)?;
+            } else if name != "index" {
+                into.push((name, fs::read(&path)?));
+            }
+        }
+        Ok(())
+    }
+    let mut files = Vec::new();
+    walk(dir, dir, &mut files)?;
+    Ok(files)
+}
+
 fn git_in(dir: &Path, args: &[&str]) -> Test {
     let status = std::process::Command::new("git")
         .args(args)
@@ -1473,7 +1494,7 @@ fn git_in(dir: &Path, args: &[&str]) -> Test {
 fn plant(rig: &Rig) -> Result<Vec<PathBuf>, Box<dyn Error>> {
     rig.repo.write(
         ".gitignore",
-        "node_modules/\n.env.js\nnotes.txt\n.env\nvendor/\n",
+        "node_modules/\n.env.js\nnotes.txt\n.env\nvendor/\nsecret.js\nignored.js\n",
     )?;
     commit_all(&rig.repo.dir)?;
     let a = rig.repo.dir.join("packages/a");
@@ -1506,6 +1527,19 @@ fn plant(rig: &Rig) -> Result<Vec<PathBuf>, Box<dyn Error>> {
         "vendor/dep/index.js",
     ];
     let mut paths = Vec::new();
+    // Other places of the repository an ignored file lives in.
+    for file in [
+        "packages/a/ignored.js",
+        "packages/b/secret.js",
+        "node_modules/y/f.js",
+    ] {
+        let path = rig.repo.dir.join(file);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(&path, "mine\n")?;
+        paths.push(path);
+    }
     for file in files {
         let path = a.join(file);
         if let Some(parent) = path.parent() {
@@ -1573,6 +1607,17 @@ fn outputs_that_start_with_a_wildcard_are_never_cached_and_delete_nothing() -> T
         "**/node_modules/**",
         "*",
         "**/.env",
+        // The same patterns, spelled so that the first component is literal until `..` or `.`
+        // is resolved: the guard judges what is walked, not what was typed.
+        "dist/../*.txt",
+        "./dist/../*.txt",
+        "dist/./../*.txt",
+        ".//*.txt",
+        "dist/../**/*.js",
+        "dist/../../../**/*.js",
+        "dist/../../../**/node_modules/**",
+        "dist/../../../.g*/**",
+        "dist/../../../*",
     ]
     .iter()
     .enumerate()
@@ -1583,19 +1628,32 @@ fn outputs_that_start_with_a_wildcard_are_never_cached_and_delete_nothing() -> T
             &format!("inputs = [\"src/**\"]\noutputs = [\"{outputs}\"]\n"),
         )?;
         let mine = plant(&rig)?;
-        let run = rig.go("packages/a#build", &["--cache"], &[])?;
-        assert_eq!(code(&run), 0, "{outputs}: {}{}", out(&run), err(&run));
-        let cache = rig.cache_of("packages/a#build")?;
-        assert_eq!(
-            cache.get("status"),
-            Some(&Value::from("uncacheable")),
-            "{outputs}: {cache}"
-        );
-        let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
-        assert!(
-            said.contains("literal directory") || said.contains("whole project"),
-            "{outputs}: `{said}`"
-        );
+        let git_before = git_snapshot(&rig.repo.dir.join(".git"))?;
+        for _ in 0..2 {
+            let run = rig.go("packages/a#build", &["--cache"], &[])?;
+            assert_eq!(code(&run), 0, "{outputs}: {}{}", out(&run), err(&run));
+            let cache = rig.cache_of("packages/a#build")?;
+            assert_eq!(
+                cache.get("status"),
+                Some(&Value::from("uncacheable")),
+                "{outputs}: {cache}"
+            );
+            let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
+            assert!(
+                said.contains("literal directory")
+                    || said.contains("whole project")
+                    || said.contains("tracked file"),
+                "{outputs}: `{said}`"
+            );
+            for path in &mine {
+                assert!(path.exists(), "{outputs}: {} was deleted", path.display());
+            }
+            assert_eq!(
+                git_snapshot(&rig.repo.dir.join(".git"))?,
+                git_before,
+                "{outputs}: .git changed"
+            );
+        }
         for path in &mine {
             assert!(path.exists(), "{outputs}: {} was deleted", path.display());
         }
@@ -1801,5 +1859,125 @@ fn nothing_the_cache_makes_is_open_to_others_under_a_umask_of_zero() -> Test {
     assert_eq!(mode(&rig.out_dir())?, 0o755);
     assert_eq!(mode(&rig.out_dir().join("bin"))?, 0o755);
     assert_eq!(mode(&rig.repo.home.join("cache/.locks/store.lock"))?, 0o600);
+    Ok(())
+}
+
+#[test]
+fn another_spelling_of_git_is_git_and_node_modules_under_a_build_directory_stays() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    // `.GIT`, `.git ` and `.git.` name the repository's own directory on a file system that
+    // ignores case, a trailing space or dot: here they are plain directories, treated as `.git`.
+    for (index, name) in [".GIT", ".git ", ".git."].iter().enumerate() {
+        let rig = Rig::new(
+            &format!("spell{index}"),
+            "COUNT,put:dist/res.txt:hello",
+            "inputs = [\"src/**\"]\noutputs = [\"dist/**\"]\n",
+        )?;
+        // Under the build directory: skipped, not recorded, not deleted.
+        let inside = rig.repo.dir.join("packages/a/dist").join(name);
+        fs::create_dir_all(&inside)?;
+        fs::write(inside.join("keep.txt"), "keep\n")?;
+        let first = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&first), 0, "{name:?}: {}{}", out(&first), err(&first));
+        let (_, result) = first_record(&rig.repo.home)?;
+        let paths: Vec<&str> = result
+            .output_files
+            .iter()
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(paths, ["packages/a/dist/res.txt"], "{name:?}");
+        assert!(inside.join("keep.txt").exists(), "{name:?}");
+        // A pattern that starts there is uncacheable.
+        let rig = Rig::new(
+            &format!("spellstart{index}"),
+            "COUNT,put:dist/res.txt:hello",
+            &format!("inputs = [\"src/**\"]\noutputs = [\"/{name}/**\"]\n"),
+        )?;
+        let kept = rig.repo.dir.join(name).join("keep.txt");
+        fs::create_dir_all(rig.repo.dir.join(name))?;
+        fs::write(&kept, "keep\n")?;
+        let run = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&run), 0, "{}{}", out(&run), err(&run));
+        let cache = rig.cache_of("packages/a#build")?;
+        assert_eq!(
+            cache.get("status"),
+            Some(&Value::from("uncacheable")),
+            "{name:?}: {cache}"
+        );
+        assert!(kept.exists(), "{name:?}: deleted");
+    }
+
+    // A `node_modules` under a literal build directory is not the build's: a miss and a hit
+    // leave it, and it is not recorded.
+    let rig = Rig::new(
+        "nodemods",
+        "COUNT,put:dist/res.txt:hello",
+        "inputs = [\"src/**\"]\noutputs = [\"dist/**\"]\n",
+    )?;
+    let modules = rig.repo.dir.join("packages/a/dist/node_modules/dep");
+    fs::create_dir_all(&modules)?;
+    fs::write(modules.join("index.js"), "dependency\n")?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    let (_, result) = first_record(&rig.repo.home)?;
+    let paths: Vec<&str> = result
+        .output_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths, ["packages/a/dist/res.txt"]);
+    fs::remove_file(rig.repo.dir.join("packages/a/dist/res.txt"))?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1, "{}", err(&hit));
+    assert!(
+        modules.join("index.js").exists(),
+        "node_modules was deleted"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_run_that_waits_for_the_store_lock_says_so() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("lockwait", "COUNT,put:out/res.txt:hello", BUILD)?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    let lock = fs::File::options()
+        .write(true)
+        .open(rig.repo.home.join("cache/.locks/store.lock"))?;
+    lock.lock()?;
+    let json = rig.json.to_string_lossy().into_owned();
+    let child = rig
+        .repo
+        .command(
+            &[
+                "run",
+                "packages/a#build",
+                "--jobs",
+                "1",
+                "--json",
+                &json,
+                "--cache",
+            ],
+            &[],
+        )
+        .spawn()?;
+    std::thread::sleep(std::time::Duration::from_millis(3500));
+    drop(lock);
+    let output = child.wait_with_output()?;
+    assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
+    assert_eq!(
+        err(&output)
+            .matches("codebase: waiting for the task cache store")
+            .count(),
+        1,
+        "{}",
+        err(&output)
+    );
     Ok(())
 }
