@@ -449,3 +449,72 @@ fn a_file_that_cannot_be_written_is_one_warning_and_changes_nothing_else() -> Te
     assert_eq!(code(&output), 1);
     Ok(())
 }
+
+/// A gate over a step that is still running is not said before that step ends, and then it
+/// names the real conclusion of the step, in the transition lines and in the final block alike.
+#[test]
+fn a_step_is_said_to_end_after_the_steps_it_needs_and_a_gate_names_their_real_word() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = format!(
+        "schema = 1\n\n[tasks.t0]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.t3]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.t2]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.w]\nsteps = [\n  {{ id = \"s0\", targets = [\"t0\", \"t3\"] }},\n  {{ id = \"s2\", targets = [\"t2\"], needs = [\"s0\"] }},\n  {{ id = \"s3\", targets = [], needs = [\"s2\"] }},\n]\n",
+        fx("exit:3"),
+        fx("sleep:800"),
+        fx("out:two")
+    );
+    let repo = RunRepo::new("checks-gate-running", &contract, &["a"])?;
+    let output = repo.run(&["run", "w", "--jobs", "4"], &[])?;
+    let (stdout, stderr) = (masked(&out(&output))?, masked(&err(&output))?);
+    assert_eq!(code(&output), 1, "{stdout}{stderr}");
+    assert!(!stderr.contains("cancelled"), "{stderr}");
+    let ends: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("codebase: w / ") && !line.ends_with("in progress"))
+        .collect();
+    assert_eq!(
+        ends,
+        [
+            "codebase: w / s0: failing after <d>: packages/a#t0 exit 3",
+            "codebase: w / s2: skipped: blocked by s0",
+            "codebase: w / s3: failing: s0 failure",
+        ],
+        "{stderr}"
+    );
+    assert!(
+        after_summary(&stdout)?.contains("✗ w / s3  failing: s0 failure\n"),
+        "{stdout}"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_file_without_a_final_newline_does_not_get_the_heading_glued_to_its_last_line() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = repo("checks-md-newline", &fx("out:build"), &fx("out:test"))?;
+    let file = repo.dir.join("glued.md");
+    fs::write(&file, "# earlier")?;
+    let path = file.to_string_lossy().into_owned();
+    let output = repo.run(&["run", "ci", "--jobs", "1", "--report-md", &path], &[])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let text = fs::read_to_string(&file)?;
+    assert!(text.starts_with("# earlier\n### ci\n"), "{text}");
+    // A file that ends with a newline gets none more.
+    let other = repo.dir.join("clean.md");
+    fs::write(&other, "# earlier\n")?;
+    repo.run(
+        &[
+            "run",
+            "ci",
+            "--jobs",
+            "1",
+            "--report-md",
+            &other.to_string_lossy(),
+        ],
+        &[],
+    )?;
+    assert!(fs::read_to_string(&other)?.starts_with("# earlier\n### ci\n"));
+    Ok(())
+}
