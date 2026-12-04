@@ -336,6 +336,40 @@ fn across_layers_the_steps_merge_by_id_and_keep_their_lines() -> Test {
     Ok(())
 }
 
+/// The repository text replaces a layer's tables and needs a step only the layer defines: the
+/// merged workflow is valid, so nothing is refused (B1 of the review of MIS-0050). A problem
+/// that only the merge creates is still reported after it.
+#[test]
+fn a_repository_text_may_need_a_step_only_its_layer_defines() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let layer = "schema = 1\n\n[tasks.lint]\nfor = \"*\"\nrun = \"lint\"\n\n[tasks.test]\nfor = \"*\"\nrun = \"test\"\n\n[workflows.ci]\nsteps = [\n  \"lint\",\n  { id = \"unit\", targets = [\"test\"] },\n  { id = \"done\", targets = [], needs = [\"lint\", \"unit\"] },\n]\n";
+    let repo = repository("workflow-layered", None)?;
+    fs::write(repo.0.join("layer/rules/flow/rule.toml"), layer)?;
+    fs::write(
+        repo.0.join("codebase.toml"),
+        "schema = 1\nextends = [\"path:layer\"]\n\n[workflows.ci]\nsteps = [\n  { id = \"unit\", targets = [\"test\"], needs = [\"lint\"] },\n  { id = \"done\", targets = [], needs = [\"lint\", \"unit\"] },\n]\n",
+    )?;
+    let output = codebase(&repo.0, &["lock"])?;
+    assert_eq!(code(&output), 0, "codebase lock: {}", err(&output));
+    for args in [&["check"][..], &["plan", "ci"][..]] {
+        let output = codebase(&repo.0, args)?;
+        assert_ne!(code(&output), 2, "{args:?}: {}", err(&output));
+        assert!(!err(&output).contains("CBK-0568"), "{}", err(&output));
+    }
+    // A problem the merge creates: the repository removes the step the others need.
+    fs::write(
+        repo.0.join("codebase.toml"),
+        "schema = 1\nextends = [\"path:layer\"]\n\n[workflows.ci]\nsteps = [\"!lint\"]\n",
+    )?;
+    let output = codebase(&repo.0, &["plan", "ci"])?;
+    assert_eq!(code(&output), 2, "{}", err(&output));
+    assert!(err(&output).contains("CBK-0568"), "{}", err(&output));
+    Ok(())
+}
+
 // ------------------------------------------------------------------ J2: the plan
 
 fn plan(dir: &Path, args: &[&str]) -> Result<Output, Box<dyn Error>> {
