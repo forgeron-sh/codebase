@@ -125,6 +125,26 @@ fn passes(end: &End) -> bool {
     )
 }
 
+/// The step that started a chain of blocks: a step skipped because a step of its workflow
+/// blocked it is followed to that step, until one that is not blocked that way (or a block by
+/// a task, which is no step) is reached.
+fn root_of<'a>(step: &'a Ended, steps: &'a [Ended]) -> &'a Ended {
+    let mut current = step;
+    for _ in 0..steps.len() {
+        let End::Skipped(Why::Blocked(by)) = &current.end else {
+            break;
+        };
+        match steps
+            .iter()
+            .find(|other| other.workflow == current.workflow && &other.id == by)
+        {
+            Some(next) if !std::ptr::eq(next, current) => current = next,
+            Some(_) | None => break,
+        }
+    }
+    current
+}
+
 /// The `Done` of the instance at `index` of `steps`, which has ended.
 #[must_use]
 pub fn done_of(index: usize, steps: &[Ended]) -> Done {
@@ -146,9 +166,12 @@ pub fn done_of(index: usize, steps: &[Ended]) -> Done {
             .iter()
             .filter_map(|need| steps.get(*need))
             .find(|need| !passes(&need.end))
-            .map(|need| Culprit::Step {
-                id: need.id.clone(),
-                word: word(&need.end),
+            .map(|need| {
+                let root = root_of(need, steps);
+                Culprit::Step {
+                    id: root.id.clone(),
+                    word: word(&root.end),
+                }
             }),
         (End::Failure, false) => {
             tasks
@@ -527,6 +550,8 @@ pub struct CheckRunBody {
     pub name: String,
     /// The JSON body of `POST /repos/{owner}/{repo}/check-runs`.
     pub body: String,
+    /// The positions, in the instances given, of the instances it reports.
+    pub instances: Vec<usize>,
 }
 
 /// The most instances that get a check run each.
@@ -590,14 +615,15 @@ fn completed(name: &str, head_sha: &str, conclusion: &str, title: &str, summary:
 /// table. Never a line of a task's output.
 #[must_use]
 pub fn check_runs(instances: &[Instance], head_sha: &str) -> Vec<CheckRunBody> {
-    let done: Vec<&Instance> = instances
+    let done: Vec<(usize, &Instance)> = instances
         .iter()
-        .filter(|instance| matches!(instance.status, Status::Done(_)))
+        .enumerate()
+        .filter(|(_, instance)| matches!(instance.status, Status::Done(_)))
         .collect();
     if done.len() <= MAX_CHECK_RUNS {
         return done
             .into_iter()
-            .map(|instance| {
+            .map(|(position, instance)| {
                 let name = format!("{} / {}", escape(&instance.workflow), escape(&instance.id));
                 let body = completed(
                     &name,
@@ -606,12 +632,16 @@ pub fn check_runs(instances: &[Instance], head_sha: &str) -> Vec<CheckRunBody> {
                     &phrase(instance, 0),
                     &summary_of(instance),
                 );
-                CheckRunBody { name, body }
+                CheckRunBody {
+                    name,
+                    body,
+                    instances: vec![position],
+                }
             })
             .collect();
     }
     let mut workflows: Vec<&str> = Vec::new();
-    for instance in &done {
+    for (_, instance) in &done {
         if !workflows.contains(&instance.workflow.as_str()) {
             workflows.push(instance.workflow.as_str());
         }
@@ -619,10 +649,13 @@ pub fn check_runs(instances: &[Instance], head_sha: &str) -> Vec<CheckRunBody> {
     workflows
         .into_iter()
         .map(|workflow| {
-            let own: Vec<Instance> = done
+            let members: Vec<&(usize, &Instance)> = done
                 .iter()
-                .filter(|instance| instance.workflow == workflow)
-                .map(|instance| (*instance).clone())
+                .filter(|(_, instance)| instance.workflow == workflow)
+                .collect();
+            let own: Vec<Instance> = members
+                .iter()
+                .map(|(_, instance)| (*instance).clone())
                 .collect();
             let [_, failing, _, cancelled] = counts(&own);
             let conclusion = if failing > 0 {
@@ -640,7 +673,11 @@ pub fn check_runs(instances: &[Instance], head_sha: &str) -> Vec<CheckRunBody> {
                 &totals(&own),
                 &markdown(&own, TABLE_MAX_BYTES),
             );
-            CheckRunBody { name, body }
+            CheckRunBody {
+                name,
+                body,
+                instances: members.iter().map(|(position, _)| *position).collect(),
+            }
         })
         .collect()
 }
