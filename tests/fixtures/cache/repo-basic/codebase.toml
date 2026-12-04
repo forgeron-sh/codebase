@@ -1,0 +1,22 @@
+schema = 1
+
+[kinds.package]
+paths = ["app", "lib", "core", "other"]
+
+[env]
+hashed = ["BUILD_MODE", "UNSET_ONE"]
+pass = ["API_TOKEN"]
+files = ["ci.env"]
+
+[tasks.build]
+for = "*"
+run = "build --release"
+inputs = ["src/**", "/shared/config.json", "!src/**/*.test.ts"]
+outputs = ["dist/**"]
+needs = ["^build"]
+
+[tasks.test]
+for = "kind:package"
+run = "test"
+inputs = ["src/**", "scripts/*.sh", "missing/**/*.rs"]
+needs = ["build"]
