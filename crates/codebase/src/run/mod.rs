@@ -484,13 +484,25 @@ fn append_markdown(
     file: &std::path::Path,
     instances: &[codebase_report::steps::Instance],
 ) {
-    use std::io::Write;
+    use std::io::{Read, Seek, SeekFrom, Write};
     let text = codebase_report::steps::markdown(instances, report_md_limit());
     let written = std::fs::OpenOptions::new()
         .create(true)
+        .read(true)
         .append(true)
         .open(file)
-        .and_then(|mut open| open.write_all(text.as_bytes()));
+        .and_then(|mut open| {
+            // A file shared with other steps may end in the middle of a line: the heading
+            // starts on a line of its own.
+            let mut last = [b'\n'];
+            if open.seek(SeekFrom::End(-1)).is_ok() {
+                open.read_exact(&mut last)?;
+            }
+            if last != [b'\n'] {
+                open.write_all(b"\n")?;
+            }
+            open.write_all(text.as_bytes())
+        });
     if let Err(error) = written {
         processes.say_line(format!(
             "codebase: warning[{}]: the report cannot be appended to `{}`: {error}; see docs/run.md\n",

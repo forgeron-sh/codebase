@@ -867,9 +867,9 @@ impl<E: Executor> Scheduler<'_, E> {
     }
 
     /// Tells the executor of each step that has just ended, in the order of the steps, with the
-    /// report it will have in the outcome (MIS-0052). A step with tasks has ended when all of
-    /// them have; a step with none (a gate, a step none of whose tasks is affected) when the
-    /// steps it needs have, unless it was skipped when the plan was made, which ends it at
+    /// report it will have in the outcome (MIS-0052). A step has ended when all of its tasks
+    /// have and the steps it needs have announced (a gate, or a step none of whose tasks is
+    /// affected, has no task), unless it was skipped when the plan was made, which ends it at
     /// once. What a step's report reads (its tasks' states, the final states of the steps it
     /// needs) does not change after that, so the event and the outcome agree.
     fn announce_steps(&mut self) {
