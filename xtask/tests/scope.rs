@@ -19,9 +19,9 @@ const SCRIPT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../.github/workflows/
 const REPO: &str = "owner/codebase";
 const WORKFLOW: &str = "ci.yml";
 const CHECKS: [&str; 3] = [
-    "check (blacksmith-4vcpu-ubuntu-2404)",
-    "check (blacksmith-6vcpu-macos-15)",
-    "check (blacksmith-4vcpu-windows-2025)",
+    "check (ubuntu-24.04)",
+    "check (macos-15)",
+    "check (windows-2025)",
 ];
 
 static COUNTER: AtomicUsize = AtomicUsize::new(0);

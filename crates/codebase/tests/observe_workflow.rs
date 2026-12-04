@@ -86,7 +86,7 @@ fn the_triggers_and_the_permissions() -> Test {
         .captures_iter(&text)
         .filter_map(|c| c.get(1).map(|m| m.as_str()))
         .collect();
-    assert_eq!(runners, ["blacksmith-4vcpu-ubuntu-2404"]);
+    assert_eq!(runners, ["ubuntu-24.04"]);
     let timeout = Regex::new(r"(?m)^    timeout-minutes: \d+$")?;
     assert!(timeout.is_match(&text), "timeout-minutes");
     Ok(())

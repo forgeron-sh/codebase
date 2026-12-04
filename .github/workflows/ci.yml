@@ -36,7 +36,7 @@ jobs:
   # main is cancelled (its concurrency group above is the commit).
   scope:
     name: scope
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       actions: read
@@ -67,7 +67,7 @@ jobs:
   # need (the rule `no-secrets` of the layer `base`).
   gate:
     name: gate
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4.2.2
 
@@ -156,10 +156,10 @@ jobs:
       fail-fast: false
       matrix:
         os:
-          - blacksmith-4vcpu-ubuntu-2404
+          - ubuntu-24.04
           # macOS and Windows runners are expensive: off until reliability needs them (owner, 2026-12-03).
-          # - blacksmith-6vcpu-macos-15
-          # - blacksmith-4vcpu-windows-2025
+          # - macos-15
+          # - windows-2025
     steps:
       # The base this run tests the pull request on (the first parent of the merge commit), in
       # the name of a step so that `scope` of a later run reads it from the API (L2, point 4).
