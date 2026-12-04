@@ -107,3 +107,4 @@ Answer each in the Log, choosing the most conservative reading that works cleanl
 
 - 2026-12-04, coder: writing work/runs/MIS-0050/report.md was refused by the tool; the report is in the hand-back text.
 - 2026-12-04, coder: fix round 1 (B1, B2 and the checks and notes of the review) done; see work/runs/MIS-0050/fix-round-1.md; `review`.
+- 2026-12-04, coder: fix round 2 (B3) done; see work/runs/MIS-0050/fix-round-2.md; `review`.
