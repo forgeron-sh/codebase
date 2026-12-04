@@ -87,6 +87,7 @@ fn listed(path: &str, mode: Option<u32>) -> ListedFile {
     ListedFile {
         path: path.to_owned(),
         mode,
+        non_utf8: false,
     }
 }
 
@@ -177,5 +178,35 @@ fn a_directory_outside_a_repository_is_not_a_repository() -> Test {
     if let Err(error) = list_files(&dir.0) {
         assert_eq!(error.kind, GitErrorKind::NotARepository);
     }
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_name_that_is_not_utf_8_is_listed_and_marked() -> Test {
+    use std::os::unix::ffi::OsStrExt;
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let repo = Scratch::new("bytes")?;
+    repo.write("ok.txt", "x\n")?;
+    fs::write(
+        repo.0.join(std::ffi::OsStr::from_bytes(b"bad\xff.txt")),
+        "y\n",
+    )?;
+    git(&repo.0, &["init", "-q"])?;
+    git(&repo.0, &["add", "ok.txt"])?;
+    // One tracked name (`ok.txt`) and one untracked (`bad\xff.txt`), then the other way round.
+    let files = list_files(&repo.0)?;
+    let bad: Vec<&ListedFile> = files.iter().filter(|f| f.non_utf8).collect();
+    assert_eq!(bad.len(), 1, "{files:?}");
+    assert_eq!(bad.first().map(|f| f.mode), Some(None));
+    git(&repo.0, &["add", "-A"])?;
+    let files = list_files(&repo.0)?;
+    let bad: Vec<&ListedFile> = files.iter().filter(|f| f.non_utf8).collect();
+    assert_eq!(bad.len(), 1, "{files:?}");
+    assert_eq!(bad.first().map(|f| f.mode), Some(Some(0o100_644)));
+    assert!(files.iter().any(|f| f.path == "ok.txt" && !f.non_utf8));
     Ok(())
 }

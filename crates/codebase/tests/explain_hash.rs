@@ -1044,6 +1044,243 @@ fn a_symlink_that_leaves_the_repository_has_no_key() -> Test {
     Ok(())
 }
 
+// ------------------------------------------------------------ bytes that are not text, submodules
+
+/// The value of an environment variable given as bytes.
+#[cfg(unix)]
+fn report_with_bytes(
+    repo: &Repo,
+    task: &str,
+    name: &str,
+    value: &[u8],
+) -> Result<Value, Box<dyn Error>> {
+    use std::os::unix::ffi::OsStrExt;
+    let output = Command::new(env!("CARGO_BIN_EXE_codebase"))
+        .args([
+            "explain",
+            "hash",
+            task,
+            "--platform",
+            PLATFORM,
+            "--format",
+            "json",
+        ])
+        .current_dir(repo.dir())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("UNSET_ONE")
+        .env(name, std::ffi::OsStr::from_bytes(value))
+        .stdin(Stdio::null())
+        .output()?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    Ok(serde_json::from_str(&out(&output))?)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_selected_file_whose_name_is_not_utf_8_has_no_key() -> Test {
+    use std::os::unix::ffi::OsStrExt;
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    fs::write(
+        repo.dir()
+            .join(std::ffi::OsStr::from_bytes(b"app/src/bad\xff.ts")),
+        "export {};\n",
+    )?;
+    git(repo.dir(), &["add", "-A"])?;
+    let report = repo.report(&["app#build"], &[])?;
+    let reason = no_key(&report, "app#build")?;
+    assert_eq!(reason["code"], "CBK-0601");
+    assert_eq!(reason["kind"], "unreadable");
+    assert!(
+        reason["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("UTF-8"),
+        "{reason}"
+    );
+    // A task that does not select it keeps its key.
+    assert_eq!(
+        key_of(&repo.report(&["other#build"], &[])?, "other#build")?.len(),
+        64
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn two_hashed_values_that_differ_in_bytes_that_are_not_utf_8_have_two_keys() -> Test {
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    let one = report_with_bytes(&repo, "app#build", "BUILD_MODE", b"a\xff")?;
+    let two = report_with_bytes(&repo, "app#build", "BUILD_MODE", b"a\xfe")?;
+    let again = report_with_bytes(&repo, "app#build", "BUILD_MODE", b"a\xff")?;
+    assert_ne!(key_of(&one, "app#build")?, key_of(&two, "app#build")?);
+    assert_eq!(key_of(&one, "app#build")?, key_of(&again, "app#build")?);
+    // A value that is UTF-8 keeps the key it had: the SHA-256 of its bytes.
+    let text = report_with_bytes(&repo, "app#build", "BUILD_MODE", b"release")?;
+    let plain = repo.report(&["app#build"], &[("BUILD_MODE", "release")])?;
+    assert_eq!(text, plain);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_selected_link_whose_target_is_not_utf_8_has_no_key() -> Test {
+    use std::os::unix::ffi::OsStrExt;
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    std::os::unix::fs::symlink(
+        std::ffi::OsStr::from_bytes(b"tgt\xff"),
+        repo.dir().join("app/src/link.ts"),
+    )?;
+    git(repo.dir(), &["add", "-A"])?;
+    let report = repo.report(&["app#build"], &[])?;
+    let reason = no_key(&report, "app#build")?;
+    assert_eq!(reason["code"], "CBK-0601");
+    assert!(
+        reason["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("UTF-8"),
+        "{reason}"
+    );
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn a_file_of_a_dependency_project_whose_name_is_not_utf_8_has_no_key() -> Test {
+    use std::os::unix::ffi::OsStrExt;
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    fs::write(
+        repo.dir()
+            .join(std::ffi::OsStr::from_bytes(b"core/docs/bad\xff.md")),
+        "x\n",
+    )?;
+    git(repo.dir(), &["add", "-A"])?;
+    let report = repo.report(&["build"], &[])?;
+    // `lib` and `app` depend on `core`; `core` and `other` do not read its docs.
+    for id in ["lib#build", "app#build"] {
+        let reason = no_key(&report, id)?;
+        assert_eq!(reason["code"], "CBK-0601", "{id}");
+        assert!(
+            reason["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("UTF-8"),
+            "{reason}"
+        );
+    }
+    assert_eq!(key_of(&report, "other#build")?.len(), 64);
+    Ok(())
+}
+
+/// A repository with one commit, to be a submodule.
+fn submodule_source(label: &str) -> Result<Scratch, Box<dyn Error>> {
+    let source = Scratch::new(label)?;
+    fs::write(source.0.join("lib.txt"), "one\n")?;
+    git(&source.0, &["init", "-q"])?;
+    git(&source.0, &["add", "-A"])?;
+    git(&source.0, &["commit", "-q", "-m", "one"])?;
+    Ok(source)
+}
+
+/// Adds the submodule at `path` and commits; then moves its checkout to a new commit.
+fn add_submodule(repo: &Repo, source: &Scratch, path: &str) -> Test {
+    git(
+        repo.dir(),
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            source.0.to_str().ok_or("path")?,
+            path,
+        ],
+    )?;
+    git(repo.dir(), &["commit", "-q", "-m", "submodule"])?;
+    Ok(())
+}
+
+fn move_submodule(repo: &Repo, path: &str, text: &str) -> Test {
+    let inside = repo.dir().join(path);
+    fs::write(inside.join("lib.txt"), text)?;
+    git(&inside, &["commit", "-q", "-am", text])?;
+    Ok(())
+}
+
+#[test]
+fn a_submodule_under_a_selected_glob_gives_no_key_and_moving_it_changes_nothing_else() -> Test {
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    let source = submodule_source("sm-source-a")?;
+    add_submodule(&repo, &source, "app/src/sm")?;
+    for round in 0..2 {
+        let report = repo.report(&["app#build", "other#build"], &[])?;
+        let reason = no_key(&report, "app#build")?;
+        assert_eq!(reason["code"], "CBK-0601", "{reason}");
+        assert!(
+            reason["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("submodule"),
+            "{reason}"
+        );
+        assert!(
+            reason["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("app/src/sm"),
+            "{reason}"
+        );
+        assert_eq!(key_of(&report, "other#build")?.len(), 64);
+        if round == 0 {
+            move_submodule(&repo, "app/src/sm", "two\n")?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn a_submodule_outside_every_selected_path_leaves_the_key_unchanged() -> Test {
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    let source = submodule_source("sm-source-b")?;
+    // `app/docs` is selected by no input of `app`, and no project depends on `app`.
+    add_submodule(&repo, &source, "app/docs/sm")?;
+    let before = repo.report(&["app#build", "app#test"], &[])?;
+    assert_eq!(key_of(&before, "app#build")?.len(), 64);
+    move_submodule(&repo, "app/docs/sm", "two\n")?;
+    let after = repo.report(&["app#build", "app#test"], &[])?;
+    assert_eq!(before, after);
+    Ok(())
+}
+
+#[test]
+fn a_submodule_in_a_dependency_project_gives_no_key_to_the_projects_that_depend_on_it() -> Test {
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    let source = submodule_source("sm-source-c")?;
+    add_submodule(&repo, &source, "core/vendor/sm")?;
+    let report = repo.report(&["build"], &[])?;
+    for id in ["lib#build", "app#build"] {
+        let reason = no_key(&report, id)?;
+        assert_eq!(reason["code"], "CBK-0601", "{id}: {reason}");
+        assert!(
+            reason["reason"]
+                .as_str()
+                .unwrap_or_default()
+                .contains("submodule"),
+            "{reason}"
+        );
+    }
+    assert_eq!(key_of(&report, "core#build")?.len(), 64);
+    assert_eq!(key_of(&report, "other#build")?.len(), 64);
+    Ok(())
+}
+
 #[test]
 fn a_selected_file_that_cannot_be_read_has_no_key() -> Test {
     need_git!();
