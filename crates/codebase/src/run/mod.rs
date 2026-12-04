@@ -31,8 +31,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 
-use codebase_run::document::{Seen, TestOutcome, document, to_json};
-use codebase_run::{Millis, OnFailure, Outcome, State, Task, parse_duration, summary};
+use codebase_run::document::{Seen, TestOutcome, document_steps, to_json};
+use codebase_run::{
+    Millis, OnFailure, Outcome, State, Step, StepReport, Task, parse_duration, run_steps,
+    summary_steps,
+};
 use codebase_tools::Platform;
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
@@ -119,6 +122,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             timeout,
         });
     }
+    let steps = plan_steps(&plan);
     let output = Output::start().map_err(|error| {
         crate::print::stderr(&format!(
             "error: the threads that print the tasks' output cannot be started: {error}\n"
@@ -208,8 +212,8 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         kill_grace: options.kill_grace,
         record_events: false,
     };
-    let outcome = match codebase_run::run(&tasks, &scheduling, &mut processes) {
-        Ok(outcome) => outcome,
+    let (outcome, step_reports) = match run_steps(&tasks, &steps, &scheduling, &mut processes) {
+        Ok(stepped) => (stepped.outcome, stepped.steps),
         Err(error) => {
             processes.finish(
                 output::Stream::Err,
@@ -239,9 +243,16 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         })
         .collect();
     if let Some(file) = &options.json {
-        write_json(&mut processes, file, &options.targets, &seen, &outcome);
+        write_json(
+            &mut processes,
+            file,
+            &options.targets,
+            &seen,
+            &outcome,
+            &step_reports,
+        );
     }
-    let mut text = summary(&ids, &outcome);
+    let mut text = summary_steps(&ids, &step_reports, &outcome);
     if options.annotate {
         text.push_str(&annotations(&ids, &tasks, &seen, &outcome));
     }
@@ -259,6 +270,42 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
     processes.finish(output::Stream::Out, text);
     Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// The steps of the plan for the scheduler (DEC-0057, MIS-0050): each holds the positions, in
+/// the tasks given to it (built-in steps first), of the tasks it names, and the positions of
+/// the steps it needs, which the plan lists before it. Empty for a plan with no step graph.
+fn plan_steps(plan: &codebase_plan::Plan) -> Vec<Step> {
+    let ids: Vec<&str> = plan
+        .builtins
+        .iter()
+        .map(|b| b.id.as_str())
+        .chain(plan.tasks.iter().map(|t| t.id.as_str()))
+        .collect();
+    plan.steps
+        .iter()
+        .enumerate()
+        .map(|(index, step)| Step {
+            workflow: step.workflow.clone(),
+            id: step.id.clone(),
+            gate: step.gate,
+            tasks: step
+                .tasks
+                .iter()
+                .filter_map(|id| ids.iter().position(|known| known == id))
+                .collect(),
+            needs: step
+                .needs
+                .iter()
+                .filter_map(|need| {
+                    plan.steps
+                        .iter()
+                        .take(index)
+                        .position(|s| s.workflow == step.workflow && &s.id == need)
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 /// `--annotate github` (MIS-0041): the workflow commands of the flaky tasks, in the order of
@@ -315,8 +362,9 @@ fn write_json(
     targets: &[String],
     seen: &[Seen],
     outcome: &Outcome,
+    steps: &[StepReport],
 ) {
-    let text = to_json(&document(targets, seen, outcome));
+    let text = to_json(&document_steps(targets, seen, outcome, steps));
     if let Err(error) = codebase_template::write_atomic(file, text.as_bytes()) {
         processes.say_line(format!(
             "codebase: error[{}]: the run cannot be written to `{}`: {error}; see docs/run.md\n",
