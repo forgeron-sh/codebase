@@ -109,9 +109,14 @@ pub fn list_files(dir: &Path) -> Result<Vec<ListedFile>, GitError> {
     }
     // The stages of a conflict list a path up to three times: the first one.
     files.sort_by(|a, b| a.path.cmp(&b.path));
+    // The flag moves only between entries with the same lossy path.
     files.dedup_by(|later, first| {
-        first.non_utf8 |= later.non_utf8;
-        later.path == first.path
+        if later.path == first.path {
+            first.non_utf8 |= later.non_utf8;
+            true
+        } else {
+            false
+        }
     });
     Ok(files)
 }

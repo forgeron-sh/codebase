@@ -302,6 +302,10 @@ impl<'a> Setup<'a> {
         let mut chosen: BTreeSet<&str> = BTreeSet::new();
         for (entry, glob) in &globs {
             let prefix = literal_prefix(glob);
+            if let Some(path) = self.tree.submodule_under(&prefix) {
+                // The files the glob names are in the submodule, which is not read.
+                return Err(submodule(&path));
+            }
             let start = files.partition_point(|path| path.as_str() < prefix.as_str());
             let mut matched = false;
             for path in files.iter().skip(start) {

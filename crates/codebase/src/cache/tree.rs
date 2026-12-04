@@ -47,6 +47,10 @@ pub(crate) trait Tree {
     fn files(&self) -> &[String];
     /// What `path` is now. A file is read once, whatever the number of tasks that select it.
     fn stat(&self, path: &str) -> Stat;
+    /// The submodule that `prefix` is, or passes through: what is under it is not listed.
+    fn submodule_under(&self, _prefix: &str) -> Option<String> {
+        None
+    }
 }
 
 /// The files of a directory on the disk.
@@ -194,6 +198,19 @@ impl Tree for DiskTree {
         let stat = self.read(path);
         self.seen.borrow_mut().insert(path.to_owned(), stat.clone());
         stat
+    }
+
+    fn submodule_under(&self, prefix: &str) -> Option<String> {
+        self.submodules
+            .iter()
+            .filter(|path| {
+                prefix == path.as_str()
+                    || prefix
+                        .strip_prefix(path.as_str())
+                        .is_some_and(|rest| rest.starts_with('/'))
+            })
+            .min()
+            .cloned()
     }
 }
 

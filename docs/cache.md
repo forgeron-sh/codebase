@@ -66,8 +66,8 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 - A task with no `inputs` that select a file.
 - An input entry the matcher cannot read: `^:outputs`, `@file:` sets, braces, brackets, a backslash, a `..` after a glob, an exclusion that is none of these.
 - A selected symbolic link whose target leaves the repository, and a selected file that cannot be read (a directory where a file is listed, a permission).
-- A selected path that is a submodule (an input glob reaches the path of a gitlink), and a project the task depends on that holds one. Keying a submodule by its commit would be a new component, so a new `key_schema`.
-- A selected file, a selected link target or a file of a dependency project whose name is not valid UTF-8: the key encodes text, and a name that is not text would give two different files one key.
+- A selected path that is a submodule (an input glob reaches the path of a gitlink, or names files under one: the literal start of the entry, such as `src/sm/` in `src/sm/**`, is a gitlink or goes through it), and a project the task depends on that holds one. Keying a submodule by its commit would be a new component, so a new `key_schema`.
+- A selected file, a selected link target or a file of a dependency project whose name is not valid UTF-8: the key encodes text, and a name that is not text would give two different files one key. A name that is not valid UTF-8 and that no task selects, even beside a manifest or a selected file, changes no key.
 - A task that needs a task with no key.
 - A `run` that cannot be split into words, and an environment file that cannot be read.
 
@@ -76,7 +76,7 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 The codes of the keys, from `CBK-0600`:
 
 - CBK-0600: no key, the task has no `inputs` that select a file, or an entry of `inputs` is one the matcher cannot read (`^:outputs`, `@file:`, braces, brackets, a `..` after a glob). Write the entries as paths and globs, or leave the task without a key.
-- CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected or in a project the task depends on.
+- CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected, named by the start of an input, or in a project the task depends on.
 - CBK-0602: warning, an entry of `inputs` matched no file. The task has its key; the entry is probably misspelled or the files do not exist yet.
 - CBK-0603: no key, a task it needs has none; the message names it.
 - CBK-0604: no key, the `run` of the task cannot be split into words, or an environment file of `[env]` or of the task does not exist or cannot be read.
