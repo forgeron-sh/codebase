@@ -487,3 +487,34 @@ fn a_step_is_said_to_end_after_the_steps_it_needs_and_a_gate_names_their_real_wo
     );
     Ok(())
 }
+
+#[test]
+fn a_file_without_a_final_newline_does_not_get_the_heading_glued_to_its_last_line() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = repo("checks-md-newline", &fx("out:build"), &fx("out:test"))?;
+    let file = repo.dir.join("glued.md");
+    fs::write(&file, "# earlier")?;
+    let path = file.to_string_lossy().into_owned();
+    let output = repo.run(&["run", "ci", "--jobs", "1", "--report-md", &path], &[])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let text = fs::read_to_string(&file)?;
+    assert!(text.starts_with("# earlier\n### ci\n"), "{text}");
+    // A file that ends with a newline gets none more.
+    let other = repo.dir.join("clean.md");
+    fs::write(&other, "# earlier\n")?;
+    repo.run(
+        &[
+            "run",
+            "ci",
+            "--jobs",
+            "1",
+            "--report-md",
+            &other.to_string_lossy(),
+        ],
+        &[],
+    )?;
+    assert!(fs::read_to_string(&other)?.starts_with("# earlier\n### ci\n"));
+    Ok(())
+}
