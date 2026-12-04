@@ -1188,6 +1188,78 @@ fn a_file_of_a_dependency_project_whose_name_is_not_utf_8_has_no_key() -> Test {
     Ok(())
 }
 
+/// The keys of `build` and `test` with and without an untracked file named `name` (bytes), which
+/// no task selects: they must be the same report.
+#[cfg(unix)]
+fn an_unselected_name_changes_nothing(name: &[u8]) -> Test {
+    use std::os::unix::ffi::OsStrExt;
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    let before = basic_report(&repo, &[])?;
+    for task in BASIC_TASKS {
+        assert_eq!(key_of(&before, task)?.len(), 64);
+    }
+    fs::write(repo.dir().join(std::ffi::OsStr::from_bytes(name)), "x\n")?;
+    let after = basic_report(&repo, &[])?;
+    assert_eq!(before, after, "{}", String::from_utf8_lossy(name));
+    git(repo.dir(), &["add", "-A"])?;
+    assert_eq!(before, basic_report(&repo, &[])?);
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unselected_name_that_is_not_utf_8_next_to_a_manifest_changes_nothing() -> Test {
+    an_unselected_name_changes_nothing(b"app/package.json\xff")
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unselected_name_that_is_not_utf_8_next_to_a_selected_file_changes_nothing() -> Test {
+    // Sorted right after `app/src/util.ts`, which `app#build` selects; no entry selects it.
+    an_unselected_name_changes_nothing(b"app/srd\xff")
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unselected_name_that_is_not_utf_8_next_to_a_literal_input_changes_nothing() -> Test {
+    // Sorted right after `shared/config.json`, a literal input of every `build`.
+    an_unselected_name_changes_nothing(b"shared/config.json\xff")
+}
+
+#[test]
+fn an_input_that_reaches_only_inside_a_submodule_gives_no_key() -> Test {
+    need_git!();
+    let repo = Repo::new("repo-basic")?;
+    let source = submodule_source("sm-source-d")?;
+    add_submodule(&repo, &source, "app/src/sm")?;
+    // `src/sm/**` and `src/sm/lib.txt` pass through the gitlink path: the files are in the
+    // submodule, which schema 1 does not read.
+    repo.replace(
+        "codebase.toml",
+        "inputs = [\"src/**\", \"scripts/*.sh\", \"missing/**/*.rs\"]",
+        "inputs = [\"src/sm/**\", \"src/sm/lib.txt\"]",
+    )?;
+    let report = repo.report(&["app#test"], &[])?;
+    let reason = no_key(&report, "app#test")?;
+    assert_eq!(reason["code"], "CBK-0601", "{reason}");
+    assert!(
+        reason["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("submodule"),
+        "{reason}"
+    );
+    assert!(
+        reason["reason"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("app/src/sm"),
+        "{reason}"
+    );
+    Ok(())
+}
+
 /// A repository with one commit, to be a submodule.
 fn submodule_source(label: &str) -> Result<Scratch, Box<dyn Error>> {
     let source = Scratch::new(label)?;

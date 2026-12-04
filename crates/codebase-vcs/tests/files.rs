@@ -210,3 +210,46 @@ fn a_name_that_is_not_utf_8_is_listed_and_marked() -> Test {
     assert!(files.iter().any(|f| f.path == "ok.txt" && !f.non_utf8));
     Ok(())
 }
+
+#[cfg(unix)]
+#[test]
+fn a_valid_name_before_one_that_is_not_utf_8_is_not_marked() -> Test {
+    use std::os::unix::ffi::OsStrExt;
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let repo = Scratch::new("neighbour")?;
+    repo.write("a/package.json", "{}\n")?;
+    repo.write("a/z.txt", "z\n")?;
+    fs::write(
+        repo.0
+            .join(std::ffi::OsStr::from_bytes(b"a/package.json\xff")),
+        "y\n",
+    )?;
+    git(&repo.0, &["init", "-q"])?;
+    for add in [false, true] {
+        if add {
+            git(&repo.0, &["add", "-A"])?;
+        }
+        let files = list_files(&repo.0)?;
+        let flagged: Vec<&str> = files
+            .iter()
+            .filter(|f| f.non_utf8)
+            .map(|f| f.path.as_str())
+            .collect();
+        assert_eq!(flagged.len(), 1, "{files:?}");
+        assert!(
+            flagged.iter().all(|p| p.starts_with("a/package.json")),
+            "{files:?}"
+        );
+        assert!(
+            files
+                .iter()
+                .any(|f| f.path == "a/package.json" && !f.non_utf8),
+            "{files:?}"
+        );
+        assert!(files.iter().any(|f| f.path == "a/z.txt" && !f.non_utf8));
+    }
+    Ok(())
+}
