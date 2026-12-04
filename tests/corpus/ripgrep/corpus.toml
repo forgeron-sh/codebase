@@ -1,0 +1,18 @@
+# ripgrep: a Cargo workspace whose binary depends on eight library crates by path.
+name = "ripgrep"
+url = "https://github.com/BurntSushi/ripgrep.git"
+licence = "Unlicense OR MIT"
+licence_files = ["COPYING", "LICENSE-MIT", "UNLICENSE"]
+ecosystems = ["cargo"]
+several_projects = true
+workflow = "corpus"
+start = "0856f3971e9f0bd987282dfec64494e9e03e860d"
+replay = 5
+commits = [
+  "b674410666d5aa3fd66c9d4683791ae811fe4fae",
+  "c4fc789beded6b4ad1232e5b0a66c99ee06dd282",
+  "669cb4c755db20b26c3af3d923c042ae224c7496",
+  "4a51093f78bfbef86d89275f4916fd6b6039fe9e",
+  "3e85c6c148fdce38a99ceeb9d2780dc7b03b4a4f",
+]
+why = "A Rust workspace of nine crates with path dependencies (dep_projects, --affected through manifests), a binary, a dependency update and a release in its commits."

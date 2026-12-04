@@ -1,0 +1,17 @@
+# tree-sitter-json: a tree-sitter grammar with a Node and a Rust binding.
+name = "tree-sitter-json"
+url = "https://github.com/tree-sitter/tree-sitter-json.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm", "cargo"]
+workflow = "corpus"
+start = "46aa487b3ade14b7b05ef92507fdaa3915a662a3"
+replay = 5
+commits = [
+  "fd38547e2fe5738e5b173e5f40a27df261224bba",
+  "532a34b9e5a64fdcd5a8748a917fd489aa06d6fb",
+  "001c28d7a29832b06b0e831ec77845553c89b56d",
+  "f1e41601eccfb5864e6eb90d23a2f21087f67d9f",
+  "254c42a6476413b776221e03982ac8ae159eeb72",
+]
+why = "A tree-sitter grammar: a generated C parser compiled for Node by node-gyp and for Rust by cc, with a grammar change and CI-only commits (hits)."

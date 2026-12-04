@@ -1,0 +1,17 @@
+# tree-sitter-bash: a tree-sitter grammar with a Node and a Rust binding.
+name = "tree-sitter-bash"
+url = "https://github.com/tree-sitter/tree-sitter-bash.git"
+licence = "MIT"
+licence_files = ["LICENSE"]
+ecosystems = ["npm", "cargo"]
+workflow = "corpus"
+start = "b930fed16910a74c230e09ea5b97f671448d2116"
+replay = 5
+commits = [
+  "cef0974919c6fc7647a24ed1d89b291264b5abca",
+  "20f55fb9663568f16ebceaac7673d2aa530add46",
+  "5d8a33249511ed8bcf6cf135b7b2a815c7a02d9b",
+  "801326684a26ffc4e749bb016c50c6c30bdfa345",
+  "a06c2e4415e9bc0346c6b86d401879ffb44058f7",
+]
+why = "A tree-sitter grammar with a large external scanner, a grammar fix and a regenerated parser among CI-only commits (hits)."

@@ -1,0 +1,53 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for mdx.
+schema = 1
+name = "corpus-mdx"
+
+[env]
+# The tools of the machine (docs/corpus.md): their directories, not hashed, and their versions,
+# hashed, so that the identity of the toolchain is in every key. The CA variables let a task
+# reach the registries behind a proxy; their values are not hashed.
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[kinds.repository]
+description = "The root of the npm workspace."
+paths = ["."]
+
+[kinds.package]
+description = "A package of the workspace."
+paths = ["packages/*"]
+
+# The dependencies, from the lockfile: never cached (node_modules is not an output).
+[tasks.install]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm ci --ignore-scripts --no-audit --no-fund'
+cache = false
+network = "any"
+timeout = "20m"
+
+# The bundle of the documentation's script, made from the packages: a build whose output the cache restores.
+[tasks.build]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx esbuild --bundle --conditions=browser,production --define:process.env.NODE_ENV=\"production\" --log-level=warning --minify --outfile=public/index.js --target=es2020 docs/_asset/index.js'
+inputs = ["**"]
+outputs = ["public/**"]
+timeout = "30m"
+
+# The tests of each package, in its directory, with the loader of the root.
+[tasks.test]
+for = "kind:package"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm run test-api'
+inputs = ["**", "/script/**", "/package.json"]
+timeout = "30m"
+
+[tasks.format]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx prettier . --check'
+inputs = ["**"]
+timeout = "30m"
+
+[workflows.corpus]
+steps = [
+  { id = "install", targets = ["install"] },
+  { id = "check", targets = ["build", "test", "format"], needs = ["install"] },
+]

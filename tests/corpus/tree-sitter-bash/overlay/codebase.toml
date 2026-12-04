@@ -1,0 +1,59 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for tree-sitter-bash.
+schema = 1
+name = "corpus-tree-sitter-bash"
+
+[env]
+# The tools of the machine (docs/corpus.md): their directories, not hashed, and their versions,
+# hashed, so that the identity of the toolchain is in every key. The CA variables let a task
+# reach the registries behind a proxy; their values are not hashed.
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[kinds.repository]
+description = "The grammar, with its Node and Rust bindings."
+paths = ["."]
+
+# The dependencies, from the lockfile, without their install scripts but for the native
+# module tree-sitter that the Node binding's test loads: never cached.
+[tasks.install]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm ci --ignore-scripts --no-audit --no-fund && if [ -d node_modules/tree-sitter ]; then npm rebuild tree-sitter; fi'
+cache = false
+network = "any"
+timeout = "20m"
+
+# The Node binding, compiled by node-gyp from the generated parser: the build output of the npm
+# side. gyp writes its makefiles in the order of a Python set: a fixed hash seed makes them
+# reproducible (the corpus found them differing between two runs).
+[tasks.binding]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && export PYTHONHASHSEED=0 && npm run install'
+inputs = ["src/**", "binding.gyp", "bindings/node/**", "package.json"]
+outputs = ["build/**"]
+timeout = "30m"
+
+[tasks.test-node]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && node --test bindings/node/*_test.js'
+inputs = ["bindings/node/**", "package.json"]
+needs = ["binding"]
+timeout = "30m"
+
+# The Rust binding: the parser compiled by cc, its tests.
+[tasks.test-rust]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && cargo test --locked'
+inputs = ["src/**", "bindings/rust/**", "queries/**", "Cargo.toml", "tree-sitter.json"]
+timeout = "30m"
+
+[tasks.lint]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx eslint grammar.js'
+inputs = ["grammar.js", "eslint.config.mjs", "package.json"]
+timeout = "30m"
+
+[workflows.corpus]
+steps = [
+  { id = "install", targets = ["install"] },
+  { id = "check", targets = ["binding", "test-node", "test-rust", "lint"], needs = ["install"] },
+]

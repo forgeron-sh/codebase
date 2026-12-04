@@ -1,0 +1,55 @@
+# The overlay of the differential corpus (MIS-0057, docs/corpus.md) for marked.
+schema = 1
+name = "corpus-marked"
+
+[env]
+# The tools of the machine (docs/corpus.md): their directories, not hashed, and their versions,
+# hashed, so that the identity of the toolchain is in every key. The CA variables let a task
+# reach the registries behind a proxy; their values are not hashed.
+pass = ["CORPUS_PATH", "CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR", "NODE_EXTRA_CA_CERTS", "SSL_CERT_FILE", "CARGO_HTTP_CAINFO", "GIT_SSL_CAINFO"]
+hashed = ["CORPUS_TOOLS"]
+
+[kinds.repository]
+description = "The marked package."
+paths = ["."]
+
+# The dependencies, from the lockfile: never cached (node_modules is not an output).
+[tasks.install]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm ci --ignore-scripts --no-audit --no-fund'
+cache = false
+network = "any"
+timeout = "20m"
+
+[tasks.build]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npm run build:esbuild && npm run build:types'
+inputs = ["src/**", "esbuild.config.js", "tsconfig.json", "package.json"]
+outputs = ["lib/**"]
+timeout = "30m"
+
+[tasks.test-specs]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && node --test --test-reporter=spec test/run-spec-tests.js'
+inputs = ["test/**", "package.json"]
+needs = ["build"]
+timeout = "30m"
+
+[tasks.test-unit]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && node --test --test-reporter=spec test/unit/*.test.js'
+inputs = ["test/**", "package.json"]
+needs = ["build"]
+timeout = "30m"
+
+[tasks.lint]
+for = "kind:repository"
+script = 'export PATH="$CORPUS_PATH:$PATH" && npx eslint'
+inputs = ["**"]
+timeout = "30m"
+
+[workflows.corpus]
+steps = [
+  { id = "install", targets = ["install"] },
+  { id = "check", targets = ["build", "test-specs", "test-unit", "lint"], needs = ["install"] },
+]
