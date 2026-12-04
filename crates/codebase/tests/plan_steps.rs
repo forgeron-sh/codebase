@@ -370,6 +370,54 @@ fn a_repository_text_may_need_a_step_only_its_layer_defines() -> Test {
     Ok(())
 }
 
+/// The rules that depend on a text alone still apply to a text that has `extends` and extends a
+/// workflow of its layer (B3 of the review of MIS-0050): a duplicate id, a table with the id of
+/// a string step of the same text, a self need.
+#[test]
+fn a_text_with_extends_keeps_its_own_step_rules() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let layer = "schema = 1\n\n[tasks.lint]\nfor = \"*\"\nrun = \"lint\"\n\n[tasks.test]\nfor = \"*\"\nrun = \"test\"\n\n[workflows.ci]\nsteps = [\"lint\", { id = \"unit\", targets = [\"test\"] }]\n";
+    let repo = repository("workflow-layered", None)?;
+    fs::write(repo.0.join("layer/rules/flow/rule.toml"), layer)?;
+    let cases = [
+        (
+            "CBK-0567",
+            "steps = [\n  { id = \"unit\", targets = [\"test\"] },\n  { id = \"unit\", targets = [\"lint\"] },\n]\n",
+        ),
+        (
+            "CBK-0567",
+            "steps = [\"lint\", { id = \"lint\", targets = [\"lint\"] }]\n",
+        ),
+        (
+            "CBK-0569",
+            "steps = [{ id = \"unit\", targets = [\"test\"], needs = [\"unit\"] }]\n",
+        ),
+    ];
+    for (expected, steps) in cases {
+        fs::write(
+            repo.0.join("codebase.toml"),
+            format!("schema = 1\nextends = [\"path:layer\"]\n\n[workflows.ci]\n{steps}"),
+        )?;
+        let output = codebase(&repo.0, &["lock"])?;
+        assert_eq!(
+            code(&output),
+            2,
+            "{expected}: {}{}",
+            out(&output),
+            err(&output)
+        );
+        assert!(
+            err(&output).contains(expected),
+            "{expected}: {}",
+            err(&output)
+        );
+    }
+    Ok(())
+}
+
 // ------------------------------------------------------------------ J2: the plan
 
 fn plan(dir: &Path, args: &[&str]) -> Result<Output, Box<dyn Error>> {
