@@ -66,6 +66,7 @@ impl Rig {
                     "STARTED",
                     &format!("put:{}:1", root.join("started").display()),
                 )
+                .replace("SKIP", &root.join("skip").display().to_string())
                 .replace(
                     "GO",
                     &format!("wait-file:60000:{}", root.join("go").display()),
@@ -1121,5 +1122,304 @@ fn a_capture_that_fails_is_never_stored_and_says_so() -> Test {
     let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_ne!(rig.cache_of(ID)?["status"], "hit", "{}", out(&second));
     assert_eq!(rig.runs(), 2);
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------------------------
+// Review round 1 (MIS-0055): a bad blob heals, a restore is two-phase, a miss starts clean.
+// ---------------------------------------------------------------------------------------------
+
+/// The path of the blob a record names for `path`.
+fn blob_of(home: &Path, path: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let (_, result) = first_record(home)?;
+    let file = result
+        .output_files
+        .iter()
+        .find(|file| file.path == path)
+        .ok_or("the record does not name the file")?;
+    let hash = file.digest.as_ref().ok_or("no digest")?.hash.clone();
+    let two = hash.get(..2).ok_or("short digest")?;
+    Ok(home.join("cache/cas/sha256").join(two).join(hash))
+}
+
+/// Flips a byte of a file, keeping its size.
+fn flip(path: &Path) -> Test {
+    let mut permissions = fs::metadata(path)?.permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        permissions.set_mode(0o644);
+    }
+    #[cfg(not(unix))]
+    permissions.set_readonly(false);
+    fs::set_permissions(path, permissions)?;
+    let mut bytes = fs::read(path)?;
+    let first = bytes.first_mut().ok_or("empty blob")?;
+    *first ^= 0x01;
+    fs::write(path, bytes)?;
+    Ok(())
+}
+
+#[test]
+fn a_corrupt_blob_of_the_right_size_is_removed_and_the_cache_heals() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("heal", "COUNT,put:out/res.txt:hello", BUILD)?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    flip(&blob_of(&rig.repo.home, "packages/a/out/res.txt")?)?;
+    fs::remove_dir_all(rig.out_dir())?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
+    assert!(err(&second).contains("CBK-0606"), "{}", err(&second));
+    assert_eq!(rig.runs(), 2);
+    // The next run finds the blob as it should be: a hit, with no warning.
+    fs::remove_dir_all(rig.out_dir())?;
+    let third = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&third), 0, "{}{}", out(&third), err(&third));
+    assert!(!err(&third).contains("CBK-06"), "{}", err(&third));
+    assert_eq!(
+        rig.runs(),
+        2,
+        "the third run was not a hit: {}",
+        err(&third)
+    );
+    assert_eq!(
+        fs::read_to_string(rig.out_dir().join("res.txt"))?,
+        "hello\n"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_corrupt_file_blob_is_never_left_in_the_tree_nor_recorded_as_valid() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    // A build tool that leaves an output alone when it thinks it is up to date: after `skip`
+    // exists the task writes nothing.
+    let rig = Rig::new("skips", "COUNT,put-unless:SKIP:out/res.txt:hello", BUILD)?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    flip(&blob_of(&rig.repo.home, "packages/a/out/res.txt")?)?;
+    fs::write(rig.repo.root.join("skip"), "")?;
+    fs::remove_dir_all(rig.out_dir())?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
+    assert!(err(&second).contains("CBK-0606"), "{}", err(&second));
+    assert_eq!(rig.runs(), 2);
+    assert!(
+        !rig.out_dir().join("res.txt").exists(),
+        "the bytes of a blob that failed are in the tree"
+    );
+    // Nothing that the task did not write is in what it stored.
+    let (_, result) = first_record(&rig.repo.home)?;
+    assert!(result.output_files.is_empty(), "{:?}", result.output_files);
+    Ok(())
+}
+
+#[test]
+fn a_stale_file_before_the_first_run_is_neither_recorded_nor_restored() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("stale", "COUNT,put:out/res.txt:hello", BUILD)?;
+    rig.repo
+        .write("packages/a/out/old.txt", "left from an older build\n")?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    // A real run in a clean tree makes `res.txt` only.
+    assert!(!rig.out_dir().join("old.txt").exists());
+    let (_, result) = first_record(&rig.repo.home)?;
+    let paths: Vec<&str> = result
+        .output_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths, ["packages/a/out/res.txt"]);
+    fs::remove_dir_all(rig.out_dir())?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1);
+    let names: Vec<String> = fs::read_dir(rig.out_dir())?
+        .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<_, _>>()?;
+    assert_eq!(names, ["res.txt"]);
+    Ok(())
+}
+
+fn commit_all(dir: &Path) -> Test {
+    for args in [
+        vec!["add", "-A"],
+        vec![
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "more",
+        ],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(&args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .status()?;
+        assert!(status.success(), "git {args:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn outputs_that_cover_a_tracked_file_an_input_or_the_project_are_never_cached() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    // (label, outputs, a tracked file, a word of the reason, a file that must survive)
+    let cases = [
+        (
+            "tracked",
+            "outputs = [\"out/**\"]",
+            Some("packages/a/out/kept.txt"),
+            "tracked",
+            "packages/a/out/kept.txt",
+        ),
+        (
+            "input",
+            "outputs = [\"src/**\"]",
+            None,
+            "input",
+            "packages/a/src/in.txt",
+        ),
+        (
+            "project",
+            "outputs = [\"**\"]",
+            None,
+            "project",
+            "packages/a/src/in.txt",
+        ),
+        (
+            "root",
+            "outputs = [\"/**\"]",
+            None,
+            "project",
+            "packages/b/package.json",
+        ),
+    ];
+    for (label, outputs, tracked, word, survivor) in cases {
+        let rig = Rig::new(
+            label,
+            "COUNT,put:out/res.txt:hello",
+            &format!("inputs = [\"src/**\"]\n{outputs}\n"),
+        )?;
+        if let Some(path) = tracked {
+            rig.repo.write(path, "tracked\n")?;
+            commit_all(&rig.repo.dir)?;
+        }
+        let first = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&first), 0, "{label}: {}{}", out(&first), err(&first));
+        let cache = rig.cache_of("packages/a#build")?;
+        assert_eq!(
+            cache.get("status"),
+            Some(&Value::from("uncacheable")),
+            "{label}: {cache}"
+        );
+        let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
+        assert!(
+            said.contains(word),
+            "{label}: `{said}` does not say `{word}`"
+        );
+        assert_eq!(rig.records(), 0, "{label}: a record was stored");
+        assert!(
+            rig.repo.dir.join(survivor).exists(),
+            "{label}: `{survivor}` was deleted"
+        );
+        // Nothing is restored either: the second run runs the task.
+        let second = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&second), 0);
+        assert_eq!(rig.runs(), 2, "{label}");
+    }
+    Ok(())
+}
+
+/// A run of the build under `umask`, through `sh`.
+#[cfg(unix)]
+fn run_with_umask(rig: &Rig, umask: &str) -> Result<std::process::Output, Box<dyn Error>> {
+    let json = rig.json.to_string_lossy().into_owned();
+    let inner = rig.repo.command(
+        &[
+            "run",
+            "packages/a#build",
+            "--jobs",
+            "1",
+            "--json",
+            &json,
+            "--cache",
+        ],
+        &[],
+    );
+    let mut command = std::process::Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!("umask {umask}; exec \"$@\""))
+        .arg("sh")
+        .arg(inner.get_program())
+        .args(inner.get_args());
+    if let Some(dir) = inner.get_current_dir() {
+        command.current_dir(dir);
+    }
+    for (key, value) in inner.get_envs() {
+        match value {
+            Some(value) => command.env(key, value),
+            None => command.env_remove(key),
+        };
+    }
+    Ok(command.output()?)
+}
+
+#[cfg(unix)]
+#[test]
+fn a_restore_keeps_the_umask_and_the_store_is_private() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let mode = |path: &Path| -> Result<u32, Box<dyn Error>> {
+        Ok(fs::metadata(path)?.permissions().mode() & 0o7777)
+    };
+    for (umask, plain, executable) in [("077", 0o600, 0o700), ("022", 0o644, 0o755)] {
+        let rig = Rig::new(
+            &format!("umask{umask}"),
+            "COUNT,put:out/a.txt:alpha,putx:out/run.sh:run",
+            BUILD,
+        )?;
+        let first = run_with_umask(&rig, umask)?;
+        assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
+        fs::remove_dir_all(rig.out_dir())?;
+        let second = run_with_umask(&rig, umask)?;
+        assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
+        assert_eq!(rig.runs(), 1, "{}", err(&second));
+        assert_eq!(mode(&rig.out_dir().join("a.txt"))?, plain, "umask {umask}");
+        assert_eq!(
+            mode(&rig.out_dir().join("run.sh"))?,
+            executable,
+            "umask {umask}"
+        );
+        // The store is the owner's whatever the umask: directories 0700, blobs 0400.
+        let cache = rig.repo.home.join("cache");
+        assert_eq!(mode(&cache)?, 0o700);
+        assert_eq!(mode(&cache.join("cas"))?, 0o700);
+        let blob = blob_of(&rig.repo.home, "packages/a/out/a.txt")?;
+        assert_eq!(mode(&blob)?, 0o400);
+        assert_eq!(mode(blob.parent().ok_or("no parent")?)?, 0o700);
+    }
     Ok(())
 }

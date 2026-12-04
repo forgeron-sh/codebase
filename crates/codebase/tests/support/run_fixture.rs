@@ -240,6 +240,30 @@ pub fn act_as_tool() {
                     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).ok();
                 }
             }
+            // `put-unless:<marker>:<path>:<text>` is `put`, unless the file `marker` exists (a
+            // build tool that leaves an output it thinks is up to date); `chmod:<octal>:<path>`
+            // sets the mode of a file (Unix).
+            "put-unless" => {
+                let mut parts = rest.splitn(3, ':');
+                let marker = parts.next().unwrap_or("");
+                let path = Path::new(parts.next().unwrap_or(""));
+                let text = parts.next().unwrap_or("");
+                if !Path::new(marker).exists() {
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent).ok();
+                    }
+                    fs::write(path, format!("{text}\n")).ok();
+                }
+            }
+            "chmod" => {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let (mode, path) = rest.split_once(':').unwrap_or(("644", rest));
+                    let mode = u32::from_str_radix(mode, 8).unwrap_or(0o644);
+                    fs::set_permissions(path, fs::Permissions::from_mode(mode)).ok();
+                }
+            }
             "link" => {
                 let (path, target) = rest.split_once(':').unwrap_or((rest, ""));
                 if let Some(parent) = Path::new(path).parent() {
