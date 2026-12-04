@@ -17,8 +17,66 @@ jobs:
 {%- endif %}
     steps:
       - uses: actions/checkout@v4.2.2
-      # `codebase` must be on the PATH of the runner: install it from the source your
-      # organisation distributes it from, then this step runs the contract.
+{%- if codebase_install == "release" %}
+{%- set found = namespace(version="", ok=false) %}
+{%- for source in extends | default([]) %}
+{%- if not found.version and "@" in source and (source is startingwith("gh:forgeron-sh/codebase@") or source is startingwith("gh:forgeron-sh/codebase//")) %}
+{%- set found.version = source | split("@") | last %}
+{%- endif %}
+{%- endfor %}
+{%- set found.ok = found.version != "" %}
+{%- for c in found.version %}
+{%- if c not in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789._+-" %}
+{%- set found.ok = false %}
+{%- endif %}
+{%- endfor %}
+{%- if found.ok %}
+      # `codebase` at the release of forgeron-sh/codebase the layers are read at: the binary
+      # and its SHA-256, over https only, checked before the binary goes on the PATH.
+      - name: Install codebase
+        env:
+          CODEBASE_VERSION: {{ found.version | json_quote }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$CODEBASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            echo "::error::$CODEBASE_VERSION is not a release tag of codebase"
+            exit 1
+          fi
+          asset=codebase-x86_64-unknown-linux-musl
+          url="https://github.com/forgeron-sh/codebase/releases/download/$CODEBASE_VERSION"
+          dir="$RUNNER_TEMP/codebase-$CODEBASE_VERSION"
+          mkdir -p "$dir/bin"
+          for file in "$asset" "$asset.sha256"; do
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$dir/$file" "$url/$file"
+          done
+          line="$(head -n 1 "$dir/$asset.sha256")"
+          pattern="^([0-9a-f]{64})  \\*?$asset\$"
+          if [[ ! "$line" =~ $pattern ]]; then
+            echo "::error::$asset.sha256 of $CODEBASE_VERSION is not the SHA-256 line of $asset"
+            exit 1
+          fi
+          expected="${BASH_REMATCH[1]}"
+          actual="$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::the SHA-256 of $asset ($actual) is not the one of the release $CODEBASE_VERSION ($expected)"
+            exit 1
+          fi
+          install -m 0755 "$dir/$asset" "$dir/bin/codebase"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+{%- else %}
+      # No layer is read from a release tag of forgeron-sh/codebase, so no version of
+      # `codebase` is pinned: this step fails until the layers are, or until the answer
+      # `codebase_install` (.codebase/answers.toml) is the command that installs it.
+      - name: Install codebase
+        run: |
+          echo "::error::codebase_install is release, but no layer is read from gh:forgeron-sh/codebase@<tag>: no version of codebase is pinned. Read the layers from a release tag, or answer codebase_install with the command that installs codebase."
+          exit 1
+{%- endif %}
+{%- elif codebase_install != "none" %}
+      # The step that installs `codebase`, as the organisation names it (`codebase_install`).
+      - name: Install codebase
+        run: {{ codebase_install | json_quote }}
+{%- endif %}
       - run: codebase check --strict
 {%- if rust_toolchain is defined %}
       # The workflow `check` of the layer `rust` as checks: the report is the step summary of

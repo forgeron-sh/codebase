@@ -1,5 +1,12 @@
 # Changelog of the layer base
 
+## 1.3.0
+
+- The generated `.github/workflows/check.yml` installs `codebase` before `codebase check --strict`, from a step named by the new question `codebase_install` (not asked, default `release`), instead of a comment asking the reader to do it.
+- `release`: the step downloads the Linux binary `codebase-x86_64-unknown-linux-musl` of the release of forgeron-sh/codebase at the tag the layers are read at (the first source of `extends` written `gh:forgeron-sh/codebase//layers/<layer>@<tag>`), and its `.sha256`, over https only, checks the SHA-256, then puts the binary on the `PATH` (`docs/release.md`). When no layer is read from such a source (a `path:` or `git:` policy), no version can be pinned: the step fails and says what to answer.
+- `none`: no step (the runner already has `codebase`). Any other answer, one line, is the command of the step.
+- `codebase update` from 1.2.0 updates the managed `check.yml` (the version follows the tag of the layers); a local change to it is merged, or conflicts as `docs/update.md` says. No migration.
+
 ## 1.2.0
 
 - The generated `.github/workflows/check.yml`, when the repository has the layer `rust` (the one that declares a workflow `check`), gets the job permission `checks: write` and a step after `codebase check --strict`: `codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github`. The report of the workflow is the step summary of the job, and each of its steps shows as a check run of the commit. The step never passes `--cache`. Without the layer `rust` the file is as in 1.1.0.

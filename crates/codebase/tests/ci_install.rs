@@ -415,8 +415,13 @@ cp "$file" "$out"
         };
         let (output, added, _) = run_step(&scratch, &release)?;
         assert!(!output.status.success());
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert!(stderr.contains("SHA-256"), "{stderr}");
+        // The message is a workflow command (`::error::`), on standard output.
+        let printed = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(printed.contains("::error::the SHA-256 of"), "{printed}");
         assert!(added.is_empty(), "{added}");
         Ok(())
     }
