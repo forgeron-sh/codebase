@@ -1,0 +1,5 @@
+{
+  "name": "matrix-layered",
+  "private": true,
+  "workspaces": ["a"]
+}

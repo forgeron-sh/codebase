@@ -27,7 +27,7 @@ use std::fs;
 use std::process::ExitCode;
 
 use clap::{Arg, ArgAction, ArgMatches, Command};
-use codebase_contract::{Date, Diagnostic, check, codes, parse};
+use codebase_contract::{Date, Diagnostic, codes, parse_with};
 use codebase_update::ConflictStyle;
 
 /// The exit status of a contract that is invalid or cannot be read.
@@ -329,7 +329,7 @@ fn command() -> Command {
         .subcommand(
             Command::new("plan")
                 .about("Print the tasks the targets need, in the order they can run; runs nothing")
-                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\n--affected --base <rev>: only the tasks the change from the merge base of <rev> and HEAD to the working tree can reach, and the tasks they need (docs/plan.md, \"Affected tasks\").\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing; 2 codebase.toml is invalid, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change git cannot read (CBK-0704).")
+                .after_help("Targets: `name` (every project that has the task), `project#name`, `selector#name`, or the name of a workflow (`[workflows.<name>] steps`), which stands for its steps.\n--affected --base <rev>: only the tasks the change from the merge base of <rev> and HEAD to the working tree can reach, and the tasks they need (docs/plan.md, \"Affected tasks\").\nExit codes: 0 the plan; 1 a cycle, a task or a project that does not exist, a target or a step that selects nothing, a matrix of more than 256 instances or with none; 2 codebase.toml is invalid, a `when` that cannot be evaluated, a usage error, or --base names no commit (CBK-0702); 4 no git repository, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change git cannot read (CBK-0704).")
                 .arg(
                     Arg::new("targets")
                         .value_name("TARGET")
@@ -344,6 +344,13 @@ fn command() -> Command {
                         .value_parser(["text", "json"])
                         .default_value("text")
                         .help("text (one line per task with what it needs) or json (codebase-plan/1)"),
+                )
+                .arg(
+                    Arg::new("platform")
+                        .long("platform")
+                        .value_name("ID")
+                        .value_parser(setup::platform_ids())
+                        .help("The platform the `matrix` and `when` of the steps see instead of the machine's"),
                 )
                 .args(affected_args()),
         )
@@ -619,14 +626,17 @@ fn check_contract(matches: &ArgMatches) -> ExitCode {
             return ExitCode::from(EXIT_INVALID);
         }
     };
-    let result = match matches
+    // The `when` and `project` problems of the steps that need the CEL engine and the selector
+    // reader: the syntax is checked in this text alone, the names of `env` only when the text
+    // has no `extends` (a layer may declare them: they are found where the contract is merged).
+    let extra = |contract: &codebase_contract::Contract| {
+        codebase_plan::when_problems(contract, contract.extends.is_empty())
+    };
+    let today = matches
         .get_one::<Date>("today")
         .copied()
-        .or_else(check::system_today)
-    {
-        Some(today) => check(&source, today),
-        None => parse(&source),
-    };
+        .or_else(check::system_today);
+    let result = parse_with(&source, today, &extra);
     match result {
         Ok(contract) => {
             println!("{file}: contract ok (schema {})", contract.schema);
@@ -784,6 +794,9 @@ fn main() -> ExitCode {
             plan::run(
                 &targets,
                 plan_matches.get_one::<String>("base").map(String::as_str),
+                plan_matches
+                    .get_one::<String>("platform")
+                    .and_then(|id| codebase_tools::Platform::from_id(id)),
                 format,
             )
         }

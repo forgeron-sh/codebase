@@ -62,7 +62,7 @@ pub(crate) enum Selected {
 }
 
 /// Whether the text is a plain path, as a project id is, and not a selector.
-fn is_plain_path(text: &str) -> bool {
+pub(crate) fn is_plain_path(text: &str) -> bool {
     !text
         .chars()
         .any(|c| c.is_whitespace() || ":*?()&|![]{}".contains(c))

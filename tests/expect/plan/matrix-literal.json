@@ -1,0 +1,346 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "a#gen",
+      "project": "a",
+      "name": "gen",
+      "command": {
+        "run": "gen"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "a#test[target=arm]",
+      "project": "a",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "a#gen"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "matrix": {
+        "target": "arm"
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (a, arm)"
+        }
+      ]
+    },
+    {
+      "id": "a#test[target=x86]",
+      "project": "a",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "a#gen"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "matrix": {
+        "target": "x86"
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (a, x86)"
+        }
+      ]
+    },
+    {
+      "id": "b#gen",
+      "project": "b",
+      "name": "gen",
+      "command": {
+        "run": "gen"
+      },
+      "cwd": "b",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "b#test[target=arm]",
+      "project": "b",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "b",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "b#gen"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "matrix": {
+        "target": "arm"
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (b, arm)"
+        }
+      ]
+    },
+    {
+      "id": "b#test[target=x86]",
+      "project": "b",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "b",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "b#gen"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "matrix": {
+        "target": "x86"
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (b, x86)"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "a#test[target=arm]",
+      "to": "a#gen"
+    },
+    {
+      "from": "a#test[target=x86]",
+      "to": "a#gen"
+    },
+    {
+      "from": "b#test[target=arm]",
+      "to": "b#gen"
+    },
+    {
+      "from": "b#test[target=x86]",
+      "to": "b#gen"
+    }
+  ],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "unit (a, x86)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "a#test[target=x86]"
+      ],
+      "matrix": {
+        "project": "a",
+        "target": "x86"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (a, arm)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "a#test[target=arm]"
+      ],
+      "matrix": {
+        "project": "a",
+        "target": "arm"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (b, x86)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "b#test[target=x86]"
+      ],
+      "matrix": {
+        "project": "b",
+        "target": "x86"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (b, arm)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "b#test[target=arm]"
+      ],
+      "matrix": {
+        "project": "b",
+        "target": "arm"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    }
+  ]
+}

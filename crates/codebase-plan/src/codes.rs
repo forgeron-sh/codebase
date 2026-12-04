@@ -33,11 +33,17 @@ pub const UNRELATED: &str = "CBK-0703";
 /// The change cannot be read: `HEAD` points to no commit, or a `git` command fails.
 pub const CHANGE_UNREADABLE: &str = "CBK-0704";
 
+/// The `matrix` of a step makes more than 256 instances (MIS-0051, DEC-0058).
+pub const MATRIX_TOO_MANY: &str = "CBK-0705";
+/// The `project` axis of a `matrix` leaves no instance: no project it selects has a task the
+/// targets of the step select.
+pub const MATRIX_NO_INSTANCE: &str = "CBK-0706";
+
 /// The codes of `--affected`, in order.
 pub const AFFECTED: [&str; 4] = [SHALLOW, UNKNOWN_BASE, UNRELATED, CHANGE_UNREADABLE];
 
 /// Every code of `docs/plan.md`, in order: the plan's, then `--affected`'s.
-pub const ALL: [&str; 14] = [
+pub const ALL: [&str; 16] = [
     UNKNOWN_TASK,
     UNKNOWN_PROJECT,
     NO_PROJECT_SELECTED,
@@ -52,4 +58,6 @@ pub const ALL: [&str; 14] = [
     UNKNOWN_BASE,
     UNRELATED,
     CHANGE_UNREADABLE,
+    MATRIX_TOO_MANY,
+    MATRIX_NO_INSTANCE,
 ];

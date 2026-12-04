@@ -80,7 +80,7 @@ fn jobs(asked: Option<u32>) -> u32 {
 fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let targets: Vec<&str> = options.targets.iter().map(String::as_str).collect();
     // With `--affected`, the change is analysed here, before any task starts.
-    let (plan, contract) = crate::plan::build(&targets, options.base.as_deref())?;
+    let (plan, contract) = crate::plan::build(&targets, options.base.as_deref(), options.platform)?;
     let ready = prepare::prepare(&plan, &contract, options.platform)?;
     // The built-in steps first, in the order of `prepare`: they have no project and no
     // `needs`, and nothing needs them; the positions of the tasks follow them.
@@ -304,6 +304,10 @@ fn plan_steps(plan: &codebase_plan::Plan) -> Vec<Step> {
                         .position(|s| s.workflow == step.workflow && &s.id == need)
                 })
                 .collect(),
+            skip: step.reason.map(|reason| match reason {
+                codebase_plan::SkipReason::When => codebase_run::StepSkip::When,
+                codebase_plan::SkipReason::Platform => codebase_run::StepSkip::Platform,
+            }),
         })
         .collect()
 }

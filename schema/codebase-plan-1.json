@@ -275,6 +275,13 @@
           "description": "A string step's text, a table step's `id`.",
           "type": "string"
         },
+        "matrix": {
+          "description": "For an instance of a step with a `matrix` (DEC-0058): the value of each axis, `project`\nand `platform` included. Absent otherwise.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
         "needs": {
           "description": "The ids of the steps it needs, in the order written.",
           "type": "array",
@@ -303,6 +310,17 @@
           "format": "uint32",
           "minimum": 1
         },
+        "reason": {
+          "description": "Why the instance is skipped before any task starts: its `when` is false, or its\nplatform is not the run's (it counts as passed, DEC-0057 6); absent otherwise.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SkipReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "targets": {
           "description": "The targets of the step as written (none for a gate).",
           "type": "array",
@@ -316,6 +334,31 @@
           "items": {
             "type": "string"
           }
+        },
+        "when": {
+          "description": "The `when` of the step, as written; absent without one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "when_inputs": {
+          "description": "What the `when` read: the names of `env` (never a value) and the values of `ci`,\n`git`, `platform` and `affected` it used; absent without a `when`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WhenInputs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "when_value": {
+          "description": "The result of the `when` for this instance; absent without one.",
+          "type": [
+            "boolean",
+            "null"
+          ]
         },
         "workflow": {
           "description": "The name of the workflow.",
@@ -458,6 +501,21 @@
       },
       "additionalProperties": false
     },
+    "SkipReason": {
+      "description": "Why an instance of a step is skipped at plan time (DEC-0058).",
+      "oneOf": [
+        {
+          "description": "Its `when` is false.",
+          "type": "string",
+          "const": "when"
+        },
+        {
+          "description": "Its `platform` is not the run's.",
+          "type": "string",
+          "const": "platform"
+        }
+      ]
+    },
     "Task": {
       "description": "A task of one project, with every field resolved (design/06 section 2).",
       "type": "object",
@@ -508,6 +566,13 @@
           "description": "As written, relative to the project; globs are not expanded here.",
           "type": "array",
           "items": {
+            "type": "string"
+          }
+        },
+        "matrix": {
+          "description": "For a task instance (a step with a `matrix`, MIS-0051): the literal axes of the\ninstance and their values, `CODEBASE_MATRIX_<AXIS>` in its environment; absent for every\ntask that is no instance. The id of an instance is `<project>#<name>[<axis>=<value>,...]`.",
+          "type": "object",
+          "additionalProperties": {
             "type": "string"
           }
         },
@@ -623,6 +688,48 @@
         "defined",
         "provenance"
       ]
+    },
+    "WhenInputs": {
+      "description": "What a `when` read, for the plan to explain a skip. Never a value of `env`.",
+      "type": "object",
+      "properties": {
+        "affected": {
+          "description": "The value of `affected`, when it reads it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "ci": {
+          "description": "The value of `ci`, when it reads it.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "env": {
+          "description": "The names of `env` it reads, sorted.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "git": {
+          "description": "The fields of `git` it reads, with their values.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "platform": {
+          "description": "The fields of `platform` it reads, with their values.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false
     },
     "WorkflowStep": {
       "description": "One step of a workflow, `[workflows.<name>] steps = [...]`.",

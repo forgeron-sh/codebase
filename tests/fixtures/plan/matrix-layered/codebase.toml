@@ -1,0 +1,15 @@
+schema = 1
+extends = ["path:layer"]
+
+[kinds.crate]
+paths = ["a"]
+
+[tasks.test]
+for = "*"
+run = "test"
+
+# `FROM_LAYER` is declared by the layer: this text alone does not declare it, the contract does.
+[workflows.check]
+steps = [
+  { id = "unit", targets = ["test"], when = "has(env.FROM_LAYER) && env.FROM_LAYER == '1'" },
+]

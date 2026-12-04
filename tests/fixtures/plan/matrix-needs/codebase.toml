@@ -1,0 +1,20 @@
+schema = 1
+
+[kinds.crate]
+paths = ["a", "b", "c"]
+
+[tasks.test]
+for = "*"
+run = "test"
+
+[tasks.build]
+for = "*"
+run = "build"
+
+# A matrix step that needs another, and a gate over both; `when` skips one instance.
+[workflows.check]
+steps = [
+  { id = "build", targets = ["build"], matrix = { project = "kind:crate" } },
+  { id = "unit", targets = ["a#test"], needs = ["build"], matrix = { os = ["linux", "mac"] }, when = "matrix.os == 'linux'" },
+  { id = "done", targets = [], needs = ["build", "unit"] },
+]

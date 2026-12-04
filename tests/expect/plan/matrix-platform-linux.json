@@ -1,0 +1,100 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "a#build",
+      "project": "a",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "build (linux-x64-gnu)"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "build (linux-x64-gnu)",
+      "position": 1,
+      "targets": [
+        "a#build"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "a#build"
+      ],
+      "matrix": {
+        "platform": "linux-x64-gnu"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "build (darwin-arm64)",
+      "position": 1,
+      "targets": [
+        "a#build"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [],
+      "matrix": {
+        "platform": "darwin-arm64"
+      },
+      "reason": "platform",
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "done",
+      "position": 2,
+      "targets": [],
+      "needs": [
+        "build (linux-x64-gnu)",
+        "build (darwin-arm64)"
+      ],
+      "gate": true,
+      "tasks": [],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 18
+      }
+    }
+  ]
+}

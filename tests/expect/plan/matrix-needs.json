@@ -1,0 +1,282 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "a#build",
+      "project": "a",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "build (a)"
+        }
+      ]
+    },
+    {
+      "id": "a#test[os=linux]",
+      "project": "a",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "matrix": {
+        "os": "linux"
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "unit (linux)"
+        }
+      ]
+    },
+    {
+      "id": "b#build",
+      "project": "b",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "b",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "build (b)"
+        }
+      ]
+    },
+    {
+      "id": "c#build",
+      "project": "c",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "c",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "build (c)"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "build (a)",
+      "position": 1,
+      "targets": [
+        "build"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "a#build"
+      ],
+      "matrix": {
+        "project": "a"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "build (b)",
+      "position": 1,
+      "targets": [
+        "build"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "b#build"
+      ],
+      "matrix": {
+        "project": "b"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "build (c)",
+      "position": 1,
+      "targets": [
+        "build"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "c#build"
+      ],
+      "matrix": {
+        "project": "c"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (linux)",
+      "position": 2,
+      "targets": [
+        "a#test"
+      ],
+      "needs": [
+        "build (a)",
+        "build (b)",
+        "build (c)"
+      ],
+      "gate": false,
+      "tasks": [
+        "a#test[os=linux]"
+      ],
+      "matrix": {
+        "os": "linux"
+      },
+      "when": "matrix.os == 'linux'",
+      "when_value": true,
+      "when_inputs": {},
+      "origin": {
+        "file": "codebase.toml",
+        "line": 18
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (mac)",
+      "position": 2,
+      "targets": [
+        "a#test"
+      ],
+      "needs": [
+        "build (a)",
+        "build (b)",
+        "build (c)"
+      ],
+      "gate": false,
+      "tasks": [],
+      "matrix": {
+        "os": "mac"
+      },
+      "when": "matrix.os == 'linux'",
+      "when_value": false,
+      "when_inputs": {},
+      "reason": "when",
+      "origin": {
+        "file": "codebase.toml",
+        "line": 18
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "done",
+      "position": 3,
+      "targets": [],
+      "needs": [
+        "build (a)",
+        "build (b)",
+        "build (c)",
+        "unit (linux)",
+        "unit (mac)"
+      ],
+      "gate": true,
+      "tasks": [],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    }
+  ]
+}

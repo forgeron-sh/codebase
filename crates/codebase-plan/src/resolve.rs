@@ -302,6 +302,7 @@ impl Fields {
                 cache: self.cache,
                 defined: self.defined,
                 provenance: self.provenance,
+                matrix: BTreeMap::new(),
                 workflow_steps: Vec::new(),
                 affected_by: Vec::new(),
             },

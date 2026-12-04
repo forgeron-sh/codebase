@@ -12,8 +12,10 @@
 
 use std::process::ExitCode;
 
+use codebase_contract::StepEntry;
 use codebase_model::contract::Contract;
-use codebase_plan::{Base, Change, Plan, Repository, plan, plan_affected};
+use codebase_plan::{Base, Change, Plan, Repository, WhenValues, plan_affected_with, plan_with};
+use codebase_tools::Platform;
 
 use crate::affected::{Loaded, gather, load_base, sources};
 use crate::check::{clock, load_contract_with_fragments};
@@ -28,8 +30,13 @@ pub(crate) enum Format {
     Json,
 }
 
-pub(crate) fn run(targets: &[&str], affected: Option<&str>, format: Format) -> ExitCode {
-    match build(targets, affected) {
+pub(crate) fn run(
+    targets: &[&str],
+    affected: Option<&str>,
+    platform: Option<Platform>,
+    format: Format,
+) -> ExitCode {
+    match build(targets, affected, platform) {
         Ok((plan, _)) => {
             match format {
                 Format::Text => crate::print::stdout(&plan.to_text()),
@@ -47,9 +54,11 @@ pub(crate) fn run(targets: &[&str], affected: Option<&str>, format: Format) -> E
 pub(crate) fn build(
     targets: &[&str],
     affected: Option<&str>,
+    platform: Option<Platform>,
 ) -> Result<(Plan, Contract), ExitCode> {
     let now = clock(None)?;
     let (contract, text, fragments) = load_contract_with_fragments(now)?;
+    let values = when_values(&contract, platform)?;
     let (_, workspace) = load_model(&contract, &text)?;
     let head_sources = sources(&fragments, &text);
     let repository = Repository {
@@ -58,7 +67,7 @@ pub(crate) fn build(
         workspace: &workspace,
     };
     let planned = match affected {
-        None => plan(&repository, targets),
+        None => plan_with(&repository, targets, &values),
         Some(rev) => {
             let change = gather(rev)?;
             let loaded = load_base(&change.merge_base, &text, &fragments, now)?;
@@ -80,7 +89,7 @@ pub(crate) fn build(
                 head: &change.head,
                 changed: &change.changed,
             };
-            plan_affected(&repository, &base, &change, targets)
+            plan_affected_with(&repository, &base, &change, targets, &values)
         }
     };
     match planned {
@@ -92,7 +101,62 @@ pub(crate) fn build(
             if errors.len() > 1 {
                 crate::print::stderr(&format!("error: {} problems\n", errors.len()));
             }
-            Err(ExitCode::from(EXIT_PLAN))
+            // A `when` that cannot be evaluated is a problem of the contract (exit 2), the
+            // other plan errors are plan errors (exit 1).
+            let code = if errors.iter().any(codebase_plan::Error::is_contract) {
+                crate::workspace::EXIT_CONTRACT
+            } else {
+                EXIT_PLAN
+            };
+            Err(ExitCode::from(code))
         }
     }
+}
+
+/// True when a step of a workflow has a `matrix` or a `when`.
+fn has_matrix_or_when(contract: &Contract) -> bool {
+    contract.workflows.values().any(|workflow| {
+        workflow.steps.iter().any(|step| match step {
+            StepEntry::Table(table) => table.matrix.is_some() || table.when.is_some(),
+            StepEntry::Text(_) => false,
+        })
+    })
+}
+
+/// The values every `when` of the plan reads (DEC-0058): `env` limited to the names `[env]`
+/// declares, read by the function the environment of a task uses, `CI`, `HEAD`'s branch and
+/// commit, and the platform, the same one `codebase run --platform` takes. Nothing is gathered
+/// for a contract with no `matrix` and no `when`: such a plan needs no platform and no `git`.
+pub(crate) fn when_values(
+    contract: &Contract,
+    platform: Option<Platform>,
+) -> Result<WhenValues, ExitCode> {
+    if !has_matrix_or_when(contract) {
+        return Ok(WhenValues::default());
+    }
+    let platform = crate::exec::platform_or_fail(platform)?;
+    let system = crate::exec::System::host();
+    let environment: crate::exec::Environment = std::env::vars_os().collect();
+    let env = crate::exec::declared_values(&environment, &[contract.env.as_ref()], system)
+        .into_iter()
+        .map(|(name, value)| (name, value.to_string_lossy().into_owned()))
+        .collect();
+    let ci = crate::exec::lookup(&environment, "CI", system).is_some_and(|value| {
+        let value = value.to_string_lossy();
+        !(value.is_empty() || value == "false" || value == "0")
+    });
+    let here = std::path::Path::new(".");
+    // Not a repository, or no `git`: the values are empty; a `when` that reads them then sees
+    // an empty branch, as for a detached `HEAD`.
+    let git_branch = codebase_vcs::head_branch(here).unwrap_or_default();
+    let git_sha = codebase_vcs::head_sha(here).unwrap_or_default();
+    Ok(WhenValues {
+        env,
+        ci,
+        git_branch,
+        git_sha,
+        platform_id: platform.id().to_owned(),
+        platform_os: platform.os().to_owned(),
+        platform_arch: platform.arch().to_owned(),
+    })
 }

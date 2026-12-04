@@ -265,31 +265,6 @@ fn a_cycle_of_steps_has_a_line_per_step() -> Test {
     Ok(())
 }
 
-/// `matrix` and `when` are the unknown-key error, with the suggestion of the existing one.
-#[test]
-fn matrix_and_when_are_unknown_keys_until_mis_0051() -> Test {
-    if !has_git() {
-        eprintln!("skipped: git is not on the PATH");
-        return Ok(());
-    }
-    for key in ["matrix", "when"] {
-        let contract =
-            format!("{HEAD}[workflows.check]\nsteps = [{{ id = \"fmt\", {key} = \"x\" }}]\n");
-        let repo = repository("steps-fanout", Some(&contract))?;
-        let output = codebase(&repo.0, &["plan", "check"])?;
-        assert_eq!(code(&output), 2, "{}", err(&output));
-        assert!(
-            err(&output).starts_with(&format!("error[CBK-0102]: unknown key `{key}`")),
-            "{}",
-            err(&output)
-        );
-    }
-    Ok(())
-}
-
-/// Across two layers: a table of the repository replaces a layer's table of the same id and
-/// keeps the repository's line; a string listed again is a no-op, and a step the repository
-/// does not restate keeps the layer's line.
 #[test]
 fn across_layers_the_steps_merge_by_id_and_keep_their_lines() -> Test {
     if !has_git() {

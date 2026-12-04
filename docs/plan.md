@@ -77,7 +77,7 @@ targets = []
 needs = ["fmt"]
 ```
 
-A table has `id`, `targets` and `needs`, and no other key (`matrix` and `when` are the unknown-key error until they exist):
+A table has `id`, `targets`, `needs`, `matrix` and `when`, and no other key (`matrix` and `when`: "`matrix` and `when`: instances of a step", below):
 
 - `id`: 1 to 64 characters, ASCII letters, digits, `-`, `_` and `.`, starting with a letter or a digit. A string step's id is its text (`"fmt"`, `"app#test"`, `"codebase:check"`), so `needs = ["codebase:check"]` names that step.
 - `targets`: the targets of the step, each read as above (`name`, `project#name`, `selector#name`, `codebase:check`). Absent means `[id]`. `targets = []` makes the step a **gate**: it has no task and no process, and must have `needs`.
@@ -115,9 +115,73 @@ CBK-0571: a gate (`targets = []`) has no `needs`: it would pass whatever happens
 
 CBK-0572: an empty string among the `targets` of a step.
 
-Not supported: `matrix` and `when` (the unknown-key error until MIS-0051), conditions on the outcome of another step, `continue-on-error`, outputs passed between steps, nested workflows. Other built-ins (`codebase:lock`, `codebase:check --delegates`) are not either.
+Not supported: conditions on the outcome of another step, `continue-on-error`, outputs passed between steps, nested workflows. Other built-ins (`codebase:lock`, `codebase:check --delegates`) are not either.
+
+### `matrix` and `when`: instances of a step
+
+A table step may have a `matrix` and a `when` (MIS-0051, DEC-0058). The plan expands a step with a `matrix` into **instances**, evaluates the `when` of each instance, and shows the result; nothing reads the machine but the values the binary gives (below), so the same contract and the same values give the same plan.
+
+```toml
+[workflows.ci]
+steps = [
+  { id = "unit", targets = ["test"], matrix = { project = "kind:crate" } },
+  { id = "build", targets = ["a#build"], matrix = { platform = ["linux-x64-gnu", "darwin-arm64"] } },
+  { id = "e2e", targets = ["app#e2e"], matrix = { browser = ["chrome", "firefox"] }, when = "git.branch == 'main' && affected" },
+  { id = "done", targets = [], needs = ["unit", "build", "e2e"] },
+]
+```
+
+`matrix` is a table of at most 4 **axes**, not on a gate (CBK-0577). An axis name is 1 to 32 characters of lowercase ASCII letters, digits and `_`, starting with a letter; a name that is not valid, no axis, or more than 4 is CBK-0573. The axes are:
+
+- `project`: a project selector, a string (CBK-0575 when it is not one). One instance for each project the selector matches in which the targets of the step select a task. A selector that leaves no instance is a plan error, CBK-0706.
+- `platform`: a list of platform ids (`linux-x64-gnu`, `darwin-arm64`, ...; CBK-0576 for an id that is none). One instance for each. The instances for a platform other than the run's (`--platform <id>`, the machine's by default) stay in the plan, with no task and `reason` `platform`: they are skipped, and count as passed (DEC-0057 6).
+- any other axis: a list of 1 to 64 distinct strings, each 1 to 64 characters of ASCII letters, digits, `.`, `_`, `-` and `/` (CBK-0574 for none, a duplicate, a value that is not valid, more than 64, or a value that is not a string).
+
+The instances are the product of the axes, the axes in name order (the first varies slowest), the values in the order written. The id of an instance is the id of the step and its values in that order: `unit (a)`, `build (linux-x64-gnu)`, `e2e (chrome)`, `unit (a, x86)`. `needs` and the gates read the id of the step: `needs = ["unit"]` waits for every instance of `unit`. A step with a `when` and no `matrix` has one instance, with the id of the step. A product over 256 is a plan error before anything is expanded, CBK-0705, exit 1: a plan of 4 axes of 64 values fails at once.
+
+An axis that is neither `project` nor `platform` makes **task instances**: each task the instance's targets select is planned once for each such value, with the id `<project>#<task>[<axis>=<value>,...]` (the axes of the task in name order, `project` and `platform` left out), and `matrix` in the plan JSON of the task. A task instance is the task it is an instance of, with its own id: it has the same command, `needs`, inputs and `env`, and needs the same tasks. The tasks it needs are **not** multiplied: `a#gen` needed by `a#test[target=x86]` and `a#test[target=arm]` is planned once. With `--affected`, a task instance has the reasons of the task, unchanged. `codebase run` sets `CODEBASE_MATRIX_<AXIS>=<value>` (the axis name in capitals) in the environment of every process of a task instance, after every other source (`[env]`, the task's `env`, the files, the `NAME=value` words of a `run`), and no other `CODEBASE_MATRIX_*` variable reaches a task: those of Codebase's own environment are dropped, `codebase exec --strict` does not pass them, and a `pass` does not take them.
+
+`when` is a CEL expression (the engine of the rules, with its budget of 200 000 iterations and a deadline), evaluated once for each instance before any task starts, and it must give a bool. It sees (API 1):
+
+| Name | Value |
+| --- | --- |
+| `env` | a map of the variables named in `pass` or `hashed` of `[env]` that are set in Codebase's environment. A declared name that is not set is absent: `has(env.NAME)` is false and `env.NAME` is an error (CBK-0362) |
+| `ci` | `CI` is set and is neither empty, `false` nor `0` |
+| `git` | `git.branch` (`HEAD`'s branch without `refs/heads/`, empty when `HEAD` is detached) and `git.sha` (the commit of `HEAD`, empty before the first commit) |
+| `platform` | `platform.id`, `platform.os` and `platform.arch` of the run's platform |
+| `workflow` | the name of the workflow |
+| `matrix` | the values of the axes of the instance, by axis name (`project` and `platform` included) |
+| `affected` | with `--affected`, whether a task the instance selects is affected; true without it |
+
+Any other name is an error. A false `when` skips the instance before any task starts: no task of it is planned for it (a task another instance selects stays), `reason` is `when`, and it counts as passed for the steps that need it, as a step with no affected task does. A result that is not a bool (CBK-0363), an error of evaluation (CBK-0362) or a budget or deadline that is exceeded (CBK-0364) is a problem of the contract, exit 2, never a false.
+
+A `when` is checked without running anything where the contract is read: a text that is not CEL (CBK-0578), and a name of `env` that `[env]` does not declare in `pass` or `hashed`, written `env.NAME` or `env["NAME"]`, or an index that is not a literal string such as `env[name]` (CBK-0579). The two kinds of rule differ for a text that has `extends`: CBK-0573 to CBK-0577 and CBK-0578 depend on the step's own text, so `codebase check --contract` finds them in that text alone; CBK-0579 depends on the whole contract, since a layer may declare the name, so it is looked for in the merged contract, and `check --contract` leaves it, for a text with `extends`. A `matrix` or a `when` is a value of the step's table, which a later text replaces whole with the rest of the step (a table is not merged key by key).
+
+In the plan, an instance is a step as above, plus, only when it has them: `matrix` (the value of each axis), `when` (as written), `when_value`, `when_inputs` (the names of `env`, never a value, and the values of `ci`, `git`, `platform` and `affected` the expression used) and `reason` (`when` or `platform`). A task instance has `matrix` (its literal axes). The text form puts `  when `<expression>` is true` or `is false` and `  skipped: <reason>` after the count of tasks. A workflow with no `matrix` and no `when` has none of these fields: its plan is byte for byte the plan it was, and needs neither a platform nor `git`. The platform of the plan is `--platform <id>`, the same option and the same function as `codebase run --platform`, and the machine's by default; a machine that is none of the platforms of the tools, with a `matrix` or a `when` and no `--platform`, is an environment error like it is for `codebase run`.
+
+CBK-0573: an axis of a `matrix` has a name that is not valid, or the `matrix` has more than 4 axes or none.
+
+CBK-0574: the values of an axis: none, a duplicate, one that is not valid, more than 64, or not a list of strings.
+
+CBK-0575: the `project` axis is not a selector: not a string, or a string that does not read as one.
+
+CBK-0576: the `platform` axis names an id that is not a platform.
+
+CBK-0577: a `matrix` on a gate (`targets = []`).
+
+CBK-0578: a `when` that is not a CEL expression; the message gives the position in the expression.
+
+CBK-0579: a `when` reads a name of `env` that `[env]` does not declare, or indexes `env` with something other than a literal string.
+
+CBK-0362: a `when` that cannot be evaluated for an instance: the instance is named, with the position in the expression when there is one (a name outside the API, a key of `env` that is not set, a type error). Exit 2.
+
+CBK-0363: a `when` that gives a value that is not a bool. Exit 2.
+
+CBK-0364: a `when` that exceeds the budget of 200 000 iterations or its deadline. Exit 2.
 
 ## Output
+
+`codebase plan <target>... [--platform <id>]`: `--platform` is the platform the `matrix` and `when` of the steps see, the same option as `codebase run --platform`; the machine's by default. It changes nothing for a workflow with no `matrix` and no `when`.
 
 `--format text` (the default) is one line per built-in step of a workflow (`codebase:check`), then one line per task, in order, with what it needs:
 
@@ -132,8 +196,8 @@ apps/app#test  needs apps/app#build, packages/lib#build
 | Exit | Meaning |
 | --- | --- |
 | 0 | the plan was printed |
-| 1 | a plan error below, or a manifest that cannot be read |
-| 2 | `codebase.toml` or a layer of `extends` is invalid or cannot be read, a workflow problem of CBK-0539 included; a usage error (`--affected` without `--base`, or the reverse); `--base` names no commit (CBK-0702) |
+| 1 | a plan error below (a `matrix` of more than 256 instances, CBK-0705, or one that leaves none, CBK-0706, included), or a manifest that cannot be read |
+| 2 | `codebase.toml` or a layer of `extends` is invalid or cannot be read, a workflow problem of CBK-0539 included, and a `matrix` or a `when` that is not valid (CBK-0573 to CBK-0579); a `when` that cannot be evaluated (CBK-0362 to CBK-0364); a usage error (`--affected` without `--base`, or the reverse); `--base` names no commit (CBK-0702) |
 | 4 | the environment: no `git`, not a repository, no clock; with `--affected`, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change `git` cannot read (CBK-0704) |
 
 ## Affected tasks
@@ -209,10 +273,12 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 - CBK-0702: `--base` names no commit of a repository that is not shallow (`git rev-parse --verify <rev>^{commit}` fails: a typo, a branch never fetched; a revision that starts with `-` names none). Exit 2, the revision quoted with its control characters escaped. Fix: correct the revision, or fetch it.
 - CBK-0703: the revision of `--base` and `HEAD` have no common ancestor in a repository that is not shallow (unrelated histories): the change is read from their merge base, and there is none. Exit 4. Fix: give a revision of the history of `HEAD`.
 - CBK-0704: the change cannot be read: `HEAD` points to no commit (a repository with no commit yet), or a `git` command of `--affected` fails (the changed paths, the files at the merge base). Exit 4. Fix: make a first commit; run `git status` and `git log -1` to see what fails.
+- CBK-0705: the `matrix` of a step makes more than 256 instances (the product of its axes, counted before anything is expanded). Exit 1. Fix: split the step, or give an axis fewer values.
+- CBK-0706: the `project` axis of a `matrix` leaves no instance: no project its selector matches has a task the targets of the step select. Exit 1. Fix: correct the selector (`codebase workspace` lists the projects, their kinds, tags and languages) or the targets.
 
 ## Limits
 
-Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is described above ("Affected tasks"). What `design/06` section 14 adds to workflows (`matrix`, `when`) is not part of the plan.
+Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is described above ("Affected tasks"). `matrix` and `when` of the steps (`design/06` section 14, as DEC-0058 settles them) are expanded and evaluated here, from the values the binary gives (`docs/plan.md`, "`matrix` and `when`"): at most 4 axes of 64 values, 256 instances of a step. The plan reads no environment, no `git` and no clock itself.
 
 When a layer and the repository state the same list, the merge of the layers (`design/02` section 6) drops the entries of both that start with `!`: an exclusion such as `"!src/gen/**"` in `inputs` is then lost. The `"!replace"` of an override is read from the text where it is written, so it applies all the same.
 
