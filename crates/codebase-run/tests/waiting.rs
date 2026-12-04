@@ -274,7 +274,8 @@ fn finished_at(outcome: &Outcome, task: usize) -> Option<Millis> {
         | Event::Terminate { .. }
         | Event::Kill { .. }
         | Event::Interrupt { .. }
-        | Event::Finished { .. } => None,
+        | Event::Finished { .. }
+        | Event::StepFinished { .. } => None,
     })
 }
 
