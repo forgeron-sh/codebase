@@ -25,14 +25,15 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use codebase_cache::key::{Components, Sum, key, preimage};
+use codebase_cache::key::why::{NO_EARLIER, first_difference};
+use codebase_cache::key::{Components, Sum, decode, key, preimage};
 use codebase_cache::record::ActionResult;
 use codebase_cache::store::{Found, Lock, Options, Stage, Store, codes};
 use codebase_model::Workspace;
 use codebase_model::contract::Contract;
 use codebase_plan::Task as PlanTask;
 use codebase_run::State;
-use codebase_run::document::CacheResult;
+use codebase_run::document::{CacheResult, CacheStatus};
 use codebase_tools::Platform;
 
 use super::output::Stream;
@@ -177,6 +178,8 @@ struct On<'a> {
     tree: Option<DiskTree>,
     pending: Vec<Option<Pending>>,
     logs: Vec<Option<Arc<Logs>>>,
+    /// For each task of the run that missed, why (`--summarize`, `cache.miss`).
+    missed: Vec<Option<String>>,
 }
 
 #[cfg(debug_assertions)]
@@ -353,13 +356,30 @@ impl<'a> Cache<'a> {
                 tree: None,
                 pending: (0..count).map(|_| None).collect(),
                 logs: (0..count).map(|_| None).collect(),
+                missed: vec![None; count],
             }),
         })
     }
 
     /// What the cache did for each task of the run.
     pub(super) fn results(&self) -> Vec<Option<CacheResult>> {
-        self.results.clone()
+        self.results
+            .iter()
+            .enumerate()
+            .map(|(index, result)| {
+                let detail = self
+                    .on
+                    .as_ref()
+                    .and_then(|on| on.missed.get(index).cloned().flatten());
+                result.clone().map(|result| {
+                    if result.status == CacheStatus::Miss {
+                        result.with_miss(detail)
+                    } else {
+                        result
+                    }
+                })
+            })
+            .collect()
     }
 
     /// The logs to capture for the attempt that starts, when the task may be stored.
@@ -468,7 +488,12 @@ impl On<'_> {
         let hex = task_key.hex();
         let mut lines = Vec::new();
         let found = self.store.find(&task_key);
+        // Why the key is not the one of the last record of this task here, from the store alone.
+        let why = self.why(index, &task_key, &components);
         let miss = |mut lines: Vec<String>, this: &mut Self| {
+            if let Some(slot) = this.missed.get_mut(index) {
+                *slot = Some(why.clone());
+            }
             // The task will run: from the tree a real run starts from, so that what is stored is
             // what the task wrote (the paths the outputs cover are deleted first).
             let cleaned = this
@@ -578,17 +603,39 @@ impl On<'_> {
             })
     }
 
-    /// `last/<worktree and task>` names the key the task last used.
-    /// A warning when it cannot be written (the record is stored all the same).
-    fn last(&self, index: usize, task_key: &Sum) -> Option<String> {
-        let name = Sum::of(
+    /// The name of `last/<worktree and task>`: a digest of the root and the id of the task.
+    fn last_name(&self, index: usize) -> Sum {
+        Sum::of(
             format!(
                 "{}\0{}",
                 self.root.display(),
                 self.ids.get(index).map_or("", String::as_str)
             )
             .as_bytes(),
-        );
+        )
+    }
+
+    /// Why `components` is not the key of the last record of the task in this worktree: the
+    /// first component that differs, from the two preimages. A `last` entry, a record or a
+    /// preimage that is missing, forged or unreadable is "no earlier record", never an error.
+    fn why(&self, index: usize, task_key: &Sum, components: &Components) -> String {
+        let compared = self
+            .store
+            .read_last(&self.last_name(index))
+            .filter(|previous| previous != task_key)
+            .and_then(|previous| self.store.preimage_of_key(&previous))
+            .and_then(|bytes| decode(&bytes))
+            .and_then(|old| first_difference(&old, components));
+        compared.map_or_else(
+            || NO_EARLIER.to_owned(),
+            |sentence| codebase_store::escape_control(&sentence),
+        )
+    }
+
+    /// `last/<worktree and task>` names the key the task last used.
+    /// A warning when it cannot be written (the record is stored all the same).
+    fn last(&self, index: usize, task_key: &Sum) -> Option<String> {
+        let name = self.last_name(index);
         self.store.write_last(&name, task_key).err().map(|problem| {
             warning(
                 problem.code,
@@ -691,4 +738,29 @@ impl On<'_> {
             }
         }
     }
+}
+
+/// The lines of `--summarize`, in the order of the plan: one for each task that missed, was not
+/// stored, or is never cached; nothing for a hit. `cache  <id>  miss: <why>[; not stored:
+/// <reason>]`, `cache  <id>  not cached: <reason>`. A value is never printed: a variable of
+/// `hashed` is named with the change of its digest (DEC-0062 4).
+pub(super) fn summarize(ids: &[String], results: &[Option<CacheResult>]) -> String {
+    let mut text = String::new();
+    for (id, result) in ids.iter().zip(results) {
+        let Some(result) = result else { continue };
+        let reason = result.reason.as_deref().unwrap_or("it is not cached");
+        let what = match result.status {
+            CacheStatus::Hit => continue,
+            CacheStatus::Miss => {
+                let why = result.miss.as_deref().unwrap_or(NO_EARLIER);
+                match result.reason.as_deref() {
+                    Some(reason) => format!("miss: {why}; not stored: {reason}"),
+                    None => format!("miss: {why}"),
+                }
+            }
+            CacheStatus::Off | CacheStatus::Uncacheable => format!("not cached: {reason}"),
+        };
+        text.push_str(&format!("cache  {id}  {what}\n"));
+    }
+    text
 }

@@ -46,7 +46,8 @@ impl Rig {
              [tasks.prep]\nfor = \"*\"\nrun = '''{}'''\ninputs = [\"src/**\", \"extra/**\"]\noutputs = [\"gen/**\"]\n\n\
              [tasks.build]\nfor = \"*\"\nrun = '''{}'''\ninputs = [\"src/**\"]\noutputs = [\"out/**\"]\nneeds = [\"prep\"]\nnetwork = \"none\"\n\n\
              [tasks.flop]\nfor = \"*\"\nrun = '''{}'''\ninputs = [\"src/**\"]\n\n\
-             [tasks.fixed]\nfor = \"*\"\nrun = '''{}'''\ninputs = [\"src/**\"]\ncache = false\n",
+             [tasks.fixed]\nfor = \"*\"\nrun = '''{}'''\ninputs = [\"src/**\"]\ncache = false\n\n\
+             [project.\"packages/a\"]\ndepends_on = [\"packages/b\"]\n",
             fx("put:gen/p.txt:p"),
             fx("put:out/a.txt:made"),
             fx("exit:1"),
@@ -64,7 +65,7 @@ impl Rig {
         }
         repo.write(
             "packages/a/package.json",
-            "{\n  \"name\": \"a\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": { \"b\": \"1.0.0\" }\n}\n",
+            "{\n  \"name\": \"a\",\n  \"version\": \"1.0.0\",\n  \"dependencies\": { \"b\": \"workspace:*\" }\n}\n",
         )?;
         repo.write("packages/a/src/run.sh", "#!/bin/sh\n")?;
         #[cfg(unix)]
@@ -193,7 +194,7 @@ fn cases() -> Vec<(&'static str, &'static str, Change)> {
         ("manifest", "packages/a#prep", |r| {
             r.repo.write(
                 "packages/a/package.json",
-                "{\n  \"name\": \"a\",\n  \"version\": \"1.0.1\",\n  \"dependencies\": { \"b\": \"1.0.0\" }\n}\n",
+                "{\n  \"name\": \"a\",\n  \"version\": \"1.0.1\",\n  \"dependencies\": { \"b\": \"workspace:*\" }\n}\n",
             )
         }),
         ("dependency-project", "packages/a#prep", |r| {

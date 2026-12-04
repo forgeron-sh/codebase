@@ -540,6 +540,13 @@ fn run_command() -> Command {
                 .help("Do not use the task cache for this run, whatever `[cache] enabled` says in $CODEBASE_HOME/config.toml"),
         )
         .arg(
+            Arg::new("summarize")
+                .long("summarize")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("no-cache")
+                .help("With the task cache: after the summary, one line for each task that missed or was not cached, saying why (docs/cache.md)"),
+        )
+        .arg(
             Arg::new("json")
                 .long("json")
                 .value_name("FILE")
@@ -910,6 +917,7 @@ fn main() -> ExitCode {
             } else {
                 None
             },
+            summarize: run_matches.get_flag("summarize"),
             observe_report: run_matches
                 .get_one::<std::path::PathBuf>("observe-report")
                 .cloned(),

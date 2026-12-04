@@ -59,6 +59,9 @@ pub(crate) struct Options {
     /// `--cache` (`Some(true)`) or `--no-cache` (`Some(false)`); `None` leaves it to
     /// `[cache] enabled` of `$CODEBASE_HOME/config.toml` (MIS-0055).
     pub(crate) cache: Option<bool>,
+    /// `--summarize`: after the summary, one line for each task that missed or was not cached,
+    /// saying why (MIS-0056). Needs the cache.
+    pub(crate) summarize: bool,
     /// `--observe-report <file>`, relative to the current directory.
     pub(crate) observe_report: Option<PathBuf>,
     /// `--json <file>`: where the run's `codebase-run/1` document is written (MIS-0041).
@@ -366,6 +369,11 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         append_markdown(&mut processes, file, &instances);
     }
     let mut text = summary_steps(&ids, &step_reports, &outcome);
+    if options.summarize
+        && let Some(results) = &cache_results
+    {
+        text.push_str(&cache::summarize(&ids, results));
+    }
     if options.annotate {
         text.push_str(&annotations(&ids, &tasks, &seen, &outcome));
     }
@@ -425,6 +433,12 @@ fn cache_for<'a>(
         },
     };
     if !enabled {
+        if options.summarize {
+            crate::print::stderr(
+                "error: --summarize says why the task cache missed, and the cache is not on: add --cache (docs/cache.md)\n",
+            );
+            return Err(ExitCode::from(EXIT_CONTRACT));
+        }
         return Ok(None);
     }
     let home = home()?;

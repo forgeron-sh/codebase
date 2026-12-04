@@ -777,13 +777,39 @@ impl Store {
     /// The record of `key`, if there is a usable one. A record that is not usable is removed.
     #[must_use]
     pub fn find(&self, key: &Sum) -> Found {
+        self.examine(key, true)
+    }
+
+    /// As [`Store::find`], changing nothing: a record that is not usable is reported and kept
+    /// (`cache verify` and `--summarize` read the store and never write to it).
+    #[must_use]
+    pub fn peek(&self, key: &Sum) -> Found {
+        self.examine(key, false)
+    }
+
+    /// The preimage of `key`, read verified from the record of `key`, when there is a usable
+    /// record. Nothing is removed or written.
+    #[must_use]
+    pub fn preimage_of_key(&self, key: &Sum) -> Option<Vec<u8>> {
+        let Found::Hit(record) = self.peek(key) else {
+            return None;
+        };
+        self.read_bytes(&preimage_of(&record)?, MAX_PREIMAGE).ok()
+    }
+
+    fn examine(&self, key: &Sum, remove: bool) -> Found {
         let path = self.record_path(key);
         let short = key.hex().chars().take(12).collect::<String>();
         let bad = |why: &str| {
-            fs::remove_file(&path).ok();
+            if remove {
+                fs::remove_file(&path).ok();
+            }
             Found::Bad(Problem::new(
                 codes::CORRUPT,
-                format!("the record `{short}` {why}: it was removed"),
+                format!(
+                    "the record `{short}` {why}{}",
+                    if remove { ": it was removed" } else { "" }
+                ),
             ))
         };
         let meta = match fs::symlink_metadata(&path) {
@@ -830,7 +856,9 @@ impl Store {
                 )));
             }
             Err(BlobError::Missing | BlobError::Corrupt(_)) => {
-                self.remove_blob(&preimage);
+                if remove {
+                    self.remove_blob(&preimage);
+                }
                 return bad("holds a preimage that is missing or corrupt");
             }
         }

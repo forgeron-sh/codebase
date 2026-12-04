@@ -219,10 +219,154 @@ pub fn key(components: &Components) -> Sum {
 
 /// The components a preimage holds, or `None` when the bytes are not the preimage of any set of
 /// components (MIS-0056): the reverse of [`preimage`], so that two keys can be compared
-/// component by component from the store alone.
+/// component by component from the store alone. Bytes that decode but are not the canonical
+/// encoding of what they decode to (a list not sorted, an unused byte) are refused too, so that
+/// `preimage(decode(bytes)) == bytes` whenever there is an answer.
 #[must_use]
-pub fn decode(_bytes: &[u8]) -> Option<Components> {
-    None
+pub fn decode(bytes: &[u8]) -> Option<Components> {
+    let mut reader = Reader { bytes };
+    let components = reader.components()?;
+    if !reader.bytes.is_empty() || preimage(&components) != bytes {
+        return None;
+    }
+    Some(components)
+}
+
+/// The reverse of [`Writer`]: reads fields from the front of the bytes that are left. A count
+/// that claims more items than there are bytes ends at the end of them, so no allocation is
+/// ever made from a number read.
+struct Reader<'a> {
+    bytes: &'a [u8],
+}
+
+impl Reader<'_> {
+    fn take(&mut self, len: usize) -> Option<&[u8]> {
+        let (head, rest) = self.bytes.split_at_checked(len)?;
+        self.bytes = rest;
+        Some(head)
+    }
+
+    fn u64(&mut self) -> Option<u64> {
+        let raw: [u8; 8] = self.take(8)?.try_into().ok()?;
+        Some(u64::from_le_bytes(raw))
+    }
+
+    fn field(&mut self) -> Option<&[u8]> {
+        let len = usize::try_from(self.u64()?).ok()?;
+        self.take(len)
+    }
+
+    fn text(&mut self) -> Option<String> {
+        String::from_utf8(self.field()?.to_vec()).ok()
+    }
+
+    fn sum(&mut self) -> Option<Sum> {
+        Some(Sum(self.field()?.try_into().ok()?))
+    }
+
+    fn flag(&mut self) -> Option<bool> {
+        match self.field()? {
+            [0] => Some(false),
+            [1] => Some(true),
+            _ => None,
+        }
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.take(1)?.first().copied()
+    }
+
+    fn list<T>(&mut self, mut item: impl FnMut(&mut Self) -> Option<T>) -> Option<Vec<T>> {
+        let count = self.u64()?;
+        let mut out = Vec::new();
+        for _ in 0..count {
+            out.push(item(self)?);
+        }
+        Some(out)
+    }
+
+    fn named(&mut self) -> Option<Named> {
+        Some(Named {
+            name: self.text()?,
+            digest: self.sum()?,
+        })
+    }
+
+    fn pair(&mut self) -> Option<(String, String)> {
+        Some((self.text()?, self.text()?))
+    }
+
+    fn components(&mut self) -> Option<Components> {
+        if self.text()? != DOMAIN || self.field()? != SCHEMA.to_le_bytes() {
+            return None;
+        }
+        let platform = self.text()?;
+        let project = self.text()?;
+        let task = self.text()?;
+        let matrix = self.list(Self::pair)?;
+        let command = match self.byte()? {
+            0 => Command::Run {
+                segments: self.list(|r| {
+                    Some(Segment {
+                        env: r.list(Self::pair)?,
+                        argv: r.list(Self::text)?,
+                    })
+                })?,
+            },
+            1 => Command::Script {
+                shell: self.text()?,
+                text: self.text()?,
+            },
+            _ => return None,
+        };
+        Some(Components {
+            platform,
+            project,
+            task,
+            matrix,
+            command,
+            cwd: self.text()?,
+            toolchain: self.sum()?,
+            env_hashed: self.list(|r| {
+                let name = r.text()?;
+                let value = match r.byte()? {
+                    0 => None,
+                    1 => Some(r.sum()?),
+                    _ => return None,
+                };
+                Some(EnvHashed { name, value })
+            })?,
+            env_pass_names: self.list(Self::text)?,
+            env_files: self.list(Self::named)?,
+            inputs: self.list(|r| {
+                Some(InputFile {
+                    path: r.text()?,
+                    executable: r.flag()?,
+                    digest: r.sum()?,
+                })
+            })?,
+            input_symlinks: self.list(|r| {
+                Some(Link {
+                    path: r.text()?,
+                    target: r.text()?,
+                })
+            })?,
+            dep_keys: self.list(Self::named)?,
+            dep_projects: self.list(Self::named)?,
+            manifests: self.list(Self::named)?,
+            lockfiles: self.list(Self::named)?,
+            global: self.list(Self::named)?,
+            outputs_decl: self.list(Self::text)?,
+            options: Options {
+                network: match self.byte()? {
+                    0 => None,
+                    1 => Some(self.text()?),
+                    _ => return None,
+                },
+                protected: self.list(Self::text)?,
+            },
+        })
+    }
 }
 
 /// The preimage, with the encoder broken as `mutation` says (for the tests).
