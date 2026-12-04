@@ -148,8 +148,10 @@ jobs:
         run: cargo nextest run -p codebase --test observe_size --run-ignored only --locked
 
       # The two timings of the CEL host are a release-build measure (see the header of the test).
+      # A shared runner can be slow for a moment: a timing that failed is run again twice, and
+      # fails the night only if it fails three times.
       - name: CEL timings in a release build
-        run: cargo nextest run -p codebase-rules --test cel_speed --release --run-ignored only --locked
+        run: cargo nextest run -p codebase-rules --test cel_speed --release --run-ignored only --retries 2 --locked
 
       - name: Dependencies (licences, advisories, bans, sources)
         run: cargo deny check
