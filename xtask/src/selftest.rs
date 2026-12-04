@@ -296,6 +296,30 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "cache-outside-binary",
+        root: k("codebase-rules", &["codebase-cache"], "MIT"),
+        others: &[k("codebase-cache", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "cache-in-binary",
+        root: k("codebase", &["codebase-cache"], "MIT"),
+        others: &[k("codebase-cache", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "prost-outside-cache",
+        root: k("codebase-plan", &["prost"], "MIT"),
+        others: &[k("prost", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "prost-in-cache",
+        root: k("codebase-cache", &["prost"], "MIT"),
+        others: &[k("prost", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "run-outside-binary",
         root: k("codebase-plan", &["codebase-run"], "MIT"),
         others: &[k("codebase-run", &[], "MIT")],

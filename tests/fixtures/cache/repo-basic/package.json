@@ -1,0 +1,5 @@
+{
+  "name": "basic",
+  "private": true,
+  "workspaces": ["app", "lib", "core", "other"]
+}

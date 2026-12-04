@@ -1,0 +1,27 @@
+schema = 1
+
+[kinds.package]
+paths = ["a"]
+
+[env]
+hashed = ["NODE_ENV", "NEVER_SET"]
+pass = ["TOKEN", "NODE_ENV"]
+files = ["first.env", "second.env"]
+
+[tasks.words]
+for = "*"
+run = "RUST_LOG=debug cargo build && cargo test"
+inputs = ["src/**"]
+network = "none"
+protected = ["secrets/**", ".git/**"]
+outputs = ["dist/**", "target/release/a"]
+
+[tasks.script]
+for = "*"
+script = "echo one && echo two"
+inputs = ["src/**"]
+
+[tasks.script.env]
+hashed = ["LANG"]
+pass = ["EXTRA_PASS"]
+files = ["task.env"]

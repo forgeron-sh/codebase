@@ -13,6 +13,7 @@
 use std::process::ExitCode;
 
 use codebase_contract::StepEntry;
+use codebase_model::Workspace;
 use codebase_model::contract::Contract;
 use codebase_plan::{Base, Change, Plan, Repository, WhenValues, plan_affected_with, plan_with};
 use codebase_tools::Platform;
@@ -56,6 +57,16 @@ pub(crate) fn build(
     affected: Option<&str>,
     platform: Option<Platform>,
 ) -> Result<(Plan, Contract), ExitCode> {
+    build_with_workspace(targets, affected, platform).map(|(plan, contract, _)| (plan, contract))
+}
+
+/// [`build`], with the workspace model the plan was made from (`explain hash` reads its
+/// projects and edges).
+pub(crate) fn build_with_workspace(
+    targets: &[&str],
+    affected: Option<&str>,
+    platform: Option<Platform>,
+) -> Result<(Plan, Contract, Workspace), ExitCode> {
     let now = clock(None)?;
     let (contract, text, fragments) = load_contract_with_fragments(now)?;
     let values = when_values(&contract, platform)?;
@@ -93,7 +104,7 @@ pub(crate) fn build(
         }
     };
     match planned {
-        Ok(plan) => Ok((plan, contract)),
+        Ok(plan) => Ok((plan, contract, workspace)),
         Err(errors) => {
             for error in &errors {
                 crate::print::stderr(&error.render());

@@ -278,7 +278,7 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 
 ## Limits
 
-Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is described above ("Affected tasks"). `matrix` and `when` of the steps (`design/06` section 14, as DEC-0058 settles them) are expanded and evaluated here, from the values the binary gives (`docs/plan.md`, "`matrix` and `when`"): at most 4 axes of 64 values, 256 instances of a step. The plan reads no environment, no `git` and no clock itself.
+Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan: the key of each task is printed by `codebase explain hash` (`docs/cache.md`), which reads the plan and the files, and `codebase plan` prints what it printed. `--affected` is described above ("Affected tasks"). `matrix` and `when` of the steps (`design/06` section 14, as DEC-0058 settles them) are expanded and evaluated here, from the values the binary gives (`docs/plan.md`, "`matrix` and `when`"): at most 4 axes of 64 values, 256 instances of a step. The plan reads no environment, no `git` and no clock itself.
 
 When a layer and the repository state the same list, the merge of the layers (`design/02` section 6) drops the entries of both that start with `!`: an exclusion such as `"!src/gen/**"` in `inputs` is then lost. The `"!replace"` of an override is read from the text where it is written, so it applies all the same.
 

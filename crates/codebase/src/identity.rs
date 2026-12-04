@@ -7,7 +7,7 @@ use std::path::{Component, Path};
 use std::process::ExitCode;
 
 use codebase_contract::{Contract, ToolchainEntry};
-use codebase_store::{IdentityTool, NativeFile, identity};
+use codebase_store::{Identity, IdentityTool, NativeFile, identity};
 use codebase_tools::{Diagnostic, Platform, native_file};
 
 use crate::exec::{Tool, store_diagnostic};
@@ -62,13 +62,14 @@ fn read_native(from: &str) -> Result<Vec<u8>, String> {
     fs::read(path).map_err(|error| error.to_string())
 }
 
-/// Prints the identity: its text, then `identity <hash>`.
-pub(crate) fn print(
+/// The identity of the tools and native files of the repository, for `platform`. The one
+/// function `exec --print-identity` and the task key (MIS-0054) both call.
+pub(crate) fn compute(
     loaded: &Loaded,
     tools: &[Tool],
     home: &Path,
     platform: Platform,
-) -> Result<ExitCode, Vec<Diagnostic>> {
+) -> Result<Identity, Vec<Diagnostic>> {
     let inputs: Vec<IdentityTool<'_>> = tools
         .iter()
         .map(|tool| IdentityTool {
@@ -89,8 +90,18 @@ pub(crate) fn print(
             bytes: bytes.as_deref().map_err(String::as_str),
         })
         .collect();
-    let identity = identity(&inputs, &native, home, platform)
-        .map_err(|errors| errors.iter().map(store_diagnostic).collect::<Vec<_>>())?;
+    identity(&inputs, &native, home, platform)
+        .map_err(|errors| errors.iter().map(store_diagnostic).collect::<Vec<_>>())
+}
+
+/// Prints the identity: its text, then `identity <hash>`.
+pub(crate) fn print(
+    loaded: &Loaded,
+    tools: &[Tool],
+    home: &Path,
+    platform: Platform,
+) -> Result<ExitCode, Vec<Diagnostic>> {
+    let identity = compute(loaded, tools, home, platform)?;
     print!("{}", identity.text);
     println!("identity {}", identity.hash);
     Ok(ExitCode::SUCCESS)

@@ -1,0 +1,54 @@
+schema = 1
+
+[kinds.package]
+paths = ["a"]
+
+[tasks.fine]
+for = "*"
+run = "fine"
+inputs = ["src/**"]
+
+[tasks.empty]
+for = "*"
+run = "empty"
+
+[tasks.caret]
+for = "*"
+run = "caret"
+inputs = ["^:outputs", "src/**"]
+
+[tasks.file-set]
+for = "*"
+run = "file-set"
+inputs = ["@file:sources"]
+
+[tasks.braces]
+for = "*"
+run = "braces"
+inputs = ["src/{a,b}.ts"]
+
+[tasks.brackets]
+for = "*"
+run = "brackets"
+inputs = ["src/[ab].ts"]
+
+[tasks.dotdot]
+for = "*"
+run = "dotdot"
+inputs = ["src/**/../x"]
+
+[tasks.bad-exclusion]
+for = "*"
+run = "bad-exclusion"
+inputs = ["src/**", "!src/{a}.ts"]
+
+[tasks.dependent]
+for = "*"
+run = "dependent"
+inputs = ["src/**"]
+needs = ["empty"]
+
+[tasks.bad-command]
+for = "*"
+run = "echo 'unterminated"
+inputs = ["src/**"]

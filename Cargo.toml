@@ -13,6 +13,7 @@ members = [
     "crates/codebase-fetch",
     "crates/codebase-store",
     "crates/codebase-plan",
+    "crates/codebase-cache",
     "crates/codebase-run",
     "crates/codebase-broker",
     "crates/codebase-observe",
@@ -40,6 +41,9 @@ cel = { version = "=0.16.0", default-features = false, features = ["regex"] }
 jsonschema = { version = "=0.63.1", default-features = false }
 insta = { version = "=1.49.0", default-features = false }
 sha2 = { version = "=0.11.1", default-features = false }
+# The REAPI messages of the cache record and action (MIS-0054, spike S7): derives only, no
+# protoc, no build script, no tonic. Reached from `codebase-cache` alone.
+prost = { version = "=0.14.6", default-features = false, features = ["derive"] }
 minijinja = { version = "=3.1.0", default-features = false, features = ["builtins", "macros", "multi_template", "std_collections", "adjacent_loop_items", "serde", "debug", "loop_controls"] }
 toml_edit = { version = "=0.25.20", default-features = false, features = ["parse", "display"] }
 imara-diff = { version = "=0.2.0", default-features = false }
@@ -67,6 +71,7 @@ codebase-tools = { path = "crates/codebase-tools" }
 codebase-fetch = { path = "crates/codebase-fetch" }
 codebase-store = { path = "crates/codebase-store" }
 codebase-plan = { path = "crates/codebase-plan" }
+codebase-cache = { path = "crates/codebase-cache" }
 codebase-run = { path = "crates/codebase-run" }
 codebase-broker = { path = "crates/codebase-broker" }
 codebase-observe = { path = "crates/codebase-observe" }

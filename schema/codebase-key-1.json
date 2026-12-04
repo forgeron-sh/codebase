@@ -1,0 +1,396 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-key-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase explain hash, schema 1",
+  "description": "What `codebase explain hash` prints.",
+  "type": "object",
+  "properties": {
+    "builtins": {
+      "description": "The built-in steps of the plan: never cached (DEC-0062 5); absent when none.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BuiltinReport"
+      }
+    },
+    "key_schema": {
+      "description": "The `key_schema` of the keys: 1.",
+      "type": "integer",
+      "format": "uint32",
+      "minimum": 1
+    },
+    "platform": {
+      "description": "The platform id the keys were computed for.",
+      "type": "string"
+    },
+    "schema": {
+      "description": "Always `codebase-key/1`.",
+      "type": "string",
+      "const": "codebase-key/1"
+    },
+    "targets": {
+      "description": "The targets as given.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "tasks": {
+      "description": "The tasks of the plan, in its order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/TaskReport"
+      }
+    },
+    "toolchain": {
+      "description": "The toolchain identity (`codebase-identity/1` hash) of the platform, the same for every\ntask: `sha256:` and 64 hex digits.",
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "key_schema",
+    "platform",
+    "targets",
+    "toolchain",
+    "tasks"
+  ],
+  "$defs": {
+    "BuiltinReport": {
+      "description": "A built-in step (`codebase:check`): it has no key.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "reason"
+      ]
+    },
+    "ComponentReport": {
+      "description": "A component of the key and the digest of the bytes it holds in the preimage.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "summary": {
+          "description": "A short account of it: the value, or how many entries.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "summary",
+        "digest"
+      ]
+    },
+    "DigestReport": {
+      "description": "A name and a digest: a task and its key, a path and its content.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "digest"
+      ]
+    },
+    "EnvReport": {
+      "description": "The environment of the key (DEC-0062).",
+      "type": "object",
+      "properties": {
+        "files": {
+          "description": "The environment files, in the order they are applied.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DigestReport"
+          }
+        },
+        "hashed": {
+          "description": "The variables of `hashed` and of `CODEBASE_MATRIX_*`, by name: whether the variable is\nset and the digest of its value. The value itself is never printed.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/HashedReport"
+          }
+        },
+        "passed": {
+          "description": "The names of `pass`: in the key by name, their values are not.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hashed",
+        "passed",
+        "files"
+      ]
+    },
+    "FileReport": {
+      "description": "A selected file.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "executable": {
+          "type": "boolean"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "executable",
+        "digest"
+      ]
+    },
+    "HashedReport": {
+      "description": "A hashed variable.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "description": "The SHA-256 of the value, when it is set.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "name": {
+          "type": "string"
+        },
+        "set": {
+          "description": "False when the variable is not set (which is not the same as set and empty).",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "set"
+      ]
+    },
+    "LeftOut": {
+      "description": "Something the key leaves out.",
+      "type": "object",
+      "properties": {
+        "what": {
+          "type": "string"
+        },
+        "why": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "what",
+        "why"
+      ]
+    },
+    "LinkReport": {
+      "description": "A selected link.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "target"
+      ]
+    },
+    "NoKey": {
+      "description": "Why a task has no key.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "`CBK-0600` to `CBK-0604`.",
+          "type": "string"
+        },
+        "kind": {
+          "description": "`no-inputs`, `unsupported-input`, `unreadable`, `link-leaves`, `needs`, `command` or\n`environment-file`.",
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "kind",
+        "reason"
+      ]
+    },
+    "TaskReport": {
+      "description": "One task.",
+      "type": "object",
+      "properties": {
+        "components": {
+          "description": "Each component of the key, in the order of the preimage, with the digest of its bytes;\nabsent when there is no key.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ComponentReport"
+          }
+        },
+        "dependency_projects": {
+          "description": "The projects its project depends on, each with the digest of the list of its files.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DigestReport"
+          }
+        },
+        "env": {
+          "description": "The environment: what is in the key and what is not.",
+          "$ref": "#/$defs/EnvReport"
+        },
+        "global": {
+          "description": "`codebase.lock` and the manifests of `tools/`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DigestReport"
+          }
+        },
+        "id": {
+          "description": "`<project>#<name>`, with the matrix values of a task instance.",
+          "type": "string"
+        },
+        "inputs": {
+          "description": "The files the inputs selected, by path.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FileReport"
+          }
+        },
+        "key": {
+          "description": "The key, 64 lower-case hex digits; absent when the task has none (`no_key` says why).",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "left_out": {
+          "description": "What the key leaves out, and why.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LeftOut"
+          }
+        },
+        "lockfiles": {
+          "description": "The lockfiles of the ecosystems of its project.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DigestReport"
+          }
+        },
+        "manifests": {
+          "description": "The manifests of its project.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DigestReport"
+          }
+        },
+        "needs": {
+          "description": "The keys of the tasks it needs.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DigestReport"
+          }
+        },
+        "no_key": {
+          "description": "Why the task has no key (DEC-0060 6); absent when it has one.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NoKey"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "outputs": {
+          "description": "The declared output globs.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "symlinks": {
+          "description": "The selected symbolic links and their targets (never followed).",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LinkReport"
+          }
+        },
+        "warnings": {
+          "description": "The warnings of the task.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Warning"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "env",
+        "left_out"
+      ]
+    },
+    "Warning": {
+      "description": "A warning of a task.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "description": "`CBK-0602`.",
+          "type": "string"
+        },
+        "entry": {
+          "description": "The entry of `inputs` it is about.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "message",
+        "entry"
+      ]
+    }
+  }
+}
