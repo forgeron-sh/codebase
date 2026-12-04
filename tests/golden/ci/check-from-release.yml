@@ -1,0 +1,55 @@
+name: demo-check
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    # `checks: write` lets `codebase run check --checks github` post one check run per step
+    # (a pull request from a fork has a read-only token: the report stays in the step summary).
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@v4.2.2
+      # `codebase` at the release of forgeron-sh/codebase the layers are read at: the binary
+      # and its SHA-256, over https only, checked before the binary goes on the PATH.
+      - name: Install codebase
+        env:
+          CODEBASE_VERSION: "v9.9.9"
+        run: |
+          set -euo pipefail
+          if [[ ! "$CODEBASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+            echo "::error::$CODEBASE_VERSION is not a release tag of codebase"
+            exit 1
+          fi
+          asset=codebase-x86_64-unknown-linux-musl
+          url="https://github.com/forgeron-sh/codebase/releases/download/$CODEBASE_VERSION"
+          dir="$RUNNER_TEMP/codebase-$CODEBASE_VERSION"
+          mkdir -p "$dir/bin"
+          for file in "$asset" "$asset.sha256"; do
+            curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$dir/$file" "$url/$file"
+          done
+          line="$(head -n 1 "$dir/$asset.sha256")"
+          pattern="^([0-9a-f]{64})  \\*?$asset\$"
+          if [[ ! "$line" =~ $pattern ]]; then
+            echo "::error::$asset.sha256 of $CODEBASE_VERSION is not the SHA-256 line of $asset"
+            exit 1
+          fi
+          expected="${BASH_REMATCH[1]}"
+          actual="$(sha256sum "$dir/$asset" | cut -d ' ' -f 1)"
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::the SHA-256 of $asset ($actual) is not the one of the release $CODEBASE_VERSION ($expected)"
+            exit 1
+          fi
+          install -m 0755 "$dir/$asset" "$dir/bin/codebase"
+          echo "$dir/bin" >> "$GITHUB_PATH"
+      - run: codebase check --strict
+      # The workflow `check` of the layer `rust` as checks: the report is the step summary of
+      # the job, and every step shows as a check run of the commit. Nothing is cached.
+      - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

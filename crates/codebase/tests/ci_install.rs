@@ -281,6 +281,18 @@ fn a_path_policy_pins_no_version_and_the_step_says_so() -> Test {
     Ok(())
 }
 
+/// The whole file from a `gh:` policy, with the layer `rust`: the golden that `actionlint` reads
+/// (`docs/release.md`) and that the reviewer can read whole.
+#[test]
+fn the_workflow_of_a_gh_policy_is_the_golden_one() -> Test {
+    let scratch = Scratch::new("ci-install-golden")?;
+    let workflow = workflow_from_gh(&scratch, "rust-workspace", None)?.replace("\r\n", "\n");
+    let golden = fs::read_to_string(repo_root().join("tests/golden/ci/check-from-release.yml"))?
+        .replace("\r\n", "\n");
+    assert_eq!(workflow, golden);
+    Ok(())
+}
+
 #[cfg(unix)]
 mod run {
     //! The step run as the runner runs it: `bash --noprofile --norc -eo pipefail`, with a

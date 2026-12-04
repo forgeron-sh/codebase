@@ -187,8 +187,13 @@ fn a_gh_policy_is_recorded_as_is_and_a_fresh_clone_checks_from_it() -> Test {
 
 #[test]
 fn a_path_policy_says_it_is_not_replayable_and_records_a_relative_source() -> Test {
+    // As on the author's machine: the policy is a checkout beside the new repository
+    // (`/Users/<name>/codebase` and `/Users/<name>/demo`), named by its absolute path.
     let scratch = Scratch::new("replay-path")?;
-    let root = std::path::absolute(repo_root())?;
+    let root = fs::canonicalize(&scratch.0)?.join("codebase");
+    for dir in ["layers", "shapes"] {
+        copy_dir(&repo_root().join(dir), &root.join(dir))?;
+    }
     let policy = format!("path:{}", root.to_string_lossy());
     let output = codebase(&scratch.0, &new_args(&policy, "simple"))?;
     assert_eq!(code(&output), 0, "new: {}\n{}", out(&output), err(&output));
@@ -213,6 +218,7 @@ fn a_path_policy_says_it_is_not_replayable_and_records_a_relative_source() -> Te
         assert!(!path.contains('\\'), "{source} uses `/`");
         // The relative path leads from the repository to the layer of the policy.
         let layer = path.rsplit('/').next().unwrap_or_default();
+        assert_eq!(path, format!("../codebase/layers/{layer}"), "{source}");
         assert_eq!(
             fs::canonicalize(dir.join(path))?,
             fs::canonicalize(root.join("layers").join(layer))?,
