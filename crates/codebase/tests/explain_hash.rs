@@ -1274,6 +1274,82 @@ fn a_wildcard_above_a_submodule_gives_no_key_in_both_commits() -> Test {
     Ok(())
 }
 
+/// `app#build` with a submodule at `app/src/sm` and `inputs`: `Some(true)` when it has no key in
+/// both commits, `Some(false)` when it has the same key in both, `None` otherwise.
+fn submodule_outcome(inputs: &[&str]) -> Result<Option<bool>, Box<dyn Error>> {
+    let repo = Repo::new("repo-basic")?;
+    let source = submodule_source("sm-source-g")?;
+    add_submodule(&repo, &source, "app/src/sm")?;
+    set_inputs(&repo, inputs)?;
+    let mut outcomes = Vec::new();
+    for round in 0..2 {
+        let report = repo.report(&["app#build"], &[])?;
+        let entry = task(&report, "app#build")?;
+        outcomes.push(if entry.get("key").is_none() {
+            let reason = &entry["no_key"];
+            assert_eq!(reason["code"], "CBK-0601", "{inputs:?}: {reason}");
+            None
+        } else {
+            Some(key_of(&report, "app#build")?)
+        });
+        if round == 0 {
+            move_submodule(&repo, "app/src/sm", "two\n")?;
+        }
+    }
+    Ok(match outcomes.as_slice() {
+        [None, None] => Some(true),
+        [Some(a), Some(b)] if a == b => Some(false),
+        _ => None,
+    })
+}
+
+#[test]
+fn an_exclusion_that_may_leave_something_under_the_submodule_does_not_skip_it() -> Test {
+    need_git!();
+    for exclusion in [
+        "!src/sm/x*",
+        "!src/sm/?",
+        "!**/x",
+        "!src/**/x",
+        "!src/*/x",
+        "!src/sm/*.js",
+        "!**/f.ts",
+    ] {
+        assert_eq!(
+            submodule_outcome(&["src/**/*.ts", exclusion])?,
+            Some(true),
+            "{exclusion}"
+        );
+    }
+    assert_eq!(submodule_outcome(&["**/*.ts", "!**/x"])?, Some(true));
+    Ok(())
+}
+
+#[test]
+fn an_exclusion_of_everything_under_the_submodule_skips_it() -> Test {
+    need_git!();
+    for exclusion in [
+        "!src/sm",
+        "!src/sm/",
+        "!./src/sm",
+        "!/app/src/sm",
+        "!/app/src/sm/**",
+        "!src/sm/**",
+        "!src/sm/**/*",
+        "!src/s*",
+        "!src/s?",
+        "!**/sm",
+        "!src/**",
+    ] {
+        assert_eq!(
+            submodule_outcome(&["src/**/*.ts", exclusion])?,
+            Some(false),
+            "{exclusion}"
+        );
+    }
+    Ok(())
+}
+
 #[test]
 fn an_input_that_cannot_reach_the_submodule_keeps_its_key() -> Test {
     need_git!();
