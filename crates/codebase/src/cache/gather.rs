@@ -309,11 +309,7 @@ impl<'a> Setup<'a> {
                 .tree
                 .submodules_reached(&prefix, wildcard)
                 .into_iter()
-                .find(|path| {
-                    !excluded.iter().any(|ex| {
-                        input_reaches(ex, path) || input_reaches(ex, &format!("{path}/x"))
-                    })
-                });
+                .find(|path| !excluded.iter().any(|ex| excludes_all_of(ex, path)));
             if let Some(path) = reached {
                 return Err(submodule(&path));
             }
@@ -521,6 +517,18 @@ impl<'a> Setup<'a> {
             .insert(project.to_owned(), result.clone());
         result
     }
+}
+
+/// Whether the exclusion `ex` leaves nothing under the submodule `path` for sure: it matches the
+/// path itself (or a directory above it), or it is such a glob followed by `/**` or `/**/*`.
+/// Nothing else counts: an exclusion of some names under the submodule leaves the others.
+fn excludes_all_of(ex: &str, path: &str) -> bool {
+    let ex = ex.strip_suffix('/').unwrap_or(ex);
+    input_reaches(ex, path)
+        || ["/**/*", "/**"]
+            .iter()
+            .filter_map(|tail| ex.strip_suffix(tail))
+            .any(|head| input_reaches(head, path))
 }
 
 fn submodule(path: &str) -> NoKey {
