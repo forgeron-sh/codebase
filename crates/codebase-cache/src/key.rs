@@ -217,16 +217,181 @@ pub fn key(components: &Components) -> Sum {
 /// The preimage, with the encoder broken as `mutation` says (for the tests).
 #[doc(hidden)]
 #[must_use]
-pub fn preimage_with(_components: &Components, _mutation: Option<Mutation>) -> Vec<u8> {
-    Vec::new()
+pub fn preimage_with(components: &Components, mutation: Option<Mutation>) -> Vec<u8> {
+    let mut out = Writer {
+        bytes: Vec::new(),
+        mutation,
+    };
+    out.encode(components);
+    out.bytes
+}
+
+/// The canonical encoding (DEC-0060 2, `docs/cache.md`):
+///
+/// - a field is its length as a `u64` little endian, then its bytes; a string is its UTF-8
+///   bytes, a digest its 32 bytes, a flag one byte, the schema four bytes (`u32` little endian);
+/// - a list is its count as a `u64` little endian, then its items; every list is sorted by the
+///   bytes of its fields, but the words of a command, the processes of a `&&` chain and the
+///   environment files, whose order is the order they are used in;
+/// - an optional value is a presence byte, `0` or `1`, then the value when present;
+/// - a command is a tag byte, `0` for a `run` and `1` for a `script`, then its fields.
+struct Writer {
+    bytes: Vec<u8>,
+    mutation: Option<Mutation>,
+}
+
+impl Writer {
+    fn field(&mut self, bytes: &[u8]) {
+        if self.mutation != Some(Mutation::DropLengthPrefix) {
+            self.bytes
+                .extend_from_slice(&(bytes.len() as u64).to_le_bytes());
+        }
+        self.bytes.extend_from_slice(bytes);
+    }
+
+    fn text(&mut self, text: &str) {
+        self.field(text.as_bytes());
+    }
+
+    fn sum(&mut self, sum: &Sum) {
+        self.field(&sum.0);
+    }
+
+    fn flag(&mut self, flag: bool) {
+        self.field(&[u8::from(flag)]);
+    }
+
+    fn count(&mut self, count: usize) {
+        self.bytes.extend_from_slice(&(count as u64).to_le_bytes());
+    }
+
+    fn present<T>(&mut self, value: Option<&T>, write: impl FnOnce(&mut Self, &T)) {
+        let keep = self.mutation != Some(Mutation::DropPresenceByte);
+        match value {
+            None => {
+                if keep {
+                    self.bytes.push(0);
+                }
+            }
+            Some(value) => {
+                if keep {
+                    self.bytes.push(1);
+                }
+                write(self, value);
+            }
+        }
+    }
+
+    /// A list sorted by the key of its items.
+    fn sorted<T, K: Ord>(
+        &mut self,
+        items: &[T],
+        key: impl Fn(&T) -> K,
+        write: impl Fn(&mut Self, &T),
+    ) {
+        self.count(items.len());
+        let mut order: Vec<&T> = items.iter().collect();
+        if self.mutation != Some(Mutation::DontSort) {
+            order.sort_by_cached_key(|item| key(item));
+        }
+        for item in order {
+            write(self, item);
+        }
+    }
+
+    /// A list in the order given: the order is part of its meaning.
+    fn ordered<T>(&mut self, items: &[T], write: impl Fn(&mut Self, &T)) {
+        self.count(items.len());
+        for item in items {
+            write(self, item);
+        }
+    }
+
+    fn named(&mut self, named: &Named) {
+        self.text(&named.name);
+        self.sum(&named.digest);
+    }
+
+    fn pair(&mut self, pair: &(String, String)) {
+        self.text(&pair.0);
+        self.text(&pair.1);
+    }
+
+    fn encode(&mut self, c: &Components) {
+        self.text(DOMAIN);
+        let schema = if self.mutation == Some(Mutation::ChangeSchema) {
+            SCHEMA + 1
+        } else {
+            SCHEMA
+        };
+        self.field(&schema.to_le_bytes());
+        self.text(&c.platform);
+        self.text(&c.project);
+        self.text(&c.task);
+        self.sorted(&c.matrix, Clone::clone, Self::pair);
+        match &c.command {
+            Command::Run { segments } => {
+                self.bytes.push(0);
+                self.ordered(segments, |w, segment| {
+                    w.ordered(&segment.env, Self::pair);
+                    w.ordered(&segment.argv, |w, word| w.text(word));
+                });
+            }
+            Command::Script { shell, text } => {
+                self.bytes.push(1);
+                self.text(shell);
+                self.text(text);
+            }
+        }
+        if self.mutation != Some(Mutation::SkipComponent) {
+            self.text(&c.cwd);
+        }
+        self.sum(&c.toolchain);
+        self.sorted(&c.env_hashed, Clone::clone, |w, var| {
+            w.text(&var.name);
+            w.present(var.value.as_ref(), Self::sum);
+        });
+        self.sorted(&c.env_pass_names, Clone::clone, |w, name| w.text(name));
+        self.ordered(&c.env_files, Self::named);
+        self.sorted(&c.inputs, Clone::clone, |w, file| {
+            w.text(&file.path);
+            w.flag(file.executable);
+            w.sum(&file.digest);
+        });
+        self.sorted(&c.input_symlinks, Clone::clone, |w, link| {
+            w.text(&link.path);
+            w.text(&link.target);
+        });
+        self.sorted(&c.dep_keys, Clone::clone, Self::named);
+        self.sorted(&c.dep_projects, Clone::clone, Self::named);
+        self.sorted(&c.manifests, Clone::clone, Self::named);
+        self.sorted(&c.lockfiles, Clone::clone, Self::named);
+        self.sorted(&c.global, Clone::clone, Self::named);
+        self.sorted(&c.outputs_decl, Clone::clone, |w, glob| w.text(glob));
+        self.present(c.options.network.as_ref(), |w, network| w.text(network));
+        self.sorted(&c.options.protected, Clone::clone, |w, path| w.text(path));
+    }
 }
 
 impl Components {
-    /// The same components with every list sorted as the encoding sorts it (all but
-    /// `env_files`): two component sets are the same set exactly when their normal forms are
-    /// equal.
+    /// The same components with every list sorted as the encoding sorts it (all but the words
+    /// of a command and `env_files`): two component sets are the same set exactly when their
+    /// normal forms are equal, and exactly then their preimages are equal.
     #[must_use]
     pub fn normalised(&self) -> Self {
-        self.clone()
+        let mut c = self.clone();
+        c.matrix.sort();
+        c.env_hashed.sort();
+        c.env_pass_names.sort();
+        c.inputs.sort();
+        c.input_symlinks.sort();
+        c.dep_keys.sort();
+        c.dep_projects.sort();
+        c.manifests.sort();
+        c.lockfiles.sort();
+        c.global.sort();
+        c.outputs_decl.sort();
+        c.options.protected.sort();
+        c
     }
 }
