@@ -24,6 +24,35 @@ use crate::exec::{
     Environment, System, env_file_path, hashed_values, matrix_variable, passed_names,
 };
 
+/// Faults the tests put in the gathering, to show that the property of `key_vs_affected` fails
+/// without what each takes out (MIS-0054 J5).
+#[cfg(test)]
+pub(crate) mod fault {
+    use std::cell::Cell;
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) enum Fault {
+        /// `dep_projects` is left empty.
+        DropDepProjects,
+        /// `!` entries of `inputs` select nothing out.
+        IgnoreExclusions,
+        /// The executable bit of a selected file is read as unset.
+        DropExecutableBit,
+    }
+
+    thread_local! {
+        static ON: Cell<Option<Fault>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn set(fault: Option<Fault>) {
+        ON.with(|on| on.set(fault));
+    }
+
+    pub(crate) fn is(fault: Fault) -> bool {
+        ON.with(|on| on.get()) == Some(fault)
+    }
+}
+
 /// What is known about a task once its files are read.
 pub(crate) struct Gathered {
     /// The components, when the task has a key.
@@ -180,6 +209,12 @@ impl<'a> Setup<'a> {
             Ok(files) => files,
             Err(reason) => return Gathered::keyless(reason, warnings),
         };
+        #[cfg(test)]
+        let dep_projects = if fault::is(fault::Fault::DropDepProjects) {
+            Vec::new()
+        } else {
+            dep_projects
+        };
         let scopes = [self.contract.env.as_ref(), task.env.as_ref()];
         let mut env_hashed: Vec<EnvHashed> = hashed_values(self.inherited, &scopes, self.system)
             .into_iter()
@@ -286,6 +321,10 @@ impl<'a> Setup<'a> {
                 });
             }
         }
+        #[cfg(test)]
+        if fault::is(fault::Fault::IgnoreExclusions) {
+            excluded.clear();
+        }
         Ok(chosen
             .into_iter()
             .filter(|path| !excluded.iter().any(|glob| input_reaches(glob, path)))
@@ -300,11 +339,15 @@ impl<'a> Setup<'a> {
         for path in selected {
             match self.tree.stat(path) {
                 Stat::Missing => {}
-                Stat::File { executable, digest } => inputs.push(InputFile {
-                    path: path.clone(),
-                    executable,
-                    digest,
-                }),
+                Stat::File { executable, digest } => {
+                    #[cfg(test)]
+                    let executable = executable && !fault::is(fault::Fault::DropExecutableBit);
+                    inputs.push(InputFile {
+                        path: path.clone(),
+                        executable,
+                        digest,
+                    });
+                }
                 Stat::Link { target } => {
                     if leaves(path, &target) {
                         return Err(no_key(

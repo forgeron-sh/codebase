@@ -4,3 +4,6 @@
 
 pub(crate) mod gather;
 pub(crate) mod tree;
+
+#[cfg(test)]
+mod key_vs_affected;
