@@ -122,7 +122,9 @@ fn read(text: &str) -> (Vec<Leaf>, Vec<String>) {
             };
             stack.push((indent, index));
         }
-        let colon = content.find(": ").or_else(|| content.ends_with(':').then(|| content.len() - 1));
+        let colon = content
+            .find(": ")
+            .or_else(|| content.ends_with(':').then(|| content.len() - 1));
         let Some(at) = colon else {
             if dash {
                 problems.extend(
@@ -230,7 +232,10 @@ fn token_mentions(leaves: &[Leaf]) -> Vec<String> {
         let lower = format!("{} {}", leaf.path, leaf.value).to_lowercase();
         let mut words: Vec<(usize, &str)> = Vec::new();
         let mut start: Option<usize> = None;
-        for (at, c) in lower.char_indices().chain(std::iter::once((lower.len(), ' '))) {
+        for (at, c) in lower
+            .char_indices()
+            .chain(std::iter::once((lower.len(), ' ')))
+        {
             match (key_char(c), start) {
                 (true, None) => start = Some(at),
                 (false, Some(from)) => {
@@ -241,7 +246,10 @@ fn token_mentions(leaves: &[Leaf]) -> Vec<String> {
             }
         }
         for (at, word) in words {
-            let after = lower.get(at + word.len()..).unwrap_or_default().trim_start();
+            let after = lower
+                .get(at + word.len()..)
+                .unwrap_or_default()
+                .trim_start();
             let named = match word {
                 "secrets" | "github_token" => true,
                 "github" => match after.strip_prefix('.') {
@@ -287,7 +295,9 @@ fn problems(text: &str) -> Vec<String> {
         .map(|(path, value)| format!("{path}={value}"))
         .collect();
     if on != ["push=", "push.tags=", "push.tags.0=\"v*\""] {
-        out.push(format!("the triggers are not a pushed tag `v*` only: {on:?}"));
+        out.push(format!(
+            "the triggers are not a pushed tag `v*` only: {on:?}"
+        ));
     }
 
     // Permissions: `contents: read` at the top and for `build`, `contents: write` for
@@ -332,9 +342,13 @@ fn problems(text: &str) -> Vec<String> {
     // Any `permissions` key elsewhere (a step cannot have one, a job with `uses:` could).
     for leaf in &leaves {
         let path = &leaf.path;
-        let allowed = ["permissions", "jobs.build.permissions", "jobs.publish.permissions"]
-            .iter()
-            .any(|block| path == block || path.starts_with(&format!("{block}.")));
+        let allowed = [
+            "permissions",
+            "jobs.build.permissions",
+            "jobs.publish.permissions",
+        ]
+        .iter()
+        .any(|block| path == block || path.starts_with(&format!("{block}.")));
         if !allowed && path.split('.').any(|segment| segment == "permissions") {
             out.push(format!("a permission at {path}"));
         }
@@ -399,7 +413,10 @@ fn problems(text: &str) -> Vec<String> {
     }
     for leaf in &leaves {
         if leaf.path.ends_with(".GH_TOKEN") && leaf.value != "${{ github.token }}" {
-            out.push(format!("GH_TOKEN is not the token of the run: {}", leaf.value));
+            out.push(format!(
+                "GH_TOKEN is not the token of the run: {}",
+                leaf.value
+            ));
         }
     }
 
@@ -484,10 +501,16 @@ fn another_trigger_fails() {
         "  pull_request_target:\n",
         "  pull_request:\n",
     ] {
-        let text = replaced("  push:\n    tags:\n", &format!("{trigger}  push:\n    tags:\n"));
+        let text = replaced(
+            "  push:\n    tags:\n",
+            &format!("{trigger}  push:\n    tags:\n"),
+        );
         fails_with(&text, "the triggers");
     }
-    fails_with(&replaced("      - \"v*\"\n", "      - \"*\"\n"), "the triggers");
+    fails_with(
+        &replaced("      - \"v*\"\n", "      - \"*\"\n"),
+        "the triggers",
+    );
     fails_with(
         &replaced("    tags:\n", "    branches:\n      - main\n    tags:\n"),
         "the triggers",
@@ -497,7 +520,10 @@ fn another_trigger_fails() {
 #[test]
 fn a_wider_permission_fails() {
     fails_with(
-        &replaced("permissions:\n  contents: read\n", "permissions:\n  contents: write\n"),
+        &replaced(
+            "permissions:\n  contents: read\n",
+            "permissions:\n  contents: write\n",
+        ),
         "top-level permissions",
     );
     fails_with(
@@ -540,14 +566,20 @@ fn a_flow_collection_an_anchor_or_a_quoted_key_fails() {
         "outside the subset",
     );
     fails_with(
-        &replaced("permissions:\n  contents: read\n", "permissions: &p\n  contents: read\n"),
+        &replaced(
+            "permissions:\n  contents: read\n",
+            "permissions: &p\n  contents: read\n",
+        ),
         "outside the subset",
     );
     fails_with(
         &replaced("  publish:\n", "  \"publish\":\n"),
         "a key outside the subset",
     );
-    fails_with(&replaced("jobs:\n", "<<: *x\njobs:\n"), "outside the subset");
+    fails_with(
+        &replaced("jobs:\n", "<<: *x\njobs:\n"),
+        "outside the subset",
+    );
 }
 
 #[test]
@@ -578,7 +610,10 @@ fn the_token_or_a_secret_elsewhere_fails() {
         "the token or a secret",
     );
     fails_with(
-        &replaced("GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}"),
+        &replaced(
+            "GH_TOKEN: ${{ github.token }}",
+            "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}",
+        ),
         "the token or a secret",
     );
     fails_with(
@@ -600,7 +635,10 @@ fn the_token_or_a_secret_elsewhere_fails() {
 #[test]
 fn a_checkout_that_keeps_its_credential_or_runs_in_publish_fails() {
     fails_with(
-        &replaced("          persist-credentials: false\n", "          persist-credentials: true\n"),
+        &replaced(
+            "          persist-credentials: false\n",
+            "          persist-credentials: true\n",
+        ),
         "keeps its credential",
     );
     fails_with(
@@ -614,7 +652,10 @@ fn a_checkout_that_keeps_its_credential_or_runs_in_publish_fails() {
 
 #[test]
 fn a_job_without_a_timeout_or_another_job_fails() {
-    fails_with(&replaced("    timeout-minutes: 15\n", ""), "`publish` has no timeout");
+    fails_with(
+        &replaced("    timeout-minutes: 15\n", ""),
+        "`publish` has no timeout",
+    );
     fails_with(
         &replaced(
             "  publish:\n",

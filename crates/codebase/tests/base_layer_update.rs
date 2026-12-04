@@ -582,7 +582,10 @@ fn update_from_base_1_2_0_of_a_release_tag_installs_the_new_tag() -> Test {
     let workflow = dir.join(".github/workflows/check.yml");
     let before = fs::read_to_string(&workflow)?;
     assert!(!before.contains("Install codebase"), "{before}");
-    assert!(before.contains("must be on the PATH of the runner"), "{before}");
+    assert!(
+        before.contains("must be on the PATH of the runner"),
+        "{before}"
+    );
     assert!(answer(&answers(&dir)?, "codebase_install").is_none());
 
     let output = codebase_gh(
@@ -608,7 +611,10 @@ fn update_from_base_1_2_0_of_a_release_tag_installs_the_new_tag() -> Test {
     let after = fs::read_to_string(&workflow)?.replace("\r\n", "\n");
     let golden = fs::read_to_string(repo_root().join("tests/golden/ci/check-from-release.yml"))?
         .replace("\r\n", "\n")
-        .replace("CODEBASE_VERSION: \"v9.9.9\"", &format!("CODEBASE_VERSION: \"{RELEASE}\""));
+        .replace(
+            "CODEBASE_VERSION: \"v9.9.9\"",
+            &format!("CODEBASE_VERSION: \"{RELEASE}\""),
+        );
     assert_eq!(after, golden);
     assert!(
         after.contains(&format!("CODEBASE_VERSION: \"{RELEASE}\"")),

@@ -50,7 +50,10 @@ fn assert_install_step_fails_first(text: &str) -> Test {
         text.contains("echo \"::error::codebase_install is release, but no layer is read from gh:forgeron-sh/codebase@<tag>"),
         "{text}"
     );
-    assert!(!text.contains("must be on the PATH of the runner"), "{text}");
+    assert!(
+        !text.contains("must be on the PATH of the runner"),
+        "{text}"
+    );
     Ok(())
 }
 

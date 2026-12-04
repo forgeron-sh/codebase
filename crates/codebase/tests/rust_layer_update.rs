@@ -171,7 +171,10 @@ fn the_tree_releases_rust_1_3_0_and_base_1_3_0_with_their_changelogs() -> Test {
     }
     let base = fs::read_to_string(repo_root().join("layers/base/CHANGELOG.md"))?;
     assert!(base.contains("\n## 1.2.0\n"), "{base}");
-    assert!(base.contains("checks: write"), "base 1.2.0 says checks: write");
+    assert!(
+        base.contains("checks: write"),
+        "base 1.2.0 says checks: write"
+    );
     Ok(())
 }
 
