@@ -1453,3 +1453,353 @@ fn the_documents_say_what_a_replay_and_a_hit_do_not_keep() -> Test {
     );
     Ok(())
 }
+
+// ---------------------------------------------------------------------------------------------
+// Review round 2 (MIS-0055): what the cache may delete is what the task owns.
+// ---------------------------------------------------------------------------------------------
+
+fn git_in(dir: &Path, args: &[&str]) -> Test {
+    let status = std::process::Command::new("git")
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()?
+        .status;
+    assert!(status.success(), "git {args:?}");
+    Ok(())
+}
+
+/// Ignored files, and a nested repository with an uncommitted edit, in the project `a`.
+fn plant(rig: &Rig) -> Result<Vec<PathBuf>, Box<dyn Error>> {
+    rig.repo.write(
+        ".gitignore",
+        "node_modules/\n.env.js\nnotes.txt\n.env\nvendor/\n",
+    )?;
+    commit_all(&rig.repo.dir)?;
+    let a = rig.repo.dir.join("packages/a");
+    let vendor = a.join("vendor/dep");
+    fs::create_dir_all(&vendor)?;
+    git_in(&vendor, &["init", "-q"])?;
+    fs::write(vendor.join("index.js"), "committed\n")?;
+    git_in(&vendor, &["add", "-A"])?;
+    git_in(
+        &vendor,
+        &[
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-q",
+            "-m",
+            "x",
+        ],
+    )?;
+    fs::write(vendor.join("index.js"), "uncommitted work\n")?;
+    let files = [
+        "node_modules/dep/index.js",
+        ".env.js",
+        "notes.txt",
+        ".env",
+        "vendor/dep/index.js",
+    ];
+    let mut paths = Vec::new();
+    for file in files {
+        let path = a.join(file);
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        if !path.exists() {
+            fs::write(&path, "mine\n")?;
+        }
+        paths.push(path);
+    }
+    Ok(paths)
+}
+
+#[test]
+fn outputs_inside_git_are_never_cached_and_git_is_never_touched() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    for (label, outputs) in [
+        ("g1", "/.git/**"),
+        ("g2", "/.git/hooks/*"),
+        ("g3", "/.git/config"),
+        ("g4", "/packages/a/.git/**"),
+        ("g5", ".git/**"),
+    ] {
+        let rig = Rig::new(
+            label,
+            "COUNT,put:out/res.txt:hello",
+            &format!("inputs = [\"src/**\"]\noutputs = [\"{outputs}\"]\n"),
+        )?;
+        let head = rig.repo.dir.join(".git/HEAD");
+        let config = rig.repo.dir.join(".git/config");
+        let hooks = rig.repo.dir.join(".git/hooks");
+        for _ in 0..2 {
+            let run = rig.go("packages/a#build", &["--cache"], &[])?;
+            assert_eq!(code(&run), 0, "{label}: {}{}", out(&run), err(&run));
+            let cache = rig.cache_of("packages/a#build")?;
+            assert_eq!(
+                cache.get("status"),
+                Some(&Value::from("uncacheable")),
+                "{label}: {cache}"
+            );
+            assert!(
+                head.exists() && config.exists() && hooks.exists(),
+                "{label}: .git was touched"
+            );
+        }
+        assert_eq!(rig.records(), 0, "{label}");
+        assert_eq!(rig.runs(), 2, "{label}");
+    }
+    Ok(())
+}
+
+#[test]
+fn outputs_that_start_with_a_wildcard_are_never_cached_and_delete_nothing() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    for (index, outputs) in [
+        "**/*.js",
+        "*.txt",
+        ".*",
+        "**/node_modules/**",
+        "*",
+        "**/.env",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let rig = Rig::new(
+            &format!("wild{index}"),
+            "COUNT,put:out/res.txt:hello",
+            &format!("inputs = [\"src/**\"]\noutputs = [\"{outputs}\"]\n"),
+        )?;
+        let mine = plant(&rig)?;
+        let run = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&run), 0, "{outputs}: {}{}", out(&run), err(&run));
+        let cache = rig.cache_of("packages/a#build")?;
+        assert_eq!(
+            cache.get("status"),
+            Some(&Value::from("uncacheable")),
+            "{outputs}: {cache}"
+        );
+        let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
+        assert!(
+            said.contains("literal directory") || said.contains("whole project"),
+            "{outputs}: `{said}`"
+        );
+        for path in &mine {
+            assert!(path.exists(), "{outputs}: {} was deleted", path.display());
+        }
+        assert_eq!(
+            fs::read_to_string(rig.repo.dir.join("packages/a/vendor/dep/index.js"))?,
+            "uncommitted work\n"
+        );
+        assert_eq!(rig.records(), 0, "{outputs}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_literal_directory_still_works_and_a_nested_repository_inside_it_is_left_alone() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new(
+        "dist",
+        "COUNT,put:dist/res.txt:hello",
+        "inputs = [\"src/**\"]\noutputs = [\"dist/**\"]\n",
+    )?;
+    let nested = rig.repo.dir.join("packages/a/dist/vendored");
+    fs::create_dir_all(&nested)?;
+    git_in(&nested, &["init", "-q"])?;
+    fs::write(nested.join("work.txt"), "uncommitted work\n")?;
+    let dist = rig.repo.dir.join("packages/a/dist");
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
+    assert_eq!(
+        rig.cache_of("packages/a#build")?.get("status"),
+        Some(&Value::from("miss"))
+    );
+    assert_eq!(rig.records(), 1);
+    let (_, result) = first_record(&rig.repo.home)?;
+    let paths: Vec<&str> = result
+        .output_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths, ["packages/a/dist/res.txt"], "{result:?}");
+    assert!(nested.join("work.txt").exists() && nested.join(".git").exists());
+    fs::remove_file(dist.join("res.txt"))?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1, "{}", err(&hit));
+    assert_eq!(
+        fs::read_to_string(nested.join("work.txt"))?,
+        "uncommitted work\n"
+    );
+    assert!(dist.join("res.txt").exists());
+    Ok(())
+}
+
+#[test]
+fn a_failed_task_leaves_what_it_wrote_after_the_clean_start() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    // Pinned: a cached task runs from a clean tree, so a failure leaves its partial output and
+    // not the previous build (docs/cache.md, the limits).
+    let rig = Rig::new(
+        "failed",
+        "COUNT,put:out/p.txt:partial,ONCE,put:out/res.txt:hello",
+        BUILD,
+    )?;
+    rig.repo
+        .write("packages/a/out/old.txt", "the previous build\n")?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&first), 1, "{}{}", out(&first), err(&first));
+    assert!(!rig.out_dir().join("old.txt").exists());
+    assert!(rig.out_dir().join("p.txt").exists());
+    assert_eq!(rig.records(), 0);
+    Ok(())
+}
+
+#[test]
+fn outputs_inside_the_store_are_never_cached_and_the_store_survives() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new(
+        "instore",
+        "COUNT,put:out/res.txt:hello",
+        "inputs = [\"src/**\"]\noutputs = [\"/.home/**\"]\n",
+    )?;
+    let home = rig.repo.dir.join(".home");
+    let home_text = home.to_string_lossy().into_owned();
+    for _ in 0..2 {
+        let run = rig.go(
+            "packages/a#build",
+            &["--cache"],
+            &[("CODEBASE_HOME", &home_text)],
+        )?;
+        assert_eq!(code(&run), 0, "{}{}", out(&run), err(&run));
+        let cache = rig.cache_of("packages/a#build")?;
+        assert_eq!(
+            cache.get("status"),
+            Some(&Value::from("uncacheable")),
+            "{cache}"
+        );
+        let said = cache.get("reason").and_then(Value::as_str).unwrap_or("");
+        assert!(said.contains("store"), "`{said}`");
+        assert!(home.join("cache/cas").exists(), "the store was deleted");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_write_that_fails_in_the_tree_keeps_the_good_record_and_blob() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("enospc", "COUNT,put:out/res.txt:hello", BUILD)?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    let blob = blob_of(&rig.repo.home, "packages/a/out/res.txt")?;
+    let before = fs::read(&blob)?;
+    fs::remove_dir_all(rig.out_dir())?;
+    let full = rig.go(
+        "packages/a#build",
+        &["--cache"],
+        &[("CODEBASE_TEST_RESTORE_FAIL", "write")],
+    )?;
+    assert_eq!(code(&full), 0, "{}{}", out(&full), err(&full));
+    assert!(!err(&full).contains("CBK-0606"), "{}", err(&full));
+    assert!(err(&full).contains("CBK-0605"), "{}", err(&full));
+    assert_eq!(rig.runs(), 2, "the task did not run: {}", err(&full));
+    assert_eq!(fs::read(&blob)?, before, "the blob was touched");
+    assert_eq!(rig.records(), 1);
+    // Without the failure the next run is a hit.
+    fs::remove_dir_all(rig.out_dir())?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 2, "{}", err(&hit));
+    Ok(())
+}
+
+#[test]
+fn a_temporary_name_left_by_a_killed_restore_is_removed_and_never_captured() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new(
+        "leftover",
+        "COUNT,put:out/d/f1:one",
+        "inputs = [\"src/**\"]\noutputs = [\"out/d/f*\"]\n",
+    )?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    let dir = rig.out_dir().join("d");
+    let leftover = dir.join(".codebase-restore-9-9");
+    fs::write(&leftover, "half a file")?;
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+    fs::File::options()
+        .write(true)
+        .open(&leftover)?
+        .set_modified(old)?;
+    fs::remove_file(dir.join("f1"))?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1, "{}", err(&hit));
+    assert!(!leftover.exists(), "the leftover stayed");
+
+    // A task that makes such a name does not get it recorded.
+    let rig = Rig::new(
+        "leftover2",
+        "COUNT,put:out/res.txt:hello,put:out/.codebase-restore-1-1:half",
+        BUILD,
+    )?;
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    let (_, result) = first_record(&rig.repo.home)?;
+    let paths: Vec<&str> = result
+        .output_files
+        .iter()
+        .map(|f| f.path.as_str())
+        .collect();
+    assert_eq!(paths, ["packages/a/out/res.txt"], "{result:?}");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_the_cache_makes_is_open_to_others_under_a_umask_of_zero() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("umask000", "COUNT,putx:out/bin/tool:run", BUILD)?;
+    assert_eq!(code(&run_with_umask(&rig, "000")?), 0);
+    fs::remove_dir_all(rig.out_dir())?;
+    let hit = run_with_umask(&rig, "000")?;
+    assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
+    assert_eq!(rig.runs(), 1, "{}", err(&hit));
+    let mode = |path: &Path| -> Result<u32, Box<dyn Error>> {
+        Ok(fs::metadata(path)?.permissions().mode() & 0o7777)
+    };
+    assert_eq!(mode(&rig.out_dir())?, 0o755);
+    assert_eq!(mode(&rig.out_dir().join("bin"))?, 0o755);
+    assert_eq!(mode(&rig.repo.home.join("cache/.locks/store.lock"))?, 0o600);
+    Ok(())
+}

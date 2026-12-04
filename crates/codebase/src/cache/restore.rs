@@ -578,4 +578,26 @@ mod tests {
         );
         Ok(())
     }
+
+    #[test]
+    fn a_record_that_names_a_path_in_a_git_directory_is_refused() -> Test {
+        let scratch = Scratch::new()?;
+        let store = scratch.store()?;
+        let (mut record, _) = record(&store)?;
+        let digest = record
+            .output_files
+            .first()
+            .and_then(|file| file.digest.clone())
+            .ok_or("no file")?;
+        record
+            .output_files
+            .push(file("packages/a/out/deep/.git/hooks/pre-commit", digest));
+        let refused = plan(&store, &outputs(), &record);
+        assert!(
+            matches!(refused, Err(Refusal::Record(_))),
+            "{:?}",
+            refused.err()
+        );
+        Ok(())
+    }
 }
