@@ -106,3 +106,4 @@ Answer each in the Log, choosing the most conservative reading that works cleanl
   Limits: the API tests of J1 to J3 could not be committed apart from the code they test (they do not compile without it); the CLI tests were checked on the old code (11 of 16 fail there). Windows and macOS were not run. `cargo deny check` and `cargo xtask lint-selftest` were not run (not installed here or out of the gate asked by the orchestrator).
 
 - 2026-12-04, coder: writing work/runs/MIS-0050/report.md was refused by the tool; the report is in the hand-back text.
+- 2026-12-04, coder: fix round 1 (B1, B2 and the checks and notes of the review) done; see work/runs/MIS-0050/fix-round-1.md; `review`.

@@ -44,7 +44,12 @@ pub(crate) fn validate(
     checker.rules();
     checker.deps_rules();
     checker.tasks();
-    checker.workflows();
+    // A text with `extends` is only a part of its workflows: the steps and tasks of its layers
+    // are not in it, and a table here replaces a layer's whole. The problems of the workflows
+    // are those of the merged contract, reported after the merge (`codebase/src/extends.rs`).
+    if contract.extends.is_empty() {
+        checker.workflows();
+    }
     checker.envs();
     checker.toolchain();
     checker.waivers();
