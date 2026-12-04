@@ -471,6 +471,16 @@ fn a_run_collects_at_its_end_when_the_store_is_over_its_limit_and_nobody_else_ho
     // one is what is left.
     let third = rig.go("packages/c#build", &[], &[])?;
     assert_eq!(code(&third), 0, "{}{}", out(&third), err(&third));
+    assert!(
+        err(&third).contains("over its limit and was collected"),
+        "{}",
+        err(&third)
+    );
+    assert!(
+        !err(&busy).contains("over its limit"),
+        "the run collected while the store was held: {}",
+        err(&busy)
+    );
     let after = rig.gc(&["--max", "10GiB"])?;
     assert_eq!(
         numbers(&out(&after), "kept")?.first(),
@@ -492,9 +502,12 @@ fn a_run_under_its_limit_does_not_collect() -> Test {
     }
     let rig = Rig::new("under")?;
     for project in ["a", "b", "c"] {
-        assert_eq!(
-            code(&rig.go(&format!("packages/{project}#build"), &[], &[])?),
-            0
+        let run = rig.go(&format!("packages/{project}#build"), &[], &[])?;
+        assert_eq!(code(&run), 0);
+        assert!(
+            !err(&run).contains("over its limit"),
+            "a run under its limit collected: {}",
+            err(&run)
         );
     }
     assert_eq!(

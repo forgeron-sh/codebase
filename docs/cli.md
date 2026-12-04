@@ -96,6 +96,8 @@ The tasks that targets need, in the order they can run, from the `[tasks]` of th
 
 ## `codebase explain hash`
 
+`codebase run <target>... --cache --summarize` says after the summary why each task missed (`docs/cache.md`). `codebase cache stats [--format text|json]` prints the size of the task cache and what the runs of the last 30 days did with it, per worktree (`codebase-cache-stats/1`); `codebase cache gc [--max <size>]` removes the least recently used records and the blobs no record reaches until the store fits `--max` or `[cache] max_size` (10 GiB), taking the store lock exclusively; `codebase cache verify [--sample <n>] [<target>...] [--fix]` re-runs a sample of the tasks that have a record, in a temporary copy of the working tree and without the cache, and exits 1 for a task whose outputs or exit status are not its record's (CBK-0611); `--fix` removes those records. Exit codes and the details: `docs/cache.md`.
+
 `codebase explain hash <target>... [--platform <id>] [--affected --base <rev>] [--format text|json]` prints the key of each task of the plan of the targets, every component of the key with its digest, the files the inputs selected and what the key leaves out, or why a task has no key (CBK-0600, CBK-0601, CBK-0603, CBK-0604; CBK-0602 is a warning). `--format json` is `codebase-key/1`. Nothing is run, stored or written, and `codebase run` does not read keys yet: `docs/cache.md`.
 
 ## `codebase run`

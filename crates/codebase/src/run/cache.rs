@@ -23,7 +23,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use codebase_cache::key::why::{NO_EARLIER, first_difference};
 use codebase_cache::key::{Components, Sum, decode, key, preimage};
@@ -158,6 +158,17 @@ pub(super) struct Cache<'a> {
     results: Vec<Option<CacheResult>>,
 }
 
+/// Where the time of the cache went in a run: the keys (the files listed and read, hashed), the
+/// reads of the store (a lookup, with the checks of a record), and the restores (the checks of
+/// the files, the files written, the logs). With `CODEBASE_CACHE_TIMING` set, the run says it on
+/// standard error at its end; it measures the cost of hashing (MIS-0056 J5).
+#[derive(Default)]
+struct Spent {
+    keys: Duration,
+    reads: Duration,
+    restores: Duration,
+}
+
 /// The cache while it is used.
 struct On<'a> {
     store: Store,
@@ -166,6 +177,8 @@ struct On<'a> {
     /// The bytes restored by the hits of the run, and stored by its misses.
     restored: u64,
     stored: u64,
+    /// Where the time of the cache went (`CODEBASE_CACHE_TIMING`, docs/cache.md).
+    spent: Spent,
     root: PathBuf,
     platform: Platform,
     contract: &'a Contract,
@@ -350,6 +363,7 @@ impl<'a> Cache<'a> {
                 _lock: lock,
                 restored: 0,
                 stored: 0,
+                spent: Spent::default(),
                 root: inputs.root,
                 platform: inputs.platform,
                 contract: inputs.contract,
@@ -405,6 +419,14 @@ impl<'a> Cache<'a> {
         };
         let (store, home, stored) = (on.store.clone(), on.home.clone(), on.stored);
         let counters = on.counters(&results);
+        if std::env::var_os("CODEBASE_CACHE_TIMING").is_some() {
+            lines.push(format!(
+                "codebase: cache timing: keys {} ms, store reads {} ms, restores {} ms\n",
+                on.spent.keys.as_millis(),
+                on.spent.reads.as_millis(),
+                on.spent.restores.as_millis()
+            ));
+        }
         drop(on);
         // The counters of the run (DEC-0061 7), written before the collection so that they are
         // in the store it looks at; a failure to write them is a warning, never the run's.
@@ -534,6 +556,7 @@ impl On<'_> {
             return nothing(CacheResult::uncacheable(reason::BUILTIN), Vec::new());
         };
         let id = self.id(index);
+        let started = Instant::now();
         let gathered = match self.gather(task) {
             Ok(gathered) => gathered,
             Err(what) => {
@@ -553,6 +576,7 @@ impl On<'_> {
             }
         };
         let task_key = key(&components);
+        self.spent.keys += started.elapsed();
         self.keys.insert(task.id.clone(), Some(task_key));
         if let Some(why) = self.never.get(index).cloned().flatten() {
             return nothing(CacheResult::uncacheable(&why), Vec::new());
@@ -565,12 +589,15 @@ impl On<'_> {
         }
         let hex = task_key.hex();
         let mut lines = Vec::new();
+        let reading = Instant::now();
         let found = self.store.find(&task_key);
-        // Why the key is not the one of the last record of this task here, from the store alone.
-        let why = self.why(index, &task_key, &components);
+        self.spent.reads += reading.elapsed();
         let miss = |mut lines: Vec<String>, this: &mut Self| {
+            // Why the key is not the one of the last record of this task here, from the store
+            // alone: read for a miss only, so that a hit does not pay for it.
+            let why = this.why(index, &task_key, &components);
             if let Some(slot) = this.missed.get_mut(index) {
-                *slot = Some(why.clone());
+                *slot = Some(why);
             }
             // The task will run: from the tree a real run starts from, so that what is stored is
             // what the task wrote (the paths the outputs cover are deleted first).
@@ -607,9 +634,11 @@ impl On<'_> {
             }
             Found::Hit(record) => record,
         };
+        let restoring = Instant::now();
         let outcome = restore::plan(&self.store, outputs, &record).and_then(|plan| {
             restore::apply(&self.store, &self.root, outputs, &plan).map(|()| plan)
         });
+        self.spent.restores += restoring.elapsed();
         match outcome {
             Ok(plan) => {
                 self.store.touch(&task_key);
