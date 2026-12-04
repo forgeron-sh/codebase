@@ -113,31 +113,124 @@ fn key_value(content: &str) -> Option<(&str, &str)> {
     Some((key.trim(), value.get(1..).unwrap_or("").trim()))
 }
 
-/// Whether a value opens a block scalar (`|`, `>-`, `|2+`, ...).
-fn block_scalar(value: &str) -> bool {
+/// If a value opens a block scalar (`|`, `>-`, `|2+`, ...), its indentation indicator (0 when
+/// there is none).
+fn block_scalar(value: &str) -> Option<usize> {
     let mut chars = value.chars();
-    matches!(chars.next(), Some('|' | '>'))
-        && chars.all(|c| c == '-' || c == '+' || c.is_ascii_digit())
+    if !matches!(chars.next(), Some('|' | '>')) {
+        return None;
+    }
+    let rest = chars.as_str();
+    if !rest
+        .chars()
+        .all(|c| c == '-' || c == '+' || c.is_ascii_digit())
+    {
+        return None;
+    }
+    let digits: String = rest.chars().filter(char::is_ascii_digit).collect();
+    Some(if digits.is_empty() {
+        0
+    } else {
+        digits.parse().unwrap_or(usize::MAX)
+    })
+}
+
+/// The count of spaces (not tabs) a line starts with: YAML's indentation.
+fn spaces(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The block scalar being read. Its content is indented at least `minimum` (the column of its
+/// key plus the indentation indicator, or plus 1), and at least as much as the blank lines
+/// before its first line; the first line fixes `content`. The scalar ends at the first line
+/// that is not blank and is indented less, a comment included (as YAML ends it).
+struct Scalar {
+    minimum: usize,
+    blank: usize,
+    content: Option<usize>,
+}
+
+/// Where the quoted scalar that `text` starts with ends: the text inside the quotes and the
+/// text after them, or `None` when it is not closed on the line.
+fn quoted(text: &str, quote: char) -> Option<(&str, &str)> {
+    let inside = text.get(1..)?;
+    let mut chars = inside.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        if c != quote {
+            continue;
+        }
+        if quote == '\'' && chars.peek().is_some_and(|(_, next)| *next == '\'') {
+            chars.next();
+            continue;
+        }
+        return Some((inside.get(..at)?, inside.get(at + 1..)?));
+    }
+    None
+}
+
+/// The problems of a quoted scalar at the start of `text` (`text` read with its comment, so a
+/// `#` inside the quotes is not cut): it must close on its line (a quoted scalar over several
+/// lines can hold text that reads as a key or a block scalar), and a double-quoted one must
+/// have no backslash (an escape spells any word: `\x73ecrets`).
+fn quoted_problems(text: &str, quote: char) -> Vec<&'static str> {
+    let mut out = Vec::new();
+    let inside = match quoted(text, quote) {
+        Some((inside, _)) => inside,
+        None => {
+            out.push("a quoted scalar over more than one line");
+            text
+        }
+    };
+    if quote == '"' && inside.contains('\\') {
+        out.push("a backslash in a double-quoted scalar (an escape)");
+    }
+    out
+}
+
+/// Whether a node starts with a property or an alias (`&anchor`, `!tag`, `*alias`): an alias can
+/// stand for a key or a value written elsewhere, and a tag can turn `!!str permissions` into the
+/// key `permissions`, so neither is read by the line checks.
+fn property(node: &str) -> bool {
+    node.starts_with(['&', '*', '!'])
 }
 
 /// Every problem of the text of a workflow, by the rules of C3. The workflow must be in block
 /// style: a flow collection (`{...}`, `[...]`) or a quoted or explicit key is refused, so the
 /// line checks below see every key. The one flow form allowed is `permissions: { contents: read
-/// }`. A top-level `permissions:` is required, and every `permissions:` (the top one and those
-/// of the jobs) is exactly `contents: read`, so a job without its own block gets that.
+/// }`. A quoted scalar is on one line and a double-quoted one has no escape; no anchor, tag or
+/// alias; no line break but a line feed. A top-level `permissions:` is required, and every
+/// `permissions:` (the top one and those of the jobs) is exactly `contents: read`, so a job
+/// without its own block gets that.
 fn problems(text: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
+    // `lines()` splits at a line feed only; YAML also breaks lines at a CR, a NEL, an LS and a PS.
+    if let Some(at) = text.find(|c: char| {
+        (c.is_control() && c != '\n' && c != '\t') || c == '\u{2028}' || c == '\u{2029}'
+    }) {
+        let number = text
+            .get(..at)
+            .map_or(0, |before| before.matches('\n').count())
+            + 1;
+        out.push(format!(
+            "line {number}: a line break or control character other than a line feed or a tab"
+        ));
+    }
     let mut top_level_permissions = false;
-    // The indent of the line that opened the block scalar being read, if any.
-    let mut scalar: Option<usize> = None;
+    let mut scalar: Option<Scalar> = None;
     for (at, line) in lines.iter().enumerate() {
         let number = at + 1;
         for problem in context_problems(line) {
             out.push(format!("line {number}: {problem}"));
         }
-        if let Some(opener) = scalar {
-            if quiet(line) || indent(line) > opener {
+        if let Some(open) = scalar.as_mut() {
+            if line.trim().is_empty() {
+                open.blank = open.blank.max(spaces(line));
+                continue;
+            }
+            let need = open.content.unwrap_or_else(|| open.minimum.max(open.blank));
+            if spaces(line) >= need {
+                open.content.get_or_insert(spaces(line));
                 continue;
             }
             scalar = None;
@@ -146,16 +239,28 @@ fn problems(text: &str) -> Vec<String> {
             continue;
         }
         let code = without_comment(line);
-        if code[..indent(code)].contains('\t') {
-            out.push(format!("line {number}: a tab in the indent"));
-        }
-        let mut content = code.trim();
-        while let Some(item) = content.strip_prefix('-') {
+        // The content after the indent and the `- ` of sequence items: `column` is its column,
+        // the indent of a key on this line.
+        let mut rest = code.trim_start();
+        while let Some(item) = rest.strip_prefix('-') {
             if item.is_empty() || item.starts_with(char::is_whitespace) {
-                content = item.trim_start();
+                rest = item.trim_start();
             } else {
                 break;
             }
+        }
+        let column = code.len() - rest.len();
+        if code
+            .get(..column)
+            .is_some_and(|prefix| prefix.contains('\t'))
+        {
+            out.push(format!("line {number}: a tab in the indent"));
+        }
+        let content = rest.trim_end();
+        let raw = line.get(column..).unwrap_or("");
+        if property(content) {
+            out.push(format!("line {number}: an anchor, a tag or an alias"));
+            continue;
         }
         if content.starts_with('{') || content.starts_with('[') {
             out.push(format!("line {number}: a flow collection, not block style"));
@@ -166,8 +271,10 @@ fn problems(text: &str) -> Vec<String> {
             continue;
         }
         if let Some(quote) = content.chars().next().filter(|c| *c == '"' || *c == '\'') {
-            let after = content[1..].find(quote).map(|end| &content[end + 2..]);
-            if after.is_some_and(|after| after.trim_start().starts_with(':')) {
+            for problem in quoted_problems(raw, quote) {
+                out.push(format!("line {number}: {problem}"));
+            }
+            if quoted(raw, quote).is_some_and(|(_, after)| after.trim_start().starts_with(':')) {
                 out.push(format!("line {number}: a quoted key"));
             }
             continue;
@@ -175,8 +282,22 @@ fn problems(text: &str) -> Vec<String> {
         let Some((key, value)) = key_value(content) else {
             continue;
         };
-        if block_scalar(value) {
-            scalar = Some(indent(line));
+        if property(value) {
+            out.push(format!("line {number}: an anchor, a tag or an alias"));
+            continue;
+        }
+        if let Some(quote) = value.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            let raw_value = key_value(raw).map_or(value, |(_, value)| value);
+            for problem in quoted_problems(raw_value, quote) {
+                out.push(format!("line {number}: {problem}"));
+            }
+        }
+        if let Some(indicator) = block_scalar(value) {
+            scalar = Some(Scalar {
+                minimum: column.saturating_add(indicator.max(1)),
+                blank: 0,
+                content: None,
+            });
             continue;
         }
         let flat: String = value.split_whitespace().collect();
