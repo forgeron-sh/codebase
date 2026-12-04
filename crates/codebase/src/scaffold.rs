@@ -210,14 +210,83 @@ fn layer_sources(
     Ok(out)
 }
 
+/// The lock entry of a layer, for a repository whose root is the current directory (`update`
+/// and `add` run there): a `path:` source is recorded relative to it (MIS-0045).
 pub(crate) fn locked(resolved: &Resolved) -> LockedLayer {
+    match std::env::current_dir() {
+        Ok(root) => locked_at(resolved, &root),
+        Err(_) => locked_at(resolved, Path::new("")),
+    }
+}
+
+/// The lock entry of a layer, for the repository at `root`.
+fn locked_at(resolved: &Resolved, root: &Path) -> LockedLayer {
     LockedLayer {
         name: resolved.layer.name().to_owned(),
         version: resolved.layer.version().to_owned(),
-        source: resolved.source.to_string(),
+        source: recorded_source(&resolved.source, root),
         tag: resolved.pin.tag.clone(),
         commit: resolved.pin.commit.clone(),
         tree: resolved.pin.tree.clone(),
+    }
+}
+
+/// A source as the contract and the lock of the repository at `root` record it (MIS-0045): a
+/// `git:` or `gh:` source as it is, a `path:` source as the path from `root` to the directory,
+/// with `/` separators, so that no absolute path of this machine is written. A directory that
+/// has no path from `root` (another drive, a name that is not UTF-8) keeps its absolute path.
+pub(crate) fn recorded_source(source: &LayerSource, root: &Path) -> String {
+    match source {
+        LayerSource::Path(path) => relative_path(Path::new(path), root)
+            .map_or_else(|| source.to_string(), |relative| format!("path:{relative}")),
+        LayerSource::Git { .. } => source.to_string(),
+    }
+}
+
+/// `path` with every link of its longest existing part resolved and the rest normalised: `..`
+/// of a directory that does not exist yet (the target of `new`) is not a link.
+fn physical(path: &Path) -> Option<PathBuf> {
+    use std::path::Component;
+    let absolute = std::path::absolute(path).ok()?;
+    let parts: Vec<Component<'_>> = absolute.components().collect();
+    for split in (1..=parts.len()).rev() {
+        let head: PathBuf = parts.iter().take(split).collect();
+        if let Ok(mut out) = fs::canonicalize(&head) {
+            for part in parts.iter().skip(split) {
+                match part {
+                    Component::ParentDir => {
+                        out.pop();
+                    }
+                    Component::Normal(name) => out.push(name),
+                    Component::CurDir | Component::RootDir | Component::Prefix(_) => {}
+                }
+            }
+            return Some(out);
+        }
+    }
+    None
+}
+
+/// The path from the directory `base` to `target`, `/` separated (`.` when they are the same).
+fn relative_path(target: &Path, base: &Path) -> Option<String> {
+    let target = physical(target)?;
+    let base = physical(base)?;
+    let to: Vec<_> = target.components().collect();
+    let from: Vec<_> = base.components().collect();
+    // Two roots (two drives) have no path between them.
+    if to.first() != from.first() {
+        return None;
+    }
+    let common = to.iter().zip(&from).take_while(|(a, b)| a == b).count();
+    let mut parts: Vec<String> =
+        std::iter::repeat_n("..".to_owned(), from.len().saturating_sub(common)).collect();
+    for part in to.iter().skip(common) {
+        parts.push(part.as_os_str().to_str()?.to_owned());
+    }
+    if parts.is_empty() {
+        Some(".".to_owned())
+    } else {
+        Some(parts.join("/"))
     }
 }
 
@@ -365,17 +434,24 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
         ask(&layers, &mut given, &BTreeMap::new(), &builtins)?;
     }
     let answers = Answers::resolve(&layers, &given, &builtins)?;
-    // The sources of the layers are what the generated `codebase.toml` extends.
+    // The sources of the layers are what the generated `codebase.toml` extends, as the
+    // repository records them: a `path:` source relative to it (MIS-0045).
     let lists = BTreeMap::from([(
         "extends".to_owned(),
-        resolved.iter().map(|r| r.source.to_string()).collect(),
+        resolved
+            .iter()
+            .map(|r| recorded_source(&r.source, &target))
+            .collect(),
     )]);
     let mut rendered: Rendered = render_with(&layers, &answers, &lists)?;
     if let Some(shape) = &shape {
         shape.apply_skeleton(&mut rendered);
     }
 
-    let lock = Lock::from_render(resolved.iter().map(locked).collect(), &rendered);
+    let lock = Lock::from_render(
+        resolved.iter().map(|r| locked_at(r, &target)).collect(),
+        &rendered,
+    );
     let record = AnswersFile {
         answers: answers.values().clone(),
         files: rendered
@@ -422,6 +498,16 @@ fn run_new(options: &NewOptions) -> Result<(), Failure> {
     }
     for (path, reason) in &skipped {
         eprintln!("skipped {path} ({reason})");
+    }
+    // A directory of this machine: the contract works here, and nowhere else (MIS-0045).
+    if let Some(local) = resolved
+        .iter()
+        .find(|r| matches!(r.source, LayerSource::Path(_)))
+    {
+        eprintln!(
+            "note: the layers are read from a directory of this machine ({}), so this contract is not replayable elsewhere (another clone, a CI runner); `--policy gh:<owner>/<repo>@<tag>` makes one that is",
+            recorded_source(&local.source, &target)
+        );
     }
     // A fresh repository whose layers declare tasks for a kind (`fmt` of each crate) has no
     // project of that kind yet: `codebase run check` selects no task until one is added
