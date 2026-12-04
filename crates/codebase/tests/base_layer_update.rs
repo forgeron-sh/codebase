@@ -22,7 +22,7 @@ use support::update::{TODAY, stage_all};
 use support::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
 
 /// The tag of the release of the tree, whatever version its `layer.toml` says.
-const RELEASE: &str = "v-tree";
+const RELEASE: &str = "v1.2.0";
 
 fn copy_dir(from: &Path, to: &Path) -> Test {
     fs::create_dir_all(to)?;
@@ -328,10 +328,11 @@ fn update_from_base_1_0_0_takes_the_new_answers_from_a_file() -> Test {
 
 // ----- from base 1.1.0 (MIS-0053) -----
 
-const OLD_TAG: &str = "v-old";
+const OLD_TAG: &str = "v1.1.0";
 
-/// A policy repository: `v-old` is the tree with the `layer.toml` and the workflow template of
-/// base 1.1.0 laid over `layers/base` (and no changelog), [`RELEASE`] the tree.
+/// A policy repository: `v1.1.0` is the tree with the `layer.toml` and the workflow template of
+/// base 1.1.0 laid over `layers/base` (and no changelog), [`RELEASE`] the tree. The tags are
+/// release tags, so that a layer the test does not name is found at its latest.
 fn policy_from_1_1_0(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
     let repo = scratch.0.join("policy-1-1-0");
     fs::create_dir_all(&repo)?;

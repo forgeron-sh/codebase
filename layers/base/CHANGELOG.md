@@ -1,5 +1,10 @@
 # Changelog of the layer base
 
+## 1.2.0
+
+- The generated `.github/workflows/check.yml`, when the repository has the layer `rust` (the one that declares a workflow `check`), gets the job permission `checks: write` and a step after `codebase check --strict`: `codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github`. The report of the workflow is the step summary of the job, and each of its steps shows as a check run of the commit. The step never passes `--cache`. Without the layer `rust` the file is as in 1.1.0.
+- `codebase update` from 1.1.0 updates the managed `check.yml`; a local change to it is merged, or conflicts as `docs/update.md` says. Installing `codebase` on the runner stays yours. No migration.
+
 ## 1.1.0
 
 - `README.md` is a front door: a centred logo and name, the description in one sentence, a row of badges (the CI workflow on GitHub, the Rust version with the `rust` layer, the licence; static images, nothing reads the repository), three links, a layout table, a status line and the licence.

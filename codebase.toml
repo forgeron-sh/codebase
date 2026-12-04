@@ -64,11 +64,12 @@ severity = "error"
 message = "A binary is a root of the graph: nothing depends on it."
 
 # Codebase's own checks, one task of the repository project, run under `codebase run
-# --observe` by hand (MIS-0042). The tasks of `codebase run` have a strict
+# --observe` by hand (MIS-0042). It is called `suite` because the name `check` is the workflow
+# below (a task and a workflow cannot share a name, MIS-0053). The tasks of `codebase run` have a strict
 # environment and PATH (`docs/run.md`) that do not hold rustup's directory, so the script calls
 # rustup's `cargo` by its path and passes the variables rustup and cargo read to find their homes
 # and the target directory; cargo finds `cargo-nextest` in `$CARGO_HOME/bin` on its own.
-[tasks.check]
+[tasks.suite]
 for = "kind:repository"
 script = '''
 cargo="${CARGO_HOME:-$HOME/.cargo}/bin/cargo"
@@ -76,3 +77,13 @@ cargo="${CARGO_HOME:-$HOME/.cargo}/bin/cargo"
 '''
 outputs = ["/target/**"]
 env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
+
+# `codebase run check`: the contract, then the suite, behind a gate: the same graph the layer
+# `rust` gives a repository (`docs/run.md`), with the one task Codebase has for the whole
+# workspace. `codebase plan check` shows the gate.
+[workflows.check]
+steps = [
+  "codebase:check",
+  "suite",
+  { id = "checks", targets = [], needs = ["codebase:check", "suite"] },
+]

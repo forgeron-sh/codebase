@@ -203,7 +203,7 @@ fn a_repository_of_rust_1_2_0_and_base_1_1_0_updates_cleanly_to_the_graph() -> T
         listing.contains("merged    codebase.toml (local + upstream, no conflict)"),
         "{listing}"
     );
-    assert!(!listing.contains("conflict"), "{listing}");
+    assert!(!listing.contains("conflict  "), "{listing}");
 
     let after = contract(&dir)?;
     let list = steps(&after)?;

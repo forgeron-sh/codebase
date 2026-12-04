@@ -23,7 +23,7 @@ jobs:
       - run: codebase check --strict
 {%- if rust_toolchain is defined %}
       # The workflow `check` of the layer `rust` as checks: the report is the step summary of
-      # the job, and every step shows as a check run of the commit. No `--cache`.
+      # the job, and every step shows as a check run of the commit. Nothing is cached.
       - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github
         env:
           GITHUB_TOKEN: ${{ '{{' }} github.token {{ '}}' }}

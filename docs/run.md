@@ -142,6 +142,21 @@ After the summary of the tasks, on standard output, the last thing written in bo
 3 checks: 0 successful, 2 failing, 1 skipped, 0 cancelled
 ```
 
+The workflow `check` of the layer `rust` (1.3.0) is such a graph: `codebase:check`, `fmt`, `clippy` and `test` with no order between them, and a gate `checks` that needs the four, written as
+
+```toml
+[workflows.check]
+steps = [
+  "codebase:check",
+  "fmt",
+  "clippy",
+  "test",
+  { id = "checks", targets = [], needs = ["codebase:check", "fmt", "clippy", "test"] },
+]
+```
+
+`codebase run check` starts the four together (up to `--jobs`), the gate is `success` when all four are, `failure` when one is not; with `--continue` the others still end when `fmt` fails. `clippy` and `test` declare no `outputs`: `target/` is cargo's incremental state, shared by every crate, not their result. The generated `check.yml` runs this with `--report-md` and `--checks github` (`docs/ci.md`).
+
 `--report-md <file>` appends to `<file>` (created when absent) the Markdown of the final block: a heading `### <workflow>` per workflow of the targets, then a table with the columns mark, check, conclusion, duration and detail, one row per instance. It is how `$GITHUB_STEP_SUMMARY` is written: nothing else of the file is read or changed, and a second run appends a second report. The Markdown escapes the characters it treats as markup in the text it takes from the plan. A report past 1,000,000 bytes (a step summary holds 1 MiB, F11 of `research/github-reporting-limits.md`, and other steps of the job write to it too) is cut at a row, and its last row says `N more checks not shown`; a debug build reads the limit from `CODEBASE_TEST_REPORT_MD_LIMIT` for its tests. When the file does not end with a newline, one is written first, so that the heading starts a line. A file that cannot be opened for appending is one warning on standard error, CBK-0552, and changes nothing else: the summary, the final block and the exit code are those of a run without the option. With no workflow among the targets, nothing is written.
 
 The exit code is the run's, whatever the reporting does.

@@ -232,3 +232,81 @@ jobs:
             ~/.cargo/git/db/
             target/
           key: cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+
+  # MIS-0053 (DEC-0059): `codebase run check`, the binary built from this commit, on a small
+  # fixture repository with a fan-out, a `project` matrix, a `when` skip and a gate, with the
+  # report in the step summary and one check run per step instance on the commit. It runs beside
+  # `check`, not after it, so a pull request still takes the time of `check`; it follows the
+  # same rule as `check` and is skipped when `scope` says `reduced`. The job may write checks
+  # and read the contents, nothing wider, and the token goes to the one step that posts.
+  checks-report:
+    name: checks-report
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.mode != 'reduced' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Show the toolchain
+        run: |
+          rustup show
+          cargo --version
+
+      # The dependencies saved by `check` (read only here: this job saves nothing).
+      - name: Restore the registry and the build
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Build codebase
+        run: cargo build -p codebase --locked
+
+      # The fixture is made a repository of its own, in a temporary directory: the plan reads
+      # `git.branch` for the step that `when` skips.
+      - name: Make the fixture a repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/checks-report"
+          rm -rf "$dir"
+          cp -r tests/fixtures/run/checks-report "$dir"
+          cd "$dir"
+          git init -q -b main
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m fixture
+
+      # A pull request from a fork has a read-only token: the posting falls back, which is
+      # expected and passes. On a pull request whose head is this repository, a fallback
+      # (CBK-0548 to CBK-0551 on standard error) fails the job: the token or the permission
+      # is wrong, and the pull request would show no check runs.
+      - name: Run the workflow as checks
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          SAME_REPOSITORY_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -uo pipefail
+          cd "$RUNNER_TEMP/checks-report"
+          status=0
+          "$GITHUB_WORKSPACE/target/debug/codebase" run check --plain \
+            --report-md "$GITHUB_STEP_SUMMARY" --checks github 2> "$RUNNER_TEMP/checks-report.err" || status=$?
+          cat "$RUNNER_TEMP/checks-report.err" >&2
+          if [ "$status" -ne 0 ]; then
+            echo "codebase run check failed with exit code $status"
+            exit "$status"
+          fi
+          if [ "$SAME_REPOSITORY_PR" = "true" ] && grep -Eq 'warning\[CBK-(0548|0549|0550|0551)\]' "$RUNNER_TEMP/checks-report.err"; then
+            echo "the check runs were not posted on a pull request of this repository: see the warning above (CBK-0548 to CBK-0551)"
+            exit 1
+          fi

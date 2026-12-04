@@ -56,9 +56,9 @@ From the old render to your file:
    check:
 -    runs-on: ubuntu-latest
 +    runs-on: [self-hosted, linux]
-     steps:
-       - uses: actions/checkout@v4.2.2
-       # `codebase` must be on the PATH of the runner: install it from the source your
+     # `checks: write` lets `codebase run check --checks github` post one check run per step
+     # (a pull request from a fork has a read-only token: the report stays in the step summary).
+     permissions:
 ```
 
 #### Versions
