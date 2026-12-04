@@ -98,7 +98,7 @@ Two variables lower the hard limits, so that a test reaches them without a repos
 
 ## Observe on Codebase itself
 
-No workflow runs `codebase run --observe check` on Codebase's own repository any more (the job was removed on 2026-12-04: the tests of this crate and the 100 000 file test of `nightly.yml` cover observe, and the run only told whether Codebase's own tests write outside `/target/**`). To look at it by hand: `codebase run --observe check`. The `check` task of `codebase.toml` (project `kind:repository`) runs clippy and the workspace's tests with rustup's `cargo`, `"${CARGO_HOME:-$HOME/.cargo}/bin/cargo"`, with `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR` passed: the strict environment and PATH of `run` are unchanged. Its outputs are `/target/**`.
+No workflow runs `codebase run --observe check` on Codebase's own repository any more (the job was removed on 2026-12-04: the tests of this crate and the 100 000 file test of `nightly.yml` cover observe, and the run only told whether Codebase's own tests write outside `/target/**`). To look at it by hand: `codebase run --observe suite`. The `suite` task of `codebase.toml` (project `kind:repository`) runs clippy and the workspace's tests with rustup's `cargo`, `"${CARGO_HOME:-$HOME/.cargo}/bin/cargo"`, with `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR` passed: the strict environment and PATH of `run` are unchanged. Its outputs are `/target/**`.
 
 ## Error codes
 
