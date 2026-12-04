@@ -232,6 +232,24 @@ pub fn blobs_named(result: &ActionResult) -> Vec<Digest> {
     out
 }
 
+/// Lets the owner write the file again (a blob is read-only once named): removing it needs that
+/// on some systems.
+fn make_writable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o644)).ok();
+    }
+    #[cfg(not(unix))]
+    {
+        if let Ok(meta) = fs::metadata(path) {
+            let mut permissions = meta.permissions();
+            permissions.set_readonly(false);
+            fs::set_permissions(path, permissions).ok();
+        }
+    }
+}
+
 /// Whether `text` is 64 lower-case hex digits: the only thing a path of the store is made of.
 #[must_use]
 pub fn is_hex_digest(text: &str) -> bool {
@@ -260,6 +278,12 @@ impl Store {
     ///
     /// The home is not an absolute path ([`codes::HOME`]).
     pub fn new(home: &Path, options: Options) -> Result<Self, Problem> {
+        if !home.is_absolute() {
+            return Err(Problem::new(
+                codes::HOME,
+                "the home of the store is not an absolute path: a relative one would move with the current directory, and two runs would use two stores",
+            ));
+        }
         Ok(Self {
             root: home.join("cache"),
             options,
@@ -272,13 +296,168 @@ impl Store {
         &self.root
     }
 
+    fn hook(&self, stage: Stage) -> Result<(), Problem> {
+        match self.options.test_hook {
+            Some(hook) => hook(stage)
+                .map_err(|why| Problem::unusable(format!("a write failed at {stage:?}: {why}"))),
+            None => Ok(()),
+        }
+    }
+
+    /// `<root>/<parts...>`, each directory made when missing and checked not to be a link.
+    fn ensure_dir(&self, parts: &[&str]) -> Result<PathBuf, Problem> {
+        fs::create_dir_all(&self.root).map_err(|error| {
+            Problem::unusable(format!(
+                "the store directory `{}` cannot be made: {error}",
+                self.root.display()
+            ))
+        })?;
+        let mut path = self.root.clone();
+        for part in parts {
+            path.push(part);
+            match fs::symlink_metadata(&path) {
+                Ok(meta) if meta.file_type().is_dir() => {}
+                Ok(_) => {
+                    return Err(Problem::unusable(format!(
+                        "`{}` is a link or a file where the store expects a directory: nothing was written through it",
+                        path.display()
+                    )));
+                }
+                Err(error) if error.kind() == ErrorKind::NotFound => {
+                    match fs::create_dir(&path) {
+                        Ok(()) => {}
+                        Err(error) if error.kind() == ErrorKind::AlreadyExists => {
+                            // Made by another process meanwhile: it must be a real directory.
+                            let real = fs::symlink_metadata(&path)
+                                .is_ok_and(|meta| meta.file_type().is_dir());
+                            if !real {
+                                return Err(Problem::unusable(format!(
+                                    "`{}` is a link or a file where the store expects a directory",
+                                    path.display()
+                                )));
+                            }
+                        }
+                        Err(error) => {
+                            return Err(Problem::unusable(format!(
+                                "`{}` cannot be made: {error}",
+                                path.display()
+                            )));
+                        }
+                    }
+                }
+                Err(error) => {
+                    return Err(Problem::unusable(format!(
+                        "`{}` cannot be read: {error}",
+                        path.display()
+                    )));
+                }
+            }
+        }
+        Ok(path)
+    }
+
     /// The store lock, shared, waiting up to `wait` while a collection holds it.
     ///
     /// # Errors
     ///
     /// The lock file cannot be made or opened, or a collection held it for the whole wait.
-    pub fn lock_shared(&self, _wait: Duration) -> Result<Lock, Problem> {
-        Err(Problem::unusable("the store is not written yet"))
+    pub fn lock_shared(&self, wait: Duration) -> Result<Lock, Problem> {
+        let dir = self.ensure_dir(&[".locks"])?;
+        let path = dir.join("store.lock");
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.file_type().is_file() => {
+                return Err(Problem::unusable(format!(
+                    "`{}` is a link or not a file: the store lock is not taken through it",
+                    path.display()
+                )));
+            }
+            Ok(_) | Err(_) => {}
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .write(true)
+            .truncate(false)
+            .open(&path)
+            .or_else(|_| File::open(&path))
+            .map_err(|error| {
+                Problem::unusable(format!(
+                    "the store lock `{}` cannot be opened: {error}",
+                    path.display()
+                ))
+            })?;
+        let start = Instant::now();
+        loop {
+            match file.try_lock_shared() {
+                Ok(()) => return Ok(Lock { _file: file }),
+                Err(TryLockError::WouldBlock) => {}
+                Err(TryLockError::Error(error)) => {
+                    return Err(Problem::unusable(format!(
+                        "the store lock `{}` cannot be taken: {error}",
+                        path.display()
+                    )));
+                }
+            }
+            let waited = start.elapsed();
+            if waited >= wait {
+                return Err(Problem::unusable(format!(
+                    "the store was being collected for more than {} s (lock `{}`)",
+                    wait.as_secs(),
+                    path.display()
+                )));
+            }
+            std::thread::sleep(Duration::from_millis(25).min(wait.saturating_sub(waited)));
+        }
+    }
+
+    fn blob_path(&self, digest: &Digest) -> Result<PathBuf, String> {
+        if !is_hex_digest(&digest.hash) || digest.size_bytes < 0 {
+            return Err(format!(
+                "`{}` is not the digest of a blob",
+                digest
+                    .hash
+                    .chars()
+                    .take(80)
+                    .collect::<String>()
+                    .escape_debug()
+            ));
+        }
+        let (two, _) = digest.hash.split_at(2);
+        Ok(self
+            .root
+            .join("cas")
+            .join("sha256")
+            .join(two)
+            .join(&digest.hash))
+    }
+
+    fn record_path(&self, key: &Sum) -> PathBuf {
+        let hex = key.hex();
+        let two = hex.get(..2).unwrap_or("00").to_owned();
+        self.root.join("ac").join("sha256").join(two).join(hex)
+    }
+
+    fn tmp_file(&self) -> Result<(PathBuf, File), Problem> {
+        let dir = self.ensure_dir(&["tmp"])?;
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let name = format!(
+            "{}-{}-{nanos}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = dir.join(name);
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .map_err(|error| {
+                Problem::unusable(format!(
+                    "a temporary file `{}` cannot be made: {error}",
+                    path.display()
+                ))
+            })?;
+        Ok((path, file))
     }
 
     /// Writes `bytes` as a blob.
@@ -286,8 +465,9 @@ impl Store {
     /// # Errors
     ///
     /// The disk refuses ([`codes::UNUSABLE`]).
-    pub fn put_bytes(&self, _bytes: &[u8]) -> Result<Digest, Problem> {
-        Err(Problem::unusable("the store is not written yet"))
+    pub fn put_bytes(&self, bytes: &[u8]) -> Result<Digest, Problem> {
+        let mut from = bytes;
+        self.put_reader(&mut from, u64::MAX)
     }
 
     /// Reads `from` to its end into a blob, hashing while it writes, at most `limit` bytes.
@@ -295,33 +475,177 @@ impl Store {
     /// # Errors
     ///
     /// The disk or `from` fails ([`codes::UNUSABLE`]), or `from` holds more than `limit`
-    /// ([`codes::LIMITS`]).
-    pub fn put_reader(&self, _from: &mut dyn Read, _limit: u64) -> Result<Digest, Problem> {
-        Err(Problem::unusable("the store is not written yet"))
+    /// ([`codes::LIMITS`]); nothing is left under a final name.
+    pub fn put_reader(&self, from: &mut dyn Read, limit: u64) -> Result<Digest, Problem> {
+        let (tmp, mut file) = self.tmp_file()?;
+        let written = self.fill(&tmp, &mut file, from, limit);
+        match written {
+            Ok(digest) => match self.name_blob(&tmp, &digest) {
+                Ok(()) => Ok(digest),
+                Err(problem) => {
+                    fs::remove_file(&tmp).ok();
+                    Err(problem)
+                }
+            },
+            Err(problem) => {
+                fs::remove_file(&tmp).ok();
+                Err(problem)
+            }
+        }
+    }
+
+    fn fill(
+        &self,
+        tmp: &Path,
+        file: &mut File,
+        from: &mut dyn Read,
+        limit: u64,
+    ) -> Result<Digest, Problem> {
+        let mut hasher = Hasher::new();
+        let mut size: u64 = 0;
+        let mut buffer = vec![0_u8; 64 * 1024];
+        loop {
+            let read = match from.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    return Err(Problem::unusable(format!(
+                        "a file cannot be read to be stored: {error}"
+                    )));
+                }
+            };
+            let chunk = buffer.get(..read).unwrap_or_default();
+            size = size.saturating_add(read as u64);
+            if size > limit {
+                return Err(Problem::new(
+                    codes::LIMITS,
+                    "a file is larger than the bounds of a record",
+                ));
+            }
+            hasher.update(chunk);
+            file.write_all(chunk).map_err(|error| {
+                Problem::unusable(format!("`{}` cannot be written: {error}", tmp.display()))
+            })?;
+        }
+        file.sync_all().map_err(|error| {
+            Problem::unusable(format!("`{}` cannot be synced: {error}", tmp.display()))
+        })?;
+        self.hook(Stage::BlobSynced)?;
+        Ok(Digest {
+            hash: hasher.finish().hex(),
+            size_bytes: i64::try_from(size).unwrap_or(i64::MAX),
+        })
+    }
+
+    fn name_blob(&self, tmp: &Path, digest: &Digest) -> Result<(), Problem> {
+        let target = self.blob_path(digest).map_err(Problem::unusable)?;
+        let (two, _) = digest.hash.split_at(2);
+        self.ensure_dir(&["cas", "sha256", two])?;
+        // The same digest is the same content: the file that is there is kept, unless it is
+        // not what its name says (a truncated one), which the new one replaces.
+        if self.has_blob(digest) {
+            fs::remove_file(tmp).ok();
+            return Ok(());
+        }
+        let mut permissions = fs::metadata(tmp)
+            .map_err(|error| Problem::unusable(format!("`{}`: {error}", tmp.display())))?
+            .permissions();
+        permissions.set_readonly(true);
+        fs::set_permissions(tmp, permissions).ok();
+        if let Err(error) = fs::rename(tmp, &target) {
+            // Another process named the same blob first (Windows does not replace a file).
+            if self.has_blob(digest) {
+                fs::remove_file(tmp).ok();
+                return Ok(());
+            }
+            return Err(Problem::unusable(format!(
+                "`{}` cannot be named: {error}",
+                target.display()
+            )));
+        }
+        self.hook(Stage::BlobRenamed)
     }
 
     /// Whether the blob exists as a regular file of the size its digest says. Not verified.
     #[must_use]
-    pub fn has_blob(&self, _digest: &Digest) -> bool {
-        false
+    pub fn has_blob(&self, digest: &Digest) -> bool {
+        let Ok(path) = self.blob_path(digest) else {
+            return false;
+        };
+        fs::symlink_metadata(path).is_ok_and(|meta| {
+            meta.file_type().is_file() && i64::try_from(meta.len()) == Ok(digest.size_bytes)
+        })
     }
 
-    /// Copies the blob to `out`, verifying its digest and size while it copies.
+    /// Copies the blob to `out`, verifying its digest and size while it copies. A caller that
+    /// gets [`BlobError::Corrupt`] has written bad bytes to `out`, and removes them.
     ///
     /// # Errors
     ///
     /// The blob is missing or does not match its digest, or the disk refuses.
-    pub fn copy_to(&self, _digest: &Digest, _out: &mut dyn Write) -> Result<(), BlobError> {
-        Err(BlobError::Missing)
+    pub fn copy_to(&self, digest: &Digest, out: &mut dyn Write) -> Result<(), BlobError> {
+        let path = self.blob_path(digest).map_err(BlobError::Corrupt)?;
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Err(BlobError::Missing),
+            Err(error) => return Err(BlobError::Io(error.to_string())),
+        };
+        if !meta.file_type().is_file() {
+            return Err(BlobError::Corrupt(
+                "the blob is a link or not a file".to_owned(),
+            ));
+        }
+        if i64::try_from(meta.len()) != Ok(digest.size_bytes) {
+            return Err(BlobError::Corrupt(format!(
+                "the blob holds {} bytes, its digest says {}",
+                meta.len(),
+                digest.size_bytes
+            )));
+        }
+        let mut file = File::open(&path).map_err(|error| BlobError::Io(error.to_string()))?;
+        let mut hasher = Hasher::new();
+        let mut seen: u64 = 0;
+        let mut buffer = vec![0_u8; 64 * 1024];
+        loop {
+            let read = match file.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+                Err(error) => return Err(BlobError::Io(error.to_string())),
+            };
+            let chunk = buffer.get(..read).unwrap_or_default();
+            seen = seen.saturating_add(read as u64);
+            // A file that grew since its size was read is not the blob.
+            if seen > meta.len() {
+                break;
+            }
+            hasher.update(chunk);
+            out.write_all(chunk)
+                .map_err(|error| BlobError::Io(error.to_string()))?;
+        }
+        if seen != meta.len() || hasher.finish().hex() != digest.hash {
+            return Err(BlobError::Corrupt(
+                "the bytes of the blob do not match its digest".to_owned(),
+            ));
+        }
+        Ok(())
     }
 
     /// The bytes of a blob of at most `max` bytes, verified.
     ///
     /// # Errors
     ///
-    /// As [`Store::copy_to`].
-    pub fn read_bytes(&self, _digest: &Digest, _max: u64) -> Result<Vec<u8>, BlobError> {
-        Err(BlobError::Missing)
+    /// As [`Store::copy_to`]; a blob over `max` is corrupt.
+    pub fn read_bytes(&self, digest: &Digest, max: u64) -> Result<Vec<u8>, BlobError> {
+        if u64::try_from(digest.size_bytes).is_ok_and(|size| size > max) {
+            return Err(BlobError::Corrupt(
+                "the blob is larger than it may be".to_owned(),
+            ));
+        }
+        let mut out = Vec::new();
+        self.copy_to(digest, &mut out)?;
+        Ok(out)
     }
 
     /// Writes the record of `key`, once every blob it names is in place.
@@ -329,34 +653,162 @@ impl Store {
     /// # Errors
     ///
     /// A blob it names is missing, a digest is not one, or the disk refuses.
-    pub fn put_record(&self, _key: &Sum, _result: &ActionResult) -> Result<(), Problem> {
-        Err(Problem::unusable("the store is not written yet"))
+    pub fn put_record(&self, key: &Sum, result: &ActionResult) -> Result<(), Problem> {
+        for digest in blobs_named(result) {
+            if self.blob_path(&digest).is_err() || !self.has_blob(&digest) {
+                return Err(Problem::unusable(
+                    "a record is never written before every blob it names exists",
+                ));
+            }
+        }
+        let bytes = result.encode_to_vec();
+        let (tmp, mut file) = self.tmp_file()?;
+        let written = (|| {
+            file.write_all(&bytes).map_err(|error| {
+                Problem::unusable(format!("`{}` cannot be written: {error}", tmp.display()))
+            })?;
+            file.sync_all().map_err(|error| {
+                Problem::unusable(format!("`{}` cannot be synced: {error}", tmp.display()))
+            })?;
+            self.hook(Stage::RecordSynced)?;
+            let hex = key.hex();
+            let (two, _) = hex.split_at(2);
+            self.ensure_dir(&["ac", "sha256", two])?;
+            let target = self.record_path(key);
+            fs::rename(&tmp, &target).map_err(|error| {
+                Problem::unusable(format!("`{}` cannot be named: {error}", target.display()))
+            })?;
+            self.hook(Stage::RecordRenamed)
+        })();
+        if written.is_err() {
+            fs::remove_file(&tmp).ok();
+        }
+        written
     }
 
     /// The record of `key`, if there is a usable one. A record that is not usable is removed.
     #[must_use]
-    pub fn find(&self, _key: &Sum) -> Found {
-        Found::Miss
+    pub fn find(&self, key: &Sum) -> Found {
+        let path = self.record_path(key);
+        let short = key.hex().chars().take(12).collect::<String>();
+        let bad = |why: &str| {
+            fs::remove_file(&path).ok();
+            Found::Bad(Problem::new(
+                codes::CORRUPT,
+                format!("the record `{short}` {why}: it was removed"),
+            ))
+        };
+        let meta = match fs::symlink_metadata(&path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Found::Miss,
+            Err(error) => {
+                return Found::Bad(Problem::unusable(format!(
+                    "the record `{short}` cannot be read: {error}"
+                )));
+            }
+        };
+        if !meta.file_type().is_file() || meta.len() > MAX_RECORD {
+            return bad("is not a regular file of a record's size");
+        }
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(error) if error.kind() == ErrorKind::NotFound => return Found::Miss,
+            Err(error) => {
+                return Found::Bad(Problem::unusable(format!(
+                    "the record `{short}` cannot be read: {error}"
+                )));
+            }
+        };
+        let Ok(result) = ActionResult::decode(bytes.as_slice()) else {
+            return bad("cannot be decoded");
+        };
+        let Some(preimage) = preimage_of(&result) else {
+            return bad("does not name the preimage of its key");
+        };
+        for digest in blobs_named(&result) {
+            if self.blob_path(&digest).is_err() {
+                return bad("names a blob that is no digest");
+            }
+            if !self.has_blob(&digest) {
+                return bad("names a blob that is missing or truncated");
+            }
+        }
+        match self.read_bytes(&preimage, MAX_PREIMAGE) {
+            Ok(bytes) if Sum::of(&bytes) == *key => {}
+            Ok(_) => return bad("holds a preimage that is not the one of its key"),
+            Err(BlobError::Io(why)) => {
+                return Found::Bad(Problem::unusable(format!(
+                    "the preimage of `{short}` cannot be read: {why}"
+                )));
+            }
+            Err(BlobError::Missing | BlobError::Corrupt(_)) => {
+                self.remove_blob(&preimage);
+                return bad("holds a preimage that is missing or corrupt");
+            }
+        }
+        Found::Hit(Box::new(result))
     }
 
     /// Removes the record of `key` and, when it is given, the blob that failed to verify.
-    pub fn discard(&self, _key: &Sum, _blob: Option<&Digest>) {}
+    pub fn discard(&self, key: &Sum, blob: Option<&Digest>) {
+        fs::remove_file(self.record_path(key)).ok();
+        if let Some(digest) = blob {
+            self.remove_blob(digest);
+        }
+    }
+
+    fn remove_blob(&self, digest: &Digest) {
+        let Ok(path) = self.blob_path(digest) else {
+            return;
+        };
+        if fs::symlink_metadata(&path).is_err() {
+            return;
+        }
+        make_writable(&path);
+        fs::remove_file(&path).ok();
+    }
 
     /// Sets the modification time of the record of `key` to now: its last use (DEC-0061 5).
-    pub fn touch(&self, _key: &Sum) {}
+    pub fn touch(&self, key: &Sum) {
+        let path = self.record_path(key);
+        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file())
+            && let Ok(file) = OpenOptions::new().write(true).open(&path)
+        {
+            file.set_modified(SystemTime::now()).ok();
+        }
+    }
 
-    /// Records that the task named `name` last used the record of `key`.
+    /// Records that the task named `name` (a digest of the worktree and the task) last used the
+    /// record of `key`: `last/<name>` holds the key.
     ///
     /// # Errors
     ///
     /// The disk refuses.
-    pub fn write_last(&self, _name: &Sum, _key: &Sum) -> Result<(), Problem> {
-        Err(Problem::unusable("the store is not written yet"))
+    pub fn write_last(&self, name: &Sum, key: &Sum) -> Result<(), Problem> {
+        let dir = self.ensure_dir(&["last"])?;
+        let (tmp, mut file) = self.tmp_file()?;
+        let done = file
+            .write_all(format!("{}\n", key.hex()).as_bytes())
+            .and_then(|()| file.sync_all())
+            .and_then(|()| fs::rename(&tmp, dir.join(name.hex())));
+        if let Err(error) = done {
+            fs::remove_file(&tmp).ok();
+            return Err(Problem::unusable(format!(
+                "`last/{}` cannot be written: {error}",
+                name.hex()
+            )));
+        }
+        Ok(())
     }
 
     /// The key `last/<name>` holds, when there is one.
     #[must_use]
-    pub fn read_last(&self, _name: &Sum) -> Option<Sum> {
-        None
+    pub fn read_last(&self, name: &Sum) -> Option<Sum> {
+        let path = self.root.join("last").join(name.hex());
+        let meta = fs::symlink_metadata(&path).ok()?;
+        if !meta.file_type().is_file() || meta.len() > 256 {
+            return None;
+        }
+        Sum::from_hex(fs::read_to_string(path).ok()?.trim())
     }
 }

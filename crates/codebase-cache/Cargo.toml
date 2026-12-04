@@ -1,6 +1,6 @@
 [package]
 name = "codebase-cache"
-description = "The task key, schema 1, and the cache record as REAPI messages. Pure: no file, no process, no clock."
+description = "The task key, schema 1, the cache record as REAPI messages (both pure) and the local store of records and blobs under the home of Codebase."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

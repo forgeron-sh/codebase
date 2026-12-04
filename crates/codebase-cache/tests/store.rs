@@ -151,7 +151,7 @@ fn a_record_and_its_blobs_round_trip() -> Test {
     store.put_record(&key, &result)?;
     match store.find(&key) {
         Found::Hit(found) => assert_eq!(*found, result),
-        other => return Err(format!("not a hit: {other:?}").into()),
+        other @ (Found::Miss | Found::Bad(_)) => return Err(format!("not a hit: {other:?}").into()),
     }
     for digest in blobs_named(&result) {
         let mut copy = Vec::new();
@@ -301,7 +301,9 @@ fn a_digest_that_is_no_digest_names_no_path() -> Test {
     fs::write(&path, result.encode_to_vec())?;
     match store.find(&key) {
         Found::Bad(problem) => assert_eq!(problem.code, codes::CORRUPT),
-        other => return Err(format!("not refused: {other:?}").into()),
+        other @ (Found::Miss | Found::Hit(_)) => {
+            return Err(format!("not refused: {other:?}").into());
+        }
     }
     assert!(!path.exists());
     Ok(())
@@ -369,7 +371,9 @@ fn a_removed_blob_turns_the_next_read_into_a_miss_with_its_code() -> Test {
             assert_eq!(problem.code, codes::CORRUPT);
             assert!(problem.what.contains("missing"), "{}", problem.what);
         }
-        other => return Err(format!("not bad: {other:?}").into()),
+        other @ (Found::Miss | Found::Hit(_)) => {
+            return Err(format!("not bad: {other:?}").into());
+        }
     }
     assert!(!record_file(&store, &key).exists(), "the record was kept");
     assert_eq!(store.find(&key), Found::Miss);
@@ -410,7 +414,9 @@ fn a_flipped_byte_in_the_preimage_is_a_bad_record() -> Test {
     flip_a_byte(&blob_file(&store, &preimage))?;
     match store.find(&key) {
         Found::Bad(problem) => assert_eq!(problem.code, codes::CORRUPT),
-        other => return Err(format!("not bad: {other:?}").into()),
+        other @ (Found::Miss | Found::Hit(_)) => {
+            return Err(format!("not bad: {other:?}").into());
+        }
     }
     assert_eq!(store.find(&key), Found::Miss);
     Ok(())
@@ -794,10 +800,16 @@ fn spawn(
         .spawn()?)
 }
 
-fn wait_for(path: &Path, child: &mut Child) -> Test {
+/// Waits until the child reached its stage (its signal file exists). False when it ended on
+/// its own without reaching it: a blob it wanted to name was named already, so it had no
+/// `BlobRenamed` to stop at.
+fn wait_for(path: &Path, child: &mut Child) -> Result<bool, Box<dyn Error>> {
     let start = Instant::now();
     while !path.exists() {
         if let Some(status) = child.try_wait()? {
+            if status.success() {
+                return Ok(false);
+            }
             return Err(format!("the child ended ({status}) before its stage").into());
         }
         if start.elapsed() > Duration::from_secs(60) {
@@ -805,7 +817,7 @@ fn wait_for(path: &Path, child: &mut Child) -> Test {
         }
         std::thread::sleep(Duration::from_millis(2));
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Every record of the store names blobs that exist, and every named blob holds the bytes its
@@ -867,7 +879,7 @@ fn a_record_is_never_visible_before_its_blobs() -> Test {
         let preimage = format!("preimage of {seed}").into_bytes();
         let key = Sum::of(&preimage);
         let mut child = spawn(&home, seed, stage, "hold:30000", &signal)?;
-        wait_for(&signal, &mut child)?;
+        assert!(wait_for(&signal, &mut child)?, "{stage:?} was not reached");
         let store = store_in(&home)?;
         let found = store.find(&key);
         match stage {
@@ -920,20 +932,27 @@ fn two_hundred_children_killed_at_a_stage_leave_a_sound_store() -> Test {
         running.push((child, signal));
         if running.len() == 8 {
             for (mut child, signal) in running.drain(..) {
-                wait_for(&signal, &mut child)?;
-                child.kill()?;
+                if wait_for(&signal, &mut child)? {
+                    child.kill()?;
+                    killed += 1;
+                }
                 child.wait()?;
-                killed += 1;
             }
         }
     }
     for (mut child, signal) in running.drain(..) {
-        wait_for(&signal, &mut child)?;
-        child.kill()?;
+        if wait_for(&signal, &mut child)? {
+            child.kill()?;
+            killed += 1;
+        }
         child.wait()?;
-        killed += 1;
     }
-    assert_eq!(killed, 200);
+    // Most children reach their stage: only a `BlobRenamed` of a blob some other child named
+    // first does not exist.
+    assert!(
+        killed >= 150,
+        "only {killed} of 200 children were killed at a stage"
+    );
     let store = store_in(&home)?;
     assert_sound(&store)?;
     // Only temporary names and orphan blobs are left of the writes that did not end: the next
