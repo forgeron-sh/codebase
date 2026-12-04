@@ -384,6 +384,20 @@ impl Store {
     ///
     /// The lock file cannot be made or opened, or a collection held it for the whole wait.
     pub fn lock_shared(&self, wait: Duration) -> Result<Lock, Problem> {
+        self.lock_shared_noticing(wait, Duration::MAX, &mut || {})
+    }
+
+    /// As [`Store::lock_shared`], calling `notice` once when the wait has lasted `after`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::lock_shared`].
+    pub fn lock_shared_noticing(
+        &self,
+        wait: Duration,
+        after: Duration,
+        notice: &mut dyn FnMut(),
+    ) -> Result<Lock, Problem> {
         let dir = self.ensure_dir(&[".locks"])?;
         let path = dir.join("store.lock");
         match fs::symlink_metadata(&path) {
@@ -412,6 +426,7 @@ impl Store {
                 ))
             })?;
         let start = Instant::now();
+        let mut told = false;
         loop {
             match file.try_lock_shared() {
                 Ok(()) => return Ok(Lock { _file: file }),
@@ -424,6 +439,10 @@ impl Store {
                 }
             }
             let waited = start.elapsed();
+            if !told && waited >= after {
+                told = true;
+                notice();
+            }
             if waited >= wait {
                 return Err(Problem::unusable(format!(
                     "the store was being collected for more than {} s (lock `{}`)",

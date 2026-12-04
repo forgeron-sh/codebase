@@ -113,9 +113,16 @@ pub(crate) fn is_leftover(path: &str) -> bool {
         .is_some_and(|name| name.starts_with(LEFTOVER))
 }
 
-/// Whether a component of `path` is `.git`.
+/// Whether `name` names `.git`: on a file system that ignores case, a trailing dot or space, or
+/// that has short names (`GIT~1`), other spellings name the same directory, so all of them do.
+fn is_git_name(name: &str) -> bool {
+    let name = name.trim_end_matches(['.', ' ']);
+    name.eq_ignore_ascii_case(".git") || name.eq_ignore_ascii_case("git~1")
+}
+
+/// Whether a component of `path` is `.git` (in any spelling of [`is_git_name`]).
 fn in_git(path: &str) -> bool {
-    path.split('/').any(|part| part == ".git")
+    path.split('/').any(is_git_name)
 }
 
 /// The repository-relative pattern a readable `pattern` of a task of `project_dir` is.
@@ -380,6 +387,14 @@ impl TaskOutputs {
             if file_type.is_dir() && full.join(".git").symlink_metadata().is_ok() {
                 return Ok(());
             }
+            // The dependencies of a project are never a build's output, unless a pattern starts
+            // in them and says so.
+            if file_type.is_dir()
+                && path.rsplit('/').next() == Some("node_modules")
+                && !self.starts.iter().any(|start| is_prefix(path, start))
+            {
+                return Ok(());
+            }
         }
         let covered = path != "." && self.covers(path);
         if file_type.is_symlink() {
@@ -415,7 +430,7 @@ impl TaskOutputs {
                         name.to_string_lossy()
                     )));
                 };
-                if name == ".git" {
+                if is_git_name(name) {
                     continue;
                 }
                 children.push(name.to_owned());
@@ -541,9 +556,22 @@ pub(crate) fn valid_path(path: &str) -> bool {
 /// repository.
 fn refusal(project_dir: &str, patterns: &[String]) -> Option<String> {
     for pattern in patterns.iter().filter(|pattern| !pattern.starts_with('!')) {
-        let body = pattern.strip_prefix('/').unwrap_or(pattern);
-        let body = body.strip_prefix("./").unwrap_or(body);
-        if body
+        // Every rule judges the pattern the walk uses: resolved against the project and the
+        // repository, with `.`, `..` and `//` gone. A pattern that cannot be read is told apart
+        // elsewhere.
+        let Some(path) = resolved(project_dir, pattern) else {
+            continue;
+        };
+        // A pattern written for the project is judged from the project; one that starts with `/`,
+        // or that climbs out of the project, from the root of the repository.
+        let judged = if pattern.starts_with('/') || project_dir == "." {
+            path.as_str()
+        } else {
+            path.strip_prefix(project_dir)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .unwrap_or(&path)
+        };
+        if judged
             .split('/')
             .next()
             .is_some_and(|first| first.contains(['*', '?']))
@@ -553,7 +581,7 @@ fn refusal(project_dir: &str, patterns: &[String]) -> Option<String> {
                 codebase_store::escape_control(pattern)
             ));
         }
-        if resolved(project_dir, pattern).is_some_and(|path| in_git(&literal_start(&path))) {
+        if in_git(&literal_start(&path)) {
             return Some(format!(
                 "its outputs are inside `.git`: `{}`",
                 codebase_store::escape_control(pattern)

@@ -51,6 +51,12 @@ pub(super) const EXPERIMENTAL: &str =
 pub(super) const OBSERVE_LINE: &str =
     "codebase: --observe runs every task for real: the task cache is not read or written\n";
 
+/// After this long a run says that it waits for the store lock.
+const LOCK_NOTICE_AFTER: Duration = Duration::from_secs(2);
+
+/// Said once when a run waits for the store lock (a collection of the store holds it).
+const LOCK_LINE: &str = "codebase: waiting for the task cache store (another process holds its lock; up to 10 minutes)\n";
+
 /// How long a run waits for the store lock while a collection holds it, as installs wait.
 const LOCK_WAIT: Duration = Duration::from_secs(600);
 
@@ -246,13 +252,17 @@ impl<'a> Cache<'a> {
                 codebase_store::escape_control(&p.what)
             ))
         })?;
-        let lock = store.lock_shared(LOCK_WAIT).map_err(|p| {
-            problem(format!(
-                "[{}] {}",
-                p.code,
-                codebase_store::escape_control(&p.what)
-            ))
-        })?;
+        let lock = store
+            .lock_shared_noticing(LOCK_WAIT, LOCK_NOTICE_AFTER, &mut || {
+                crate::print::stderr(LOCK_LINE);
+            })
+            .map_err(|p| {
+                problem(format!(
+                    "[{}] {}",
+                    p.code,
+                    codebase_store::escape_control(&p.what)
+                ))
+            })?;
         let count = inputs.offset + inputs.tasks.len();
         let mut never: Vec<Option<String>> = vec![None; count];
         let mut outputs: Vec<Option<TaskOutputs>> = (0..count).map(|_| None).collect();
