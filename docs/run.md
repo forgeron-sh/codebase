@@ -20,6 +20,9 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 | `--observe-report <file>` | | with `--observe`, also write that report as JSON (`docs/observe.md`) |
 | `--json <file>` | | also write the run as a `codebase-run/1` document to `<file>` ("The run as JSON", below) |
 | `--annotate github` | | after the summary, print the flaky tasks and tests as GitHub Actions workflow commands ("Annotations", below); `github` is the only value, any other is a usage error (exit 2) |
+| `--plain` | | never redraw the steps of a workflow in place: one line when a step starts and when it ends ("A workflow as checks", below) |
+| `--report-md <file>` | | append the final block of a workflow run as Markdown to `<file>`, for the step summary of GitHub Actions ("A workflow as checks", below) |
+| `--checks github` | | post one completed check run per step instance to the GitHub Checks API (`docs/ci.md`); `github` is the only value, any other is a usage error (exit 2) |
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
 
@@ -111,6 +114,38 @@ The built-in step `codebase:check` is a task with no project, id `codebase:check
 
 A step with a `matrix` or a `when` (`design/06` section 14, DEC-0058) runs as its plan says (`docs/plan.md`, "`matrix` and `when`"): each instance is a step of its own, the task instances of a literal axis are tasks of their own (`a#test[target=x86]`) and each sees `CODEBASE_MATRIX_<AXIS>=<value>`, set after every other source, and no other `CODEBASE_MATRIX_*`: one of Codebase's own environment reaches no task. An instance whose `when` is false, or whose platform is not the run's (`--platform`, the machine's by default), is skipped when the plan is made, before any task starts: it is reported as skipped with `reason` `when` or `platform`, it never waits for the steps it needs, and it counts as passed, so the steps that need it run and a gate over it passes. `codebase:check` is the only built-in step.
 
+## A workflow as checks
+
+When a target is a workflow with at least one step written as a table or one `needs`, the run is reported as checks (DEC-0059, MIS-0052): one line per step instance, `<mark> <workflow> / <step>  <phrase>`, as the checks of a pull request read. A run of tasks, and a workflow of strings only, print exactly what they printed before, because the plan has no step graph for them (a step written as a string has no `needs` and no state of its own: the reporting needs the steps of the plan, `docs/plan.md`; a workflow of strings only is therefore not reported as checks, and `--report-md` and `--checks github` do nothing for it). The marks and the phrases:
+
+| Mark | Phrase |
+| --- | --- |
+| `.` | `queued`, or `waiting for <steps>` while a step it needs has not ended |
+| `*` | `in progress: <done> of <total> tasks, <duration>` |
+| `✓` | `successful in <duration>` (`successful` for a gate), `successful in <duration> (flaky)` when a task passed on a retry |
+| `✗` | `failing after <duration>: <task> <how it ended>`, `timed out after <duration>: <task>`, and for a gate `failing: <step> <word>`, where the step is the one that started the chain of blocks and the word is its conclusion (`failure`, `timed_out`, `cancelled`) |
+| `-` | `skipped: <reason>`: `when is false`, `not affected`, `platform <id>`, `blocked by <step or task>`, `after a failure` |
+| `!` | `cancelled`, or `cancelled after <duration>` (Ctrl-C, `--fail-fast`) |
+
+Every text that comes from the contract or the plan has its control characters written `\u{..}`, as the task lines have; nothing a task printed is in the report. The durations are rounded to 100 ms.
+
+**Live mode** is on when, and only when, standard output is a terminal, the system is Unix, `TERM` is set and is not `dumb`, and `--plain` is not given. The block of step lines is then the last thing on the screen: the one thread that writes erases it (the ANSI sequences for cursor up, `ESC [ 1 A`, and erase line, `ESC [ 2 K`, and no other), writes the lines of the tasks, and draws it again, at most 10 times a second and, while a step is in progress, once a second for its duration. The scheduler never draws: it hands the writer the latest frame. The width is `COLUMNS` when it is a positive number, else 80, and each line is cut to one less, so that a redraw never wraps. Colour (green, red, yellow, cyan, dim for the marks) is on unless `NO_COLOR` is set and not empty, and `CLICOLOR_FORCE` set to anything but `0` turns it on again; without colour the marks and the words stay. The block is erased for good before the summary of the tasks. A debug build also takes live mode when `CODEBASE_TEST_TERMINAL=1` (for the tests); a release build does not read that variable.
+
+**Anywhere else** (a pipe, a file, `--plain`, a system that is not Unix), no escape sequence is written: one line on standard error when an instance starts, `codebase: <workflow> / <step>: in progress`, and one when it ends, `codebase: <workflow> / <step>: <phrase>`, in the order of the events.
+
+After the summary of the tasks, on standard output, the last thing written in both modes, the **final block**: one line per instance, in the order of the plan, and a line of totals, `3 checks: 3 successful, 0 failing, 0 skipped, 0 cancelled`. A flaky instance counts as successful; a skipped one counts as skipped, whatever its reason.
+
+```text
+✗ ci / build  failing after 0.1s: packages/a#build exit 3
+- ci / test  skipped: blocked by build
+✗ ci / ready  failing: build failure
+3 checks: 0 successful, 2 failing, 1 skipped, 0 cancelled
+```
+
+`--report-md <file>` appends to `<file>` (created when absent) the Markdown of the final block: a heading `### <workflow>` per workflow of the targets, then a table with the columns mark, check, conclusion, duration and detail, one row per instance. It is how `$GITHUB_STEP_SUMMARY` is written: nothing else of the file is read or changed, and a second run appends a second report. The Markdown escapes the characters it treats as markup in the text it takes from the plan. A report past 1,000,000 bytes (a step summary holds 1 MiB, F11 of `research/github-reporting-limits.md`, and other steps of the job write to it too) is cut at a row, and its last row says `N more checks not shown`; a debug build reads the limit from `CODEBASE_TEST_REPORT_MD_LIMIT` for its tests. A file that cannot be opened for appending is one warning on standard error, CBK-0552, and changes nothing else: the summary, the final block and the exit code are those of a run without the option. With no workflow among the targets, nothing is written.
+
+The exit code is the run's, whatever the reporting does.
+
 ## Observe
 
 `codebase run --observe` takes a snapshot of the working tree before and after each task, runs the tasks one at a time, and reports after the summary every file a task created, modified or removed outside its declared `outputs`; `--observe-report <file>` also writes it as JSON. It never changes the exit code. `docs/observe.md` says what it sees, its bounds and its limits.
@@ -123,7 +158,7 @@ The document has:
 
 - `schema` (`codebase-run/1`), `targets` as they were given, `exit_code`, `interrupted`, and `totals`, the totals of the summary (`tasks`, `ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`);
 - `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`), `attempts`, `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below). A task blocked by a step has `skipped` `{"reason": "blocked_by_step", "step": "<step id>"}`.
-- `steps`, only when a workflow of the targets has a step written as a table, or a step with `needs`: one entry per step of those workflows, in the order of the plan: `workflow`, `id`, `gate`, `state` (`success`, `failure`, `timed_out`, `cancelled`, `skipped`), `flaky` when a task of it passed on a retry, for a skipped step `reason` (`blocked` with `by` and `by_kind` `step` or `task`, `after_failure`, `not_affected`, `when`, `platform`), `tasks` (their ids), and `duration_ms` from the first start of a task of it to the last end, absent for a gate and for a step none of whose tasks started.
+- `steps`, only when a workflow of the targets has a step written as a table, or a step with `needs`: one entry per step of those workflows, in the order of the plan: `workflow`, `id`, `gate`, `state` (`success`, `failure`, `timed_out`, `cancelled`, `skipped`), `flaky` when a task of it passed on a retry, for a skipped step `reason` (`blocked` with `by` and `by_kind` `step` or `task`, `after_failure`, `not_affected`, `when`, `platform`), `tasks` (their ids), and `duration_ms` from the first start of a task of it to the last end, absent for a gate and for a step none of whose tasks started. Each step also has `conclusion` (its state again, under the name GitHub gives it: `success`, `failure`, `timed_out`, `cancelled`, `skipped`) and `title`, the phrase of its line of the report without the mark (`successful in 1.2s`, `failing: build failure`); both are absent from a document written before MIS-0052. `posted` (`true` or `false`) is there only when `--checks github` was given: whether a check run that reports the step was posted (`docs/ci.md`).
 
 `duration_ms` and `waited_ms` are the only fields that change between two runs of the same plan; everything else is deterministic, and paths are relative to the root of the repository, with `/`.
 
@@ -231,10 +266,13 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 - CBK-0564: a limit of the reports is reached: more than 100 files in one attempt, a file over 16 MiB, or 64 MiB read in one attempt; what is past the limit is not read. Narrow the glob, or split the reports.
 - CBK-0565: the run's JSON cannot be written to the file of `--json` (a directory that does not exist, no permission); the run's summary and exit code are unchanged. Give a path that can be written.
 
+- CBK-0552: the Markdown of `--report-md` cannot be appended to its file (a directory, no permission, a path that does not exist); the run's summary, final block and exit code are unchanged. Give a path that can be written. The other codes of the reporting of a workflow, CBK-0548 to CBK-0551, are those of `--checks github` (`docs/ci.md`).
+
 ## Limits
 
 - No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
+- Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan, so it is not reported as checks.
 - Workflows: no nesting of workflows and no conditions on the outcome of a step (DEC-0057 11); `codebase:check` runs with Codebase's own environment, not the strict one (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.

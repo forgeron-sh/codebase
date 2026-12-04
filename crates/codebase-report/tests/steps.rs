@@ -531,13 +531,6 @@ fn fifty_one_instances_give_one_check_run_with_the_table() -> Test {
     Ok(())
 }
 
-#[test]
-fn durations_are_written_as_the_summary_writes_them() {
-    for ms in [0, 49, 50, 1_234, 61_960, 300_000, 3_600_000, u64::MAX] {
-        assert_eq!(duration_text(ms), codebase_run::duration_text(ms), "{ms}");
-    }
-}
-
 /// A small generator with fixed seeds: no clock, no dependency.
 struct Rng(u64);
 

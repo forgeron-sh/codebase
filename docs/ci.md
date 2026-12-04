@@ -60,6 +60,17 @@ Because the fallback is printed on standard output, `--annotate github` with `--
 - Every text Codebase prints that comes from a response (the `message` of an error body) has each occurrence of the token replaced by `***`, its control characters escaped, and is cut to 200 characters.
 - The tests use the canary `codebase-canary-token-not-a-secret-7f3a`, never a value shaped like a real token, so that secret scanning (DEC-0033) stays clean. They run against a server on `127.0.0.1`: a debug build reads `CODEBASE_TEST_LOOPBACK=<port>` and sends each request, once its URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it.
 
+## `codebase run --checks github`
+
+`codebase run <workflow> --checks github` posts one **completed** check run per step instance of the workflow run (DEC-0059, MIS-0052), after the last task has ended, so that the step instances show as checks of the commit as the jobs of a workflow do. It needs a workflow with at least one step written as a table or with `needs` among the targets (`docs/run.md`, "A workflow as checks"); with none, the run says `codebase: --checks github posts nothing: ...` on standard error and nothing is sent. The exit code is the run's: a failure to post is a fallback, never an exit code.
+
+- **What is posted.** For each instance, a check run named `<workflow> / <step>` (`ci / test (linux)`), `status` `completed`, with the `conclusion` of the step (`success`, `failure`, `timed_out`, `cancelled`, `skipped`; a flaky success is `success`), an `output.title` that is the phrase of its line of the report (`failing after 1.2s: packages/a#test exit 3`) and an `output.summary` that lists its tasks, one bullet each: id, state, attempts, duration (`- packages/a#build: ok, 1 attempt, 0.4s`), or `no task` for a gate or a skipped step. The commit is that of `codebase check --annotate github` (F10): `pull_request.head.sha` of the event file for a `pull_request` event, else `GITHUB_SHA`.
+- **What is never posted.** A line of a task's output, an environment variable, a command line, a path outside the repository. The bodies are made from the model of the run only (`codebase_report::steps`), where no task output exists, and every text of the contract or the plan has its control characters escaped.
+- **Past 50 instances** the run posts one check run per workflow, named `<workflow>`, whose summary is the Markdown table of `--report-md` (cut at 60,000 bytes with a last row that says how many checks it left out), so that a wide matrix does not flood the checks of the commit (F3).
+- **Inputs, token and requests** are those of `codebase check --annotate github` above: `GITHUB_TOKEN`, `GITHUB_REPOSITORY`, the commit and `GITHUB_API_URL`; the token rules of "The token"; one retry after a `5xx` or a connection failure, the wait a rate limit asks for once; `https://` only and no redirect. The job needs `permissions: checks: write`.
+- **The fallback** is one line on standard error, `codebase: warning[CBK-05..]: the check runs were not posted ...: <reason>; <n> of <m> check runs posted, and the report above is complete`. The final block on standard output and `--report-md` hold the same report, and are written whatever happens to the posting. After a refusal (`403`, `404`) or a failure no more is tried.
+- **The JSON** of the run (`--json`) has `posted` on each step: `true` when a check run that reports it was posted.
+
 ## `codebase check --format sarif`
 
 One run, SARIF 2.1.0 (F5), one result per finding in report order, the rules of the results sorted by id in `tool.driver.rules`, locations relative to `%SRCROOT%`.
@@ -98,3 +109,5 @@ GitHub code scanning only uses the key `primaryLocationLineHash` (F6), which it 
 - CBK-0551: `--checks github` posted some of the check runs of the run and not the others (the line says how many were posted of how many); the run was interrupted, or the API failed for one of them. Fix: run the step again.
 
 The code CBK-0552 is that of `--report-md` (`docs/run.md`); CBK-0553 to CBK-0559 are kept for this reporting.
+
+A failure of `--checks github` is a warning with one of these four codes and never changes the exit code of `codebase run`.

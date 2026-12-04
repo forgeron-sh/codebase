@@ -20,4 +20,3 @@ sha2.workspace = true
 [dev-dependencies]
 insta.workspace = true
 jsonschema.workspace = true
-codebase-run.workspace = true
