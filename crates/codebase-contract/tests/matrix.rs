@@ -66,7 +66,7 @@ fn contract_steps(c: &Contract) -> Result<Vec<StepEntry>, Box<dyn Error>> {
 fn only(more: &str, code: &str, line: u32, starts: &str) -> Test {
     let found = problems(more);
     assert_eq!(found.len(), 1, "{more}: {found:#?}");
-    let d = &found[0];
+    let d = found.first().ok_or("no problem")?;
     assert_eq!(d.code, code, "{d:?}");
     assert_eq!(d.location.map(|l| l.line), Some(line), "{more}: {d:?}");
     assert!(d.what.contains(starts), "{:?} lacks {starts}", d.what);
@@ -82,7 +82,11 @@ fn an_axis_name_that_is_not_valid_is_refused() -> Test {
         ));
         let found = problems(&more);
         assert_eq!(found.len(), 1, "{name}: {found:#?}");
-        assert_eq!(found[0].code, codes::MATRIX_AXIS, "{name}");
+        assert_eq!(
+            found.first().map(|d| d.code),
+            Some(codes::MATRIX_AXIS),
+            "{name}"
+        );
     }
     only(
         &step("{ id = \"t\", targets = [\"test\"], matrix = { Target = [\"a\"] } }"),
@@ -179,8 +183,16 @@ fn the_project_axis_is_a_selector_string() -> Test {
         ));
         let found = problems(&more);
         assert_eq!(found.len(), 1, "{value}: {found:#?}");
-        assert_eq!(found[0].code, codes::MATRIX_PROJECT, "{value}");
-        assert_eq!(found[0].location.map(|l| l.line), Some(13), "{value}");
+        assert_eq!(
+            found.first().map(|d| d.code),
+            Some(codes::MATRIX_PROJECT),
+            "{value}"
+        );
+        assert_eq!(
+            found.first().and_then(|d| d.location).map(|l| l.line),
+            Some(13),
+            "{value}"
+        );
     }
     Ok(())
 }
@@ -266,6 +278,10 @@ fn a_string_matrix_or_a_number_when_is_a_type_error() {
             "{{ id = \"t\", targets = [\"test\"], {key} = {value} }}"
         )));
         assert_eq!(found.len(), 1, "{key}: {found:#?}");
-        assert_eq!(found[0].code, codes::INVALID_TYPE, "{key}");
+        assert_eq!(
+            found.first().map(|d| d.code),
+            Some(codes::INVALID_TYPE),
+            "{key}"
+        );
     }
 }

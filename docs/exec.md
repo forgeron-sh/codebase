@@ -28,7 +28,7 @@ The allowlist, the same on every system (on Windows, names are compared without 
 - `TMPDIR`, `TEMP`
 - `LANG`, `TERM`, `CI`
 - the proxy variables: `HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, and the same names in lower case
-- every variable whose name starts with `CODEBASE_`
+- every variable whose name starts with `CODEBASE_`, but `CODEBASE_MATRIX_*`: Codebase sets those for the axes of a matrix (`docs/plan.md`), so one of its own environment reaches no command and no task
 
 On Windows only, the command also keeps the few variables Windows itself needs to start a program (MIS-0030), compared without case like the allowlist. It is one list in the code (`codebase_rules::delegate::WINDOWS_SYSTEM_VARIABLES`), shared by `exec --strict`, the tasks of `codebase run` and the delegate rules (`codebase check`). A name is on it when a check on the Windows CI runner fails without it, when a primary source says a program reads it, or, for `WINDIR` and `PATHEXT`, so that the delegate rules keep what they passed before MIS-0030; no variable that holds a credential or a token is ever on it, and nothing is kept by a pattern but `CODEBASE_`.
 
