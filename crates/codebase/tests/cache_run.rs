@@ -1423,3 +1423,33 @@ fn a_restore_keeps_the_umask_and_the_store_is_private() -> Test {
     }
     Ok(())
 }
+
+/// What a replay keeps is said where a reader looks: each stream is byte for byte, the order
+/// between the two is not kept (the record holds each log whole).
+#[test]
+fn the_documents_say_what_a_replay_and_a_hit_do_not_keep() -> Test {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+    for name in ["cache.md", "run.md"] {
+        let text = fs::read_to_string(docs.join(name))?;
+        assert!(
+            text.contains("interleaving of standard output and standard error is not kept"),
+            "docs/{name} does not say the interleaving is not kept"
+        );
+    }
+    let cache = fs::read_to_string(docs.join("cache.md"))?;
+    for needed in [
+        "printed secret",
+        "0700",
+        "0400",
+        "clean tree",
+        "tracked file",
+    ] {
+        assert!(cache.contains(needed), "docs/cache.md lacks `{needed}`");
+    }
+    let run = fs::read_to_string(docs.join("run.md"))?;
+    assert!(
+        run.contains("`ok` with 0 attempts"),
+        "docs/run.md does not say a hit is `ok` with 0 attempts"
+    );
+    Ok(())
+}
