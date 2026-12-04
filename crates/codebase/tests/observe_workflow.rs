@@ -96,7 +96,9 @@ fn the_triggers_and_the_permissions() -> Test {
 fn every_action_is_pinned_to_a_commit_with_its_tag() -> Test {
     let text = workflow()?;
     let uses = Regex::new(r"(?m)^\s*(?:- )?uses: (.*)$")?;
-    let pinned = Regex::new(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?@[0-9a-f]{40} # v\d+\.\d+\.\d+$")?;
+    let pinned = Regex::new(
+        r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)?@[0-9a-f]{40} # v\d+\.\d+\.\d+$",
+    )?;
     let mut count = 0;
     for captures in uses.captures_iter(&text) {
         let value = captures.get(1).map_or("", |m| m.as_str()).trim();
