@@ -1,0 +1,650 @@
+//! Milestone J3 acceptance check (MIS-0045): `.github/workflows/release.yml`, the workflow that
+//! builds and publishes a release of `codebase` when the owner pushes a tag (`docs/release.md`).
+//!
+//! It runs on a pushed tag `v*` only; the top-level permissions are `contents: read`; there are
+//! two jobs: `build` (`contents: read`, the checkout keeps no credential, `cargo build --locked`
+//! for `x86_64-unknown-linux-musl`) and `publish` (`contents: write`, the only job that can
+//! write, which checks nothing out and runs no cargo); the token of the run appears once, as
+//! `GH_TOKEN` of the publish step, and no secret anywhere; every action is pinned by a 40-hex
+//! commit; every job is bounded by a timeout; the asset is the one the install step of the
+//! layer `base` downloads (`codebase-x86_64-unknown-linux-musl` and its `.sha256`).
+//!
+//! No YAML dependency: the file must be in a small block-style subset (unquoted keys, no flow
+//! collection, anchor, alias, tag, merge key, folded scalar or tab), which the reader below
+//! turns into `path = value` leaves; anything outside that subset is a problem. Each rule is
+//! shown failing on an edited copy of the committed file.
+
+use std::fs;
+use std::path::Path;
+
+const ASSET: &str = "codebase-x86_64-unknown-linux-musl";
+
+fn repo_file(path: &str) -> String {
+    fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(path))
+        .unwrap_or_default()
+}
+
+fn committed() -> String {
+    repo_file(".github/workflows/release.yml")
+}
+
+/// One leaf of the workflow: its path (`jobs.build.steps.0.uses`) and its value. A block
+/// scalar (`run: |`) is one leaf whose value is its lines; a key that opens a block is a leaf
+/// whose value is empty.
+#[derive(Debug)]
+struct Leaf {
+    path: String,
+    value: String,
+}
+
+fn key_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+fn spaces(line: &str) -> usize {
+    line.len() - line.trim_start_matches(' ').len()
+}
+
+/// The problems of a scalar value outside a block scalar.
+fn value_problems(value: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if value.starts_with(['{', '[', '&', '*', '!', '>', '%', '@', '`']) {
+        out.push(format!("a value outside the subset: {value}"));
+    }
+    if let Some(inside) = value.strip_prefix('"') {
+        match inside.strip_suffix('"') {
+            Some(text) if !text.contains('"') && !text.contains('\\') => {}
+            _ => out.push(format!("a double-quoted value that is not simple: {value}")),
+        }
+    } else if value.starts_with('\'') {
+        out.push(format!("a single-quoted value: {value}"));
+    } else if value.contains(" #") && !value.contains("@") {
+        // A comment after a value is allowed only after a pinned action (`@<sha> # v4.2.2`).
+        out.push(format!("a comment after a value: {value}"));
+    }
+    out
+}
+
+/// Reads the workflow into leaves, and the problems of every line outside the subset.
+fn read(text: &str) -> (Vec<Leaf>, Vec<String>) {
+    let mut leaves = Vec::new();
+    let mut problems = Vec::new();
+    if text.contains('\r') || text.contains('\t') {
+        problems.push("a carriage return or a tab".to_owned());
+    }
+    // (indent of the key, segment), and the next index of each sequence by its path.
+    let mut stack: Vec<(usize, String)> = Vec::new();
+    let mut counters: std::collections::BTreeMap<String, usize> = Default::default();
+    // The block scalar being read: its leaf and the indent of its key.
+    let mut scalar: Option<(Leaf, usize)> = None;
+    for (number, line) in text.lines().enumerate() {
+        let number = number + 1;
+        let indent = spaces(line);
+        if let Some((leaf, key_indent)) = scalar.as_mut() {
+            if line.trim().is_empty() || indent > *key_indent {
+                leaf.value.push_str(line.trim_start());
+                leaf.value.push('\n');
+                continue;
+            }
+            if let Some((leaf, _)) = scalar.take() {
+                leaves.push(leaf);
+            }
+        }
+        let trimmed = line.trim();
+        if trimmed.is_empty() || trimmed.starts_with('#') {
+            continue;
+        }
+        if trimmed == "---" || trimmed == "..." {
+            problems.push(format!("line {number}: a document marker"));
+            continue;
+        }
+        let (dash, content, key_indent) = match trimmed.strip_prefix("- ") {
+            Some(rest) => (true, rest.trim_start(), indent + 2),
+            None => (false, trimmed, indent),
+        };
+        while stack.last().is_some_and(|(at, _)| *at >= indent) {
+            stack.pop();
+        }
+        let parent: Vec<&str> = stack.iter().map(|(_, s)| s.as_str()).collect();
+        let parent = parent.join(".");
+        let mut base = parent.clone();
+        if dash {
+            if stack.is_empty() {
+                problems.push(format!("line {number}: a sequence at the top"));
+            }
+            let counter = counters.entry(parent.clone()).or_insert(0);
+            let index = counter.to_string();
+            *counter += 1;
+            base = if parent.is_empty() {
+                index.clone()
+            } else {
+                format!("{parent}.{index}")
+            };
+            stack.push((indent, index));
+        }
+        let colon = content.find(": ").or_else(|| content.ends_with(':').then(|| content.len() - 1));
+        let Some(at) = colon else {
+            if dash {
+                problems.extend(
+                    value_problems(content)
+                        .into_iter()
+                        .map(|p| format!("line {number}: {p}")),
+                );
+                leaves.push(Leaf {
+                    path: base,
+                    value: content.to_owned(),
+                });
+            } else {
+                problems.push(format!("line {number}: not `key: value`: {trimmed}"));
+            }
+            continue;
+        };
+        let key = content.get(..at).unwrap_or_default();
+        let value = content.get(at + 1..).unwrap_or_default().trim();
+        if key.is_empty() || !key.chars().all(key_char) {
+            problems.push(format!("line {number}: a key outside the subset: {key}"));
+            continue;
+        }
+        let path = if base.is_empty() {
+            key.to_owned()
+        } else {
+            format!("{base}.{key}")
+        };
+        if value.is_empty() {
+            // A key that opens a block is a leaf too, with an empty value: an empty mapping
+            // (`workflow_dispatch:`) is a key like any other.
+            leaves.push(Leaf {
+                path,
+                value: String::new(),
+            });
+            stack.push((key_indent, key.to_owned()));
+        } else if value == "|" {
+            scalar = Some((
+                Leaf {
+                    path,
+                    value: String::new(),
+                },
+                key_indent,
+            ));
+        } else {
+            problems.extend(
+                value_problems(value)
+                    .into_iter()
+                    .map(|p| format!("line {number}: {p}")),
+            );
+            leaves.push(Leaf {
+                path,
+                value: value.to_owned(),
+            });
+        }
+    }
+    if let Some((leaf, _)) = scalar.take() {
+        leaves.push(leaf);
+    }
+    (leaves, problems)
+}
+
+fn values<'a>(leaves: &'a [Leaf], path: &str) -> Vec<&'a str> {
+    leaves
+        .iter()
+        .filter(|leaf| leaf.path == path)
+        .map(|leaf| leaf.value.as_str())
+        .collect()
+}
+
+/// The leaves under `prefix.` (the prefix removed).
+fn under<'a>(leaves: &'a [Leaf], prefix: &str) -> Vec<(&'a str, &'a str)> {
+    let prefix = format!("{prefix}.");
+    leaves
+        .iter()
+        .filter_map(|leaf| {
+            leaf.path
+                .strip_prefix(&prefix)
+                .map(|rest| (rest, leaf.value.as_str()))
+        })
+        .collect()
+}
+
+fn pinned(action: &str) -> bool {
+    let action = action.split(" #").next().unwrap_or_default().trim();
+    let Some((name, version)) = action.split_once('@') else {
+        return false;
+    };
+    let parts: Vec<&str> = name.split('/').collect();
+    parts.len() >= 2
+        && parts
+            .iter()
+            .all(|p| !p.is_empty() && p.chars().all(|c| key_char(c) || c == '.'))
+        && version.len() == 40
+        && version
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+/// Every place, outside comments, where the text names the token or a secret: the word
+/// `secrets`, `github_token`, or the `github` context other than by a property that is not
+/// `token` (or as the owner of an action, `github/...`). GitHub expressions ignore case.
+fn token_mentions(leaves: &[Leaf]) -> Vec<String> {
+    let mut out = Vec::new();
+    for leaf in leaves {
+        let lower = format!("{} {}", leaf.path, leaf.value).to_lowercase();
+        let mut words: Vec<(usize, &str)> = Vec::new();
+        let mut start: Option<usize> = None;
+        for (at, c) in lower.char_indices().chain(std::iter::once((lower.len(), ' '))) {
+            match (key_char(c), start) {
+                (true, None) => start = Some(at),
+                (false, Some(from)) => {
+                    words.push((from, lower.get(from..at).unwrap_or_default()));
+                    start = None;
+                }
+                _ => {}
+            }
+        }
+        for (at, word) in words {
+            let after = lower.get(at + word.len()..).unwrap_or_default().trim_start();
+            let named = match word {
+                "secrets" | "github_token" => true,
+                "github" => match after.strip_prefix('.') {
+                    Some(property) => {
+                        let property: String = property
+                            .trim_start()
+                            .chars()
+                            .take_while(|c| key_char(*c))
+                            .collect();
+                        property.is_empty() || property == "token"
+                    }
+                    None => !after.starts_with('/'),
+                },
+                _ => false,
+            };
+            if named {
+                out.push(leaf.path.clone());
+            }
+        }
+    }
+    out
+}
+
+/// Every problem of the text of a release workflow.
+fn problems(text: &str) -> Vec<String> {
+    let (leaves, mut out) = read(text);
+
+    // The top: these keys, and nothing else.
+    let mut top: Vec<&str> = leaves
+        .iter()
+        .filter_map(|leaf| leaf.path.split('.').next())
+        .collect();
+    top.dedup();
+    for key in &top {
+        if !["name", "on", "permissions", "concurrency", "env", "jobs"].contains(key) {
+            out.push(format!("a top-level key `{key}`"));
+        }
+    }
+
+    // A pushed tag `v*`, and no other trigger.
+    let on: Vec<String> = under(&leaves, "on")
+        .iter()
+        .map(|(path, value)| format!("{path}={value}"))
+        .collect();
+    if on != ["push=", "push.tags=", "push.tags.0=\"v*\""] {
+        out.push(format!("the triggers are not a pushed tag `v*` only: {on:?}"));
+    }
+
+    // Permissions: `contents: read` at the top and for `build`, `contents: write` for
+    // `publish`, nothing else anywhere.
+    let permissions = |prefix: &str| -> Vec<String> {
+        under(&leaves, prefix)
+            .iter()
+            .map(|(path, value)| format!("{path}={value}"))
+            .collect()
+    };
+    if permissions("permissions") != ["contents=read"] {
+        out.push("the top-level permissions are not `contents: read` alone".to_owned());
+    }
+    if values(&leaves, "permissions").iter().any(|v| !v.is_empty()) {
+        out.push("the top-level permissions are a scalar".to_owned());
+    }
+
+    // Two jobs, `build` and `publish`.
+    let mut jobs: Vec<&str> = under(&leaves, "jobs")
+        .iter()
+        .filter_map(|(path, _)| path.split('.').next())
+        .collect();
+    jobs.dedup();
+    if jobs != ["build", "publish"] {
+        out.push(format!("the jobs are not `build` then `publish`: {jobs:?}"));
+    }
+    if permissions("jobs.build.permissions") != ["contents=read"] {
+        out.push("`build` has other permissions than `contents: read`".to_owned());
+    }
+    if permissions("jobs.publish.permissions") != ["contents=write"] {
+        out.push("`publish` has other permissions than `contents: write`".to_owned());
+    }
+    if values(&leaves, "jobs.publish.needs") != ["build"] {
+        out.push("`publish` does not need `build`".to_owned());
+    }
+    for job in ["build", "publish"] {
+        let timeout = values(&leaves, &format!("jobs.{job}.timeout-minutes"));
+        if timeout.len() != 1 || timeout.iter().any(|t| t.parse::<u32>().is_err()) {
+            out.push(format!("`{job}` has no timeout"));
+        }
+    }
+    // Any `permissions` key elsewhere (a step cannot have one, a job with `uses:` could).
+    for leaf in &leaves {
+        let path = &leaf.path;
+        let allowed = ["permissions", "jobs.build.permissions", "jobs.publish.permissions"]
+            .iter()
+            .any(|block| path == block || path.starts_with(&format!("{block}.")));
+        if !allowed && path.split('.').any(|segment| segment == "permissions") {
+            out.push(format!("a permission at {path}"));
+        }
+    }
+
+    // Actions: pinned by a commit, only as the `uses` of a step.
+    for leaf in &leaves {
+        let segments: Vec<&str> = leaf.path.split('.').collect();
+        if segments.last() == Some(&"uses") {
+            let step = segments.len() == 5
+                && segments.first() == Some(&"jobs")
+                && segments.get(2) == Some(&"steps");
+            if !step {
+                out.push(format!("a `uses` that is not a step's: {}", leaf.path));
+            }
+            if !pinned(&leaf.value) {
+                out.push(format!("an action not pinned by a commit: {}", leaf.value));
+            }
+        }
+    }
+
+    // The checkout: in `build` only, keeping no credential.
+    for (path, value) in under(&leaves, "jobs.publish") {
+        if value.contains("actions/checkout") || value.contains("cargo ") {
+            out.push(format!("`publish` checks out or runs cargo: {path}"));
+        }
+    }
+    let checkouts: Vec<&str> = under(&leaves, "jobs.build.steps")
+        .into_iter()
+        .filter(|(path, value)| path.ends_with(".uses") && value.starts_with("actions/checkout@"))
+        .map(|(path, _)| path)
+        .collect();
+    if checkouts.len() != 1 {
+        out.push("`build` does not check out once".to_owned());
+    }
+    for path in checkouts {
+        let step = path.trim_end_matches(".uses");
+        let keep = values(
+            &leaves,
+            &format!("jobs.build.steps.{step}.with.persist-credentials"),
+        );
+        if keep != ["false"] {
+            out.push("the checkout keeps its credential".to_owned());
+        }
+    }
+
+    // The token: once, as `GH_TOKEN` of a step of `publish`; no secret.
+    let mentions = token_mentions(&leaves);
+    let allowed: Vec<&String> = mentions
+        .iter()
+        .filter(|path| {
+            let segments: Vec<&str> = path.split('.').collect();
+            segments.len() == 6
+                && segments.get(..3) == Some(&["jobs", "publish", "steps"][..])
+                && segments.get(4..) == Some(&["env", "GH_TOKEN"][..])
+        })
+        .collect();
+    if mentions.len() != 1 || allowed.len() != 1 {
+        out.push(format!(
+            "the token or a secret is named elsewhere than `GH_TOKEN` of `publish`: {mentions:?}"
+        ));
+    }
+    for leaf in &leaves {
+        if leaf.path.ends_with(".GH_TOKEN") && leaf.value != "${{ github.token }}" {
+            out.push(format!("GH_TOKEN is not the token of the run: {}", leaf.value));
+        }
+    }
+
+    // The build and the asset.
+    let scripts: Vec<&str> = under(&leaves, "jobs.build.steps")
+        .into_iter()
+        .filter(|(path, _)| path.ends_with(".run"))
+        .map(|(_, value)| value)
+        .collect();
+    let build_line =
+        "cargo build --release --locked -p codebase --target x86_64-unknown-linux-musl";
+    if !scripts
+        .iter()
+        .any(|script| script.lines().any(|line| line.trim() == build_line))
+    {
+        out.push(format!("`build` does not run `{build_line}`"));
+    }
+    if values(&leaves, "env.ASSET") != [ASSET] {
+        out.push(format!("the asset is not `{ASSET}`"));
+    }
+    if !scripts.iter().any(|script| {
+        script
+            .lines()
+            .any(|line| line.trim() == "sha256sum \"$ASSET\" > \"$ASSET.sha256\"")
+    }) {
+        out.push("`build` does not write the SHA-256 of the asset".to_owned());
+    }
+    let publish: String = under(&leaves, "jobs.publish.steps")
+        .into_iter()
+        .filter(|(path, _)| path.ends_with(".run"))
+        .map(|(_, value)| value)
+        .collect();
+    if !publish.contains("\"dist/$ASSET\" \"dist/$ASSET.sha256\"") {
+        out.push("`publish` does not publish the asset and its SHA-256".to_owned());
+    }
+    out
+}
+
+#[test]
+fn the_committed_workflow_passes() {
+    let text = committed();
+    assert!(!text.is_empty(), "release.yml is missing");
+    assert_eq!(problems(&text), Vec::<String>::new());
+}
+
+/// The asset of the workflow is the one the install step of the layer `base` downloads, from
+/// the releases of this repository.
+#[test]
+fn the_asset_is_the_one_the_install_step_downloads() {
+    let template = repo_file("layers/base/files/.github/workflows/check.yml.j2");
+    assert!(
+        template.contains(&format!("asset={ASSET}\n")),
+        "the install step of base downloads another asset"
+    );
+    assert!(template.contains(
+        "url=\"https://github.com/forgeron-sh/codebase/releases/download/$CODEBASE_VERSION\""
+    ));
+    assert!(template.contains("for file in \"$asset\" \"$asset.sha256\"; do"));
+    let docs = repo_file("docs/release.md");
+    assert!(docs.contains(ASSET), "docs/release.md names the asset");
+    assert!(docs.contains(".github/workflows/release.yml"));
+}
+
+fn fails_with(text: &str, needle: &str) {
+    let found = problems(text);
+    assert!(
+        found.iter().any(|p| p.contains(needle)),
+        "expected a problem with `{needle}`: {found:?}"
+    );
+}
+
+fn replaced(from: &str, to: &str) -> String {
+    let text = committed();
+    assert!(text.contains(from), "{from}");
+    text.replacen(from, to, 1)
+}
+
+#[test]
+fn another_trigger_fails() {
+    for trigger in [
+        "  workflow_dispatch:\n",
+        "  pull_request_target:\n",
+        "  pull_request:\n",
+    ] {
+        let text = replaced("  push:\n    tags:\n", &format!("{trigger}  push:\n    tags:\n"));
+        fails_with(&text, "the triggers");
+    }
+    fails_with(&replaced("      - \"v*\"\n", "      - \"*\"\n"), "the triggers");
+    fails_with(
+        &replaced("    tags:\n", "    branches:\n      - main\n    tags:\n"),
+        "the triggers",
+    );
+}
+
+#[test]
+fn a_wider_permission_fails() {
+    fails_with(
+        &replaced("permissions:\n  contents: read\n", "permissions:\n  contents: write\n"),
+        "top-level permissions",
+    );
+    fails_with(
+        &replaced(
+            "permissions:\n  contents: read\n",
+            "permissions:\n  contents: read\n  id-token: write\n",
+        ),
+        "top-level permissions",
+    );
+    fails_with(
+        &replaced(
+            "    permissions:\n      contents: read\n",
+            "    permissions:\n      contents: write\n",
+        ),
+        "`build` has other permissions",
+    );
+    fails_with(
+        &replaced(
+            "    permissions:\n      contents: write\n",
+            "    permissions:\n      contents: write\n      packages: write\n",
+        ),
+        "`publish` has other permissions",
+    );
+    fails_with(
+        &replaced(
+            "    permissions:\n      contents: write\n",
+            "    permissions: write-all\n",
+        ),
+        "`publish` has other permissions",
+    );
+}
+
+#[test]
+fn a_flow_collection_an_anchor_or_a_quoted_key_fails() {
+    fails_with(
+        &replaced(
+            "    permissions:\n      contents: write\n",
+            "    permissions: { contents: write, actions: write }\n",
+        ),
+        "outside the subset",
+    );
+    fails_with(
+        &replaced("permissions:\n  contents: read\n", "permissions: &p\n  contents: read\n"),
+        "outside the subset",
+    );
+    fails_with(
+        &replaced("  publish:\n", "  \"publish\":\n"),
+        "a key outside the subset",
+    );
+    fails_with(&replaced("jobs:\n", "<<: *x\njobs:\n"), "outside the subset");
+}
+
+#[test]
+fn an_action_not_pinned_by_a_commit_fails() {
+    fails_with(
+        &replaced(
+            "actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2",
+            "actions/checkout@v4.2.2",
+        ),
+        "not pinned",
+    );
+    fails_with(
+        &replaced(
+            "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+            "actions/download-artifact@main",
+        ),
+        "not pinned",
+    );
+}
+
+#[test]
+fn the_token_or_a_secret_elsewhere_fails() {
+    fails_with(
+        &replaced(
+            "  ASSET: codebase-x86_64-unknown-linux-musl\n",
+            "  ASSET: codebase-x86_64-unknown-linux-musl\n  GH_TOKEN: ${{ github.token }}\n",
+        ),
+        "the token or a secret",
+    );
+    fails_with(
+        &replaced("GH_TOKEN: ${{ github.token }}", "GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}"),
+        "the token or a secret",
+    );
+    fails_with(
+        &replaced(
+            "          cargo build --release",
+            "          echo \"${{ toJSON(github) }}\"\n          cargo build --release",
+        ),
+        "the token or a secret",
+    );
+    fails_with(
+        &replaced(
+            "          cargo build --release",
+            "          echo \"${{ GitHub.Token }}\"\n          cargo build --release",
+        ),
+        "the token or a secret",
+    );
+}
+
+#[test]
+fn a_checkout_that_keeps_its_credential_or_runs_in_publish_fails() {
+    fails_with(
+        &replaced("          persist-credentials: false\n", "          persist-credentials: true\n"),
+        "keeps its credential",
+    );
+    fails_with(
+        &replaced(
+            "    steps:\n      - uses: actions/download-artifact",
+            "    steps:\n      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2\n      - uses: actions/download-artifact",
+        ),
+        "`publish` checks out",
+    );
+}
+
+#[test]
+fn a_job_without_a_timeout_or_another_job_fails() {
+    fails_with(&replaced("    timeout-minutes: 15\n", ""), "`publish` has no timeout");
+    fails_with(
+        &replaced(
+            "  publish:\n",
+            "  extra:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    steps:\n      - run: true\n  publish:\n",
+        ),
+        "the jobs are not",
+    );
+}
+
+#[test]
+fn another_build_or_asset_fails() {
+    fails_with(
+        &replaced(
+            "cargo build --release --locked -p codebase",
+            "cargo build --release -p codebase",
+        ),
+        "does not run",
+    );
+    fails_with(
+        &replaced(
+            "  ASSET: codebase-x86_64-unknown-linux-musl\n",
+            "  ASSET: codebase-linux\n",
+        ),
+        "the asset is not",
+    );
+    fails_with(
+        &replaced(
+            "          sha256sum \"$ASSET\" > \"$ASSET.sha256\"\n",
+            "          sha256sum \"dist/$ASSET\" > \"$ASSET.sha256\"\n",
+        ),
+        "SHA-256 of the asset",
+    );
+}

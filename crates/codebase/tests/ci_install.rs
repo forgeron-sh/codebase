@@ -300,8 +300,8 @@ mod run {
     //! release, refuses any other URL, and logs its arguments.
 
     use super::{
-        ASSET, Error, Path, RELEASES, Scratch, TAG, Test, fs, install_step, script_of, sha256,
-        version_of, workflow_from_gh,
+        ASSET, Error, Path, RELEASES, Scratch, TAG, Test, fs, install_step, repo_root, script_of,
+        sha256, version_of, workflow_from_gh,
     };
     use std::os::unix::fs::PermissionsExt;
     use std::process::{Command, Output};
@@ -385,6 +385,67 @@ cp "$file" "$out"
 
     fn checksum_of(bytes: &[u8]) -> String {
         format!("{}  {ASSET}\n", sha256(bytes))
+    }
+
+    /// The `run` script of the step `name` of `.github/workflows/release.yml`, unindented.
+    fn release_script(name: &str) -> Result<String, Box<dyn Error>> {
+        let text = fs::read_to_string(repo_root().join(".github/workflows/release.yml"))?;
+        let lines: Vec<&str> = text.lines().collect();
+        let start = lines
+            .iter()
+            .position(|line| line.trim() == format!("- name: {name}"))
+            .ok_or_else(|| format!("release.yml has no step {name}"))?;
+        let first = lines.get(start).copied().unwrap_or_default();
+        let mut step = vec![first];
+        step.extend(
+            lines
+                .iter()
+                .skip(start + 1)
+                .take_while(|line| !line.trim_start().starts_with("- "))
+                .copied(),
+        );
+        script_of(&step).ok_or_else(|| format!("the step {name} has no run block").into())
+    }
+
+    /// The two files that the release workflow writes are the ones the install step accepts:
+    /// its script `Write the asset and its SHA-256` is run on a binary, and the step installs
+    /// what it wrote.
+    #[test]
+    fn the_files_of_the_release_workflow_are_installed() -> Test {
+        let scratch = Scratch::new("ci-install-run-release")?;
+        let build = scratch.0.join("build");
+        let target = build.join("target/x86_64-unknown-linux-musl/release");
+        fs::create_dir_all(&target)?;
+        executable(&target.join("codebase"), BINARY)?;
+        let script = release_script("Write the asset and its SHA-256")?;
+        let script_file = scratch.0.join("write.sh");
+        fs::write(&script_file, &script)?;
+        let output = Command::new("bash")
+            .args(["--noprofile", "--norc", "-eo", "pipefail"])
+            .arg(&script_file)
+            .current_dir(&build)
+            .env("ASSET", ASSET)
+            .output()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let checksum = fs::read_to_string(build.join("dist").join(format!("{ASSET}.sha256")))?;
+        let binary = fs::read(build.join("dist").join(ASSET))?;
+        assert_eq!(checksum, checksum_of(&binary));
+        let release = Release {
+            binary: &binary,
+            checksum,
+        };
+        let (output, added, _) = run_step(&scratch, &release)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(added.lines().count(), 1, "{added}");
+        Ok(())
     }
 
     #[test]
