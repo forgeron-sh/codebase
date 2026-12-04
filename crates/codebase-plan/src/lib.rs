@@ -20,7 +20,11 @@ mod types;
 use codebase_model::Workspace;
 use codebase_model::contract::{Contract, workflow_problems};
 
-pub use affected::{Analysis, Base, Change, analyse, plan_affected, plan_affected_with};
+pub use affected::{
+    Analysis, Base, Change, InputPattern, LOCK_FILE, Owners, analyse, file_name, input_pattern,
+    input_reaches, is_tool_manifest, lockfile_names, plan_affected, plan_affected_with,
+    project_dependencies, reached_projects,
+};
 pub use checks::when_problems;
 pub use codebase_rules::when::WhenValues;
 pub use types::{
