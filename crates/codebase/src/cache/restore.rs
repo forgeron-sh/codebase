@@ -276,3 +276,151 @@ fn link(_full: &Path, path: &str, _target: &str) -> Result<(), Refusal> {
         "`{path}` is a link, and links are not restored on this system"
     )))
 }
+
+#[cfg(test)]
+mod tests {
+    use std::error::Error;
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    use codebase_cache::key::Sum;
+    use codebase_cache::record::OutputFile;
+    use codebase_cache::store::Options;
+
+    use super::*;
+
+    type Test = Result<(), Box<dyn Error>>;
+
+    /// A scratch directory with a repository (`repo/`) and a store home (`home/`).
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new() -> Result<Self, Box<dyn Error>> {
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let dir = std::env::temp_dir().join(format!(
+                "cbrestore-{}-{}",
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ));
+            fs::remove_dir_all(&dir).ok();
+            fs::create_dir_all(dir.join("repo/packages/a/out"))?;
+            fs::create_dir_all(dir.join("home"))?;
+            Ok(Self(dir))
+        }
+
+        fn repo(&self) -> PathBuf {
+            self.0.join("repo")
+        }
+
+        fn store(&self) -> Result<Store, Box<dyn Error>> {
+            Ok(Store::new(&self.0.join("home"), Options::default())?)
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    fn outputs() -> TaskOutputs {
+        TaskOutputs::new("packages/a", &["out/**".to_owned()])
+    }
+
+    fn file(path: &str, digest: Digest) -> OutputFile {
+        OutputFile {
+            path: path.to_owned(),
+            digest: Some(digest),
+            is_executable: false,
+            contents: Vec::new(),
+            node_properties: None,
+        }
+    }
+
+    /// A record of two files, `one.txt` and `two.txt`, and the digest of the second.
+    fn record(store: &Store) -> Result<(ActionResult, Digest), Box<dyn Error>> {
+        let one = store.put_bytes(b"first\n")?;
+        let two = store.put_bytes(b"second\n")?;
+        let record = ActionResult {
+            output_files: vec![
+                file("packages/a/out/one.txt", one),
+                file("packages/a/out/two.txt", two.clone()),
+            ],
+            stdout_digest: Some(store.put_bytes(b"")?),
+            stderr_digest: Some(store.put_bytes(b"")?),
+            ..ActionResult::default()
+        };
+        Ok((record, two))
+    }
+
+    fn flip(store: &Store, digest: &Digest) -> Test {
+        let two = digest.hash.get(..2).ok_or("short digest")?;
+        let path = store.root().join("cas/sha256").join(two).join(&digest.hash);
+        let mut bytes = fs::read(&path)?;
+        let first = bytes.first_mut().ok_or("empty blob")?;
+        *first ^= 0x01;
+        let mut permissions = fs::metadata(&path)?.permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o644);
+        }
+        #[cfg(not(unix))]
+        permissions.set_readonly(false);
+        fs::set_permissions(&path, permissions)?;
+        fs::write(&path, bytes)?;
+        Ok(())
+    }
+
+    #[test]
+    fn plan_verifies_the_bytes_of_every_file_before_anything_is_touched() -> Test {
+        let scratch = Scratch::new()?;
+        let store = scratch.store()?;
+        let (record, two) = record(&store)?;
+        flip(&store, &two)?;
+        let stale = scratch.repo().join("packages/a/out/stale.txt");
+        fs::write(&stale, "stale\n")?;
+        let refused = plan(&store, &outputs(), &record);
+        assert!(
+            matches!(refused, Err(Refusal::Blob { .. })),
+            "{:?}",
+            refused.err()
+        );
+        assert!(stale.exists());
+        Ok(())
+    }
+
+    #[test]
+    fn an_apply_that_fails_midway_leaves_the_tree_as_it_was() -> Test {
+        let scratch = Scratch::new()?;
+        let store = scratch.store()?;
+        let (record, two) = record(&store)?;
+        let checked = plan(&store, &outputs(), &record).map_err(|r| r.what())?;
+        // The second blob is gone between the check and the writes.
+        let two_hex = two.hash.get(..2).ok_or("short digest")?;
+        let path = store
+            .root()
+            .join("cas/sha256")
+            .join(two_hex)
+            .join(&two.hash);
+        store.discard(&Sum::of(b"nothing"), Some(&two));
+        assert!(!path.exists());
+        let stale = scratch.repo().join("packages/a/out/stale.txt");
+        fs::write(&stale, "stale\n")?;
+        let failed = apply(&store, &scratch.repo(), &outputs(), &checked);
+        assert!(failed.is_err());
+        assert!(
+            stale.exists(),
+            "a stale file was deleted by a restore that failed"
+        );
+        let names: Vec<String> = fs::read_dir(scratch.repo().join("packages/a/out"))?
+            .map(|entry| entry.map(|e| e.file_name().to_string_lossy().into_owned()))
+            .collect::<Result<_, _>>()?;
+        assert_eq!(
+            names,
+            ["stale.txt"],
+            "a partial file or a temporary name is left"
+        );
+        Ok(())
+    }
+}

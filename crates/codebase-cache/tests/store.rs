@@ -987,3 +987,49 @@ fn a_tree_is_a_blob_written_and_read_back() -> Test {
     ));
     Ok(())
 }
+
+// Review round 1 (MIS-0055): a name that exists is verified, and the store is private.
+
+#[test]
+fn a_put_replaces_a_blob_of_the_right_size_that_does_not_verify() -> Test {
+    let scratch = Scratch::new("replace")?;
+    let store = store_in(&scratch.0)?;
+    let digest = store.put_bytes(b"hello blob")?;
+    flip_a_byte(&blob_file(&store, &digest))?;
+    let mut out = Vec::new();
+    assert!(matches!(
+        store.copy_to(&digest, &mut out),
+        Err(BlobError::Corrupt(_))
+    ));
+    // The same content again: the name is there with the right size, and it is not the content.
+    assert_eq!(store.put_bytes(b"hello blob")?, digest);
+    let mut out = Vec::new();
+    store.copy_to(&digest, &mut out)?;
+    assert_eq!(out, b"hello blob");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn the_store_is_the_owners_whatever_the_umask() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+    let scratch = Scratch::new("private")?;
+    let store = store_in(&scratch.0)?;
+    let (key, result) = sample(&store, 9)?;
+    store.put_record(&key, &result)?;
+    let mode = |path: &Path| -> Result<u32, Box<dyn Error>> {
+        Ok(fs::metadata(path)?.permissions().mode() & 0o777)
+    };
+    for dir in ["", "cas", "ac", "tmp"] {
+        assert_eq!(mode(&store.root().join(dir))?, 0o700, "`{dir}`");
+    }
+    let digest = result
+        .output_files
+        .first()
+        .and_then(|f| f.digest.clone())
+        .ok_or("no file")?;
+    let blob = blob_file(&store, &digest);
+    assert_eq!(mode(&blob)?, 0o400);
+    assert_eq!(mode(blob.parent().ok_or("no parent")?)?, 0o700);
+    Ok(())
+}
