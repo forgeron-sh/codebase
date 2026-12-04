@@ -36,7 +36,6 @@ fn task(id: &str, state: TaskEnd, attempts: u32, duration_ms: u64, how: &str) ->
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 fn ended(
     id: &str,
     gate: bool,
@@ -513,7 +512,7 @@ fn random_run(rng: &mut Rng) -> Vec<Ended> {
         .map(|index| {
             let gate = index > 0 && rng.below(5) == 0;
             let end = match rng.below(9) {
-                0 | 1 | 2 => End::Success,
+                0..=2 => End::Success,
                 3 => End::Failure,
                 4 => End::TimedOut,
                 5 => End::Cancelled,

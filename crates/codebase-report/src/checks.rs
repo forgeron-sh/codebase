@@ -177,7 +177,7 @@ impl CheckRun {
 }
 
 /// `text` with at most `max` characters, the last one the marker when it was cut.
-fn cut_chars(text: &str, max: usize) -> String {
+pub(crate) fn cut_chars(text: &str, max: usize) -> String {
     if text.chars().count() <= max {
         return text.to_owned();
     }
