@@ -11,7 +11,8 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime};
 
 use codebase_cache::size;
-use codebase_cache::store::{DEFAULT_MAX_BYTES, Options, Problem, Store};
+use codebase_cache::store::stats::{Counters, Report};
+use codebase_cache::store::{DEFAULT_MAX_BYTES, Options, Problem, Store, Usage};
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
 
@@ -130,5 +131,57 @@ fn collect(options: &GcOptions) -> Result<ExitCode, ExitCode> {
         ));
         return Ok(ExitCode::from(1));
     }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// What `cache stats` was given.
+pub(crate) struct StatsOptions {
+    /// `--format json`.
+    pub(crate) json: bool,
+}
+
+/// `codebase cache stats`: the store and the runs of the last 30 days. Writes nothing, makes no
+/// store, takes the lock shared (so that a collection is not in the middle of what it counts).
+pub(crate) fn stats(options: &StatsOptions) -> ExitCode {
+    match report(options) {
+        Ok(code) | Err(code) => code,
+    }
+}
+
+fn report(options: &StatsOptions) -> Result<ExitCode, ExitCode> {
+    let home = home()?;
+    let limit = configured_limit(&home)?;
+    let unusable = |problem: Problem| {
+        crate::print::stderr(&problem_line(&problem));
+        ExitCode::from(EXIT_ENVIRONMENT)
+    };
+    let store = Store::new(&home, Options::default()).map_err(unusable)?;
+    let path = codebase_store::escape_control(&store.root().to_string_lossy());
+    let exists = store.exists().map_err(unusable)?;
+    if !exists && !options.json {
+        crate::print::stdout(&format!(
+            "there is no task cache at `{path}`: nothing to report\n"
+        ));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let report = if exists {
+        let _lock = store
+            .lock_shared_noticing(LOCK_WAIT, LOCK_NOTICE_AFTER, &mut || {
+                crate::print::stderr(
+                    "codebase: waiting for the task cache store (a collection holds it; up to 10 minutes)\n",
+                );
+            })
+            .map_err(unusable)?;
+        let usage = store.usage().map_err(unusable)?;
+        let counters = store.read_stats(SystemTime::now());
+        Report::build(&path, usage, limit, &counters)
+    } else {
+        Report::build(&path, Usage::default(), limit, &Counters::default())
+    };
+    crate::print::stdout(&if options.json {
+        report.to_json()
+    } else {
+        report.to_text()
+    });
     Ok(ExitCode::SUCCESS)
 }

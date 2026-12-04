@@ -372,6 +372,18 @@ fn command() -> Command {
                                 .value_parser(parse_cache_size)
                                 .help("The most the store may hold: digits and a unit (`10GiB`, `512MB`), or `0`"),
                         ),
+                )
+                .subcommand(
+                    Command::new("stats")
+                        .about("Print the size of the task cache and what the runs of the last 30 days did with it, in total and per worktree")
+                        .after_help("Reads the counters each run with the cache writes in `cache/stats/`; writes nothing. `--format json` is `codebase-cache-stats/1` (schema/codebase-cache-stats-1.json). A counter file that cannot be read is counted and skipped.\nExit codes: 0 printed (also when there is no store); 2 a usage error or an unreadable config.toml (CBK-0537); 4 the store cannot be used (CBK-0605) or is held (CBK-0610).")
+                        .arg(
+                            Arg::new("format")
+                                .long("format")
+                                .value_name("FORMAT")
+                                .value_parser(["text", "json"])
+                                .default_value("text"),
+                        ),
                 ),
         )
         .subcommand(
@@ -951,6 +963,13 @@ fn main() -> ExitCode {
             Some(("gc", gc_matches)) => cache::command::gc(&cache::command::GcOptions {
                 max: gc_matches.get_one::<u64>("max").copied(),
             }),
+            Some(("stats", stats_matches)) => {
+                cache::command::stats(&cache::command::StatsOptions {
+                    json: stats_matches
+                        .get_one::<String>("format")
+                        .is_some_and(|format| format == "json"),
+                })
+            }
             Some(_) | None => ExitCode::from(2),
         },
         Some(("explain", explain_matches)) => match explain_matches.subcommand() {

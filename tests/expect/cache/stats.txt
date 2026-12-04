@@ -1,5 +1,5 @@
 task cache at <home>/cache
-store: 1 record, N blobs, <size> (limit <size>)
+store: 1 record, 4 blobs, <size> (limit <size>)
 last 30 days: 2 runs, 1 hit, 1 miss, 0 not cached; restored <size>, stored <size>
 worktrees:
   repo <w>: 1 run, 0 hits, 1 miss, 0 not cached; restored <size>, stored <size>

@@ -28,6 +28,7 @@ use std::time::Duration;
 use codebase_cache::key::why::{NO_EARLIER, first_difference};
 use codebase_cache::key::{Components, Sum, decode, key, preimage};
 use codebase_cache::record::ActionResult;
+use codebase_cache::store::stats::{self, RunStats};
 use codebase_cache::store::{Found, Lock, Options, Stage, Store, codes};
 use codebase_model::Workspace;
 use codebase_model::contract::Contract;
@@ -403,7 +404,18 @@ impl<'a> Cache<'a> {
             return (results, lines);
         };
         let (store, home, stored) = (on.store.clone(), on.home.clone(), on.stored);
+        let counters = on.counters(&results);
         drop(on);
+        // The counters of the run (DEC-0061 7), written before the collection so that they are
+        // in the store it looks at; a failure to write them is a warning, never the run's.
+        if let Err(problem) = store.write_stats(&counters) {
+            lines.push(warning(
+                codes::UNUSABLE,
+                "the counters of the run",
+                &problem.what,
+                "`cache stats` will not count this run",
+            ));
+        }
         if stored > 0
             && let Some(line) = collect_if_over(&store, &home)
         {
@@ -447,6 +459,42 @@ impl<'a> Cache<'a> {
 }
 
 impl On<'_> {
+    /// What this run did, as `cache stats` counts it.
+    fn counters(&self, results: &[Option<CacheResult>]) -> RunStats {
+        let count = |status: CacheStatus| {
+            results
+                .iter()
+                .flatten()
+                .filter(|result| result.status == status)
+                .count()
+        };
+        let count = |status: CacheStatus| u64::try_from(count(status)).unwrap_or(u64::MAX);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        RunStats {
+            schema: stats::RUN_SCHEMA.to_owned(),
+            run: format!(
+                "{}-{}-{}",
+                now.as_nanos(),
+                std::process::id(),
+                NEXT.fetch_add(1, Ordering::Relaxed)
+            ),
+            time: now.as_secs(),
+            worktree: Sum::of(self.root.to_string_lossy().as_bytes()).hex(),
+            name: self
+                .root
+                .file_name()
+                .map_or_else(String::new, |name| name.to_string_lossy().into_owned()),
+            hits: count(CacheStatus::Hit),
+            misses: count(CacheStatus::Miss),
+            uncacheable: count(CacheStatus::Uncacheable),
+            bytes_restored: self.restored,
+            bytes_stored: self.stored,
+        }
+    }
+
     fn id(&self, index: usize) -> String {
         self.ids.get(index).cloned().unwrap_or_default()
     }
