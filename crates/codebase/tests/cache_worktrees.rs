@@ -165,8 +165,10 @@ fn git(dir: &Path, args: &[&str]) -> Test {
 }
 
 /// Files under `dir` (relative path and bytes), in order.
-fn tree(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, Box<dyn Error>> {
-    fn walk(root: &Path, dir: &Path, into: &mut Vec<(String, Vec<u8>)>) -> Test {
+type Files = Vec<(String, Vec<u8>)>;
+
+fn tree(dir: &Path) -> Result<Files, Box<dyn Error>> {
+    fn walk(root: &Path, dir: &Path, into: &mut Files) -> Test {
         let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
