@@ -1,0 +1,362 @@
+//! The local task store (MIS-0055, DEC-0061): `$CODEBASE_HOME/cache`, content-addressed blobs and
+//! records, written so that a crash leaves only temporary names and orphan blobs, read so that
+//! every blob is verified, and shared by every worktree of the machine.
+//!
+//! ```text
+//! cache/
+//!   cas/sha256/<2>/<64>    blobs: output files, logs, key preimages; read-only
+//!   ac/sha256/<2>/<64>     records (`ActionResult`), named by the task key
+//!   last/<64>              the key of the last record a task of a worktree used
+//!   tmp/                   writes in progress
+//!   .locks/store.lock      shared by every run, exclusive for gc (MIS-0056)
+//! ```
+//!
+//! A path of the store is built from a digest or a fixed name, nothing else: a digest read from
+//! a record is checked to be 64 lower-case hex digits before it names a file, and every
+//! directory below `cache/` is checked not to be a link before something is written in it, so a
+//! planted link is never written through.
+//!
+//! This module reads and writes files under the cache directory and nothing else: no process, no
+//! network. `key` and `record` stay pure.
+
+use std::fs::{self, File, OpenOptions, TryLockError};
+use std::io::{ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use prost::Message;
+
+use crate::key::{Hasher, Sum};
+use crate::record::{ActionResult, Any, Digest, ExecutedActionMetadata};
+
+/// The codes of the store, from `CBK-0605`, described once in `docs/cache.md`.
+pub mod codes {
+    /// The store cannot be used: a directory or a file of it cannot be made, written or locked,
+    /// or a link stands where the store expects a directory.
+    pub const UNUSABLE: &str = "CBK-0605";
+    /// A record or a blob is corrupt or missing: it was removed and the task runs.
+    pub const CORRUPT: &str = "CBK-0606";
+    /// A record was refused (a path or a link it holds could leave the project): removed.
+    pub const REFUSED: &str = "CBK-0607";
+    /// The outputs of a task could not be captured: nothing was stored.
+    pub const CAPTURE_FAILED: &str = "CBK-0608";
+    /// The outputs of a task are over the bounds of a record: nothing was stored.
+    pub const LIMITS: &str = "CBK-0609";
+    /// The home is not an absolute path: the code of the tool store (`docs/store.md`).
+    pub const HOME: &str = "CBK-0493";
+
+    /// Every code of the cache from MIS-0055, in order.
+    pub const ALL: [&str; 5] = [UNUSABLE, CORRUPT, REFUSED, CAPTURE_FAILED, LIMITS];
+}
+
+/// What went wrong, with its code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Problem {
+    pub code: &'static str,
+    pub what: String,
+}
+
+impl Problem {
+    pub(crate) fn new(code: &'static str, what: impl Into<String>) -> Self {
+        Self {
+            code,
+            what: what.into(),
+        }
+    }
+
+    fn unusable(what: impl Into<String>) -> Self {
+        Self::new(codes::UNUSABLE, what)
+    }
+}
+
+impl std::fmt::Display for Problem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.code, self.what)
+    }
+}
+
+impl std::error::Error for Problem {}
+
+/// The moments of a write at which a test may hold or stop the writer, or make it fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stage {
+    /// A blob is written under `tmp/` and synced, not yet named.
+    BlobSynced,
+    /// A blob has been renamed to its name.
+    BlobRenamed,
+    /// A record is written under `tmp/` and synced, not yet named.
+    RecordSynced,
+    /// A record has been renamed to its name.
+    RecordRenamed,
+}
+
+impl Stage {
+    /// Every stage, in the order of a store.
+    pub const ALL: [Self; 4] = [
+        Self::BlobSynced,
+        Self::BlobRenamed,
+        Self::RecordSynced,
+        Self::RecordRenamed,
+    ];
+}
+
+/// What the store is given besides a home.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Options {
+    /// Called at each [`Stage`]; an `Err` makes the write fail with that text (a full disk).
+    /// For tests only: `None` in every production path.
+    #[doc(hidden)]
+    pub test_hook: Option<fn(Stage) -> Result<(), String>>,
+}
+
+/// Why a blob could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BlobError {
+    /// No such blob, or not a regular file of the size its digest says.
+    Missing,
+    /// The bytes do not match the digest, or the digest is not one.
+    Corrupt(String),
+    /// The disk refused.
+    Io(String),
+}
+
+impl std::fmt::Display for BlobError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing => write!(f, "the blob is missing"),
+            Self::Corrupt(why) | Self::Io(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+impl std::error::Error for BlobError {}
+
+/// What the store holds for a key.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Found {
+    /// No record.
+    Miss,
+    /// A record whose every blob exists and whose preimage matches the key.
+    Hit(Box<ActionResult>),
+    /// A record that cannot be used: it was removed. The problem says why.
+    Bad(Problem),
+}
+
+/// The store lock, shared, held until it is dropped. The system releases it when the process
+/// ends, however it ends.
+pub struct Lock {
+    _file: File,
+}
+
+/// The `type_url` of the `Any` of `auxiliary_metadata` that names the preimage blob of the key.
+pub const PREIMAGE_TYPE_URL: &str = "type.codebase.dev/key-preimage";
+/// The `type_url` of the `Any` that holds [`LogSegments`].
+pub const LOG_SEGMENTS_TYPE_URL: &str = "type.codebase.dev/log-segments";
+
+/// Where the output of each process of a task ends in the one blob of its standard output (and
+/// of its standard error), so that a replay prints what the run printed, line by line: the last
+/// line of a process is completed before the next process starts.
+#[derive(Clone, PartialEq, Message)]
+pub struct LogSegments {
+    #[prost(uint64, repeated, tag = "1")]
+    pub stdout: Vec<u64>,
+    #[prost(uint64, repeated, tag = "2")]
+    pub stderr: Vec<u64>,
+}
+
+/// Names the preimage blob in `result`.
+pub fn set_preimage(result: &mut ActionResult, digest: &Digest) {
+    push_any(result, PREIMAGE_TYPE_URL, digest.encode_to_vec());
+}
+
+/// The preimage blob `result` names.
+#[must_use]
+pub fn preimage_of(result: &ActionResult) -> Option<Digest> {
+    let value = any_of(result, PREIMAGE_TYPE_URL)?;
+    Digest::decode(value.as_slice()).ok()
+}
+
+/// Records the segments of the logs in `result`.
+pub fn set_log_segments(result: &mut ActionResult, segments: &LogSegments) {
+    push_any(result, LOG_SEGMENTS_TYPE_URL, segments.encode_to_vec());
+}
+
+/// The segments of the logs `result` records; none when it holds none.
+#[must_use]
+pub fn log_segments_of(result: &ActionResult) -> Option<LogSegments> {
+    let value = any_of(result, LOG_SEGMENTS_TYPE_URL)?;
+    LogSegments::decode(value.as_slice()).ok()
+}
+
+fn push_any(result: &mut ActionResult, type_url: &str, value: Vec<u8>) {
+    let metadata = result
+        .execution_metadata
+        .get_or_insert_with(ExecutedActionMetadata::default);
+    metadata
+        .auxiliary_metadata
+        .retain(|a| a.type_url != type_url);
+    metadata.auxiliary_metadata.push(Any {
+        type_url: type_url.to_owned(),
+        value,
+    });
+}
+
+fn any_of(result: &ActionResult, type_url: &str) -> Option<Vec<u8>> {
+    result
+        .execution_metadata
+        .as_ref()?
+        .auxiliary_metadata
+        .iter()
+        .find(|a| a.type_url == type_url)
+        .map(|a| a.value.clone())
+}
+
+/// Every blob a record names: its files, its logs, its directories' trees and its preimage.
+#[must_use]
+pub fn blobs_named(result: &ActionResult) -> Vec<Digest> {
+    let mut out: Vec<Digest> = result
+        .output_files
+        .iter()
+        .filter_map(|file| file.digest.clone())
+        .collect();
+    out.extend(result.stdout_digest.clone());
+    out.extend(result.stderr_digest.clone());
+    out.extend(
+        result
+            .output_directories
+            .iter()
+            .filter_map(|dir| dir.tree_digest.clone()),
+    );
+    out.extend(preimage_of(result));
+    out
+}
+
+/// Whether `text` is 64 lower-case hex digits: the only thing a path of the store is made of.
+#[must_use]
+pub fn is_hex_digest(text: &str) -> bool {
+    text.len() == 64 && text.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+/// The most a record file may hold.
+const MAX_RECORD: u64 = 16 * 1024 * 1024;
+/// The most the preimage blob of a key may hold.
+const MAX_PREIMAGE: u64 = 16 * 1024 * 1024;
+
+static NEXT: AtomicU64 = AtomicU64::new(0);
+
+/// The store of a home.
+#[derive(Clone, Debug)]
+pub struct Store {
+    /// `<home>/cache`.
+    root: PathBuf,
+    options: Options,
+}
+
+impl Store {
+    /// The store of `home`. Nothing is read or made yet.
+    ///
+    /// # Errors
+    ///
+    /// The home is not an absolute path ([`codes::HOME`]).
+    pub fn new(home: &Path, options: Options) -> Result<Self, Problem> {
+        Ok(Self {
+            root: home.join("cache"),
+            options,
+        })
+    }
+
+    /// `<home>/cache`.
+    #[must_use]
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// The store lock, shared, waiting up to `wait` while a collection holds it.
+    ///
+    /// # Errors
+    ///
+    /// The lock file cannot be made or opened, or a collection held it for the whole wait.
+    pub fn lock_shared(&self, _wait: Duration) -> Result<Lock, Problem> {
+        Err(Problem::unusable("the store is not written yet"))
+    }
+
+    /// Writes `bytes` as a blob.
+    ///
+    /// # Errors
+    ///
+    /// The disk refuses ([`codes::UNUSABLE`]).
+    pub fn put_bytes(&self, _bytes: &[u8]) -> Result<Digest, Problem> {
+        Err(Problem::unusable("the store is not written yet"))
+    }
+
+    /// Reads `from` to its end into a blob, hashing while it writes, at most `limit` bytes.
+    ///
+    /// # Errors
+    ///
+    /// The disk or `from` fails ([`codes::UNUSABLE`]), or `from` holds more than `limit`
+    /// ([`codes::LIMITS`]).
+    pub fn put_reader(&self, _from: &mut dyn Read, _limit: u64) -> Result<Digest, Problem> {
+        Err(Problem::unusable("the store is not written yet"))
+    }
+
+    /// Whether the blob exists as a regular file of the size its digest says. Not verified.
+    #[must_use]
+    pub fn has_blob(&self, _digest: &Digest) -> bool {
+        false
+    }
+
+    /// Copies the blob to `out`, verifying its digest and size while it copies.
+    ///
+    /// # Errors
+    ///
+    /// The blob is missing or does not match its digest, or the disk refuses.
+    pub fn copy_to(&self, _digest: &Digest, _out: &mut dyn Write) -> Result<(), BlobError> {
+        Err(BlobError::Missing)
+    }
+
+    /// The bytes of a blob of at most `max` bytes, verified.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::copy_to`].
+    pub fn read_bytes(&self, _digest: &Digest, _max: u64) -> Result<Vec<u8>, BlobError> {
+        Err(BlobError::Missing)
+    }
+
+    /// Writes the record of `key`, once every blob it names is in place.
+    ///
+    /// # Errors
+    ///
+    /// A blob it names is missing, a digest is not one, or the disk refuses.
+    pub fn put_record(&self, _key: &Sum, _result: &ActionResult) -> Result<(), Problem> {
+        Err(Problem::unusable("the store is not written yet"))
+    }
+
+    /// The record of `key`, if there is a usable one. A record that is not usable is removed.
+    #[must_use]
+    pub fn find(&self, _key: &Sum) -> Found {
+        Found::Miss
+    }
+
+    /// Removes the record of `key` and, when it is given, the blob that failed to verify.
+    pub fn discard(&self, _key: &Sum, _blob: Option<&Digest>) {}
+
+    /// Sets the modification time of the record of `key` to now: its last use (DEC-0061 5).
+    pub fn touch(&self, _key: &Sum) {}
+
+    /// Records that the task named `name` last used the record of `key`.
+    ///
+    /// # Errors
+    ///
+    /// The disk refuses.
+    pub fn write_last(&self, _name: &Sum, _key: &Sum) -> Result<(), Problem> {
+        Err(Problem::unusable("the store is not written yet"))
+    }
+
+    /// The key `last/<name>` holds, when there is one.
+    #[must_use]
+    pub fn read_last(&self, _name: &Sum) -> Option<Sum> {
+        None
+    }
+}
