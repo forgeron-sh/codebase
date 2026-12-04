@@ -75,6 +75,8 @@ fn one_post_sends_the_body_as_it_is_with_the_headers_of_the_client() -> Test {
     assert_eq!(paths(&server), vec![PATH]);
     let request = requests.first().ok_or("no request")?;
     assert_eq!(request.body, sent);
+    assert!(request.raw.contains(CANARY), "the token is sent to the API");
+    assert!(server.connections() >= 1);
     assert_eq!(
         request.header("accept"),
         Some("application/vnd.github+json")
