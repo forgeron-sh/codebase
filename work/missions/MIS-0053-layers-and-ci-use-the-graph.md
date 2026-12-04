@@ -92,4 +92,4 @@ DEC-0057, DEC-0058, DEC-0059, DEC-0063 7, DEC-0064 6, DEC-0056; `docs/update.md`
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0056, DEC-0059, DEC-0063); `blocked` on `depends_on` (MIS-0052).
-- 2026-12-04, coder: done, status `review`. rust 1.3.0 and base 1.2.0 released, the update from 1.2.0 and 1.1.0 needs no change to `codebase-update`, `checks-report` job added to ci.yml, Codebase gets its own `[workflows.check]` (its task `check` renamed `suite`). Report in `work/runs/MIS-0053/report.md`.
+- 2026-12-04, coder: done, status `review`. rust 1.3.0 and base 1.2.0 released, the update from 1.2.0 and 1.1.0 needs no change to `codebase-update`, `checks-report` job added to ci.yml, Codebase gets its own `[workflows.check]` (its task `check` renamed `suite`). The report was handed back in the coder session (the harness did not allow writing report.md).
