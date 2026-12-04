@@ -42,12 +42,16 @@ pub struct RunDocument {
 impl RunDocument {
     /// Sets `title` of each step, in the order of `steps`.
     pub fn set_step_titles(&mut self, titles: &[String]) {
-        let _ = titles;
+        for (step, title) in self.steps.iter_mut().zip(titles) {
+            step.title = Some(title.clone());
+        }
     }
 
     /// Sets `posted` of each step, in the order of `steps`.
     pub fn set_step_posted(&mut self, posted: &[bool]) {
-        let _ = posted;
+        for (step, posted) in self.steps.iter_mut().zip(posted) {
+            step.posted = Some(*posted);
+        }
     }
 }
 
@@ -458,7 +462,7 @@ fn step_result(
         id: report.id.clone(),
         gate: report.gate,
         state,
-        conclusion: Some(StepStateName::Success),
+        conclusion: Some(state),
         title: None,
         posted: None,
         flaky,
