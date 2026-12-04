@@ -12,6 +12,7 @@ pub(crate) mod gather;
 pub(crate) mod outputs;
 pub(crate) mod restore;
 pub(crate) mod tree;
+pub(crate) mod verify;
 
 #[cfg(test)]
 mod key_vs_affected;

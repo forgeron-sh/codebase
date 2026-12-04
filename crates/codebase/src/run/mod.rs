@@ -62,6 +62,9 @@ pub(crate) struct Options {
     /// `--summarize`: after the summary, one line for each task that missed or was not cached,
     /// saying why (MIS-0056). Needs the cache.
     pub(crate) summarize: bool,
+    /// The hidden `--cache-home <dir>`: the home whose `cache/` is the store of this run, instead
+    /// of `$CODEBASE_HOME`. `cache verify` re-runs a task against an empty store of its own.
+    pub(crate) cache_home: Option<PathBuf>,
     /// `--observe-report <file>`, relative to the current directory.
     pub(crate) observe_report: Option<PathBuf>,
     /// `--json <file>`: where the run's `codebase-run/1` document is written (MIS-0041).
@@ -453,7 +456,10 @@ fn cache_for<'a>(
         }
         return Ok(None);
     }
-    let home = home()?;
+    let home = match &options.cache_home {
+        Some(path) => path.clone(),
+        None => home()?,
+    };
     let count = ready.tasks.len();
     if options.observe {
         return Ok(Some((
