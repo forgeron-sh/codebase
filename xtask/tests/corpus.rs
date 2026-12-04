@@ -20,10 +20,7 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 static COUNTER: AtomicUsize = AtomicUsize::new(0);
 
 fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .parent()
-        .unwrap()
-        .to_path_buf()
+    Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/..")).to_path_buf()
 }
 
 struct Scratch {
@@ -73,8 +70,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<String> {
 /// Returns the scratch directory and the commit ids, oldest first.
 fn corpus_of(name: &str) -> Result<(Scratch, Vec<String>)> {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
-    let dir =
-        std::env::temp_dir().join(format!("xtask-corpus-{name}-{}-{n}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("xtask-corpus-{name}-{}-{n}", std::process::id()));
     fs::remove_dir_all(&dir).ok();
     let scratch = Scratch { dir };
     let fixture = root().join("tests/fixtures/corpus").join(name);
@@ -99,13 +95,16 @@ fn corpus_of(name: &str) -> Result<(Scratch, Vec<String>)> {
         }
         copy_tree(&commit, &repo)?;
         git(&repo, &["add", "-A"])?;
-        git(&repo, &["commit", "--quiet", "--allow-empty", "-m", "fixture"])?;
+        git(
+            &repo,
+            &["commit", "--quiet", "--allow-empty", "-m", "fixture"],
+        )?;
         ids.push(git(&repo, &["rev-parse", "HEAD"])?);
     }
     let entry = scratch.dir.join("corpus").join(name);
     copy_tree(&fixture.join("overlay"), &entry.join("overlay"))?;
     let mut manifest = fs::read_to_string(fixture.join("corpus.toml"))?;
-    let (start, rest) = ids.split_first().unwrap();
+    let (start, rest) = ids.split_first().ok_or("the fixture has no commit")?;
     manifest.push_str(&format!(
         "url = {:?}\nstart = {start:?}\nreplay = {}\ncommits = {rest:?}\n",
         repo.to_string_lossy(),
@@ -153,7 +152,10 @@ fn validate(report: &Value) -> Result<()> {
         .iter_errors(report)
         .map(|e| format!("{e} at {}", e.instance_path()))
         .collect();
-    assert!(errors.is_empty(), "the report does not validate: {errors:#?}");
+    assert!(
+        errors.is_empty(),
+        "the report does not validate: {errors:#?}"
+    );
     assert_eq!(report["schema"], "codebase-corpus/1");
     Ok(())
 }
@@ -161,8 +163,8 @@ fn validate(report: &Value) -> Result<()> {
 fn findings<'a>(report: &'a Value, kind: &str) -> Vec<&'a Value> {
     report["findings"]
         .as_array()
-        .unwrap()
-        .iter()
+        .into_iter()
+        .flatten()
         .filter(|f| f["kind"] == kind)
         .collect()
 }

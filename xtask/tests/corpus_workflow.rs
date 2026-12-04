@@ -13,7 +13,7 @@ fn committed() -> String {
     fs::read_to_string(
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/corpus.yml"),
     )
-    .unwrap()
+    .unwrap_or_default()
 }
 
 fn indent(line: &str) -> usize {
@@ -106,7 +106,10 @@ fn problems(text: &str) -> Vec<String> {
         out.push("no `permissions:`: the default token would be granted".to_owned());
     }
     // The triggers: a schedule and a manual dispatch, nothing else.
-    match lines.iter().position(|l| without_comment(l).trim_end() == "on:") {
+    match lines
+        .iter()
+        .position(|l| without_comment(l).trim_end() == "on:")
+    {
         None => out.push("no `on:` block".to_owned()),
         Some(at) => {
             let mut triggers = Vec::new();
@@ -143,7 +146,10 @@ fn problems(text: &str) -> Vec<String> {
     if !text.contains("xtask corpus --report") {
         out.push("the job does not run `xtask corpus --report`".to_owned());
     }
-    if !lines.iter().any(|l| l.trim() == "persist-credentials: false") {
+    if !lines
+        .iter()
+        .any(|l| l.trim() == "persist-credentials: false")
+    {
         out.push("the checkout keeps its credential in .git/config".to_owned());
     }
     if !lines.iter().any(|l| l.trim() == "runs-on: ubuntu-24.04") {
@@ -154,6 +160,10 @@ fn problems(text: &str) -> Vec<String> {
 
 #[test]
 fn the_committed_workflow_passes() {
+    assert!(
+        !committed().is_empty(),
+        ".github/workflows/corpus.yml is missing or empty"
+    );
     let found = problems(&committed());
     assert!(found.is_empty(), "{found:#?}");
 }
@@ -186,7 +196,11 @@ fn a_permission_other_than_contents_read_fails() {
     assert_ne!(top, text);
     fails_with(&top, "are not exactly `contents: read`");
     // The inline forms.
-    let all = text.replacen("permissions:\n  contents: read\n", "permissions: write-all\n", 1);
+    let all = text.replacen(
+        "permissions:\n  contents: read\n",
+        "permissions: write-all\n",
+        1,
+    );
     fails_with(&all, "is not `contents: read`");
     let inline = text.replacen(
         "permissions:\n  contents: read\n",
@@ -209,11 +223,18 @@ fn a_secret_or_the_token_fails() {
     fails_with(&secret, "names `secrets.`");
     let token = text.replacen(
         anchor,
-        &format!("          {}: ${{{{ github.token }}}}\n{anchor}", "GITHUB_TOKEN"),
+        &format!(
+            "          {}: ${{{{ github.token }}}}\n{anchor}",
+            "GITHUB_TOKEN"
+        ),
         1,
     );
     fails_with(&token, "names the GitHub token");
-    let context = text.replacen(anchor, &format!("          GH: ${{{{ {} }}}}\n{anchor}", "github.token"), 1);
+    let context = text.replacen(
+        anchor,
+        &format!("          GH: ${{{{ {} }}}}\n{anchor}", "github.token"),
+        1,
+    );
     fails_with(&context, "names the GitHub token");
 }
 
@@ -245,7 +266,11 @@ fn an_action_not_pinned_by_a_commit_fails() {
 #[test]
 fn another_trigger_or_no_bound_fails() {
     let text = committed();
-    let pull = text.replacen("  workflow_dispatch:\n", "  workflow_dispatch:\n  pull_request:\n", 1);
+    let pull = text.replacen(
+        "  workflow_dispatch:\n",
+        "  workflow_dispatch:\n  pull_request:\n",
+        1,
+    );
     assert_ne!(pull, text);
     fails_with(&pull, "not a schedule and a manual dispatch");
     let unbounded = text.replace("    timeout-minutes: 360\n", "");
