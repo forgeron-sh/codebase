@@ -48,7 +48,7 @@ To make a variable part of the key, declare it in `hashed`, for example `hashed 
 
 ## The local cache: `codebase run --cache`
 
-The cache is **off by default and experimental** (DEC-0064). It keeps, on this machine, the result of a task under its key, and when a later run asks for the same key it does not start the task: it puts the recorded outputs back and replays the recorded logs. Two worktrees of one repository, and two repositories with the same task, share it, because the store is the machine's (DEC-0061).
+The cache is **off by default and experimental** (DEC-0064). It keeps, on this machine, the result of a task under its key, and when a later run asks for the same key it does not start the task: it puts the recorded outputs back and replays the recorded logs. Two worktrees of one repository, and two repositories with the same task, share it, because the store is the machine's (DEC-0061). It becomes on by default only after the differential corpus has run clean for eight consecutive weeks: `docs/corpus.md` is that corpus (public repositories replayed every week with and without the cache, byte for byte), its findings and how the weeks are counted.
 
 ### Turning it on
 
