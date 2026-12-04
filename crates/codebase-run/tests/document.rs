@@ -318,3 +318,66 @@ fn every_document_validates_against_the_schema() -> Test {
     assert!(!validator.is_valid(&extra));
     Ok(())
 }
+
+/// MIS-0052: the steps of a run carry their conclusion (the GitHub word), the phrase of the
+/// report as `title`, and, with `--checks github`, whether their check run was created.
+fn stepped() -> (Vec<Seen>, Outcome, Vec<codebase_run::StepReport>) {
+    use codebase_run::{StepReport, StepSkip, StepState};
+    let (seen, outcome) = five();
+    let step = |id: &str, state: StepState, duration: Option<u64>| StepReport {
+        workflow: "ci".to_owned(),
+        id: id.to_owned(),
+        gate: false,
+        tasks: vec![],
+        state,
+        flaky: false,
+        duration,
+    };
+    let steps = vec![
+        step("fmt", StepState::Success, Some(100)),
+        step("test", StepState::Failure, Some(200)),
+        step("slow", StepState::TimedOut, Some(300)),
+        step("stop", StepState::Cancelled, None),
+        step("docs", StepState::Skipped(StepSkip::When), None),
+    ];
+    (seen, outcome, steps)
+}
+
+#[test]
+fn a_step_has_its_conclusion_its_title_and_posted_only_when_checks_were_asked() -> Test {
+    let (seen, outcome, steps) = stepped();
+    let mut doc = codebase_run::document::document_steps(&[], &seen, &outcome, &steps);
+    let value: Value = serde_json::from_str(&to_json(&doc))?;
+    let conclusions: Vec<&str> = value["steps"]
+        .as_array()
+        .ok_or("no steps")?
+        .iter()
+        .filter_map(|s| s["conclusion"].as_str())
+        .collect();
+    assert_eq!(
+        conclusions,
+        ["success", "failure", "timed_out", "cancelled", "skipped"]
+    );
+    assert!(value["steps"][0].get("title").is_none());
+    assert!(value["steps"][0].get("posted").is_none());
+    let titles: Vec<String> = ["a", "b", "c", "d", "e"].map(str::to_owned).to_vec();
+    doc.set_step_titles(&titles);
+    doc.set_step_posted(&[true, true, false, true, false]);
+    let value: Value = serde_json::from_str(&to_json(&doc))?;
+    assert_eq!(value["steps"][1]["title"], "b");
+    assert_eq!(value["steps"][2]["posted"], false);
+    assert_eq!(value["steps"][3]["posted"], true);
+    let schema: Value = serde_json::from_str(&fs::read_to_string(
+        root().join("schema/codebase-run-1.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let errors: Vec<String> = validator
+        .iter_errors(&value)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    // A run with no steps has none of it.
+    let plain: Value = serde_json::from_str(&to_json(&document(&[], &seen, &outcome)))?;
+    assert!(plain.get("steps").is_none());
+    Ok(())
+}
