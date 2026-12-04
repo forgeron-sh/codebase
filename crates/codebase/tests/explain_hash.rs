@@ -675,6 +675,11 @@ fn the_command_and_the_working_directory_change_the_key() -> Test {
         component(&before, "app#build", "cwd")?,
         component(&after, "app#build", "cwd")?
     );
+    // The working directory is a component of its own: two projects have two.
+    assert_ne!(
+        component(&before, "app#build", "cwd")?,
+        component(&before, "lib#build", "cwd")?
+    );
     Ok(())
 }
 
@@ -885,7 +890,7 @@ fn the_identity_of_a_tool_changes_the_key() -> Test {
     const SHA_ONE: &str = "1111111111111111111111111111111111111111111111111111111111111111";
     const SHA_TWO: &str = "2222222222222222222222222222222222222222222222222222222222222222";
     const CONTRACT: &str = "schema = 1\n\n[kinds.package]\npaths = [\"a\"]\n\n[toolchain.tools]\nacme = \"1.0.0\"\n\n[tasks.build]\nfor = \"*\"\nrun = \"build\"\ninputs = [\"src/**\"]\n";
-    let key_with = |label: &str, sha: &str| -> Result<(String, String), Box<dyn Error>> {
+    let key_with = |label: &str, sha: &str| -> Result<(String, String, String), Box<dyn Error>> {
         let repo = ExecRepo::new(label, CONTRACT, &["acme"])?;
         repo.write(
             "package.json",
@@ -927,15 +932,20 @@ fn the_identity_of_a_tool_changes_the_key() -> Test {
         Ok((
             key_of(&report, "a#build")?,
             report["toolchain"].as_str().unwrap_or_default().to_owned(),
+            component(&report, "a#build", "toolchain")?,
         ))
     };
-    let (key_one, identity_one) = key_with("key-one", SHA_ONE)?;
-    let (key_two, identity_two) = key_with("key-two", SHA_TWO)?;
-    let (again, _) = key_with("key-again", SHA_ONE)?;
+    let (key_one, identity_one, part_one) = key_with("key-one", SHA_ONE)?;
+    let (key_two, identity_two, part_two) = key_with("key-two", SHA_TWO)?;
+    let (again, _, part_again) = key_with("key-again", SHA_ONE)?;
     // Two lock entries for the same tool and version, two archives: two identities, two keys
     // (design/06 C3). `codebase.lock` differs as well, which is global: the identity is what
     // this test is about, so it is checked on its own.
     assert_ne!(identity_one, identity_two);
+    // The `toolchain` component itself moves with the identity: dropping it from the key would
+    // fail here, not only in the goldens.
+    assert_ne!(part_one, part_two);
+    assert_eq!(part_one, part_again);
     assert_ne!(key_one, key_two);
     assert_eq!(
         key_one, again,
@@ -1601,12 +1611,6 @@ fn the_json_of_every_fixture_equals_its_expected_file_byte_for_byte() -> Test {
         args.extend_from_slice(&["--platform", PLATFORM, "--format", "json"]);
         let output = repo.explain(&args, &J4_ENV, &[])?;
         assert_eq!(code(&output), 0, "{fixture}: {}", err(&output));
-        if std::env::var_os("CODEBASE_BLESS").is_some() {
-            // Writing the expected files is a reviewed diff, never a side effect of a run.
-            fs::create_dir_all(expect_path(fixture).parent().ok_or("no parent")?)?;
-            fs::write(expect_path(fixture), out(&output))?;
-            continue;
-        }
         let expected = fs::read_to_string(expect_path(fixture))
             .map_err(|e| format!("{}: {e}", expect_path(fixture).display()))?;
         assert_eq!(
@@ -1730,5 +1734,25 @@ fn the_fixtures_are_lf_text() -> Test {
     walk(&repo_root().join("tests/fixtures/cache"), &mut bad)?;
     walk(&repo_root().join("tests/expect/cache"), &mut bad).ok();
     assert!(bad.is_empty(), "CR in {bad:?}");
+    Ok(())
+}
+
+/// Writes `tests/expect/cache/repo-*.json`: `cargo test -p codebase --test explain_hash
+/// write_the_expected_files -- --ignored`. The diff is reviewed; the comparison above never
+/// writes.
+#[test]
+#[ignore = "writes tests/expect/cache; run by hand"]
+fn write_the_expected_files() -> Test {
+    need_git!();
+    for (fixture, targets) in FIXTURES {
+        let repo = Repo::new(fixture)?;
+        let mut args = vec!["explain", "hash"];
+        args.extend_from_slice(targets);
+        args.extend_from_slice(&["--platform", PLATFORM, "--format", "json"]);
+        let output = repo.explain(&args, &J4_ENV, &[])?;
+        assert_eq!(code(&output), 0, "{fixture}: {}", err(&output));
+        fs::create_dir_all(expect_path(fixture).parent().ok_or("no parent")?)?;
+        fs::write(expect_path(fixture), out(&output))?;
+    }
     Ok(())
 }

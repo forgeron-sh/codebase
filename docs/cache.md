@@ -38,7 +38,7 @@ The components, in the order of the preimage:
 | `outputs_decl` | the declared output globs, sorted |
 | `options` | `network` (`none`, `any`, or not stated) and `protected` |
 
-The files are those `git` lists as tracked, or untracked and not ignored (`design/06` section 8); a tracked file that is gone from the disk, and a submodule, are not there. An input entry is read with the matcher of `--affected` (`input_pattern` of `codebase-plan`): a path relative to the project, `/` for the root, `*`, `**`, `?`, and `!` for an exclusion; an entry that names a directory selects the files under it. The same code decides what a change reaches and what a key reads.
+The files are those `git` lists as tracked, or untracked and not ignored (`design/06` section 8); a tracked file that is gone from the disk is not there. A submodule is listed as one path, and schema 1 does not read its commit, so it cannot be part of a key: see "A task with no key". An input entry is read with the matcher of `--affected` (`input_pattern` of `codebase-plan`): a path relative to the project, `/` for the root, `*`, `**`, `?`, and `!` for an exclusion; an entry that names a directory selects the files under it. The same code decides what a change reaches and what a key reads.
 
 ## What the key leaves out
 
@@ -66,6 +66,8 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 - A task with no `inputs` that select a file.
 - An input entry the matcher cannot read: `^:outputs`, `@file:` sets, braces, brackets, a backslash, a `..` after a glob, an exclusion that is none of these.
 - A selected symbolic link whose target leaves the repository, and a selected file that cannot be read (a directory where a file is listed, a permission).
+- A selected path that is a submodule (an input glob reaches the path of a gitlink), and a project the task depends on that holds one. Keying a submodule by its commit would be a new component, so a new `key_schema`.
+- A selected file, a selected link target or a file of a dependency project whose name is not valid UTF-8: the key encodes text, and a name that is not text would give two different files one key.
 - A task that needs a task with no key.
 - A `run` that cannot be split into words, and an environment file that cannot be read.
 
@@ -74,7 +76,7 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 The codes of the keys, from `CBK-0600`:
 
 - CBK-0600: no key, the task has no `inputs` that select a file, or an entry of `inputs` is one the matcher cannot read (`^:outputs`, `@file:`, braces, brackets, a `..` after a glob). Write the entries as paths and globs, or leave the task without a key.
-- CBK-0601: no key, a selected file cannot be read, or a selected symbolic link points outside the repository.
+- CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected or in a project the task depends on.
 - CBK-0602: warning, an entry of `inputs` matched no file. The task has its key; the entry is probably misspelled or the files do not exist yet.
 - CBK-0603: no key, a task it needs has none; the message names it.
 - CBK-0604: no key, the `run` of the task cannot be split into words, or an environment file of `[env]` or of the task does not exist or cannot be read.
@@ -86,3 +88,6 @@ The codes of the keys, from `CBK-0600`:
 - The mtime of a file, its permissions beyond the executable bit, and its owner are not read.
 - A link is keyed by its target; the file it points to is part of the key only when an input selects it by its own path.
 - The identity of a tool needs the tool installed in the store (`codebase setup`); without it the command exits 4, as `codebase exec --print-identity` does.
+- A `hashed` value is hashed as the bytes the system gives, so two values that differ in bytes that are not valid UTF-8 have two keys.
+- The key reads the bytes on the disk: a clone with `core.autocrlf=true` or `eol` attributes has other bytes and so other keys than a checkout with LF. The base layer rule `* text=auto eol=lf` keeps the bytes the same on every system.
+- The platform in a key is the id as written: `linux-x64` and `linux-x64-gnu` are two ids and give two keys for the same machine. `codebase run` uses the full id.
