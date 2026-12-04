@@ -2,10 +2,10 @@
 id = "MIS-0045"
 title = "A contract any machine can replay: layers from a versioned source, and a generated CI that installs `codebase`"
 initiative = "INI-0011"
-status = "blocked"
+status = "running"
 depends_on = []
 decided = ["DEC-0030", "DEC-0046"]
-touches = [".github/workflows/release.yml", "crates/codebase/src/scaffold.rs", "crates/codebase/src/main.rs", "crates/codebase/tests/", "layers/base/", "docs/", "xtask/", "examples/", "tests/", "work/notebook/"]
+touches = [".github/workflows/release.yml", "codebase.lock", "crates/codebase/src/scaffold.rs", "crates/codebase/src/main.rs", "crates/codebase/tests/", "layers/base/", "docs/", "xtask/", "examples/", "tests/", "work/notebook/"]
 risk = "T2"
 needs_owner = []
 +++
@@ -43,3 +43,4 @@ macOS and Windows binaries, a package manager (`brew`, `cargo binstall`), auto-u
 - 2026-12-04, owner (decision card in chat): the `codebase` binary is distributed as a GitHub release of forgeron-sh/codebase, a Linux binary and its SHA-256, at a tag the layers are read at; the generated CI installs the pinned version from it and verifies the checksum. `needs_owner` cleared.
 - 2026-12-04, orchestrator: `.github/workflows/release.yml` added to `touches` (Objective 3 asks for the workflow that builds on a tag). The tag push stays the owner's act: when a check needs a published release, the coder stops and asks for it through the orchestrator.
 - 2026-12-04, coder: J1 done (2222267: a `path:` source is recorded relative to the repository, `new` prints the "not replayable" line, `update` keeps it relative; a `gh:` source replays on a fresh clone). J2 in progress (7984155: base 1.3.0, the install step and the question `codebase_install`; its own checks pass). **Blocked**: changing `layers/base/` changes the tree hash the repository's own `codebase.lock` pins for `path:layers/base` (and its version, 1.2.0 to 1.3.0), so `codebase check` at the root fails (CBK-0411, test `dogfood::check_at_the_repository_root_exits_zero`, CI step "Codebase checks itself") until `codebase lock` rewrites that file. `codebase.lock` (root) is not in `touches`. Needed from the owner: add `codebase.lock` to `touches` (only `codebase lock` writes it: the `base` entry's `version` and `tree`). Nothing else outside `touches` is needed so far.
+- 2026-12-04, owner (decision card in chat): `codebase.lock` (repository root) added to `touches`, as for MIS-0048 and MIS-0053 (a change of `layers/base/` moves the tree the root lock pins; only the `base` entry, written by `codebase lock`). Status back to `running`.
