@@ -236,5 +236,5 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 - No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
-- Workflows: the form of `design/02` only (a list of string steps, one graph); `codebase:check` runs with Codebase's own environment, not the strict one (above).
+- Workflows: no nesting of workflows and no conditions on the outcome of a step (DEC-0057 11); `codebase:check` runs with Codebase's own environment, not the strict one (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.
