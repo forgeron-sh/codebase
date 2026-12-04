@@ -85,7 +85,7 @@ jobs:
 
       - name: Cache the registry and the build
         id: cargo-cache
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
             ~/.cargo/registry/index/
@@ -137,7 +137,7 @@ jobs:
         run: cargo run -p codebase --locked -- check --strict --delegates
 
       - name: Keep only the dependencies in the cache
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -150,6 +150,19 @@ jobs:
           done
           find "$dir/deps" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.pdb' -o ! -name '*.*' \) -delete
           du -sh target ~/.cargo/registry 2>/dev/null || true
+
+      # Saved even when a step above failed (the restore step of actions/cache alone saves
+      # nothing then): the dependencies are the same whatever the verdict.
+      - name: Save the registry and the build
+        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-gate-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
 
   check:
     name: check (${{ matrix.os }})
@@ -191,7 +204,7 @@ jobs:
       # that pull request only; one saved on main is read by every branch.
       - name: Cache the registry and the build
         id: cargo-cache
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
             ~/.cargo/registry/index/
@@ -299,7 +312,7 @@ jobs:
       # rebuilt anyway (a fresh checkout has new modification times), and the test binaries
       # are the bulk of target/. Runs only when the cache is saved, on a miss.
       - name: Keep only the dependencies in the cache
-        if: steps.cargo-cache.outputs.cache-hit != 'true'
+        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
         shell: bash
         run: |
           set -euo pipefail
@@ -312,3 +325,16 @@ jobs:
           done
           find "$dir/deps" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.pdb' -o ! -name '*.*' \) -delete
           du -sh target ~/.cargo/registry 2>/dev/null || true
+
+      # Saved even when a step above failed (the restore step of actions/cache alone saves
+      # nothing then): the dependencies are the same whatever the verdict.
+      - name: Save the registry and the build
+        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-check-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
