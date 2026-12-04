@@ -25,7 +25,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use codebase_cache::key::{Sum, key, preimage};
+use codebase_cache::key::{Components, Sum, key, preimage};
 use codebase_cache::record::ActionResult;
 use codebase_cache::store::{Found, Lock, Options, Stage, Store, codes};
 use codebase_model::Workspace;
@@ -40,7 +40,7 @@ use crate::cache::capture::{self, Failure};
 use crate::cache::gather::{Gathered, Setup};
 use crate::cache::outputs::{Limits, TaskOutputs, overlapping};
 use crate::cache::restore::{self, LOG_LIMIT, Refusal};
-use crate::cache::tree::DiskTree;
+use crate::cache::tree::{DiskTree, Tree};
 use crate::exec::{Environment, System};
 
 /// Said once, on standard error, when the cache is on (DEC-0064).
@@ -67,6 +67,9 @@ mod reason {
     pub(super) const INPUT_CHANGED: &str = "an input changed during the run";
     pub(super) const LOG_BOUND: &str = "a log is over the bound";
     pub(super) const OBSERVE: &str = "--observe runs every task for real";
+    pub(super) const EVERYTHING: &str =
+        "its outputs cover the whole project, or the repository: a restore would delete it";
+    pub(super) const NOT_CLEANED: &str = "its outputs could not be cleaned before the run";
 }
 
 /// The two logs of a running task, as the pipes gave them, raw, up to [`LOG_LIMIT`] each.
@@ -426,10 +429,32 @@ impl On<'_> {
         let Some(outputs) = self.outputs.get(index).and_then(Option::as_ref) else {
             return nothing(CacheResult::uncacheable(reason::BUILTIN), Vec::new());
         };
+        if let Some(why) = self.protected(outputs, &components) {
+            return nothing(CacheResult::uncacheable(&why), Vec::new());
+        }
         let hex = task_key.hex();
         let mut lines = Vec::new();
         let found = self.store.find(&task_key);
-        let miss = |lines: Vec<String>, this: &mut Self| {
+        let miss = |mut lines: Vec<String>, this: &mut Self| {
+            // The task will run: from the tree a real run starts from, so that what is stored is
+            // what the task wrote (the paths the outputs cover are deleted first).
+            let cleaned = this
+                .outputs
+                .get(index)
+                .and_then(Option::as_ref)
+                .map(|outputs| restore::clean(&this.root, outputs));
+            if let Some(Err(refusal)) = cleaned {
+                lines.push(warning(
+                    codes::UNUSABLE,
+                    &this.id(index),
+                    &refusal.what(),
+                    "the task runs and is not stored",
+                ));
+                return (
+                    CacheResult::miss(&hex, Some(reason::NOT_CLEANED)),
+                    Restore::No(lines),
+                );
+            }
             if let Some(slot) = this.pending.get_mut(index) {
                 *slot = Some(Pending {
                     key: task_key,
@@ -467,8 +492,8 @@ impl On<'_> {
                         self.store.discard(&task_key, None);
                         (codes::REFUSED, "the record was removed and the task runs")
                     }
-                    Refusal::Blob(_) => {
-                        self.store.discard(&task_key, None);
+                    Refusal::Blob(digest, _) => {
+                        self.store.discard(&task_key, Some(digest));
                         (codes::CORRUPT, "the record was removed and the task runs")
                     }
                     Refusal::Tree(_) => (codes::REFUSED, "the task runs"),
@@ -479,7 +504,7 @@ impl On<'_> {
                     &id,
                     &format!(
                         "the record of {} was not restored: {}",
-                        &hex[..12],
+                        hex.get(..12).unwrap_or(&hex),
                         refusal.what()
                     ),
                     then,
@@ -487,6 +512,36 @@ impl On<'_> {
                 miss(lines, self)
             }
         }
+    }
+
+    /// Why the outputs of a task must not be deleted and restored, when they must not: they
+    /// cover the whole project, a tracked file, or an input of the task.
+    fn protected(&self, outputs: &TaskOutputs, components: &Components) -> Option<String> {
+        if outputs.covers_everything() {
+            return Some(reason::EVERYTHING.to_owned());
+        }
+        if let Some(tree) = self.tree.as_ref() {
+            let tracked = tree
+                .files()
+                .iter()
+                .find(|path| tree.is_tracked(path) && outputs.covers(path));
+            if let Some(path) = tracked {
+                return Some(format!(
+                    "its outputs cover the tracked file `{}`",
+                    codebase_store::escape_control(path)
+                ));
+            }
+        }
+        components
+            .inputs
+            .iter()
+            .find(|input| outputs.covers(&input.path))
+            .map(|input| {
+                format!(
+                    "its outputs cover `{}`, an input of the task",
+                    codebase_store::escape_control(&input.path)
+                )
+            })
     }
 
     /// `last/<worktree and task>` names the key the task last used.

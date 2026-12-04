@@ -19,12 +19,13 @@
 
 use std::collections::BTreeSet;
 use std::fs::{self, OpenOptions};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use codebase_cache::record::{ActionResult, Digest};
 use codebase_cache::store::{BlobError, Store, is_hex_digest};
 
-use super::outputs::{Kind, Limits, TaskOutputs, WalkError, valid_path};
+use super::outputs::{Entry, Kind, Limits, TaskOutputs, WalkError, valid_path};
 
 /// The most bytes of one log a record may hold, as the capture bounds them.
 pub(crate) const LOG_LIMIT: u64 = 64 * 1024 * 1024;
@@ -37,8 +38,8 @@ pub(crate) enum Refusal {
     /// The working tree is in the way (a link or a file where a directory must be): the record
     /// may be good, it is kept.
     Tree(String),
-    /// A blob is missing or does not match its digest.
-    Blob(BlobError),
+    /// A blob is missing or does not match its digest: the digest that failed, and why.
+    Blob(Digest, BlobError),
     /// The disk refused.
     Io(String),
 }
@@ -48,7 +49,7 @@ impl Refusal {
     pub(crate) fn what(&self) -> String {
         match self {
             Self::Record(what) | Self::Tree(what) | Self::Io(what) => what.clone(),
-            Self::Blob(error) => error.to_string(),
+            Self::Blob(_, error) => error.to_string(),
         }
     }
 }
@@ -120,7 +121,9 @@ pub(crate) fn plan(
             directory.tree_digest.as_ref(),
             &format!("the directory `{}`", directory.path),
         )?;
-        let tree = store.read_tree(&digest).map_err(Refusal::Blob)?;
+        let tree = store
+            .read_tree(&digest)
+            .map_err(|error| Refusal::Blob(digest.clone(), error))?;
         let empty = tree.children.is_empty()
             && tree.root.as_ref().is_none_or(|root| {
                 root.files.is_empty() && root.directories.is_empty() && root.symlinks.is_empty()
@@ -156,9 +159,17 @@ pub(crate) fn plan(
             }
         }
     }
+    // Every byte that will be written is checked now, before anything of the tree is touched.
+    for (_, digest, _) in &files {
+        store
+            .verify_blob(digest)
+            .map_err(|error| Refusal::Blob(digest.clone(), error))?;
+    }
     let log = |digest: Option<&Digest>, what: &str| -> Result<Vec<u8>, Refusal> {
         let digest = hex_digest(digest, what)?;
-        store.read_bytes(&digest, LOG_LIMIT).map_err(Refusal::Blob)
+        store
+            .read_bytes(&digest, LOG_LIMIT)
+            .map_err(|error| Refusal::Blob(digest.clone(), error))
     };
     Ok(Plan {
         files,
@@ -169,21 +180,19 @@ pub(crate) fn plan(
     })
 }
 
-/// Deletes what the outputs cover, then writes the plan.
-pub(crate) fn apply(
-    store: &Store,
-    root: &Path,
-    outputs: &TaskOutputs,
-    plan: &Plan,
-) -> Result<(), Refusal> {
-    let stale = outputs
+/// What the paths the outputs cover hold now, deepest last.
+fn stale(root: &Path, outputs: &TaskOutputs) -> Result<Vec<Entry>, Refusal> {
+    outputs
         .walk(root, &Limits::none())
         .map_err(|error| match error {
             WalkError::Unsupported(what) => Refusal::Tree(what),
             WalkError::Limits(what) | WalkError::Io(what) => Refusal::Io(what),
-        })?;
-    // Deepest first: what is in a directory goes before it.
-    for entry in stale.iter().rev() {
+        })
+}
+
+/// Deletes `entries`, deepest first: what is in a directory goes before it.
+fn remove(root: &Path, entries: &[Entry], keep: &BTreeSet<String>) -> Result<(), Refusal> {
+    for entry in entries.iter().rev() {
         let full = root.join(&entry.path);
         match entry.kind {
             Kind::File { .. } | Kind::Link { .. } => fs::remove_file(&full).map_err(|error| {
@@ -191,39 +200,169 @@ pub(crate) fn apply(
             })?,
             // A directory that holds what the outputs do not cover (a `!` pattern) stays.
             Kind::Dir { .. } => {
-                fs::remove_dir(&full).ok();
+                if !keep.contains(&entry.path) {
+                    fs::remove_dir(&full).ok();
+                }
             }
         }
     }
+    Ok(())
+}
+
+/// Deletes what the outputs cover, and nothing else: a task that is going to run starts from
+/// the tree a real run starts from, so that what is stored is what the task wrote.
+pub(crate) fn clean(root: &Path, outputs: &TaskOutputs) -> Result<(), Refusal> {
+    remove(root, &stale(root, outputs)?, &BTreeSet::new())
+}
+
+/// What a restore has done so far, to take back when it fails before it deletes anything.
+#[derive(Default)]
+struct Work {
+    /// Directories made, in the order they were made.
+    directories: Vec<PathBuf>,
+    /// Files written under a temporary name, with the name they take.
+    staged: Vec<(PathBuf, PathBuf)>,
+}
+
+impl Work {
+    fn undo(&self) {
+        for (temporary, _) in &self.staged {
+            fs::remove_file(temporary).ok();
+        }
+        for directory in self.directories.iter().rev() {
+            fs::remove_dir(directory).ok();
+        }
+    }
+}
+
+static NEXT: AtomicU32 = AtomicU32::new(0);
+
+/// Writes the plan into the tree.
+///
+/// In two steps. First everything is made beside its place: the directories, and each file under a
+/// temporary name in its directory, copied from the store and verified while it is copied. A
+/// failure there takes back what was made and changes nothing else. Then the paths the outputs
+/// cover are deleted, the files are renamed to their names and the links are made. A failure in
+/// that last step (a rename or a link the system refuses) cannot give the deleted files back;
+/// the temporary names that are left are removed and the failure is returned.
+pub(crate) fn apply(
+    store: &Store,
+    root: &Path,
+    outputs: &TaskOutputs,
+    plan: &Plan,
+) -> Result<(), Refusal> {
+    let entries = stale(root, outputs)?;
+    // The files and links that will go: a directory a record needs may stand where one is.
+    let going: BTreeSet<String> = entries
+        .iter()
+        .filter(|entry| !matches!(entry.kind, Kind::Dir { .. }))
+        .map(|entry| entry.path.clone())
+        .collect();
+    // The directories the plan needs stay, empty or not: the recorded ones and the parents of
+    // the files and links.
+    let mut keep = BTreeSet::new();
+    let parents = plan
+        .files
+        .iter()
+        .map(|(path, _, _)| path)
+        .chain(plan.links.iter().map(|(path, _)| path))
+        .filter_map(|path| path.rsplit_once('/').map(|(parent, _)| parent));
+    for path in plan.directories.iter().map(String::as_str).chain(parents) {
+        let mut inside = String::new();
+        for part in path.split('/') {
+            if !inside.is_empty() {
+                inside.push('/');
+            }
+            inside.push_str(part);
+            keep.insert(inside.clone());
+        }
+    }
+    let mut work = Work::default();
+    if let Err(refusal) = stage(store, root, plan, &going, &mut work) {
+        work.undo();
+        return Err(refusal);
+    }
+    let finish = || -> Result<(), Refusal> {
+        remove(root, &entries, &keep)?;
+        for (temporary, name) in &work.staged {
+            fs::rename(temporary, name).map_err(|error| {
+                Refusal::Io(format!(
+                    "`{}` cannot be put in place: {error}",
+                    name.strip_prefix(root).unwrap_or(name).display()
+                ))
+            })?;
+        }
+        for (path, target) in &plan.links {
+            if let Some((parent, _)) = path.rsplit_once('/') {
+                make_directories(root, parent, &going, &mut Vec::new())?;
+            }
+            link(&root.join(path), path, target)?;
+        }
+        Ok(())
+    };
+    let done = finish();
+    if done.is_err() {
+        for (temporary, _) in &work.staged {
+            fs::remove_file(temporary).ok();
+        }
+    }
+    done
+}
+
+/// The first step of [`apply`].
+fn stage(
+    store: &Store,
+    root: &Path,
+    plan: &Plan,
+    going: &BTreeSet<String>,
+    work: &mut Work,
+) -> Result<(), Refusal> {
     for path in &plan.directories {
-        make_directories(root, path)?;
+        make_directories(root, path, going, &mut work.directories)?;
     }
     for (path, digest, executable) in &plan.files {
-        let full = root.join(path);
-        if let Some((parent, _)) = path.rsplit_once('/') {
-            make_directories(root, parent)?;
+        let parent = match path.rsplit_once('/') {
+            Some((parent, _)) => {
+                make_directories(root, parent, going, &mut work.directories)?;
+                root.join(parent)
+            }
+            None => root.to_path_buf(),
+        };
+        let temporary = parent.join(format!(
+            ".codebase-restore-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // The mode the umask leaves of 0644: an owner-only file stays owner-only, and no
+            // bit a umask of 0 would add to a group or others is ever set.
+            options.mode(0o644);
         }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&full)
+        let mut file = options
+            .open(&temporary)
             .map_err(|error| Refusal::Tree(format!("`{path}` cannot be made: {error}")))?;
-        store.copy_to(digest, &mut file).map_err(Refusal::Blob)?;
+        work.staged.push((temporary.clone(), root.join(path)));
+        store
+            .copy_to(digest, &mut file)
+            .map_err(|error| Refusal::Blob(digest.clone(), error))?;
         drop(file);
-        set_mode(&full, *executable)?;
-    }
-    for (path, target) in &plan.links {
-        if let Some((parent, _)) = path.rsplit_once('/') {
-            make_directories(root, parent)?;
-        }
-        link(&root.join(path), path, target)?;
+        set_executable(&temporary, *executable)?;
     }
     Ok(())
 }
 
 /// Makes each directory of `path` (relative, checked) that is not there, and refuses a link or
-/// a file where one must be.
-fn make_directories(root: &Path, path: &str) -> Result<(), Refusal> {
+/// a file where one must be, unless it is one of `going`, which is deleted anyway.
+fn make_directories(
+    root: &Path,
+    path: &str,
+    going: &BTreeSet<String>,
+    created: &mut Vec<PathBuf>,
+) -> Result<(), Refusal> {
     let mut so_far = String::new();
     for part in path.split('/') {
         if !so_far.is_empty() {
@@ -231,18 +370,26 @@ fn make_directories(root: &Path, path: &str) -> Result<(), Refusal> {
         }
         so_far.push_str(part);
         let full = root.join(&so_far);
+        let make = |created: &mut Vec<PathBuf>| -> Result<(), Refusal> {
+            fs::create_dir(&full)
+                .map_err(|error| Refusal::Tree(format!("`{so_far}` cannot be made: {error}")))?;
+            created.push(full.clone());
+            Ok(())
+        };
         match fs::symlink_metadata(&full) {
             Ok(meta) if meta.is_dir() => {}
+            Ok(_) if going.contains(&so_far) => {
+                fs::remove_file(&full).map_err(|error| {
+                    Refusal::Io(format!("`{so_far}` cannot be removed: {error}"))
+                })?;
+                make(created)?;
+            }
             Ok(_) => {
                 return Err(Refusal::Tree(format!(
                     "`{so_far}` is a link or a file where a directory is needed: nothing is written through it"
                 )));
             }
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                fs::create_dir(&full).map_err(|error| {
-                    Refusal::Tree(format!("`{so_far}` cannot be made: {error}"))
-                })?;
-            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => make(created)?,
             Err(error) => {
                 return Err(Refusal::Io(format!("`{so_far}`: {error}")));
             }
@@ -251,16 +398,24 @@ fn make_directories(root: &Path, path: &str) -> Result<(), Refusal> {
     Ok(())
 }
 
+/// Makes the file executable where it is readable, as the umask left it (Unix); the bit does not
+/// exist elsewhere.
 #[cfg(unix)]
-fn set_mode(path: &Path, executable: bool) -> Result<(), Refusal> {
+fn set_executable(path: &Path, executable: bool) -> Result<(), Refusal> {
     use std::os::unix::fs::PermissionsExt;
-    let mode = if executable { 0o755 } else { 0o644 };
+    if !executable {
+        return Ok(());
+    }
+    let meta = fs::metadata(path)
+        .map_err(|error| Refusal::Io(format!("`{}`: {error}", path.display())))?;
+    let mode = meta.permissions().mode() & 0o755;
+    let mode = mode | ((mode & 0o444) >> 2);
     fs::set_permissions(path, fs::Permissions::from_mode(mode))
         .map_err(|error| Refusal::Io(format!("`{}`: {error}", path.display())))
 }
 
 #[cfg(not(unix))]
-fn set_mode(_path: &Path, _executable: bool) -> Result<(), Refusal> {
+fn set_executable(_path: &Path, _executable: bool) -> Result<(), Refusal> {
     Ok(())
 }
 

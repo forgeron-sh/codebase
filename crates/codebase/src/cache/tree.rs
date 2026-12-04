@@ -62,6 +62,8 @@ pub(crate) struct DiskTree {
     /// The listed names that are not valid UTF-8 (shown with U+FFFD), and the submodules.
     non_utf8: HashSet<String>,
     submodules: HashSet<String>,
+    /// The paths git tracks (the others are untracked files that are not ignored).
+    tracked: HashSet<String>,
     /// The index modes: the executable bit and the links of a system that has neither on disk.
     #[cfg(not(unix))]
     modes: HashMap<String, u32>,
@@ -76,6 +78,7 @@ impl DiskTree {
         let mut listed = Vec::new();
         let mut non_utf8 = HashSet::new();
         let mut submodules = HashSet::new();
+        let mut tracked = HashSet::new();
         #[cfg(not(unix))]
         let mut modes = HashMap::new();
         for file in list_files(root)? {
@@ -84,6 +87,9 @@ impl DiskTree {
             }
             if file.non_utf8 {
                 non_utf8.insert(file.path.clone());
+            }
+            if file.mode.is_some() {
+                tracked.insert(file.path.clone());
             }
             #[cfg(not(unix))]
             if let Some(mode) = file.mode {
@@ -96,12 +102,18 @@ impl DiskTree {
             listed,
             non_utf8,
             submodules,
+            tracked,
             #[cfg(not(unix))]
             modes,
             seen: RefCell::new(HashMap::new()),
             #[cfg(test)]
             reads: std::cell::Cell::new(0),
         })
+    }
+
+    /// Whether git tracks `path` (an untracked file that is not ignored is not tracked).
+    pub(crate) fn is_tracked(&self, path: &str) -> bool {
+        self.tracked.contains(path)
     }
 
     fn read(&self, path: &str) -> Stat {

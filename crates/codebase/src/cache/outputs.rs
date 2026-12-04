@@ -95,6 +95,8 @@ pub(crate) struct TaskOutputs {
     outputs: Outputs,
     /// The directories (repository-relative) the walks start in, none under another.
     starts: Vec<String>,
+    /// A pattern is all of the project directory, or of one that holds it.
+    everything: bool,
 }
 
 /// The repository-relative pattern a readable `pattern` of a task of `project_dir` is.
@@ -147,6 +149,24 @@ impl TaskOutputs {
                 }
             })
             .collect();
+        // A pattern that is all of a directory that holds the project directory: `**`, `/**`.
+        let everything = patterns
+            .iter()
+            .filter(|pattern| !pattern.starts_with('!'))
+            .filter_map(|pattern| resolved(project_dir, pattern))
+            .any(|pattern| {
+                let start = literal_start(&pattern);
+                let tail = pattern
+                    .strip_prefix(start.as_str())
+                    .unwrap_or(&pattern)
+                    .trim_start_matches('/');
+                let outer = if start.is_empty() {
+                    "."
+                } else {
+                    start.as_str()
+                };
+                (tail == "**" || tail == "**/*") && is_prefix(outer, project_dir)
+            });
         starts.sort();
         starts.dedup();
         let all = starts.clone();
@@ -158,12 +178,18 @@ impl TaskOutputs {
             project_dir: project_dir.to_owned(),
             outputs,
             starts,
+            everything,
         }
     }
 
     /// The patterns the matcher cannot read, as written.
     pub(crate) fn unreadable(&self) -> &[String] {
         self.outputs.unreadable()
+    }
+
+    /// Whether a pattern is all of the project directory, or of a directory that holds it.
+    pub(crate) fn covers_everything(&self) -> bool {
+        self.everything
     }
 
     /// Whether the task declares no output.
