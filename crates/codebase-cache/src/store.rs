@@ -648,6 +648,24 @@ impl Store {
         Ok(out)
     }
 
+    /// Writes `tree` as a blob.
+    ///
+    /// # Errors
+    ///
+    /// The disk refuses ([`codes::UNUSABLE`]).
+    pub fn put_tree(&self, _tree: &crate::record::Tree) -> Result<Digest, Problem> {
+        Err(Problem::unusable("not written yet"))
+    }
+
+    /// The tree a blob holds, read verified.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::copy_to`]; bytes that are not a tree are corrupt.
+    pub fn read_tree(&self, _digest: &Digest) -> Result<crate::record::Tree, BlobError> {
+        Err(BlobError::Missing)
+    }
+
     /// Writes the record of `key`, once every blob it names is in place.
     ///
     /// # Errors

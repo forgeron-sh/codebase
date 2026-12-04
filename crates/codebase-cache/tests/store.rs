@@ -965,3 +965,26 @@ fn two_hundred_children_killed_at_a_stage_leave_a_sound_store() -> Test {
     assert_sound(&store)?;
     Ok(())
 }
+
+/// MIS-0055: the tree of an output directory is a blob like any other, written and read
+/// verified; one that is not a tree is corrupt.
+#[test]
+fn a_tree_is_a_blob_written_and_read_back() -> Test {
+    let scratch = Scratch::new("tree")?;
+    let store = Store::new(&scratch.0, Options::default()).map_err(|p| p.to_string())?;
+    let tree = codebase_cache::record::Tree {
+        root: Some(codebase_cache::record::Directory::default()),
+        children: Vec::new(),
+    };
+    let digest = store.put_tree(&tree).map_err(|p| p.to_string())?;
+    assert!(store.has_blob(&digest));
+    assert_eq!(digest, Digest::of(&tree.encode_to_vec()));
+    assert_eq!(store.read_tree(&digest).map_err(|e| e.to_string())?, tree);
+    // Bytes that are not a tree.
+    let garbage = store.put_bytes(&[0xff, 0xff, 0xff, 0xff])?;
+    assert!(matches!(
+        store.read_tree(&garbage),
+        Err(BlobError::Corrupt(_))
+    ));
+    Ok(())
+}
