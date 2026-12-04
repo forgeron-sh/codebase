@@ -882,14 +882,16 @@ impl<E: Executor> Scheduler<'_, E> {
             };
             let ended = if step.skip.is_some() {
                 true
-            } else if step.tasks.is_empty() {
+            } else {
+                // After the steps it needs, a step with tasks too: its line may name one of
+                // them (a gate's culprit), and a step is said to end after what it waited for.
                 step.needs
                     .iter()
                     .all(|need| self.announced.get(*need) == Some(&true))
-            } else {
-                step.tasks
-                    .iter()
-                    .all(|task| self.places.get(*task) == Some(&Place::Done))
+                    && step
+                        .tasks
+                        .iter()
+                        .all(|task| self.places.get(*task) == Some(&Place::Done))
             };
             if !ended {
                 continue;

@@ -825,7 +825,7 @@ fn check_events(steps: &[Step], outcome: &StepOutcome) -> Result<(), String> {
             let needed = events.iter().position(
                 |event| matches!(event, Event::StepFinished { step, .. } if step == need),
             );
-            if needed.is_none_or(|needed| needed > *at) {
+            if step.skip.is_none() && needed.is_none_or(|needed| needed > *at) {
                 return Err(format!(
                     "step {index} ended before the step {need} it needs"
                 ));
