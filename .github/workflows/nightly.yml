@@ -5,8 +5,8 @@ name: nightly
 # ones (the differential tests, the merge differential test, `codebase run --observe` on a
 # repository of 100 000 files, the CEL timings in a release build), the three code checks of ci.yml and `cargo deny`. It runs every
 # night at 01:57 UTC when something changed (changed.sh), on a manual dispatch, and on a pull
-# request that edits this very file. observe.yml and tools-real.yml are the two other nightly
-# workflows (the real downloads of the tools, `--observe` on Codebase itself).
+# request that edits this very file. tools-real.yml is the other nightly
+# workflow (the real downloads of the tools).
 on:
   schedule:
     - cron: "57 1 * * *"

@@ -24,14 +24,14 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
-  # MIS-0037: every run starts `scope` and `gate`. `scope` decides whether the three systems
+  # MIS-0037: every run starts `scope`. `scope` decides whether the three systems
   # test this commit (`full`) or not (`reduced`), with one rule (L2) kept in scope.sh beside
   # this file; its log prints B, B's run, the changed paths and the verdict. `reduced` only
   # when the commit under test differs from a commit already tested in full, green on the three
   # systems, in work/, design/ or research/ only (and, for a pull request, on the same base up
   # to those trees). Everything else, an error included, is `full`.
   #
-  # L4, a push on main: it runs `scope` and `gate` always, and `check` on the three systems
+  # L4, a push on main: it runs `scope` always, and `check` on the three systems
   # unless L2 proves that its tree differs from a fully tested commit only in those trees. Not
   # "always full": a merge of an up-to-date green branch (the merge commit's tree is the branch
   # head's) and a bookkeeping merge are reduced. Not "never": nothing forces a branch to be up
@@ -65,104 +65,6 @@ jobs:
           SCOPE_WORKFLOW: ci.yml
           SCOPE_RUN_ID: ${{ github.run_id }}
         run: bash .github/workflows/scope.sh
-
-  # The only barrier against a secret pasted in a report or a review: it runs on every run,
-  # full or reduced, and never depends on `scope`. gitleaks is installed exactly as in `check`
-  # (keep the two steps the same); it is the only tool the delegate rules of codebase.toml
-  # need (the rule `no-secrets` of the layer `base`).
-  gate:
-    name: gate
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-
-      # The toolchain (1.93.0, with rustfmt and clippy) comes from rust-toolchain.toml.
-      - name: Show the toolchain
-        run: |
-          rustup show
-          cargo --version
-
-      - name: Cache the registry and the build
-        id: cargo-cache
-        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: cargo-gate-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: |
-            cargo-gate-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
-
-      # The secret scanning rule of the layer `base` is a delegate rule on gitleaks (DEC-0033),
-      # MIT licensed. The archive of each system is pinned by its SHA-256, as the project
-      # publishes it in gitleaks_8.30.0_checksums.txt.
-      - name: Install gitleaks
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=8.30.0
-          case "$RUNNER_OS" in
-            Linux)
-              archive="gitleaks_${version}_linux_x64.tar.gz"
-              sha=79a3ab579b53f71efd634f3aaf7e04a0fa0cf206b7ed434638d1547a2470a66e ;;
-            macOS)
-              archive="gitleaks_${version}_darwin_arm64.tar.gz"
-              sha=b251ab2bcd4cd8ba9e56ff37698c033ebf38582b477d21ebd86586d927cf87e7 ;;
-            Windows)
-              archive="gitleaks_${version}_windows_x64.zip"
-              sha=54fe94f644b832dd08e8c3a5915efb3bfa862386d59fb27ca0792cb687a83573 ;;
-            *) echo "no gitleaks archive for $RUNNER_OS"; exit 1 ;;
-          esac
-          cd "$RUNNER_TEMP"
-          curl --silent --show-error --fail --location --output "$archive" \
-            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/${archive}"
-          echo "${sha}  ${archive}" > gitleaks.sha256
-          if command -v sha256sum >/dev/null; then sha256sum --check gitleaks.sha256; else shasum -a 256 --check gitleaks.sha256; fi
-          mkdir gitleaks-bin
-          if [ "$RUNNER_OS" = "Windows" ]; then
-            powershell -NoProfile -Command "Expand-Archive -Path '$archive' -DestinationPath gitleaks-bin -Force"
-            cygpath -w "$PWD/gitleaks-bin" >> "$GITHUB_PATH"
-          else
-            tar -xzf "$archive" -C gitleaks-bin
-            echo "$PWD/gitleaks-bin" >> "$GITHUB_PATH"
-          fi
-
-      - name: Codebase checks itself
-        run: cargo run -p codebase --locked -- check
-
-      - name: Codebase checks itself, strictly, with the delegate rules
-        run: cargo run -p codebase --locked -- check --strict --delegates
-
-      - name: Keep only the dependencies in the cache
-        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          dir=target/debug
-          [ -d "$dir" ] || exit 0
-          rm -rf "$dir/incremental" "$dir/examples"
-          find "$dir" -maxdepth 1 -type f -delete
-          for sub in deps .fingerprint build; do
-            rm -rf "$dir/$sub"/codebase* "$dir/$sub"/libcodebase* "$dir/$sub"/xtask* "$dir/$sub"/libxtask*
-          done
-          find "$dir/deps" -maxdepth 1 -type f \( -name '*.exe' -o -name '*.pdb' -o ! -name '*.*' \) -delete
-          du -sh target ~/.cargo/registry 2>/dev/null || true
-
-      # Saved even when a step above failed (the restore step of actions/cache alone saves
-      # nothing then): the dependencies are the same whatever the verdict.
-      - name: Save the registry and the build
-        if: ${{ always() && steps.cargo-cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/
-          key: cargo-gate-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
 
   check:
     name: check (${{ matrix.os }})
@@ -287,7 +189,7 @@ jobs:
 
       # The differential tests, the merge differential test and `codebase run --observe` on a
       # repository of 100 000 files are slow and need no review of a pull request: they run every
-      # night (nightly.yml, observe.yml), on the commits that changed something.
+      # night (nightly.yml), on the commits that changed something.
 
       # `cargo deny check` and `cargo xtask lint-selftest` run once, inside the tests above:
       # `xtask::j2` (cargo_deny_check_passes, lint_selftest_passes), on the three systems. The

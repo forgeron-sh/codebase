@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The `scope` job of `ci.yml` (MIS-0037, rule L2 of its contract): decides whether this run
-# tests the code on the three systems (`full`) or only runs the `gate` job (`reduced`).
+# tests the code on the three systems (`full`) or not (`reduced`).
 #
 # A run is `reduced` only when a commit B is found such that:
 #   1. B is the commit under test or one of its ancestors;
