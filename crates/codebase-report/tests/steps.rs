@@ -267,6 +267,55 @@ fn done_of_names_the_culprit_of_a_failure() {
 }
 
 #[test]
+fn a_gate_behind_a_blocked_step_names_the_step_that_blocked_it() {
+    // `a` failed, `b` was blocked by `a`, `c` by `b`; the gate needs `c` only.
+    let steps = vec![
+        ended("a", false, &[], End::Failure, false, Some(500), vec![]),
+        ended(
+            "b",
+            false,
+            &[0],
+            End::Skipped(Why::Blocked("a".to_owned())),
+            false,
+            None,
+            vec![],
+        ),
+        ended(
+            "c",
+            false,
+            &[1],
+            End::Skipped(Why::Blocked("b".to_owned())),
+            false,
+            None,
+            vec![],
+        ),
+        ended("g", true, &[2], End::Failure, false, None, vec![]),
+    ];
+    assert_eq!(
+        done_of(3, &steps).culprit,
+        Some(Culprit::Step {
+            id: "a".to_owned(),
+            word: "failure"
+        })
+    );
+    assert_eq!(phrase(&instances(&steps)[3], 0), "failing: a failure");
+    // A step blocked by a task, not a step of the workflow, stops the walk there.
+    let steps = vec![
+        ended(
+            "b",
+            false,
+            &[],
+            End::Skipped(Why::Blocked("p#build".to_owned())),
+            false,
+            None,
+            vec![],
+        ),
+        ended("g", true, &[0], End::Failure, false, None, vec![]),
+    ];
+    assert_eq!(phrase(&instances(&steps)[1], 0), "failing: b skipped");
+}
+
+#[test]
 fn a_gate_over_a_cancelled_or_skipped_step_names_its_word() {
     let steps = vec![
         ended("a", false, &[], End::Cancelled, false, Some(1_000), vec![]),
