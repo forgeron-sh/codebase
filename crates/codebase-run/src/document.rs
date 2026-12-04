@@ -47,10 +47,104 @@ impl RunDocument {
         }
     }
 
+    /// Sets `cache` of each task, in the order of `tasks` (MIS-0055): `None` for a task the
+    /// cache did not concern. Never called with the cache off, so no `cache` is written.
+    pub fn set_cache(&mut self, results: &[Option<CacheResult>]) {
+        for (task, result) in self.tasks.iter_mut().zip(results) {
+            task.cache = result.clone();
+        }
+    }
+
     /// Sets `posted` of each step, in the order of `steps`.
     pub fn set_step_posted(&mut self, posted: &[bool]) {
         for (step, posted) in self.steps.iter_mut().zip(posted) {
             step.posted = Some(*posted);
+        }
+    }
+}
+
+/// What the cache did for a task (DEC-0063).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheStatus {
+    /// The result was restored: no process ran.
+    Hit,
+    /// The key was looked up and not found: the task ran. With a `reason`, nothing was stored.
+    Miss,
+    /// The cache was on but not used for this run (`--observe`); `reason` says why.
+    Off,
+    /// The task can never be cached; `reason` says why.
+    Uncacheable,
+}
+
+/// The `cache` of a task, present only when the cache was on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct CacheResult {
+    pub status: CacheStatus,
+    /// The key of the task (lower-case hex), for `hit` and `miss`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    /// Why nothing was stored (`miss`), or why the task is not cached (`off`, `uncacheable`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// For a `miss`: why the key is not the one of the task's last record in this worktree, as
+    /// `--summarize` says it (`input packages/a/src/in.txt changed (9c1e… → 41ab…)`, or
+    /// `no earlier record`) (MIS-0056).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub miss: Option<String>,
+}
+
+impl CacheResult {
+    /// The same result with the detail of a miss.
+    #[must_use]
+    pub fn with_miss(mut self, miss: Option<String>) -> Self {
+        self.miss = miss;
+        self
+    }
+
+    /// A hit on `key`.
+    #[must_use]
+    pub fn hit(key: &str) -> Self {
+        Self {
+            status: CacheStatus::Hit,
+            key: Some(key.to_owned()),
+            reason: None,
+            miss: None,
+        }
+    }
+
+    /// A miss on `key`: the task ran; `not_stored` says why its result was not stored, when it
+    /// was not.
+    #[must_use]
+    pub fn miss(key: &str, not_stored: Option<&str>) -> Self {
+        Self {
+            status: CacheStatus::Miss,
+            key: Some(key.to_owned()),
+            reason: not_stored.map(str::to_owned),
+            miss: None,
+        }
+    }
+
+    /// A task that is never cached, for `reason`.
+    #[must_use]
+    pub fn uncacheable(reason: &str) -> Self {
+        Self {
+            status: CacheStatus::Uncacheable,
+            key: None,
+            reason: Some(reason.to_owned()),
+            miss: None,
+        }
+    }
+
+    /// A run that does not use the cache, for `reason`.
+    #[must_use]
+    pub fn off(reason: &str) -> Self {
+        Self {
+            status: CacheStatus::Off,
+            key: None,
+            reason: Some(reason.to_owned()),
+            miss: None,
         }
     }
 }
@@ -218,7 +312,7 @@ pub struct TaskResult {
     /// The name of the task (of a built-in step, its id).
     pub task: String,
     pub state: StateName,
-    /// The attempts started (0 for a skipped task).
+    /// The attempts started: 0 for a skipped task and for a task whose result was restored from the cache (`ok` with 0 attempts, `cache.status` `hit`).
     pub attempts: u32,
     /// How each attempt ended, in order.
     pub ends: Vec<Attempt>,
@@ -238,6 +332,9 @@ pub struct TaskResult {
     /// without `reports`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tests: Option<Tests>,
+    /// What the cache did for it; absent when the cache was off (MIS-0055).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<CacheResult>,
 }
 
 /// What became of a report file, or of a glob, in one attempt.
@@ -532,6 +629,7 @@ pub fn document_steps(
             waited_ms: waited.then_some(report.waited),
             waiting_for: report.waiting_for.clone(),
             tests: entry.and_then(|s| s.tests.clone()),
+            cache: None,
         });
     }
     RunDocument {

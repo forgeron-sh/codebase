@@ -2,7 +2,7 @@
 id = "MIS-0056"
 title = "Why it missed and what the store holds: `--summarize`, `codebase cache stats`, `cache gc` with eviction, `cache verify`, and the cost of hashing"
 initiative = "INI-0004"
-status = "blocked"
+status = "done"
 depends_on = ["MIS-0055"]
 decided = ["DEC-0061", "DEC-0060", "DEC-0062", "DEC-0063", "DEC-0064", "DEC-0021", "DEC-0023", "DEC-0039"]
 touches = ["crates/codebase-cache/", "crates/codebase-run/", "schema/codebase-run-1.json", "crates/codebase-report/src/", "crates/codebase-report/tests/", "crates/codebase/src/main.rs", "crates/codebase/src/cache/", "crates/codebase/src/run/", "crates/codebase/tests/", "tests/fixtures/cache/", "tests/expect/cache/", "tests/expect/run/", "schema/codebase-cache-stats-1.json", "docs/cache.md", "docs/run.md", "docs/cli.md", "design/11-architecture-and-codebase.md", "Cargo.lock", "examples/", "work/notebook/", "work/runs/MIS-0056/"]
@@ -82,3 +82,5 @@ DEC-0061 (6, 7), DEC-0060 4, DEC-0062 4, DEC-0063 4, DEC-0064, DEC-0021; `design
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0061, DEC-0064); `blocked` on `depends_on` (MIS-0055).
+- 2026-12-04, coder: J1 to J5 done; the report is in the hand-back message (the harness refused report.md); the measurement of V5 is in `docs/cache.md` and NB-0106 (hashing is 90 % of a warm run on this repository and 94 % on 2,000 projects, listing the files again after every task is most of it; a stat cache decision is proposed there, not built); set `review`.
+- 2026-12-04, orchestrator: review round 1 valid, no blocking finding (`work/runs/MIS-0056/review.md`). Set `done`. Leftovers in NB-0106 and NB-0107.

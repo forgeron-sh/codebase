@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codebase_run::document::{
-    ReportFile, ReportStatus, Seen, TestAttempt, TestCase, TestOutcome, TestTotals, Tests,
-    document, run_json_schema, to_json,
+    CacheResult, ReportFile, ReportStatus, Seen, TestAttempt, TestCase, TestOutcome, TestTotals,
+    Tests, document, run_json_schema, to_json,
 };
 use codebase_run::{AttemptEnd, Outcome, Report, Skip, State};
 use serde_json::{Value, json};
@@ -379,5 +379,56 @@ fn a_step_has_its_conclusion_its_title_and_posted_only_when_checks_were_asked() 
     // A run with no steps has none of it.
     let plain: Value = serde_json::from_str(&to_json(&document(&[], &seen, &outcome)))?;
     assert!(plain.get("steps").is_none());
+    Ok(())
+}
+
+/// MIS-0055 (DEC-0063 1): with the cache on, each task says whether it was a hit, a miss (with
+/// the reason nothing was stored, if so), uncacheable or off, and why. Without the cache the document has no `cache` at all.
+#[test]
+fn the_cache_of_a_task_is_in_its_entry_only_when_it_was_told() -> Test {
+    let (seen, outcome) = five();
+    let mut doc = document(&[], &seen, &outcome);
+    let plain: Value = serde_json::from_str(&to_json(&doc))?;
+    assert!(
+        plain["tasks"]
+            .as_array()
+            .ok_or("no tasks")?
+            .iter()
+            .all(|t| t.get("cache").is_none())
+    );
+    doc.set_cache(&[
+        None,
+        Some(CacheResult::hit("ab12")),
+        Some(CacheResult::miss("cd34", None)),
+        Some(CacheResult::miss("ef56", Some("the task failed"))),
+        Some(CacheResult::uncacheable("it has no inputs")),
+        Some(CacheResult::off("--observe runs every task")),
+    ]);
+    let value: Value = serde_json::from_str(&to_json(&doc))?;
+    let tasks = value["tasks"].as_array().ok_or("no tasks")?;
+    assert!(tasks[0].get("cache").is_none());
+    assert_eq!(tasks[1]["cache"], json!({"status": "hit", "key": "ab12"}));
+    assert_eq!(tasks[2]["cache"], json!({"status": "miss", "key": "cd34"}));
+    assert_eq!(
+        tasks[3]["cache"],
+        json!({"status": "miss", "key": "ef56", "reason": "the task failed"})
+    );
+    assert_eq!(
+        tasks[4]["cache"],
+        json!({"status": "uncacheable", "reason": "it has no inputs"})
+    );
+    assert_eq!(
+        tasks[5]["cache"],
+        json!({"status": "off", "reason": "--observe runs every task"})
+    );
+    let schema: Value = serde_json::from_str(&fs::read_to_string(
+        root().join("schema/codebase-run-1.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let errors: Vec<String> = validator
+        .iter_errors(&value)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
     Ok(())
 }

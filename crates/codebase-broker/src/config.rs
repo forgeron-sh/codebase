@@ -1,9 +1,10 @@
 //! The configuration of the classes: `$CODEBASE_HOME/config.toml`.
 //!
-//! The crate depends on `std` only, so the file is read by a small reader of the one form this
-//! version needs, `[resources.class.<name>]` tables holding `max_concurrent = <integer>`, with
-//! comments and blank lines. Anything else, valid TOML or not, is an error with its line: a
-//! form that is not read is never guessed.
+//! The crate depends on `std` only, so the file is read by a small reader of the forms this
+//! version needs: `[resources.class.<name>]` tables holding `max_concurrent = <integer>`, and a
+//! `[cache]` table holding `enabled = <bool>` and `max_size = "<size>"`, with comments and
+//! blank lines. Anything else, valid TOML or not, is an error with its line: a form that is not
+//! read is never guessed.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -23,13 +24,40 @@ const MAX_KEY: &str = "max_concurrent";
 
 const WHY: &str = "the configuration of the classes is read from `$CODEBASE_HOME/config.toml` before any task starts, and a value that is not understood is never guessed";
 
-const ONLY_CLASSES: &str =
-    "write only `[resources.class.<name>]` tables, each with `max_concurrent = <integer>`";
+const ONLY_CLASSES: &str = "write only `[resources.class.<name>]` tables, each with `max_concurrent = <integer>`, and a `[cache]` table with `enabled` and `max_size`";
+
+/// The keys of the `[cache]` table.
+const ENABLED_KEY: &str = "enabled";
+const MAX_SIZE_KEY: &str = "max_size";
+
+/// The units of a size, in bytes: the decimal ones and the binary ones.
+const UNITS: &[(&str, u64)] = &[
+    ("B", 1),
+    ("KB", 1_000),
+    ("MB", 1_000_000),
+    ("GB", 1_000_000_000),
+    ("TB", 1_000_000_000_000),
+    ("KiB", 1 << 10),
+    ("MiB", 1 << 20),
+    ("GiB", 1 << 30),
+    ("TiB", 1 << 40),
+];
 
 /// The `max_concurrent` of each class the configuration names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     classes: BTreeMap<ClassName, u32>,
+    cache_enabled: Option<bool>,
+    cache_max_size: Option<u64>,
+}
+
+/// The table being read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Table {
+    /// No table yet: keys are refused.
+    None,
+    Class(ClassName),
+    Cache,
 }
 
 /// Control characters escaped, so that a file name or a key cannot drive the terminal.
@@ -49,10 +77,30 @@ pub(crate) fn shown(text: &str) -> String {
 struct Reader<'a> {
     file: &'a str,
     classes: BTreeMap<ClassName, u32>,
-    /// The class of the table being read.
-    table: Option<ClassName>,
+    table: Table,
     /// The classes whose `max_concurrent` was given, to refuse a second one.
     given: Vec<ClassName>,
+    /// Whether `[cache]` was seen.
+    cache_seen: bool,
+    cache_enabled: Option<bool>,
+    cache_max_size: Option<u64>,
+}
+
+/// A size such as `"10GiB"`: digits with no leading zero, then a unit, in double quotes, at
+/// least 1 byte and at most what a `u64` holds.
+fn parse_size(value: &str) -> Option<u64> {
+    let inner = value.strip_prefix('"')?.strip_suffix('"')?;
+    let digits = inner.len() - inner.trim_start_matches(|c: char| c.is_ascii_digit()).len();
+    let (number, unit) = inner.split_at(digits);
+    if number.is_empty() || number.starts_with('0') {
+        return None;
+    }
+    let (_, factor) = UNITS.iter().find(|(name, _)| *name == unit)?;
+    number
+        .parse::<u64>()
+        .ok()?
+        .checked_mul(*factor)
+        .filter(|bytes| *bytes >= 1)
 }
 
 impl Reader<'_> {
@@ -71,6 +119,19 @@ impl Reader<'_> {
 
     fn header(&mut self, inner: &str, line: usize) -> Result<(), BrokerError> {
         let parts: Vec<&str> = inner.split('.').map(str::trim).collect();
+        if parts.as_slice() == ["cache"] {
+            if self.cache_seen {
+                return Err(self.error(
+                    "the table `[cache]` is written twice",
+                    "write the `[cache]` table once",
+                    inner,
+                    line,
+                ));
+            }
+            self.cache_seen = true;
+            self.table = Table::Cache;
+            return Ok(());
+        }
         let ["resources", "class", rest @ ..] = parts.as_slice() else {
             return Err(self.error(
                 &format!("the table `[{}]` is not read by this version", shown(inner)),
@@ -109,20 +170,89 @@ impl Reader<'_> {
             ));
         }
         self.classes.insert(class.clone(), DEFAULT_MAX);
-        self.table = Some(class);
+        self.table = Table::Class(class);
+        Ok(())
+    }
+
+    /// A key of the `[cache]` table.
+    fn cache_pair(&mut self, key: &str, value: &str, line: usize) -> Result<(), BrokerError> {
+        let full = format!("cache.{key}");
+        match key {
+            ENABLED_KEY => {
+                if self.cache_enabled.is_some() {
+                    return Err(self.error(
+                        &format!("`{}` is written twice", shown(&full)),
+                        "write `enabled` once",
+                        &full,
+                        line,
+                    ));
+                }
+                self.cache_enabled = Some(match value {
+                    "true" => true,
+                    "false" => false,
+                    _ => {
+                        return Err(self.error(
+                            &format!(
+                                "`{}` is `{}`, not `true` or `false`",
+                                shown(&full),
+                                shown(value)
+                            ),
+                            "write `enabled = true` or `enabled = false`, with no quotes",
+                            &full,
+                            line,
+                        ));
+                    }
+                });
+            }
+            MAX_SIZE_KEY => {
+                if self.cache_max_size.is_some() {
+                    return Err(self.error(
+                        &format!("`{}` is written twice", shown(&full)),
+                        "write `max_size` once",
+                        &full,
+                        line,
+                    ));
+                }
+                let Some(bytes) = parse_size(value) else {
+                    return Err(self.error(
+                        &format!(
+                            "`{}` is `{}`, not a size of at least 1 byte that fits in 64 bits",
+                            shown(&full),
+                            shown(value)
+                        ),
+                        "write a size in double quotes: digits with no leading zero and a unit, `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB` or `TiB`, such as `max_size = \"10GiB\"`",
+                        &full,
+                        line,
+                    ));
+                };
+                self.cache_max_size = Some(bytes);
+            }
+            _ => {
+                return Err(self.error(
+                    &format!("the key `{}` is not read by this version", shown(&full)),
+                    "the `[cache]` table holds `enabled = <bool>` and `max_size = \"<size>\"` only",
+                    &full,
+                    line,
+                ));
+            }
+        }
         Ok(())
     }
 
     fn pair(&mut self, text: &str, line: usize) -> Result<(), BrokerError> {
         let (key, value) = text.split_once('=').unwrap_or((text, ""));
         let (key, value) = (key.trim(), value.trim());
-        let Some(class) = self.table.clone() else {
-            return Err(self.error(
-                &format!("the key `{}` is not read by this version", shown(key)),
-                ONLY_CLASSES,
-                key,
-                line,
-            ));
+        let class = match self.table.clone() {
+            Table::Class(class) => class,
+            Table::Cache => return self.cache_pair(key, value, line),
+            Table::None => {
+                return Err(self.error(
+                    &format!("the key `{}` is not read by this version", shown(key)),
+                    ONLY_CLASSES,
+                    key,
+                    line,
+                ));
+            }
         };
         let full = format!("resources.class.{class}.{key}");
         if key != MAX_KEY {
@@ -206,6 +336,28 @@ impl Config {
         Self::parse(&text, &file)
     }
 
+    /// The configuration, as a run that has no class reads it only to know about the cache: a
+    /// file that is not understood is the defaults unless it has a `[cache]` table, so that a run
+    /// that uses no class and does not ask for the cache reads `config.toml` as it always did
+    /// (not at all). The error of such a file is told when a class needs it.
+    ///
+    /// # Errors
+    ///
+    /// The file has a `[cache]` table and it is not understood.
+    pub fn load_for_cache(home: &Path) -> Result<Self, BrokerError> {
+        match Self::load(home) {
+            Ok(config) => Ok(config),
+            Err(error) => {
+                let text = std::fs::read_to_string(home.join(CONFIG_FILE)).unwrap_or_default();
+                if text.lines().any(|line| line.trim() == "[cache]") {
+                    Err(error)
+                } else {
+                    Ok(Self::default())
+                }
+            }
+        }
+    }
+
     /// The configuration in `text`, the content of `file` (as it is shown in errors).
     ///
     /// # Errors
@@ -215,8 +367,11 @@ impl Config {
         let mut reader = Reader {
             file,
             classes: BTreeMap::new(),
-            table: None,
+            table: Table::None,
             given: Vec::new(),
+            cache_seen: false,
+            cache_enabled: None,
+            cache_max_size: None,
         };
         if text.starts_with('\u{feff}') {
             return Err(reader.error(
@@ -244,7 +399,7 @@ impl Config {
             let Some(inner) = inner else {
                 return Err(reader.error(
                     &format!("`{}` is not a table this version reads", shown(content)),
-                    "write a table as `[resources.class.<name>]`",
+                    "write a table as `[resources.class.<name>]` or `[cache]`",
                     "",
                     line,
                 ));
@@ -253,7 +408,21 @@ impl Config {
         }
         Ok(Self {
             classes: reader.classes,
+            cache_enabled: reader.cache_enabled,
+            cache_max_size: reader.cache_max_size,
         })
+    }
+
+    /// `[cache] enabled`, when the file gives it.
+    #[must_use]
+    pub fn cache_enabled(&self) -> Option<bool> {
+        self.cache_enabled
+    }
+
+    /// `[cache] max_size` in bytes, when the file gives it.
+    #[must_use]
+    pub fn cache_max_size(&self) -> Option<u64> {
+        self.cache_max_size
     }
 
     /// The slots of `class`.

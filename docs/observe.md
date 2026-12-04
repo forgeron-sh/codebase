@@ -9,7 +9,7 @@
 | `--observe` | a snapshot of the working tree before and after each task, and the report after the summary; the tasks run one at a time |
 | `--observe-report <file>` | also write the report as JSON (`codebase-observe/1`, below) to `<file>`, created or replaced; only with `--observe` |
 
-The tasks run one at a time: `codebase: --observe runs one task at a time` says so on standard error. `--observe` with `--jobs` above 1, and `--observe-report` without `--observe`, are usage errors (exit 2), and nothing starts. Every other option of `codebase run` applies as without `--observe`.
+The tasks run one at a time: `codebase: --observe runs one task at a time` says so on standard error. `--observe` with `--jobs` above 1, and `--observe-report` without `--observe`, are usage errors (exit 2), and nothing starts. Every other option of `codebase run` applies as without `--observe`, except the task cache (`docs/cache.md`): `--observe` runs every task for real, so with `--cache` or `[cache] enabled = true` the cache is neither read nor written, every task shows `cache.status` `off`, and one line says so (`codebase: --observe runs every task for real: the task cache is not read or written`).
 
 ## Attribution
 
@@ -98,7 +98,7 @@ Two variables lower the hard limits, so that a test reaches them without a repos
 
 ## Observe on Codebase itself
 
-No workflow runs `codebase run --observe check` on Codebase's own repository any more (the job was removed on 2026-12-04: the tests of this crate and the 100 000 file test of `nightly.yml` cover observe, and the run only told whether Codebase's own tests write outside `/target/**`). To look at it by hand: `codebase run --observe check`. The `check` task of `codebase.toml` (project `kind:repository`) runs clippy and the workspace's tests with rustup's `cargo`, `"${CARGO_HOME:-$HOME/.cargo}/bin/cargo"`, with `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR` passed: the strict environment and PATH of `run` are unchanged. Its outputs are `/target/**`.
+No workflow runs `codebase run --observe check` on Codebase's own repository any more (the job was removed on 2026-12-04: the tests of this crate and the 100 000 file test of `nightly.yml` cover observe, and the run only told whether Codebase's own tests write outside `/target/**`). To look at it by hand: `codebase run --observe suite`. The `suite` task of `codebase.toml` (project `kind:repository`) runs clippy and the workspace's tests with rustup's `cargo`, `"${CARGO_HOME:-$HOME/.cargo}/bin/cargo"`, with `CARGO_HOME`, `RUSTUP_HOME` and `CARGO_TARGET_DIR` passed: the strict environment and PATH of `run` are unchanged. Its outputs are `/target/**`.
 
 ## Error codes
 

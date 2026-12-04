@@ -39,6 +39,7 @@ use codebase_run::{
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
 
+use super::cache::{Cache, Logs, Restore};
 use super::observe::Observer;
 use super::output::{Activity, Output, Panel, Stream};
 use super::prepare::{Broker, Prepared, Step};
@@ -77,6 +78,8 @@ pub(super) struct Handle {
     current: Option<Proc>,
     /// Asked to stop: no further step of a `&&` chain starts.
     stopped: bool,
+    /// With the cache on, where the two logs of the task are kept as they are read.
+    logs: Option<Arc<Logs>>,
 }
 
 struct Proc {
@@ -120,6 +123,8 @@ pub(super) struct Processes<'a> {
     paused: Duration,
     /// The steps of the workflows as checks (MIS-0052): where each instance is.
     tracker: Option<Tracker>,
+    /// The local task cache (MIS-0055), when the run uses it or says why it does not.
+    cache: Option<Cache<'a>>,
 }
 
 impl<'a> Processes<'a> {
@@ -153,7 +158,24 @@ impl<'a> Processes<'a> {
             observer,
             paused: Duration::ZERO,
             tracker: None,
+            cache: None,
         }
+    }
+
+    /// The run uses the local task cache (or says why it does not, for the JSON).
+    pub(super) fn set_cache(&mut self, cache: Cache<'a>) {
+        self.cache = Some(cache);
+    }
+
+    /// What the cache did for each task, when the run had it on or asked for it, and the lines
+    /// the end of the cache has to say (the store lock is let go here).
+    pub(super) fn take_cache(
+        &mut self,
+    ) -> Option<(
+        Vec<Option<codebase_run::document::CacheResult>>,
+        Vec<String>,
+    )> {
+        self.cache.take().map(Cache::finish)
     }
 
     /// Reports the steps of a workflow run: the transition lines, or the live block.
@@ -327,6 +349,7 @@ impl<'a> Processes<'a> {
             let prefix = prefix.clone();
             let output = Arc::clone(self.output);
             let activity = Arc::clone(&activity);
+            let capture = handle.logs.clone();
             let started = std::thread::Builder::new()
                 .name(format!("output-{serial}"))
                 .spawn(move || {
@@ -337,6 +360,7 @@ impl<'a> Processes<'a> {
                             output: &output,
                             stream,
                             activity: &activity,
+                            capture: capture.as_deref(),
                         },
                     );
                     sender.send(Message::Eof { serial }).ok();
@@ -419,6 +443,8 @@ struct Reader<'a> {
     output: &'a Output,
     stream: Stream,
     activity: &'a Activity,
+    /// With the cache on: where the raw bytes read are also kept (MIS-0055).
+    capture: Option<&'a Logs>,
 }
 
 impl Reader<'_> {
@@ -453,6 +479,9 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, reader: &Reader<'_>)
             Ok(read) => read,
         };
         reader.activity.ticks.fetch_add(1, Ordering::Relaxed);
+        if let Some(logs) = reader.capture {
+            logs.push(reader.stream, buffer.get(..read).unwrap_or_default());
+        }
         pending.extend(buffer.iter().take(read));
         let mut start = 0;
         while let Some(end) = pending
@@ -481,6 +510,22 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, reader: &Reader<'_>)
     if !pending.is_empty() {
         hand(prefix, &pending, reader);
     }
+}
+
+/// Prints the recorded `bytes` of one log of a task that was restored, as the lines of the run
+/// that stored them were printed: the same reader, the same prefix, the same escaping and cuts.
+fn replay(output: &Output, stream: Stream, prefix: &str, bytes: Vec<u8>) {
+    let activity = Activity::default();
+    read_lines(
+        Box::new(std::io::Cursor::new(bytes)),
+        prefix,
+        &Reader {
+            output,
+            stream,
+            activity: &activity,
+            capture: None,
+        },
+    );
 }
 
 /// The exit of a process that has exited, reaped; `None` while it runs. On Unix, the rest of its
@@ -661,12 +706,51 @@ impl Executor for Processes<'_> {
         ));
     }
 
+    fn restore(&mut self, task: usize) -> bool {
+        // Before the files are written: a report restored is newer than this.
+        let before = SystemTime::now();
+        let restored = match self.cache.as_mut().map(|cache| cache.restore(task)) {
+            Some(Restore::Hit {
+                stdout,
+                stderr,
+                lines,
+            }) => {
+                for line in lines {
+                    self.say(line);
+                }
+                Some((stdout, stderr))
+            }
+            Some(Restore::No(lines)) => {
+                for line in lines {
+                    self.say(line);
+                }
+                None
+            }
+            None => None,
+        };
+        let Some((stdout, stderr)) = restored else {
+            return false;
+        };
+        let prefix = self.id(task).to_owned();
+        replay(self.output, Stream::Out, &prefix, stdout);
+        replay(self.output, Stream::Err, &prefix, stderr);
+        // Its reports are read from the files that were restored, as after an attempt.
+        if let Some(Some(reports)) = self.reports.get_mut(task) {
+            reports.start(1, before);
+            for line in reports.end(1) {
+                self.output.own(Stream::Err, line);
+            }
+        }
+        true
+    }
+
     fn start(&mut self, task: usize, attempt: u32) -> Result<Handle, String> {
         let mut handle = Handle {
             task,
             next_step: 0,
             current: None,
             stopped: false,
+            logs: self.cache.as_mut().and_then(|cache| cache.logs_for(task)),
         };
         // Before its first process: a report it writes at once is this attempt's.
         let now = SystemTime::now();
@@ -771,10 +855,24 @@ impl Executor for Processes<'_> {
         }
         let line = match event {
             Event::Started { .. } | Event::StepFinished { .. } => None,
-            Event::Finished { task, .. } => {
+            Event::Finished { task, state, .. } => {
                 // Its processes are reaped: the next task may take its slot.
                 if let Some(slot) = self.slots.get_mut(*task) {
                     *slot = None;
+                }
+                // A miss that succeeded is stored; the time that takes is not the tasks'.
+                if self.cache.is_some() {
+                    let attempts = self.ends.get(*task).map_or(0, Vec::len);
+                    let started = Instant::now();
+                    let lines = self
+                        .cache
+                        .as_mut()
+                        .map(|cache| cache.finished(*task, *state, attempts))
+                        .unwrap_or_default();
+                    self.paused = self.paused.saturating_add(started.elapsed());
+                    for line in lines {
+                        self.say(line);
+                    }
                 }
                 // Its last attempt has ended: the snapshot after it.
                 let task = *task;

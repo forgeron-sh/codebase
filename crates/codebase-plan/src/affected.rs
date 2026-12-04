@@ -49,6 +49,7 @@ pub struct Analysis {
 
 /// The lockfiles of each ecosystem the model reads, by file name. The model reads no
 /// lockfile, so the whole file counts, wherever it is, for every project of the ecosystem.
+/// The task key reads the same names ([`lockfile_names`], MIS-0054).
 const LOCKFILES: [(&str, &[&str]); 2] = [
     ("cargo", &["Cargo.lock"]),
     (
@@ -64,16 +65,27 @@ const LOCKFILES: [(&str, &[&str]); 2] = [
     ),
 ];
 
+/// The file names of the lockfiles of one ecosystem (`cargo`, `npm`); none for another.
+#[must_use]
+pub fn lockfile_names(ecosystem: &str) -> &'static [&'static str] {
+    LOCKFILES
+        .iter()
+        .find(|(name, _)| *name == ecosystem)
+        .map_or(&[], |(_, names)| *names)
+}
+
 /// The lock of the repository: a change of it is global (rule 4).
-const LOCK_FILE: &str = "codebase.lock";
+pub const LOCK_FILE: &str = "codebase.lock";
 
 /// The file name of a path.
-fn file_name(path: &str) -> &str {
+#[must_use]
+pub fn file_name(path: &str) -> &str {
     path.rsplit_once('/').map_or(path, |(_, name)| name)
 }
 
 /// Whether `path` is the manifest of a tool, `tools/<name>.toml`.
-fn is_tool_manifest(path: &str) -> bool {
+#[must_use]
+pub fn is_tool_manifest(path: &str) -> bool {
     path.strip_prefix("tools/")
         .is_some_and(|rest| !rest.contains('/') && rest.ends_with(".toml"))
 }
@@ -84,9 +96,11 @@ fn normal(path: &str) -> Option<String> {
 }
 
 /// How an entry of `inputs` is matched.
-enum Pattern {
-    /// The entry is an exclusion: it can only remove paths, so it is ignored.
-    Exclusion,
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum InputPattern {
+    /// The entry is an exclusion (`!glob`): it can only remove paths. The glob, relative to
+    /// the root of the repository, is given when the matcher reads it.
+    Exclusion(Option<String>),
     /// A glob relative to the root of the repository.
     Glob(String),
     /// An entry the matcher cannot read: any changed path may be read through it.
@@ -96,23 +110,28 @@ enum Pattern {
 /// The characters of a glob the matcher of the model does not read.
 const UNSUPPORTED: [char; 5] = ['{', '}', '[', ']', '\\'];
 
-/// The pattern of the entry `entry` of a task of the project `project`.
-fn pattern(project: &str, entry: &str) -> Pattern {
-    if entry.starts_with('!') {
-        return Pattern::Exclusion;
+/// How the entry `entry` of a task of the project `project` is matched. The one reading of
+/// `inputs` that `--affected` and the task key share (MIS-0054).
+#[must_use]
+pub fn input_pattern(project: &str, entry: &str) -> InputPattern {
+    if let Some(excluded) = entry.strip_prefix('!') {
+        return InputPattern::Exclusion(match input_pattern(project, excluded) {
+            InputPattern::Glob(glob) => Some(glob),
+            InputPattern::Exclusion(_) | InputPattern::Unsupported => None,
+        });
     }
     if entry.is_empty()
         || entry.starts_with('^')
         || entry.starts_with('@')
         || entry.contains(UNSUPPORTED)
     {
-        return Pattern::Unsupported;
+        return InputPattern::Unsupported;
     }
     // A `..` after a segment with a glob character cannot be resolved as text.
     let mut globbed = false;
     for segment in entry.split('/') {
         if segment == ".." && globbed {
-            return Pattern::Unsupported;
+            return InputPattern::Unsupported;
         }
         globbed |= segment.contains(['*', '?']);
     }
@@ -120,12 +139,13 @@ fn pattern(project: &str, entry: &str) -> Pattern {
         Some(rooted) => join(".", rooted),
         None => join(project, entry),
     };
-    joined.map_or(Pattern::Unsupported, Pattern::Glob)
+    joined.map_or(InputPattern::Unsupported, InputPattern::Glob)
 }
 
 /// Whether the glob `glob` matches `path`, or a path under it: an entry that names a
 /// directory reaches the files in it.
-fn reaches(glob: &str, path: &str) -> bool {
+#[must_use]
+pub fn input_reaches(glob: &str, path: &str) -> bool {
     glob_matches(glob, path) || glob_matches(&format!("{glob}/**"), path)
 }
 
@@ -166,12 +186,13 @@ fn with_entry(kind: ReasonKind, entry: &str) -> Reason {
 }
 
 /// The projects of a model by id, and the deepest one that holds a path.
-struct Owners<'w> {
+pub struct Owners<'w> {
     by_id: HashMap<&'w str, &'w Project>,
 }
 
 impl<'w> Owners<'w> {
-    fn new(workspace: &'w Workspace) -> Self {
+    #[must_use]
+    pub fn new(workspace: &'w Workspace) -> Self {
         Self {
             by_id: workspace
                 .projects
@@ -182,7 +203,8 @@ impl<'w> Owners<'w> {
     }
 
     /// The deepest project whose directory contains `path`.
-    fn owner(&self, path: &str) -> Option<&'w str> {
+    #[must_use]
+    pub fn owner(&self, path: &str) -> Option<&'w str> {
         let mut dir = dir_of(path);
         loop {
             if let Some(project) = self.by_id.get(dir) {
@@ -232,18 +254,48 @@ struct ProjectHits {
     dependency: Option<Reason>,
 }
 
-/// Rule 3 for every project of `HEAD`, by the models of both sides.
-fn project_hits(sides: &[&Side<'_>], changed: &[&str]) -> HashMap<String, ProjectHits> {
-    // The project edges of both sides, and the owners of every changed path.
+/// The projects each project depends on directly, by the project edges of the models given
+/// (`--affected` reads those of both sides, the task key those of `HEAD`).
+#[must_use]
+pub fn project_dependencies<'w>(
+    workspaces: &[&'w Workspace],
+) -> HashMap<&'w str, BTreeSet<&'w str>> {
     let mut dependencies: HashMap<&str, BTreeSet<&str>> = HashMap::new();
-    for side in sides {
-        for edge in &side.workspace.edges {
+    for workspace in workspaces {
+        for edge in &workspace.edges {
             dependencies
                 .entry(edge.from.as_str())
                 .or_default()
                 .insert(edge.to.as_str());
         }
     }
+    dependencies
+}
+
+/// The projects the project `id` depends on, directly or not, but itself (rule 3).
+#[must_use]
+pub fn reached_projects<'w>(
+    dependencies: &HashMap<&'w str, BTreeSet<&'w str>>,
+    id: &'w str,
+) -> BTreeSet<&'w str> {
+    let mut reached: BTreeSet<&str> = BTreeSet::new();
+    let mut stack: Vec<&str> = vec![id];
+    while let Some(at) = stack.pop() {
+        for next in dependencies.get(at).into_iter().flatten() {
+            if reached.insert(next) {
+                stack.push(next);
+            }
+        }
+    }
+    reached.remove(id);
+    reached
+}
+
+/// Rule 3 for every project of `HEAD`, by the models of both sides.
+fn project_hits(sides: &[&Side<'_>], changed: &[&str]) -> HashMap<String, ProjectHits> {
+    // The project edges of both sides, and the owners of every changed path.
+    let workspaces: Vec<&Workspace> = sides.iter().map(|side| side.workspace).collect();
+    let dependencies = project_dependencies(&workspaces);
     let owners: Vec<BTreeSet<&str>> = changed
         .iter()
         .map(|path| sides.iter().filter_map(|s| s.owners.owner(path)).collect())
@@ -270,16 +322,7 @@ fn project_hits(sides: &[&Side<'_>], changed: &[&str]) -> HashMap<String, Projec
             .flat_map(|(_, names)| names.iter().copied())
             .collect();
         // The projects it depends on, directly or not, but itself.
-        let mut reached: BTreeSet<&str> = BTreeSet::new();
-        let mut stack: Vec<&str> = vec![id];
-        while let Some(at) = stack.pop() {
-            for next in dependencies.get(at).into_iter().flatten() {
-                if reached.insert(next) {
-                    stack.push(next);
-                }
-            }
-        }
-        reached.remove(id);
+        let reached = reached_projects(&dependencies, id);
         let hits = ProjectHits {
             manifest: by_paths(
                 ReasonKind::Manifest,
@@ -367,10 +410,10 @@ fn reasons_of(
     let mut globs = Vec::new();
     let mut unsupported = None;
     for entry in &task.inputs {
-        match pattern(&task.project, entry) {
-            Pattern::Exclusion => {}
-            Pattern::Glob(glob) => globs.push(glob),
-            Pattern::Unsupported => {
+        match input_pattern(&task.project, entry) {
+            InputPattern::Exclusion(_) => {}
+            InputPattern::Glob(glob) => globs.push(glob),
+            InputPattern::Unsupported => {
                 if unsupported.is_none() {
                     unsupported = Some(entry.as_str());
                 }
@@ -389,7 +432,7 @@ fn reasons_of(
         changed
             .iter()
             .copied()
-            .filter(|path| globs.iter().any(|glob| reaches(glob, path))),
+            .filter(|path| globs.iter().any(|glob| input_reaches(glob, path))),
     ));
     out.sort_by_key(|reason| reason.kind);
     out
@@ -611,12 +654,12 @@ pub fn plan_affected_with(
 
 #[cfg(test)]
 mod tests {
-    use super::{Pattern, is_tool_manifest, pattern, reaches};
+    use super::{InputPattern, input_pattern, input_reaches, is_tool_manifest};
 
     fn glob(project: &str, entry: &str) -> Option<String> {
-        match pattern(project, entry) {
-            Pattern::Glob(glob) => Some(glob),
-            Pattern::Exclusion | Pattern::Unsupported => None,
+        match input_pattern(project, entry) {
+            InputPattern::Glob(glob) => Some(glob),
+            InputPattern::Exclusion(_) | InputPattern::Unsupported => None,
         }
     }
 
@@ -635,7 +678,15 @@ mod tests {
             glob("packages/a", "../b/src").as_deref(),
             Some("packages/b/src")
         );
-        assert!(matches!(pattern("a", "!src/gen/**"), Pattern::Exclusion));
+        assert_eq!(
+            input_pattern("a", "!src/gen/**"),
+            InputPattern::Exclusion(Some("a/src/gen/**".to_owned()))
+        );
+        // An exclusion the matcher cannot read is still an exclusion for `--affected`.
+        assert_eq!(
+            input_pattern("a", "!src/{a,b}"),
+            InputPattern::Exclusion(None)
+        );
         for entry in [
             "^:outputs",
             "@file:sources",
@@ -646,7 +697,7 @@ mod tests {
             "../../../x",
         ] {
             assert!(
-                matches!(pattern("a/b", entry), Pattern::Unsupported),
+                matches!(input_pattern("a/b", entry), InputPattern::Unsupported),
                 "{entry}"
             );
         }
@@ -654,9 +705,9 @@ mod tests {
 
     #[test]
     fn a_directory_reaches_its_files() {
-        assert!(reaches("packages/a/src", "packages/a/src/x.ts"));
-        assert!(reaches("packages/a/src/**", "packages/a/src/x/y.ts"));
-        assert!(!reaches("packages/a/src/*.ts", "packages/a/lib/x.ts"));
+        assert!(input_reaches("packages/a/src", "packages/a/src/x.ts"));
+        assert!(input_reaches("packages/a/src/**", "packages/a/src/x/y.ts"));
+        assert!(!input_reaches("packages/a/src/*.ts", "packages/a/lib/x.ts"));
     }
 
     #[test]

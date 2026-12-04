@@ -100,7 +100,6 @@ fi
 exec "$cargo" clippy -p "$package" --all-targets -- -D warnings
 '''
 inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/clippy.toml", "/.clippy.toml", "/rust-toolchain.toml"]
-outputs = ["/target/**"]
 env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
 
 [tasks.test]
@@ -135,7 +134,6 @@ fi
 exec "$cargo" test -p "$package"
 '''
 inputs = ["src/**", "tests/**", "benches/**", "examples/**", "build.rs", "Cargo.toml", "/Cargo.toml", "/Cargo.lock", "/rust-toolchain.toml"]
-outputs = ["/target/**"]
 env = { pass = ["CARGO_HOME", "RUSTUP_HOME", "CARGO_TARGET_DIR"] }
 
 # Licences, bans and advisories of the whole workspace, with deny.toml. Skipped, with a line,
@@ -165,8 +163,17 @@ exec env CARGO="$cargo" "$deny" check
 inputs = ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/*/Cargo.toml"]
 env = { pass = ["CARGO_HOME", "RUSTUP_HOME"] }
 
+# The graph of DEC-0057: the four steps have no order between them and run together; the gate
+# `checks` waits for all of them, so a pull request has one check to require. `codebase run
+# check` reports each step as a check (`docs/run.md`).
 [workflows.check]
-steps = ["codebase:check", "fmt", "clippy", "test"]
+steps = [
+  "codebase:check",
+  "fmt",
+  "clippy",
+  "test",
+  { id = "checks", targets = [], needs = ["codebase:check", "fmt", "clippy", "test"] },
+]
 
 # The contract of the shop. `cargo xtask shop` appends this to the codebase.toml that
 # `codebase new` wrote. The layers base, ts and rust carry the rest of the rules.

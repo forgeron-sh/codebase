@@ -217,7 +217,86 @@ pub fn act_as_tool() {
                     fs::copy(from, dir.join(format!("r{index:03}.xml"))).ok();
                 }
             }
+            // The actions of the tests of the cache (MIS-0055). `append:<text>:<file>` adds a
+            // line to a file (the counter of the runs of a task, outside the repository).
+            "append" => {
+                let (text, file) = rest.split_once(':').unwrap_or((rest, "counter"));
+                append(Path::new(file), text);
+            }
+            // `put:<path>:<text>` writes a file, making its directories; `putx` also sets its
+            // executable bit (Unix); `link:<path>:<target>` makes a symbolic link (Unix);
+            // `dir:<path>` makes a directory; `bump:<file>` appends to a file (an input
+            // changed by the task itself).
+            "put" | "putx" => {
+                let (path, text) = rest.split_once(':').unwrap_or((rest, ""));
+                let path = Path::new(path);
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent).ok();
+                }
+                fs::write(path, format!("{text}\n")).ok();
+                #[cfg(unix)]
+                if verb == "putx" {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).ok();
+                }
+            }
+            // `put-unless:<marker>:<path>:<text>` is `put`, unless the file `marker` exists (a
+            // build tool that leaves an output it thinks is up to date);
+            // sets the mode of a file (Unix).
+            "put-unless" => {
+                let mut parts = rest.splitn(3, ':');
+                let marker = parts.next().unwrap_or("");
+                let path = Path::new(parts.next().unwrap_or(""));
+                let text = parts.next().unwrap_or("");
+                if !Path::new(marker).exists() {
+                    if let Some(parent) = path.parent() {
+                        fs::create_dir_all(parent).ok();
+                    }
+                    fs::write(path, format!("{text}\n")).ok();
+                }
+            }
+            "link" => {
+                let (path, target) = rest.split_once(':').unwrap_or((rest, ""));
+                if let Some(parent) = Path::new(path).parent() {
+                    fs::create_dir_all(parent).ok();
+                }
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(target, path).ok();
+                #[cfg(not(unix))]
+                let _ = (path, target);
+            }
+            "dir" => {
+                fs::create_dir_all(rest).ok();
+            }
+            "bump" => append(Path::new(rest), "changed by the task"),
             "exit" => std::process::exit(rest.parse().unwrap_or(1)),
+            // The actions of the tests of `cache verify` (MIS-0056 J4). `clock:<path>` writes the
+            // current time, in nanoseconds, to a file (an output that is never the same twice);
+            // `exit-if:<code>:<file>` exits with the code when the file is there; `hold-if:<ms>:
+            // <file>` waits up to ms while the file is there.
+            "clock" => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_nanos());
+                if let Some(parent) = Path::new(rest).parent() {
+                    fs::create_dir_all(parent).ok();
+                }
+                fs::write(rest, format!("{now}\n")).ok();
+            }
+            "exit-if" => {
+                let (code, file) = rest.split_once(':').unwrap_or(("1", ""));
+                if Path::new(file).exists() {
+                    std::process::exit(code.parse().unwrap_or(1));
+                }
+            }
+            "hold-if" => {
+                let (ms, file) = rest.split_once(':').unwrap_or(("0", ""));
+                let start = Instant::now();
+                let limit = Duration::from_millis(ms.parse().unwrap_or(0));
+                while Path::new(file).exists() && start.elapsed() < limit {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
             _ => {}
         }
     }

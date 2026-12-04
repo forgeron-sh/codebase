@@ -132,6 +132,71 @@ pub(crate) fn declared_values(
     out
 }
 
+/// The variable `CODEBASE_MATRIX_<AXIS>` Codebase sets for the axis `axis` of a task instance.
+pub(crate) fn matrix_variable(axis: &str) -> String {
+    format!("{MATRIX_PREFIX}{}", axis.to_ascii_uppercase())
+}
+
+/// The `hashed` names of `scopes` (`[env]`, then the task's), each once, sorted, with the value
+/// the task would see: read from `inherited` as [`declared_values`] reads it, `None` when the
+/// name is not set (which is not an empty value). A name of [`MATRIX_PREFIX`] is never one.
+pub(crate) fn hashed_values(
+    inherited: &Environment,
+    scopes: &[Option<&codebase_model::contract::Env>],
+    system: System,
+) -> Vec<(String, Option<OsString>)> {
+    let mut names: Vec<&String> = scopes
+        .iter()
+        .flatten()
+        .flat_map(|scope| scope.hashed.iter())
+        .filter(|name| !is_matrix_name(name, system))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+        .into_iter()
+        .map(|name| (name.clone(), lookup(inherited, name, system).cloned()))
+        .collect()
+}
+
+/// The `pass` names of `scopes`, each once, sorted: those that are not also `hashed` (a variable
+/// both passed and hashed is hashed, DEC-0062 3) and not of [`MATRIX_PREFIX`].
+pub(crate) fn passed_names(
+    scopes: &[Option<&codebase_model::contract::Env>],
+    system: System,
+) -> Vec<String> {
+    let hashed: Vec<&String> = scopes
+        .iter()
+        .flatten()
+        .flat_map(|scope| scope.hashed.iter())
+        .collect();
+    let mut names: Vec<String> = scopes
+        .iter()
+        .flatten()
+        .flat_map(|scope| scope.pass.iter())
+        .filter(|name| !is_matrix_name(name, system) && !hashed.contains(name))
+        .cloned()
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+/// The relative path of an environment file inside the repository: `/` is the root, `..` and
+/// absolute paths are refused.
+pub(crate) fn env_file_path(file: &str) -> Option<PathBuf> {
+    let relative = file.strip_prefix('/').unwrap_or(file);
+    let path = Path::new(relative);
+    let inside = !relative.is_empty()
+        && path.components().all(|c| {
+            matches!(
+                c,
+                std::path::Component::Normal(_) | std::path::Component::CurDir
+            )
+        });
+    inside.then(|| path.to_path_buf())
+}
+
 /// The system directories `--strict` puts after the tools on Unix.
 pub(crate) const UNIX_SYSTEM_DIRS: [&str; 2] = ["/usr/bin", "/bin"];
 
@@ -586,7 +651,7 @@ fn exit_status(code: &str) -> u8 {
     }
 }
 
-fn fail(diagnostics: &[Diagnostic]) -> ExitCode {
+pub(crate) fn fail(diagnostics: &[Diagnostic]) -> ExitCode {
     report(diagnostics);
     ExitCode::from(
         diagnostics

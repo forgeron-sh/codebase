@@ -19,6 +19,7 @@ use std::sync::Mutex;
 use codebase_model::{FileSource, SourceError};
 
 mod fetch;
+mod files;
 mod history;
 mod listing;
 mod status;
@@ -26,6 +27,7 @@ mod tags;
 mod worktree;
 
 pub use fetch::{FetchedTree, Fetcher};
+pub use files::{ListedFile, list_files};
 pub use history::{changed_paths, commit_of, is_shallow, merge_base};
 pub use listing::{Listed, list_paths};
 pub use status::dirty_paths;

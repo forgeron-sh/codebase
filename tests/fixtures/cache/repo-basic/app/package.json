@@ -1,0 +1,5 @@
+{
+  "name": "@basic/app",
+  "version": "1.0.0",
+  "dependencies": { "@basic/lib": "workspace:*" }
+}

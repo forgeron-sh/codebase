@@ -1,0 +1,44 @@
+# The repository that `ci.yml` runs `codebase run check` on, to show the report of a workflow
+# on a pull request (MIS-0053): a fan-out of three fast steps, a `project` matrix over two
+# projects, a step skipped by `when`, and a gate that needs them all. No step fails; the tasks
+# are `sh` scripts, so it runs on Linux.
+schema = 1
+name = "checks-report"
+
+[kinds.repository]
+description = "The repository itself."
+paths = ["."]
+
+[kinds.package]
+description = "A package of the fixture."
+paths = ["packages/*"]
+
+[tasks.fan-a]
+for = "kind:repository"
+script = "echo fan-a"
+
+[tasks.fan-b]
+for = "kind:repository"
+script = "echo fan-b"
+
+[tasks.fan-c]
+for = "kind:repository"
+script = "echo fan-c"
+
+[tasks.per-project]
+for = "kind:package"
+script = "echo per-project in $(pwd)"
+
+[tasks.never]
+for = "kind:repository"
+script = "echo never runs"
+
+[workflows.check]
+steps = [
+  "fan-a",
+  "fan-b",
+  "fan-c",
+  { id = "per-project", targets = ["per-project"], matrix = { project = "kind:package" } },
+  { id = "never", targets = ["never"], when = "git.branch == 'a-branch-that-does-not-exist'" },
+  { id = "checks", targets = [], needs = ["fan-a", "fan-b", "fan-c", "per-project", "never"] },
+]

@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is no cache: every task runs every time.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]] [--cache [--summarize] | --no-cache]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is a local cache, off unless asked for (`--cache`, or `[cache] enabled = true` in the configuration): with it a task whose key was stored does not run, its outputs are restored and its logs replayed (`docs/cache.md`); without it every task runs every time, and nothing in the output changes.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -26,7 +26,7 @@ The decisions (which task starts when, failures, retries, timeouts, Ctrl-C) are 
 
 `--continue` and `--fail-fast` together are a usage error (exit 2).
 
-With `--affected --base <rev>`, the plan is the plan of `codebase plan <target>... --affected --base <rev>`: the affected tasks the targets select and the tasks they need, which run too, affected or not (there is no cache yet: their outputs must be made). The change is analysed before any task starts, and everything below applies to that plan as to any other: order, slots, environment, failures, summary. No affected task: the summary of no task (`0 tasks: ...`), exit 0. A shallow clone that lacks the base or the merge base (CBK-0701), unrelated histories (CBK-0703) and a change `git` cannot read (CBK-0704) stop the run with exit 4 before anything starts, a base that names no commit (CBK-0702) with exit 2; never a fallback to every task or to none. `--affected` and `--base` go together: one without the other is a usage error (exit 2).
+With `--affected --base <rev>`, the plan is the plan of `codebase plan <target>... --affected --base <rev>`: the affected tasks the targets select and the tasks they need, which run too, affected or not (unless the cache restores them, `docs/cache.md`, their outputs must be made). The change is analysed before any task starts, and everything below applies to that plan as to any other: order, slots, environment, failures, summary. No affected task: the summary of no task (`0 tasks: ...`), exit 0. A shallow clone that lacks the base or the merge base (CBK-0701), unrelated histories (CBK-0703) and a change `git` cannot read (CBK-0704) stop the run with exit 4 before anything starts, a base that names no commit (CBK-0702) with exit 2; never a fallback to every task or to none. `--affected` and `--base` go together: one without the other is a usage error (exit 2).
 
 ## Order and slots
 
@@ -142,6 +142,21 @@ After the summary of the tasks, on standard output, the last thing written in bo
 3 checks: 0 successful, 2 failing, 1 skipped, 0 cancelled
 ```
 
+The workflow `check` of the layer `rust` (1.3.0) is such a graph: `codebase:check`, `fmt`, `clippy` and `test` with no order between them, and a gate `checks` that needs the four, written as
+
+```toml
+[workflows.check]
+steps = [
+  "codebase:check",
+  "fmt",
+  "clippy",
+  "test",
+  { id = "checks", targets = [], needs = ["codebase:check", "fmt", "clippy", "test"] },
+]
+```
+
+`codebase run check` starts the four together (up to `--jobs`), the gate is `success` when all four are, `failure` when one is not; with `--continue` the others still end when `fmt` fails. `clippy` and `test` declare no `outputs`: `target/` is cargo's incremental state, shared by every crate, not their result. The generated `check.yml` runs this with `--report-md` and `--checks github` (`docs/ci.md`).
+
 `--report-md <file>` appends to `<file>` (created when absent) the Markdown of the final block: a heading `### <workflow>` per workflow of the targets, then a table with the columns mark, check, conclusion, duration and detail, one row per instance. It is how `$GITHUB_STEP_SUMMARY` is written: nothing else of the file is read or changed, and a second run appends a second report. The Markdown escapes the characters it treats as markup in the text it takes from the plan. A report past 1,000,000 bytes (a step summary holds 1 MiB, F11 of `research/github-reporting-limits.md`, and other steps of the job write to it too) is cut at a row, and its last row says `N more checks not shown`; a debug build reads the limit from `CODEBASE_TEST_REPORT_MD_LIMIT` for its tests. When the file does not end with a newline, one is written first, so that the heading starts a line. A file that cannot be opened for appending is one warning on standard error, CBK-0552, and changes nothing else: the summary, the final block and the exit code are those of a run without the option. With no workflow among the targets, nothing is written.
 
 The exit code is the run's, whatever the reporting does.
@@ -157,7 +172,7 @@ With `--json <file>`, the run is also written to `<file>` as a `codebase-run/1` 
 The document has:
 
 - `schema` (`codebase-run/1`), `targets` as they were given, `exit_code`, `interrupted`, and `totals`, the totals of the summary (`tasks`, `ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`);
-- `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`), `attempts`, `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below). A task blocked by a step has `skipped` `{"reason": "blocked_by_step", "step": "<step id>"}`.
+- `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`), `attempts` (0 for a skipped task, and for a task restored from the cache: `ok` with 0 attempts and `cache.status` `hit`, so a reader that takes the first attempt of an `ok` task must look at `cache` first), `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below). A task blocked by a step has `skipped` `{"reason": "blocked_by_step", "step": "<step id>"}`.
 - `steps`, only when a workflow of the targets has a step written as a table, or a step with `needs`: one entry per step of those workflows, in the order of the plan: `workflow`, `id`, `gate`, `state` (`success`, `failure`, `timed_out`, `cancelled`, `skipped`), `flaky` when a task of it passed on a retry, for a skipped step `reason` (`blocked` with `by` and `by_kind` `step` or `task`, `after_failure`, `not_affected`, `when`, `platform`), `tasks` (their ids), and `duration_ms` from the first start of a task of it to the last end, absent for a gate and for a step none of whose tasks started. Each step also has `conclusion` (its state again, under the name GitHub gives it: `success`, `failure`, `timed_out`, `cancelled`, `skipped`) and `title`, the phrase of its line of the report without the mark (`successful in 1.2s`, `failing: build failure`); both are absent from a document written before MIS-0052. `posted` (`true` or `false`) is there only when `--checks github` was given: whether a check run that reports the step was posted (`docs/ci.md`).
 
 `duration_ms`, `waited_ms` and the `title` of a step (its phrase holds a duration, rounded to 100 ms) are the only fields that change between two runs of the same plan; everything else is deterministic, and paths are relative to the root of the repository, with `/`.
@@ -196,12 +211,18 @@ With `--annotate github`, after the summary, on standard output, one GitHub Acti
 
 A test is named by its suites and its name, joined by ` / `. The text is escaped as `codebase check --format github` escapes it (`%`, CR and LF in the message; `%`, CR, LF, `:` and `,` in a property), so that a name cannot end the command or start another. A step shows at most 10 warnings as annotations (`design/08` section 5.1): every line is printed, and when there are more than 10, one last line says how many there are and that the run JSON has them all: `::notice title=flaky::11 flaky tasks and tests: a step shows 10 warnings as annotations; the run JSON (--json) has them all`. Nothing is printed without the option, nor when nothing is flaky. The annotations are not posted through the Checks API.
 
+## The local cache
+
+`--cache` turns the task cache on for the run and `--no-cache` turns it off (both: exit 2); with neither, `[cache] enabled` of `$CODEBASE_HOME/config.toml` decides, and the default is off. When it is on, the line `codebase: the task cache is on (experimental, see docs/cache.md)` is printed once on standard error.
+
+A task whose key is stored is asked for before the scheduler looks at slots: it does not start a process, takes no `--jobs` slot and no slot of a resource class, and ends `ok` with 0 attempts. The summary shows `cached` where it shows the time of a run, and the run JSON has `cache` on every task (`status`, `key`, `reason`; `docs/cache.md`). Its outputs are restored and each of its two logs is replayed byte for byte as the first run printed it, with the task's prefix and the same escaping; the interleaving of standard output and standard error is not kept (all of one stream, then all of the other). A task that is not a hit starts from a clean tree: the paths its `outputs` cover are deleted before it runs (`docs/cache.md`). A task that is not a hit runs, and is stored when it succeeds on its first attempt and nothing of `docs/cache.md` ("What is never cached") applies. `--observe` runs every task for real: the cache is off for it, and the run says so once. `--summarize` (with the cache) adds one line after the summary for each task that missed or was not stored, saying why, and the run JSON has the same text as `cache.miss` (`docs/cache.md`); without the cache it is a usage error. At its end a run with the cache on writes its counters for `codebase cache stats`, and, when the store is over its limit and nobody else holds it, collects it (`docs/cache.md`); neither counts in the duration of a task.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
 | --- | --- |
 | `persistent = true` | refused (CBK-0528): `ready_when` is not implemented |
-| `cache`, `inputs`, `outputs` | not enforced yet: there is no cache, every task runs every time |
+| `cache`, `inputs`, `outputs` | read by the local cache, which is off by default (`docs/cache.md`): `cache = false` keeps a task out of it; without `--cache` they change nothing |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
@@ -270,7 +291,7 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 
 ## Limits
 
-- No cache, no inputs or outputs, no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
+- The cache is off by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
 - Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan, so it is not reported as checks.

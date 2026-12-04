@@ -1,5 +1,11 @@
 # Changelog of the layer rust
 
+## 1.3.0
+
+- The workflow `check` is a graph (DEC-0057): `codebase:check`, `fmt`, `clippy` and `test` have no order between them and run together, and a gate `checks` (`targets = []`) needs the four, so it is the one step to require. Because the workflow now has a step written as a table, `codebase run check` reports it as checks: a line per step, `--report-md` and `--checks github` (`docs/run.md`, `docs/ci.md`). A workflow of strings only is not reported as checks.
+- `clippy` and `test` no longer declare `outputs = ["/target/**"]`: that directory is cargo's incremental state, shared by every crate, not the result of a task, and overlapping outputs would make the tasks uncacheable (DEC-0063).
+- No migration. `codebase update` from 1.2.0 brings the new `steps` of `[workflows.check]` and removes `outputs` from the tables the layer generated. If you changed the `steps` of `[workflows.check]`, the update reports a conflict on the key `workflows.check.steps` (both sides changed it): your value stays in `codebase.toml`, and `codebase update --continue` keeps it; copy the gate into your `steps` if you want it. A `[tasks.clippy]` or `[tasks.test]` of your own, or an `outputs` you added to one, is kept as it is and the update lists it as `kept`.
+
 ## 1.2.0
 
 - The tasks `fmt`, `clippy` and `test` read the package name with `cargo metadata --no-deps` (the package whose manifest is the crate's `Cargo.toml`) instead of a pattern: a single-quoted `name = 'x'` and a `[lib] name` written before `[package]` now work. A script stops with a message when cargo cannot say which manifest the crate has. The lookup uses POSIX `awk` only (BSD awk on macOS). The places each script searches for cargo are unchanged.

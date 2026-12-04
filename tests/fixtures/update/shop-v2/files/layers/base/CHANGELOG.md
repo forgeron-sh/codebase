@@ -1,11 +1,16 @@
 # Changelog of the layer base
 
-## 1.2.0
+## 1.3.0
 
 - The check job of the CI has a time limit: the new question `ci_timeout` (default 15 minutes), and the workflow runs on `ubuntu-24.04`.
 - New file `.github/dependabot.yml`, kept up to date by the owner of the repository.
 - The root `package.json` gets the script `check`, which runs `codebase check --strict`.
 - `.gitignore` ignores `.idea/`.
+
+## 1.2.0
+
+- The generated `.github/workflows/check.yml`, when the repository has the layer `rust` (the one that declares a workflow `check`), gets the job permission `checks: write` and a step after `codebase check --strict`: `codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github`. The report of the workflow is the step summary of the job, and each of its steps shows as a check run of the commit. The step never passes `--cache`. Without the layer `rust` the file is as in 1.1.0.
+- `codebase update` from 1.1.0 updates the managed `check.yml`; a local change to it is merged, or conflicts as `docs/update.md` says. Installing `codebase` on the runner stays yours. No migration.
 
 ## 1.1.0
 

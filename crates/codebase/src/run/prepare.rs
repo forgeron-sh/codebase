@@ -9,7 +9,7 @@
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fs;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use codebase_broker::{BrokerError, ClassName, Config};
@@ -21,9 +21,9 @@ use codebase_store::{escape_control, exec_codes, home_from_env};
 use codebase_tools::{Diagnostic, Platform};
 
 use crate::exec::{
-    Environment, System, bin_dirs, child_environment, child_path, find_command, has_entry,
-    is_a_path, is_runnable, ordered_tools, path_value, platform_or_fail, store_diagnostic,
-    tools_of,
+    Environment, System, bin_dirs, child_environment, child_path, env_file_path, find_command,
+    has_entry, is_a_path, is_runnable, ordered_tools, path_value, platform_or_fail,
+    store_diagnostic, tools_of,
 };
 use crate::tool_common::{load_contract, load_lock, rendered};
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
@@ -231,7 +231,7 @@ fn class_name(task: &PlanTask) -> Option<Result<ClassName, codebase_broker::Inva
 }
 
 /// A diagnostic of the broker.
-fn broker_diagnostic(error: &BrokerError) -> Diagnostic {
+pub(super) fn broker_diagnostic(error: &BrokerError) -> Diagnostic {
     Diagnostic::new(
         error.code,
         error.what.clone(),
@@ -265,18 +265,6 @@ fn broker(plan: &Plan, root: &Path) -> Result<Option<Broker>, ExitCode> {
         config,
         worktree: codebase_broker::worktree_label(root),
     }))
-}
-
-/// The relative path of an environment file inside the repository: `/` is the root, `..` and
-/// absolute paths are refused.
-fn env_file_path(file: &str) -> Option<PathBuf> {
-    let relative = file.strip_prefix('/').unwrap_or(file);
-    let path = Path::new(relative);
-    let inside = !relative.is_empty()
-        && path
-            .components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-    inside.then(|| path.to_path_buf())
 }
 
 /// The variables of each environment file, by its name in the contract.
@@ -357,12 +345,8 @@ fn with_matrix(steps: &mut [Step], matrix: &BTreeMap<String, String>, system: Sy
                 .is_some_and(|key| crate::exec::is_matrix_name(key, system))
         });
         for (axis, value) in matrix {
-            let name = format!(
-                "{}{}",
-                crate::exec::MATRIX_PREFIX,
-                axis.to_ascii_uppercase()
-            );
-            step.env.push((name.into(), value.into()));
+            step.env
+                .push((crate::exec::matrix_variable(axis).into(), value.into()));
         }
     }
 }

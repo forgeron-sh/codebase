@@ -1,0 +1,5 @@
+{
+  "name": "keyless",
+  "private": true,
+  "workspaces": ["a"]
+}

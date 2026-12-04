@@ -83,6 +83,65 @@
         "task"
       ]
     },
+    "CacheResult": {
+      "description": "The `cache` of a task, present only when the cache was on.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The key of the task (lower-case hex), for `hit` and `miss`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "miss": {
+          "description": "For a `miss`: why the key is not the one of the task's last record in this worktree, as\n`--summarize` says it (`input packages/a/src/in.txt changed (9c1e… → 41ab…)`, or\n`no earlier record`) (MIS-0056).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reason": {
+          "description": "Why nothing was stored (`miss`), or why the task is not cached (`off`, `uncacheable`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/CacheStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ]
+    },
+    "CacheStatus": {
+      "description": "What the cache did for a task (DEC-0063).",
+      "oneOf": [
+        {
+          "description": "The result was restored: no process ran.",
+          "type": "string",
+          "const": "hit"
+        },
+        {
+          "description": "The key was looked up and not found: the task ran. With a `reason`, nothing was stored.",
+          "type": "string",
+          "const": "miss"
+        },
+        {
+          "description": "The cache was on but not used for this run (`--observe`); `reason` says why.",
+          "type": "string",
+          "const": "off"
+        },
+        {
+          "description": "The task can never be cached; `reason` says why.",
+          "type": "string",
+          "const": "uncacheable"
+        }
+      ]
+    },
     "End": {
       "description": "How one attempt ended.",
       "oneOf": [
@@ -515,10 +574,21 @@
       "type": "object",
       "properties": {
         "attempts": {
-          "description": "The attempts started (0 for a skipped task).",
+          "description": "The attempts started: 0 for a skipped task and for a task whose result was restored from the cache (`ok` with 0 attempts, `cache.status` `hit`).",
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "cache": {
+          "description": "What the cache did for it; absent when the cache was off (MIS-0055).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CacheResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "duration_ms": {
           "description": "From the start of its first attempt to the end of its last; 0 when it never started.",

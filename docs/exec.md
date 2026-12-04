@@ -67,7 +67,7 @@ The codes of `exec` overlap the command's own: a script that must tell them apar
 
 ## The toolchain identity
 
-The identity names the toolchain that is actually on the PATH `exec` builds: the input the task engine will put in cache keys (`design/05` section 6). `codebase exec --print-identity [--platform <id>]` prints it and runs nothing (a command given after `--` is not run). It is made by `codebase_store::identity`, a pure read: the markers of the store and the bytes of the native files, which the command reads. Nothing is executed, no tool is asked its version.
+The identity names the toolchain that is actually on the PATH `exec` builds: the input the task key holds as its `toolchain` component (`docs/cache.md`, `design/05` section 6). `codebase exec --print-identity [--platform <id>]` prints it and runs nothing (a command given after `--` is not run). It is made by `codebase_store::identity`, a pure read: the markers of the store and the bytes of the native files, which the command reads. Nothing is executed, no tool is asked its version.
 
 ```text
 codebase-identity/1

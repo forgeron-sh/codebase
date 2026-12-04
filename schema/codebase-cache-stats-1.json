@@ -1,0 +1,186 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-cache-stats-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase cache stats, schema 1",
+  "description": "`codebase cache stats --format json`, schema `codebase-cache-stats/1`.",
+  "type": "object",
+  "properties": {
+    "runs": {
+      "description": "The runs of the window, all worktrees.",
+      "$ref": "#/$defs/Totals"
+    },
+    "schema": {
+      "type": "string",
+      "const": "codebase-cache-stats/1"
+    },
+    "store": {
+      "$ref": "#/$defs/StoreUse"
+    },
+    "unreadable": {
+      "description": "Counter files that could not be read: skipped.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "window_days": {
+      "description": "The days the runs are counted over.",
+      "type": "integer",
+      "format": "uint64",
+      "minimum": 0
+    },
+    "worktrees": {
+      "description": "The same, one entry per worktree, by name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WorktreeUse"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "window_days",
+    "store",
+    "runs",
+    "worktrees",
+    "unreadable"
+  ],
+  "$defs": {
+    "StoreUse": {
+      "description": "The store, as the report says it.",
+      "type": "object",
+      "properties": {
+        "blobs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytes": {
+          "description": "The bytes of the records and the blobs.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "limit_bytes": {
+          "description": "`[cache] max_size`, or 10 GiB.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "records": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "records",
+        "blobs",
+        "bytes",
+        "limit_bytes"
+      ]
+    },
+    "Totals": {
+      "description": "What the runs of a set did.",
+      "type": "object",
+      "properties": {
+        "bytes_restored": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytes_stored": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "hits": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "misses": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "uncacheable": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "runs",
+        "hits",
+        "misses",
+        "uncacheable",
+        "bytes_restored",
+        "bytes_stored"
+      ]
+    },
+    "WorktreeUse": {
+      "description": "What the runs of one worktree did.",
+      "type": "object",
+      "properties": {
+        "bytes_restored": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "bytes_stored": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "hits": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "misses": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "name": {
+          "description": "The name of its directory, as of its latest run.",
+          "type": "string"
+        },
+        "runs": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "uncacheable": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "worktree": {
+          "description": "The digest of the path of the root of the worktree.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "worktree",
+        "name",
+        "runs",
+        "hits",
+        "misses",
+        "uncacheable",
+        "bytes_restored",
+        "bytes_stored"
+      ]
+    }
+  }
+}

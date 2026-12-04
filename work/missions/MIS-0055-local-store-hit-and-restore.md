@@ -2,7 +2,7 @@
 id = "MIS-0055"
 title = "The local cache, opt-in: the machine-wide store, hits that skip the process, outputs restored, logs replayed, shared across worktrees"
 initiative = "INI-0004"
-status = "blocked"
+status = "done"
 depends_on = ["MIS-0054", "MIS-0052"]
 decided = ["DEC-0061", "DEC-0062", "DEC-0063", "DEC-0064", "DEC-0060", "DEC-0054", "DEC-0023", "DEC-0059", "DEC-0039"]
 touches = ["crates/codebase-cache/", "crates/codebase-run/", "schema/codebase-run-1.json", "crates/codebase-report/src/", "crates/codebase-report/tests/", "crates/codebase-broker/src/config.rs", "crates/codebase-broker/tests/", "crates/codebase-store/src/home.rs", "crates/codebase/Cargo.toml", "crates/codebase/src/main.rs", "crates/codebase/src/cache/", "crates/codebase/src/run/", "crates/codebase/tests/", "tests/fixtures/cache/", "tests/fixtures/run/", "tests/expect/cache/", "tests/expect/run/", "docs/cache.md", "docs/run.md", "docs/resources.md", "docs/store.md", "docs/observe.md", "docs/cli.md", "design/11-architecture-and-codebase.md", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", "examples/", "work/notebook/", "work/runs/MIS-0055/"]
@@ -82,3 +82,6 @@ DEC-0061, DEC-0062, DEC-0063, DEC-0064, DEC-0060, DEC-0054, DEC-0023, DEC-0059; 
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0061 to DEC-0064); `blocked` on `depends_on` (MIS-0054, MIS-0052).
+- 2026-12-04, coder: J1 to J6 done; the report is in the hand-back message; set `review`.
+- 2026-12-04, owner delegate (review round 1, B3): when the cache is on and a task is cacheable, the paths its `outputs` cover are deleted before a miss runs, so a record holds what the task wrote and nothing an older build left. This deviates from "a miss runs exactly as without the cache" (S2): an incremental tool loses its state in its outputs for a cached task. A task whose outputs cover a tracked file, an input or the whole project is uncacheable, never deleted, never restored. Said in `docs/cache.md`.
+- 2026-12-04, owner delegate: review rounds 1 to 5 (B1 to B8, fix rounds 1 to 4; rounds 4 and 5 beyond the flow limit by delegation); round 5 valid. Set `done`. Leftovers in NB-0105.

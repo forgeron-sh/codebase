@@ -1,0 +1,671 @@
+{
+  "schema": "codebase-key/1",
+  "key_schema": 1,
+  "platform": "linux-x64-gnu",
+  "targets": [
+    "fine",
+    "empty",
+    "caret",
+    "file-set",
+    "braces",
+    "brackets",
+    "dotdot",
+    "bad-exclusion",
+    "dependent",
+    "bad-command"
+  ],
+  "toolchain": "sha256:e964c896dcf8930341fba3d201af8a2c0854a774f37e45f9f65675981c480d03",
+  "tasks": [
+    {
+      "id": "a#bad-command",
+      "no_key": {
+        "code": "CBK-0604",
+        "kind": "command",
+        "reason": "the run of a#bad-command cannot be split into words: the `'` at column 6 is never closed"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#bad-exclusion",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "unsupported-input",
+        "reason": "the input \"!src/{a}.ts\" of a#bad-exclusion cannot be read by the matcher, so the files it selects are not known"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#braces",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "unsupported-input",
+        "reason": "the input \"src/{a,b}.ts\" of a#braces cannot be read by the matcher, so the files it selects are not known"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#brackets",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "unsupported-input",
+        "reason": "the input \"src/[ab].ts\" of a#brackets cannot be read by the matcher, so the files it selects are not known"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#caret",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "unsupported-input",
+        "reason": "the input \"^:outputs\" of a#caret cannot be read by the matcher, so the files it selects are not known"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#dotdot",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "unsupported-input",
+        "reason": "the input \"src/**/../x\" of a#dotdot cannot be read by the matcher, so the files it selects are not known"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#empty",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "no-inputs",
+        "reason": "a#empty has no \"inputs\" that select a file"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#dependent",
+      "no_key": {
+        "code": "CBK-0603",
+        "kind": "needs",
+        "reason": "a#dependent needs a#empty, which has no key"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#file-set",
+      "no_key": {
+        "code": "CBK-0600",
+        "kind": "unsupported-input",
+        "reason": "the input \"@file:sources\" of a#file-set cannot be read by the matcher, so the files it selects are not known"
+      },
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    },
+    {
+      "id": "a#fine",
+      "key": "1f3b5ec8f6fd22ecbf07334e05e8921d375b1289cb0d3ab9e34678f87233379b",
+      "components": [
+        {
+          "name": "platform",
+          "summary": "linux-x64-gnu",
+          "digest": "c3738393904c1b473d571471a87910f9db263d0d038ad47fc519b3807b3b6247"
+        },
+        {
+          "name": "task",
+          "summary": "a#fine",
+          "digest": "fde9fdcdc12fba04f86a7d34edb59a0e95543abe71c27550ef646fe86a57817e"
+        },
+        {
+          "name": "command",
+          "summary": "run, 1 process(es)",
+          "digest": "76a4ac743584deae8272cbce44b0cfc56f3ae8c158336a1a3a5286f69e050489"
+        },
+        {
+          "name": "cwd",
+          "summary": "a",
+          "digest": "ae6121c88ba555f64c3d812123eb799d128015541f850c5e9bf1d54c08ad8481"
+        },
+        {
+          "name": "toolchain",
+          "summary": "codebase-identity/1",
+          "digest": "a4ae9cfdfdf98987cb2c5be591b4d4a83b657a8e731e82475ba91971bdbdc94e"
+        },
+        {
+          "name": "env_hashed",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "env_pass_names",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "env_files",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "inputs",
+          "summary": "2 entries",
+          "digest": "2b30a1fab6c1a903dea36614452c83c4a8309fc93581c4847bc0553c8e43046f"
+        },
+        {
+          "name": "input_symlinks",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_keys",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "dep_projects",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "manifests",
+          "summary": "1 entry",
+          "digest": "bb1dbfb29cf44566fad2a96b1bf6996644bf79754c29e20467a4cf4701d0d83d"
+        },
+        {
+          "name": "lockfiles",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "global",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "outputs_decl",
+          "summary": "0 entries",
+          "digest": "af5570f5a1810b7af78caf4bc70a660f0df51e42baf91d4de5b2328de0e83dfc"
+        },
+        {
+          "name": "options",
+          "summary": "network unset, 0 protected",
+          "digest": "3e7077fd2f66d689e0cee6a7cf5b37bf2dca7c979af356d0a31cbc5c85605c7d"
+        }
+      ],
+      "inputs": [
+        {
+          "path": "a/src/a.ts",
+          "executable": false,
+          "digest": "037ecd1db38c230c248787e60fd7bfc0cb0101b187b59535b6e7483be762d350"
+        },
+        {
+          "path": "a/src/b.ts",
+          "executable": false,
+          "digest": "4d6c305aa3866c1d56beb6a3b2394fe9dc4b3ce5f3756a2357139efefbd969d0"
+        }
+      ],
+      "manifests": [
+        {
+          "name": "a/package.json",
+          "digest": "92fb90ba9b5c0af90f9463ac1e8fbb11fbd0d53ea2e2feb18fe5a74aae58e9b6"
+        }
+      ],
+      "env": {
+        "hashed": [],
+        "passed": [],
+        "files": []
+      },
+      "left_out": [
+        {
+          "what": "values of pass",
+          "why": "only the names of `pass` are in the key; a value never is"
+        },
+        {
+          "what": "allowlist of the strict environment",
+          "why": "the variables the strict environment keeps (TERM, HOME and the like) are not in the key"
+        },
+        {
+          "what": "timeout",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "retries",
+          "why": "it does not change what the task produces"
+        },
+        {
+          "what": "resources",
+          "why": "they do not change what the task produces"
+        },
+        {
+          "what": "reports",
+          "why": "they are read after the task, not before"
+        },
+        {
+          "what": "absolute path of the repository",
+          "why": "a key is the same in every clone, in any directory"
+        },
+        {
+          "what": "user",
+          "why": "a key is the same for every user"
+        },
+        {
+          "what": "time",
+          "why": "a key does not change with the date or a file's mtime"
+        },
+        {
+          "what": "files its needs generate",
+          "why": "the key is computed when the task is ready; explain hash reads the files present now, before any task ran"
+        }
+      ]
+    }
+  ]
+}

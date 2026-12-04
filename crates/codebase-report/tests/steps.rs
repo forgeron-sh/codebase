@@ -656,3 +656,56 @@ fn the_totals_count_every_instance_once_and_every_line_holds_its_words() {
         );
     }
 }
+
+/// MIS-0055 J2 (DEC-0063 1): a step whose tasks were all restored from the cache says so. A
+/// restored task is `ok` with no attempt; the conclusion word of GitHub stays `success`.
+#[test]
+fn a_step_whose_tasks_all_hit_the_cache_says_cached() -> Test {
+    let hit = |id: &str| task(id, TaskEnd::Ok, 0, 40, "");
+    let steps = vec![
+        ended(
+            "fmt",
+            false,
+            &[],
+            End::Success,
+            false,
+            Some(1_200),
+            vec![hit("a#fmt"), hit("b#fmt")],
+        ),
+        // One task ran: not cached.
+        ended(
+            "test",
+            false,
+            &[],
+            End::Success,
+            false,
+            Some(2_000),
+            vec![hit("a#test"), task("b#test", TaskEnd::Ok, 1, 2_000, "")],
+        ),
+        // A gate has no task: never cached.
+        ended("gate", true, &[0, 1], End::Success, false, None, Vec::new()),
+    ];
+    let model = instances(&steps);
+    let phrases: Vec<String> = model.iter().map(|i| phrase(i, 0)).collect();
+    assert_eq!(
+        phrases,
+        vec![
+            "successful in 1.2s (cached)".to_owned(),
+            "successful in 2.0s".to_owned(),
+            "successful".to_owned(),
+        ]
+    );
+    let table = markdown(&model, 100_000);
+    assert!(
+        table.contains("| fmt | success (cached) | 1.2s |"),
+        "{table}"
+    );
+    assert!(table.contains("| test | success | 2.0s |"), "{table}");
+    assert!(table.contains("| gate | success |"), "{table}");
+    let bodies = check_runs(&model, SHA);
+    let first: Value = serde_json::from_str(bodies.first().map_or("", |b| b.body.as_str()))?;
+    assert_eq!(first["conclusion"], json!("success"));
+    let summary = first["output"]["summary"].as_str().unwrap_or("");
+    assert!(summary.contains("- a#fmt: ok, cached, 0.0s"), "{summary}");
+    Ok(())
+}

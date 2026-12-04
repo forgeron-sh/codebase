@@ -128,6 +128,17 @@ wrappers = ["codebase"]
 crate = "codebase-plan"
 wrappers = ["codebase"]
 
+# The task key and the cache record (MIS-0054, DEC-0054, DEC-0060) are used by the binary only.
+[[bans.deny]]
+crate = "codebase-cache"
+wrappers = ["codebase"]
+
+# The REAPI messages of the cache record (MIS-0054, spike S7): `prost` is reached from the cache
+# crate alone. No `protoc`, no `tonic`, no `tokio` comes with it.
+[[bans.deny]]
+crate = "prost"
+wrappers = ["codebase-cache"]
+
 # The fetch crate (design/11 section 2) is used by the binary and the tool store only.
 [[bans.deny]]
 crate = "codebase-fetch"
