@@ -1,0 +1,81 @@
+name: corpus
+
+# MIS-0057: the differential corpus (docs/corpus.md). Every week, `cargo xtask corpus` replays
+# the repositories pinned in tests/corpus/ through their listed commits, each commit once without
+# the task cache and once with it, and compares the outputs, the exit statuses and the tasks; it
+# fails on a false hit or a missed affected. The report is kept 90 days. The count of consecutive
+# clean weeks of this workflow on main is the soak of DEC-0064.
+#
+# The job runs third-party code (the builds and tests of the corpus): it reads the contents of
+# this repository and nothing else, no token of any kind is given to a step, the checkout keeps
+# no credential, every action is pinned by its commit, and the repositories are fetched by the
+# commit ids of their corpus.toml only. Its own tests (the fixtures of the harness) run in ci.yml.
+on:
+  schedule:
+    - cron: "23 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: corpus
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
+
+jobs:
+  corpus:
+    name: corpus
+    runs-on: ubuntu-24.04
+    # The owner's budget (MIS-0057 Log, 2026-12-04): no limit on runners, 360 minutes a run.
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # The tools of the corpus, declared in docs/corpus.md: their versions are part of every key
+      # (CORPUS_TOOLS), so a change of them is a change of every key, never a false hit.
+      - name: Install Node
+        uses: actions/setup-node@39370e3970a6d050c480ffad4ff0ed4d3fdee5af # v4.1.0
+        with:
+          node-version: 22.23.5
+
+      - name: Install the Rust of the corpus
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.97.0 --profile minimal --component rustfmt --component clippy
+          rustup default 1.97.0
+          node --version
+          npm --version
+          rustc +1.97.0 --version
+
+      # Codebase itself is built with the toolchain of rust-toolchain.toml, from this commit.
+      - name: Build codebase and the harness
+        run: cargo build --release --locked -p codebase -p xtask
+
+      - name: Replay the corpus
+        shell: bash
+        env:
+          CODEBASE_BIN: ${{ github.workspace }}/target/release/codebase
+        run: |
+          set -euo pipefail
+          target/release/xtask corpus --report "$RUNNER_TEMP/corpus.json" --work "$RUNNER_TEMP/corpus" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: corpus-report
+          path: ${{ runner.temp }}/corpus.json
+          retention-days: 90
+          if-no-files-found: warn
