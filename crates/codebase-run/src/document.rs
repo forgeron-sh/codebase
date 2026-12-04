@@ -51,7 +51,7 @@ impl RunDocument {
     /// cache did not concern. Never called with the cache off, so no `cache` is written.
     pub fn set_cache(&mut self, results: &[Option<CacheResult>]) {
         for (task, result) in self.tasks.iter_mut().zip(results) {
-            let _ = (task, result);
+            task.cache = result.clone();
         }
     }
 
