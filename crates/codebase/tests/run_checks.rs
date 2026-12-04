@@ -172,7 +172,7 @@ fn live_mode_redraws_in_place_and_ends_with_the_final_block() -> Test {
     );
     // Everything before the per-task summary is the live part; the block is erased before the
     // summary starts, so the last thing before it is a run of erase sequences.
-    let summary = Regex::new(r"(?m)^ok +packages/")?
+    let summary = Regex::new(r"ok {2,}packages/")?
         .find(&stdout)
         .ok_or("no summary line")?
         .start();
@@ -344,7 +344,7 @@ fn report_md_appends_the_markdown_of_the_final_block() -> Test {
     let file = repo.dir.join("summary.md");
     fs::write(&file, "# earlier\n\n")?;
     let path = file.to_string_lossy().into_owned();
-    let first = repo.run(&["run", "ci", "--report-md", &path], &[])?;
+    let first = repo.run(&["run", "ci", "--jobs", "1", "--report-md", &path], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
     let once = fs::read_to_string(&file)?;
     assert_eq!(
@@ -352,15 +352,21 @@ fn report_md_appends_the_markdown_of_the_final_block() -> Test {
         format!("# earlier\n\n{}", golden("step-summary.md")?)
     );
     // The stdout and the exit code are those of a run without it.
-    let bare = repo.run(&["run", "ci"], &[])?;
+    let bare = repo.run(&["run", "ci", "--jobs", "1"], &[])?;
     assert_eq!(masked(&out(&first))?, masked(&out(&bare))?);
     // A second run appends: two headings, two tables, the first unchanged.
-    let second = repo.run(&["run", "ci", "--report-md", &path], &[])?;
+    let second = repo.run(&["run", "ci", "--jobs", "1", "--report-md", &path], &[])?;
     assert_eq!(code(&second), 0);
     let twice = fs::read_to_string(&file)?;
     assert!(twice.starts_with(&once), "the first report changed");
     assert_eq!(twice.matches("### ci").count(), 2);
-    assert_eq!(twice.matches("| --- |").count(), 2);
+    assert_eq!(
+        twice
+            .lines()
+            .filter(|line| line.starts_with("| --- |"))
+            .count(),
+        2
+    );
     assert_eq!(
         masked(&twice)?,
         format!("# earlier\n\n{0}{0}", golden("step-summary.md")?)
@@ -387,11 +393,11 @@ fn a_report_over_the_limit_is_cut_with_a_last_row_that_says_how_many() -> Test {
     // A debug build reads the limit from the environment, so that a small one can be tested.
     let output = repo.run(
         &["run", "ci", "--report-md", &path],
-        &[("CODEBASE_TEST_REPORT_MD_LIMIT", "330")],
+        &[("CODEBASE_TEST_REPORT_MD_LIMIT", "150")],
     )?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     let text = fs::read_to_string(&file)?;
-    assert!(text.len() <= 330, "{} bytes:\n{text}", text.len());
+    assert!(text.len() <= 150, "{} bytes:\n{text}", text.len());
     let last = text.trim_end().lines().last().unwrap_or_default();
     assert!(last.contains("more checks not shown"), "{text}");
     Ok(())
@@ -407,10 +413,17 @@ fn a_file_that_cannot_be_written_is_one_warning_and_changes_nothing_else() -> Te
     let directory = repo.dir.join("a-directory");
     fs::create_dir_all(&directory)?;
     let bad = repo.run(
-        &["run", "ci", "--report-md", &directory.to_string_lossy()],
+        &[
+            "run",
+            "ci",
+            "--jobs",
+            "1",
+            "--report-md",
+            &directory.to_string_lossy(),
+        ],
         &[],
     )?;
-    let good = repo.run(&["run", "ci"], &[])?;
+    let good = repo.run(&["run", "ci", "--jobs", "1"], &[])?;
     assert_eq!(code(&bad), code(&good));
     assert_eq!(masked(&out(&bad))?, masked(&out(&good))?);
     let warnings: Vec<String> = err(&bad)

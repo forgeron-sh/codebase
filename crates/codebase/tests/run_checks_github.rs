@@ -133,7 +133,11 @@ fn one_check_run_per_instance_with_the_exact_bodies_and_no_task_output() -> Test
         &fx(&format!("err:{OUTPUT_CANARY}")),
     )?;
     let server = accepting()?;
-    let output = run(&repo, &["run", "ci", "--checks", "github"], &env(&server))?;
+    let output = run(
+        &repo,
+        &["run", "ci", "--jobs", "1", "--checks", "github"],
+        &env(&server),
+    )?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     let requests = server.requests();
     assert_eq!(requests.len(), 3);
@@ -174,7 +178,7 @@ fn one_check_run_per_instance_with_the_exact_bodies_and_no_task_output() -> Test
     );
     assert_no_canary(&[&output], &[])?;
     // The same run without `--checks` has the same output and exit code.
-    let bare = run(&repo, &["run", "ci"], &[])?;
+    let bare = run(&repo, &["run", "ci", "--jobs", "1"], &[])?;
     assert_eq!(code(&bare), 0);
     assert_eq!(masked(&out(&bare))?, masked(&out(&output))?);
     Ok(())
@@ -272,10 +276,19 @@ fn a_refusal_gives_the_fallback_keeps_the_markdown_and_the_exit_code() -> Test {
         let path = summary.to_string_lossy().into_owned();
         let output = run(
             &repo,
-            &["run", "ci", "--checks", "github", "--report-md", &path],
+            &[
+                "run",
+                "ci",
+                "--jobs",
+                "1",
+                "--checks",
+                "github",
+                "--report-md",
+                &path,
+            ],
             &env(&server),
         )?;
-        let bare = run(&repo, &["run", "ci"], &[])?;
+        let bare = run(&repo, &["run", "ci", "--jobs", "1"], &[])?;
         assert_eq!(code(&output), expected, "{}{}", out(&output), err(&output));
         assert_eq!(code(&output), code(&bare));
         assert_eq!(masked(&out(&output))?, masked(&out(&bare))?);

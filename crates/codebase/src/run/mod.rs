@@ -19,12 +19,15 @@
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
 //! error; 4 the environment (a tool not installed, a command not found); 130 interrupted.
 
+mod checks;
 mod observe;
 mod output;
 mod prepare;
 mod process;
 mod reports;
+mod steps;
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -33,13 +36,12 @@ use std::sync::mpsc;
 
 use codebase_run::document::{Seen, TestOutcome, document_steps, to_json};
 use codebase_run::{
-    Millis, OnFailure, Outcome, State, Step, StepReport, Task, parse_duration, run_steps,
-    summary_steps,
+    Millis, OnFailure, Outcome, State, Step, Task, parse_duration, run_steps, summary_steps,
 };
 use codebase_tools::Platform;
 
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
-use output::Output;
+use output::{LiveStyle, Output};
 use process::{Message, Processes};
 
 /// What the command line asked for.
@@ -59,6 +61,62 @@ pub(crate) struct Options {
     pub(crate) json: Option<PathBuf>,
     /// `--annotate github`: the flaky tasks and tests as workflow commands after the summary.
     pub(crate) annotate: bool,
+    /// `--plain`: no live block of steps, even on a terminal (MIS-0052).
+    pub(crate) plain: bool,
+    /// `--report-md <file>`: the final block as Markdown, appended to the file.
+    pub(crate) report_md: Option<PathBuf>,
+    /// `--checks github`: one completed check run per step instance.
+    pub(crate) checks: bool,
+}
+
+/// The most bytes of Markdown one run appends: below the 1 MiB a step summary may hold (F11 of
+/// `research/github-reporting-limits.md`), so that other steps of the job have room too.
+const REPORT_MD_LIMIT: usize = 1_000_000;
+
+/// The limit of `--report-md`; a debug build reads `CODEBASE_TEST_REPORT_MD_LIMIT`, so that a
+/// small one can be tested.
+fn report_md_limit() -> usize {
+    #[cfg(debug_assertions)]
+    if let Some(limit) = std::env::var("CODEBASE_TEST_REPORT_MD_LIMIT")
+        .ok()
+        .and_then(|value| value.parse::<usize>().ok())
+    {
+        return limit;
+    }
+    REPORT_MD_LIMIT
+}
+
+/// Whether standard output is taken for a terminal: it is one, or a debug build is told so for
+/// its tests (`CODEBASE_TEST_TERMINAL=1`).
+fn terminal() -> bool {
+    #[cfg(debug_assertions)]
+    if std::env::var("CODEBASE_TEST_TERMINAL").is_ok_and(|value| value == "1") {
+        return true;
+    }
+    std::io::stdout().is_terminal()
+}
+
+/// How the live block is drawn, or `None` when the run is not in live mode: standard output is a
+/// terminal, the system is Unix, `TERM` is set and not `dumb`, and `--plain` is not given.
+fn live_style(plain: bool) -> Option<LiveStyle> {
+    if plain || !cfg!(unix) || !terminal() {
+        return None;
+    }
+    if !std::env::var("TERM").is_ok_and(|term| !term.is_empty() && term != "dumb") {
+        return None;
+    }
+    let width = std::env::var("COLUMNS")
+        .ok()
+        .and_then(|columns| columns.trim().parse::<usize>().ok())
+        .filter(|columns| *columns > 0)
+        .unwrap_or(80);
+    let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty());
+    let forced =
+        std::env::var("CLICOLOR_FORCE").is_ok_and(|value| !value.is_empty() && value != "0");
+    Some(LiveStyle {
+        width,
+        colour: forced || !set("NO_COLOR"),
+    })
 }
 
 pub(crate) fn run(options: &Options) -> ExitCode {
@@ -123,7 +181,12 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         });
     }
     let steps = plan_steps(&plan);
-    let output = Output::start().map_err(|error| {
+    let live = if steps.is_empty() {
+        None
+    } else {
+        live_style(options.plain)
+    };
+    let output = Output::start(live).map_err(|error| {
         crate::print::stderr(&format!(
             "error: the threads that print the tasks' output cannot be started: {error}\n"
         ));
@@ -206,6 +269,17 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             ))
             .collect(),
     );
+    if !steps.is_empty() {
+        processes.set_tracker(steps::Tracker::new(
+            steps.clone(),
+            plan.steps
+                .iter()
+                .map(|step| step.matrix.get("platform").cloned().unwrap_or_default())
+                .collect(),
+            ready.tasks.iter().map(|t| t.id.clone()).collect(),
+            live.is_none(),
+        ));
+    }
     let scheduling = codebase_run::Options {
         jobs,
         on_failure: options.on_failure,
@@ -242,15 +316,39 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             tests: tests.next().flatten(),
         })
         .collect();
+    // The workflow as checks: the model of what the steps became.
+    let instances = processes
+        .take_tracker()
+        .map(|tracker| tracker.instances())
+        .unwrap_or_default();
+    let posted = if options.checks && instances.is_empty() {
+        processes.say_line(checks::nothing());
+        None
+    } else if options.checks {
+        let posted = checks::post(&instances);
+        for line in posted.lines {
+            processes.say_line(line);
+        }
+        Some(posted.instances)
+    } else {
+        None
+    };
     if let Some(file) = &options.json {
-        write_json(
-            &mut processes,
-            file,
-            &options.targets,
-            &seen,
-            &outcome,
-            &step_reports,
-        );
+        let titles: Vec<String> = instances
+            .iter()
+            .map(|instance| codebase_report::steps::phrase(instance, 0))
+            .collect();
+        let mut document = document_steps(&options.targets, &seen, &outcome, &step_reports);
+        document.set_step_titles(&titles);
+        if let Some(posted) = &posted {
+            document.set_step_posted(posted);
+        }
+        write_json(&mut processes, file, &document);
+    }
+    if let Some(file) = &options.report_md
+        && !instances.is_empty()
+    {
+        append_markdown(&mut processes, file, &instances);
     }
     let mut text = summary_steps(&ids, &step_reports, &outcome);
     if options.annotate {
@@ -265,6 +363,10 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             processes.say_line(line);
         }
         text.push_str(&report.text());
+    }
+    // The last thing written: the final block of the steps of a workflow.
+    if !instances.is_empty() {
+        text.push_str(&codebase_report::steps::final_block(&instances));
     }
     // Queued after every line of the finished tasks. While it waits for an output nobody
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
@@ -363,16 +465,36 @@ fn annotations(ids: &[String], tasks: &[Task], seen: &[Seen], outcome: &Outcome)
 fn write_json(
     processes: &mut Processes<'_>,
     file: &std::path::Path,
-    targets: &[String],
-    seen: &[Seen],
-    outcome: &Outcome,
-    steps: &[StepReport],
+    document: &codebase_run::document::RunDocument,
 ) {
-    let text = to_json(&document_steps(targets, seen, outcome, steps));
+    let text = to_json(document);
     if let Err(error) = codebase_template::write_atomic(file, text.as_bytes()) {
         processes.say_line(format!(
             "codebase: error[{}]: the run cannot be written to `{}`: {error}; see docs/run.md\n",
             codebase_run::codes::RUN_JSON,
+            codebase_store::escape_control(&file.to_string_lossy())
+        ));
+    }
+}
+
+/// `--report-md` (MIS-0052): appends the Markdown of the final block to `file`, created when
+/// absent. A failure is one warning with its code, and changes nothing else.
+fn append_markdown(
+    processes: &mut Processes<'_>,
+    file: &std::path::Path,
+    instances: &[codebase_report::steps::Instance],
+) {
+    use std::io::Write;
+    let text = codebase_report::steps::markdown(instances, report_md_limit());
+    let written = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file)
+        .and_then(|mut open| open.write_all(text.as_bytes()));
+    if let Err(error) = written {
+        processes.say_line(format!(
+            "codebase: warning[{}]: the report cannot be appended to `{}`: {error}; see docs/run.md\n",
+            codebase_report::codes::REPORT_MD,
             codebase_store::escape_control(&file.to_string_lossy())
         ));
     }

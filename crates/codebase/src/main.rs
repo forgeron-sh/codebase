@@ -505,6 +505,26 @@ fn run_command() -> Command {
                 .value_parser(["github"])
                 .help("After the summary, print the flaky tasks and tests as annotations: github (workflow commands)"),
         )
+        .arg(
+            Arg::new("plain")
+                .long("plain")
+                .action(ArgAction::SetTrue)
+                .help("Never redraw the steps of a workflow in place: one line when a step starts and when it ends (docs/run.md)"),
+        )
+        .arg(
+            Arg::new("report-md")
+                .long("report-md")
+                .value_name("FILE")
+                .value_parser(clap::value_parser!(std::path::PathBuf))
+                .help("Append the final block of a workflow run as Markdown to FILE, for the step summary of GitHub Actions (docs/run.md)"),
+        )
+        .arg(
+            Arg::new("checks")
+                .long("checks")
+                .value_name("FORGE")
+                .value_parser(["github"])
+                .help("Post one completed check run per step of a workflow run to the GitHub Checks API (GITHUB_TOKEN; docs/ci.md)"),
+        )
 }
 
 /// `--affected` and `--base <rev>` of `plan` and `run` (MIS-0039): each requires the other, a
@@ -840,6 +860,11 @@ fn main() -> ExitCode {
                 .cloned(),
             json: run_matches.get_one::<std::path::PathBuf>("json").cloned(),
             annotate: run_matches.contains_id("annotate"),
+            plain: run_matches.get_flag("plain"),
+            report_md: run_matches
+                .get_one::<std::path::PathBuf>("report-md")
+                .cloned(),
+            checks: run_matches.contains_id("checks"),
         }),
         Some(("workspace", workspace_matches)) => {
             workspace::run(workspace_matches.get_flag("json"))

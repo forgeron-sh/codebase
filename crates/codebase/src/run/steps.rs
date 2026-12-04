@@ -1,0 +1,282 @@
+//! The steps of a run as checks (MIS-0052, DEC-0059): follows the events of the scheduler and
+//! keeps, for each step instance, where it is, then what became of it. The model is that of
+//! `codebase_report::steps`, which renders it; nothing here prints. The end of a step is the
+//! scheduler's own report (`Event::StepFinished`), so that the live lines, the final block, the
+//! Markdown, the check runs and the JSON agree.
+
+use codebase_report::steps::{
+    End, Ended, Instance, Status, TaskEnd, TaskLine, Why, done_of, end_line, start_line,
+};
+use codebase_run::{
+    AttemptEnd, Blocker, Event, Millis, State, Step as PlanStep, StepReport, StepSkip, StepState,
+};
+
+/// What is known of a task.
+#[derive(Clone, Default)]
+struct Record {
+    first_start: Option<Millis>,
+    last_end: Millis,
+    attempts: u32,
+    /// How its last failed attempt ended.
+    how: String,
+    state: Option<State>,
+}
+
+/// The progress of the instances of a run.
+pub(super) struct Tracker {
+    steps: Vec<PlanStep>,
+    /// The platform of each instance, for a skip because of it.
+    platforms: Vec<String>,
+    /// The id of each task, as the summary writes it.
+    ids: Vec<String>,
+    tasks: Vec<Record>,
+    /// The time of the run at which the first task of each instance started.
+    started: Vec<Option<Millis>>,
+    /// How many tasks of each instance have finished.
+    finished_tasks: Vec<usize>,
+    ended: Vec<Ended>,
+    over: Vec<bool>,
+    now: Millis,
+    /// Whether the model changed since the last call of `take_changed`.
+    changed: bool,
+    /// Whether the transition lines are wanted (not in live mode).
+    lines: bool,
+}
+
+impl Tracker {
+    pub(super) fn new(
+        steps: Vec<PlanStep>,
+        platforms: Vec<String>,
+        ids: Vec<String>,
+        lines: bool,
+    ) -> Self {
+        let count = steps.len();
+        let ended = steps
+            .iter()
+            .map(|step| Ended {
+                workflow: step.workflow.clone(),
+                id: step.id.clone(),
+                gate: step.gate,
+                needs: step.needs.clone(),
+                end: End::Cancelled,
+                flaky: false,
+                duration_ms: None,
+                tasks: Vec::new(),
+            })
+            .collect();
+        Self {
+            tasks: vec![Record::default(); ids.len()],
+            steps,
+            platforms,
+            ids,
+            started: vec![None; count],
+            finished_tasks: vec![0; count],
+            ended,
+            over: vec![false; count],
+            now: 0,
+            changed: true,
+            lines,
+        }
+    }
+
+    /// The time of the run at the last event.
+    pub(super) fn now(&self) -> Millis {
+        self.now
+    }
+
+    /// True once after each change of the model.
+    pub(super) fn take_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    fn of_task(&self, task: usize) -> impl Iterator<Item = usize> + '_ {
+        self.steps
+            .iter()
+            .enumerate()
+            .filter(move |(_, step)| step.tasks.contains(&task))
+            .map(|(index, _)| index)
+    }
+
+    fn line_of(&self, index: usize) -> Option<Instance> {
+        self.instances().into_iter().nth(index)
+    }
+
+    /// Takes an event in; returns the transition lines to print, when they are wanted.
+    pub(super) fn event(&mut self, event: &Event) -> Vec<String> {
+        let mut lines = Vec::new();
+        match event {
+            Event::Started { task, attempt, at } => {
+                self.now = self.now.max(*at);
+                if let Some(record) = self.tasks.get_mut(*task) {
+                    record.first_start.get_or_insert(*at);
+                    record.attempts = *attempt;
+                }
+                let owners: Vec<usize> = self.of_task(*task).collect();
+                for index in owners {
+                    if self.started.get(index).is_some_and(Option::is_none) {
+                        if let Some(started) = self.started.get_mut(index) {
+                            *started = Some(*at);
+                        }
+                        if self.lines
+                            && let Some(instance) = self.line_of(index)
+                        {
+                            lines.push(start_line(&instance));
+                        }
+                    }
+                }
+                self.changed = true;
+            }
+            Event::Ended { task, end, at, .. } => {
+                self.now = self.now.max(*at);
+                if let Some(record) = self.tasks.get_mut(*task) {
+                    record.last_end = *at;
+                    match end {
+                        AttemptEnd::Failed(text) => record.how.clone_from(text),
+                        AttemptEnd::TimedOut => "timed out".clone_into(&mut record.how),
+                        AttemptEnd::NotStarted(_) => {
+                            "could not be started".clone_into(&mut record.how);
+                        }
+                        AttemptEnd::Succeeded | AttemptEnd::Stopped => {}
+                    }
+                }
+            }
+            Event::Finished { task, state, at } => {
+                self.now = self.now.max(*at);
+                if let Some(record) = self.tasks.get_mut(*task) {
+                    record.state = Some(*state);
+                    if record.first_start.is_none() {
+                        record.last_end = 0;
+                    }
+                }
+                let owners: Vec<usize> = self.of_task(*task).collect();
+                for index in owners {
+                    if let Some(count) = self.finished_tasks.get_mut(index) {
+                        *count = count.saturating_add(1);
+                    }
+                }
+                self.changed = true;
+            }
+            Event::StepFinished { step, report, at } => {
+                self.now = self.now.max(*at);
+                self.finish_step(*step, report);
+                if self.lines
+                    && let Some(instance) = self.line_of(*step)
+                {
+                    lines.push(end_line(&instance));
+                }
+                self.changed = true;
+            }
+            Event::Retry { .. }
+            | Event::Terminate { .. }
+            | Event::Kill { .. }
+            | Event::Interrupt { .. } => {}
+        }
+        lines
+    }
+
+    fn task_line(&self, task: usize) -> TaskLine {
+        let record = self.tasks.get(task).cloned().unwrap_or_default();
+        let state = match record.state {
+            Some(State::Ok) | None => TaskEnd::Ok,
+            Some(State::Flaky) => TaskEnd::Flaky,
+            Some(State::Failed) => TaskEnd::Failed,
+            Some(State::TimedOut) => TaskEnd::TimedOut,
+            Some(State::Skipped(_)) => TaskEnd::Skipped,
+            Some(State::Interrupted) => TaskEnd::Interrupted,
+        };
+        let duration_ms = record
+            .first_start
+            .map_or(0, |first| record.last_end.saturating_sub(first));
+        TaskLine {
+            id: self.ids.get(task).cloned().unwrap_or_default(),
+            state,
+            attempts: record.attempts,
+            duration_ms,
+            how: if matches!(state, TaskEnd::Failed | TaskEnd::TimedOut) {
+                record.how
+            } else {
+                String::new()
+            },
+        }
+    }
+
+    fn finish_step(&mut self, index: usize, report: &StepReport) {
+        let end = match report.state {
+            StepState::Success => End::Success,
+            StepState::Failure => End::Failure,
+            StepState::TimedOut => End::TimedOut,
+            StepState::Cancelled => End::Cancelled,
+            StepState::Skipped(skip) => End::Skipped(match skip {
+                StepSkip::When => Why::When,
+                StepSkip::NotAffected => Why::NotAffected,
+                StepSkip::Platform => {
+                    Why::Platform(self.platforms.get(index).cloned().unwrap_or_default())
+                }
+                StepSkip::AfterFailure => Why::AfterFailure,
+                StepSkip::Blocked(Blocker::Step(by)) => Why::Blocked(
+                    self.steps
+                        .get(by)
+                        .map(|step| step.id.clone())
+                        .unwrap_or_default(),
+                ),
+                StepSkip::Blocked(Blocker::Task(by)) => {
+                    Why::Blocked(self.ids.get(by).cloned().unwrap_or_default())
+                }
+            }),
+        };
+        let tasks: Vec<TaskLine> = report
+            .tasks
+            .iter()
+            .map(|task| self.task_line(*task))
+            .collect();
+        if let Some(slot) = self.ended.get_mut(index) {
+            slot.end = end;
+            slot.flaky = report.flaky;
+            slot.duration_ms = report.duration;
+            slot.tasks = tasks;
+        }
+        if let Some(over) = self.over.get_mut(index) {
+            *over = true;
+        }
+    }
+
+    /// The instances now: each where it is.
+    pub(super) fn instances(&self) -> Vec<Instance> {
+        self.steps
+            .iter()
+            .enumerate()
+            .map(|(index, step)| {
+                let status = if self.over.get(index).copied().unwrap_or(false) {
+                    Status::Done(done_of(index, &self.ended))
+                } else if let Some(Some(since)) = self.started.get(index) {
+                    Status::InProgress {
+                        done: self.finished_tasks.get(index).copied().unwrap_or(0),
+                        total: step.tasks.len(),
+                        since_ms: *since,
+                    }
+                } else {
+                    let waiting: Vec<String> = step
+                        .needs
+                        .iter()
+                        .filter(|need| !self.over.get(**need).copied().unwrap_or(true))
+                        .filter_map(|need| self.steps.get(*need).map(|s| s.id.clone()))
+                        .collect();
+                    if waiting.is_empty() {
+                        Status::Queued
+                    } else {
+                        Status::Waiting(waiting)
+                    }
+                };
+                Instance {
+                    workflow: step.workflow.clone(),
+                    id: step.id.clone(),
+                    status,
+                    tasks: self
+                        .ended
+                        .get(index)
+                        .map_or_else(Vec::new, |e| e.tasks.clone()),
+                }
+            })
+            .collect()
+    }
+}
