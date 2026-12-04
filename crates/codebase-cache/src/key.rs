@@ -373,6 +373,42 @@ impl Writer {
     }
 }
 
+/// An entry of the list of files of a project: a file or a link.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum FileEntry {
+    File(InputFile),
+    Link(Link),
+}
+
+/// The digest of the list of files of a project (`dep_projects`, DEC-0060 4).
+#[must_use]
+pub fn file_list_digest(_entries: &[FileEntry]) -> Sum {
+    Sum([0; 32])
+}
+
+/// One component of a key as it is written in the preimage.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    pub name: &'static str,
+    /// The length of a list component.
+    pub count: Option<usize>,
+    pub bytes: Vec<u8>,
+}
+
+/// The bytes before the first component: the domain tag and `key_schema`.
+#[must_use]
+pub fn header() -> Vec<u8> {
+    Vec::new()
+}
+
+/// The components as the preimage holds them, in the order of DEC-0060 4: the preimage is
+/// [`header`] then the bytes of each.
+#[must_use]
+pub fn parts(_components: &Components) -> Vec<Part> {
+    Vec::new()
+}
+
 impl Components {
     /// The same components with every list sorted as the encoding sorts it (all but the words
     /// of a command and `env_files`): two component sets are the same set exactly when their
