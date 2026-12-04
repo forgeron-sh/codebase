@@ -2,7 +2,7 @@
 //! not ignored (design/06 section 8), each stat and hashed at most once.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
@@ -34,6 +34,9 @@ pub(crate) enum Stat {
     },
     /// A directory or a special file where a file is listed.
     Other,
+    /// A submodule (a gitlink of the index): its files are not the repository's, and its commit
+    /// is not read by schema 1, so a key cannot hold it.
+    Submodule,
     /// It exists but cannot be read.
     Unreadable(String),
 }
@@ -50,6 +53,9 @@ pub(crate) trait Tree {
 pub(crate) struct DiskTree {
     root: PathBuf,
     listed: Vec<String>,
+    /// The listed names that are not valid UTF-8 (shown with U+FFFD), and the submodules.
+    non_utf8: HashSet<String>,
+    submodules: HashSet<String>,
     /// The index modes: the executable bit and the links of a system that has neither on disk.
     #[cfg(not(unix))]
     modes: HashMap<String, u32>,
@@ -59,14 +65,19 @@ pub(crate) struct DiskTree {
 }
 
 impl DiskTree {
-    /// The files `git` lists in `root`; submodules are left out.
+    /// The files `git` lists in `root`, submodules (gitlinks) included.
     pub(crate) fn open(root: &Path) -> Result<Self, GitError> {
         let mut listed = Vec::new();
+        let mut non_utf8 = HashSet::new();
+        let mut submodules = HashSet::new();
         #[cfg(not(unix))]
         let mut modes = HashMap::new();
         for file in list_files(root)? {
             if file.mode == Some(GITLINK) {
-                continue;
+                submodules.insert(file.path.clone());
+            }
+            if file.non_utf8 {
+                non_utf8.insert(file.path.clone());
             }
             #[cfg(not(unix))]
             if let Some(mode) = file.mode {
@@ -77,6 +88,8 @@ impl DiskTree {
         Ok(Self {
             root: root.to_path_buf(),
             listed,
+            non_utf8,
+            submodules,
             #[cfg(not(unix))]
             modes,
             seen: RefCell::new(HashMap::new()),
@@ -86,6 +99,12 @@ impl DiskTree {
     }
 
     fn read(&self, path: &str) -> Stat {
+        if self.submodules.contains(path) {
+            return Stat::Submodule;
+        }
+        if self.non_utf8.contains(path) {
+            return Stat::Unreadable("its name is not valid UTF-8".to_owned());
+        }
         let full = self.root.join(path);
         let meta = match fs::symlink_metadata(&full) {
             Ok(meta) => meta,
@@ -94,8 +113,13 @@ impl DiskTree {
         };
         if meta.file_type().is_symlink() {
             return match fs::read_link(&full) {
-                Ok(target) => Stat::Link {
-                    target: target.to_string_lossy().into_owned(),
+                Ok(target) => match target.to_str() {
+                    Some(target) => Stat::Link {
+                        target: target.to_owned(),
+                    },
+                    None => {
+                        Stat::Unreadable("the target of the link is not valid UTF-8".to_owned())
+                    }
                 },
                 Err(error) => Stat::Unreadable(error.to_string()),
             };

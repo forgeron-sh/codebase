@@ -220,7 +220,7 @@ impl<'a> Setup<'a> {
             .into_iter()
             .map(|(name, value)| EnvHashed {
                 name,
-                value: value.map(|value| Sum::of(value.to_string_lossy().as_bytes())),
+                value: value.map(|value| Sum::of(value.as_encoded_bytes())),
             })
             .collect();
         for (axis, value) in &task.matrix {
@@ -363,6 +363,7 @@ impl<'a> Setup<'a> {
                         target,
                     });
                 }
+                Stat::Submodule => return Err(submodule(path)),
                 Stat::Other => return Err(unreadable(path, "it is not a regular file")),
                 Stat::Unreadable(why) => return Err(unreadable(path, &why)),
             }
@@ -392,7 +393,7 @@ impl<'a> Setup<'a> {
                 match self.tree.stat(&path) {
                     Stat::File { digest, .. } => out.push(Named { name: path, digest }),
                     Stat::Missing => return Err(failed("it does not exist")),
-                    Stat::Other | Stat::Link { .. } => {
+                    Stat::Other | Stat::Link { .. } | Stat::Submodule => {
                         return Err(failed("it is not a regular file"));
                     }
                     Stat::Unreadable(why) => return Err(failed(&why)),
@@ -459,7 +460,9 @@ impl<'a> Setup<'a> {
                 name: path.to_owned(),
                 digest,
             })),
-            Stat::Other | Stat::Link { .. } => Err(unreadable(path, "it is not a regular file")),
+            Stat::Other | Stat::Link { .. } | Stat::Submodule => {
+                Err(unreadable(path, "it is not a regular file"))
+            }
             Stat::Unreadable(why) => Err(unreadable(path, &why)),
         }
     }
@@ -483,6 +486,10 @@ impl<'a> Setup<'a> {
                     path: (*path).to_owned(),
                     target,
                 })),
+                Stat::Submodule => {
+                    failed = Some(format!("{path}: a submodule"));
+                    break;
+                }
                 Stat::Other => {
                     failed = Some(format!("{path}: it is not a regular file"));
                     break;
@@ -499,6 +506,16 @@ impl<'a> Setup<'a> {
             .insert(project.to_owned(), result.clone());
         result
     }
+}
+
+fn submodule(path: &str) -> NoKey {
+    no_key(
+        codes::UNREADABLE,
+        "unreadable",
+        format!(
+            "a submodule is selected: {path}; schema 1 does not read the commit of a submodule"
+        ),
+    )
 }
 
 fn unreadable(path: &str, why: &str) -> NoKey {

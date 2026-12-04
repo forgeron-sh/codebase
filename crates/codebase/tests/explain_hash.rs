@@ -1161,7 +1161,8 @@ fn a_file_of_a_dependency_project_whose_name_is_not_utf_8_has_no_key() -> Test {
     git(repo.dir(), &["add", "-A"])?;
     let report = repo.report(&["build"], &[])?;
     // `lib` and `app` depend on `core`; `core` and `other` do not read its docs.
-    for id in ["lib#build", "app#build"] {
+    assert_eq!(no_key(&report, "app#build")?["code"], "CBK-0603");
+    for id in ["lib#build"] {
         let reason = no_key(&report, id)?;
         assert_eq!(reason["code"], "CBK-0601", "{id}");
         assert!(
@@ -1265,7 +1266,8 @@ fn a_submodule_in_a_dependency_project_gives_no_key_to_the_projects_that_depend_
     let source = submodule_source("sm-source-c")?;
     add_submodule(&repo, &source, "core/vendor/sm")?;
     let report = repo.report(&["build"], &[])?;
-    for id in ["lib#build", "app#build"] {
+    assert_eq!(no_key(&report, "app#build")?["code"], "CBK-0603");
+    for id in ["lib#build"] {
         let reason = no_key(&report, id)?;
         assert_eq!(reason["code"], "CBK-0601", "{id}: {reason}");
         assert!(

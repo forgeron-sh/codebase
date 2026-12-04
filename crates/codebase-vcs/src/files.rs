@@ -15,6 +15,17 @@ pub struct ListedFile {
     /// The mode of the index (`0o100644`, `0o100755`, `0o120000` for a link, `0o160000` for a
     /// submodule); `None` for an untracked file.
     pub mode: Option<u32>,
+    /// The name is not valid UTF-8: `path` is then the name with U+FFFD for each invalid byte,
+    /// which names no file, and a reader must not take it for one.
+    pub non_utf8: bool,
+}
+
+/// `bytes` as text, and whether it was valid UTF-8.
+fn text(bytes: &[u8]) -> (String, bool) {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => (text.to_owned(), false),
+        Err(_) => (String::from_utf8_lossy(bytes).into_owned(), true),
+    }
 }
 
 fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
@@ -54,11 +65,12 @@ fn run(dir: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
 }
 
 /// The mode and the path of an entry of `git ls-files -s -z`: `<mode> <object> <stage>\t<path>`.
-fn staged(entry: &[u8]) -> Option<(u32, String)> {
-    let text = String::from_utf8_lossy(entry);
-    let (info, path) = text.split_once('\t')?;
+fn staged(entry: &[u8]) -> Option<(u32, String, bool)> {
+    let tab = entry.iter().position(|byte| *byte == b'\t')?;
+    let info = String::from_utf8_lossy(entry.get(..tab)?).into_owned();
     let mode = u32::from_str_radix(info.split(' ').next()?, 8).ok()?;
-    Some((mode, path.to_owned()))
+    let (path, non_utf8) = text(entry.get(tab + 1..)?);
+    Some((mode, path, non_utf8))
 }
 
 /// The tracked files and the untracked files that are not ignored of the working tree at
@@ -76,10 +88,11 @@ pub fn list_files(dir: &Path) -> Result<Vec<ListedFile>, GitError> {
         .split(|byte| *byte == 0)
         .filter(|entry| !entry.is_empty())
     {
-        if let Some((mode, path)) = staged(entry) {
+        if let Some((mode, path, non_utf8)) = staged(entry) {
             files.push(ListedFile {
                 path,
                 mode: Some(mode),
+                non_utf8,
             });
         }
     }
@@ -87,13 +100,18 @@ pub fn list_files(dir: &Path) -> Result<Vec<ListedFile>, GitError> {
         .split(|byte| *byte == 0)
         .filter(|path| !path.is_empty())
     {
+        let (path, non_utf8) = text(path);
         files.push(ListedFile {
-            path: String::from_utf8_lossy(path).into_owned(),
+            path,
             mode: None,
+            non_utf8,
         });
     }
     // The stages of a conflict list a path up to three times: the first one.
     files.sort_by(|a, b| a.path.cmp(&b.path));
-    files.dedup_by(|later, first| later.path == first.path);
+    files.dedup_by(|later, first| {
+        first.non_utf8 |= later.non_utf8;
+        later.path == first.path
+    });
     Ok(files)
 }
