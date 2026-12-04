@@ -1,0 +1,255 @@
+//! Milestone J2 acceptance check (MIS-0057): the corpus harness finds what it must.
+//!
+//! The three fixtures of `tests/fixtures/corpus/` are made into git repositories here (one
+//! commit per directory of `commits/`), given a `corpus.toml` with their commit ids, and
+//! replayed with `cargo xtask corpus`: the planted undeclared read is a false hit (exit 1), the
+//! too-narrow inputs a missed affected (exit 1), the honest fixture a clean report (exit 0) with
+//! its declared non-reproducible file excluded and named; every report validates against the
+//! committed schema. The tasks are `sh` scripts.
+#![cfg(unix)]
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use serde_json::Value;
+
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+static COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .unwrap()
+        .to_path_buf()
+}
+
+struct Scratch {
+    dir: PathBuf,
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.dir).ok();
+    }
+}
+
+fn copy_tree(from: &Path, to: &Path) -> Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_tree(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+fn git(dir: &Path, args: &[&str]) -> Result<String> {
+    let output = Command::new("git")
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_AUTHOR_NAME", "corpus test")
+        .env("GIT_AUTHOR_EMAIL", "corpus@example.invalid")
+        .env("GIT_COMMITTER_NAME", "corpus test")
+        .env("GIT_COMMITTER_EMAIL", "corpus@example.invalid")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()?;
+    assert!(
+        output.status.success(),
+        "git {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?.trim().to_owned())
+}
+
+/// The fixture `name` as a git repository and a corpus of one repository that pins it.
+/// Returns the scratch directory and the commit ids, oldest first.
+fn corpus_of(name: &str) -> Result<(Scratch, Vec<String>)> {
+    let n = COUNTER.fetch_add(1, Ordering::SeqCst);
+    let dir =
+        std::env::temp_dir().join(format!("xtask-corpus-{name}-{}-{n}", std::process::id()));
+    fs::remove_dir_all(&dir).ok();
+    let scratch = Scratch { dir };
+    let fixture = root().join("tests/fixtures/corpus").join(name);
+    let repo = scratch.dir.join("upstream");
+    fs::create_dir_all(&repo)?;
+    git(&repo, &["init", "--quiet", "--initial-branch=main"])?;
+    let mut commits: Vec<PathBuf> = fs::read_dir(fixture.join("commits"))?
+        .map(|entry| entry.map(|e| e.path()))
+        .collect::<std::io::Result<_>>()?;
+    commits.sort();
+    let mut ids = Vec::new();
+    for commit in commits {
+        for entry in fs::read_dir(&repo)? {
+            let entry = entry?;
+            if entry.file_name() != ".git" {
+                if entry.file_type()?.is_dir() {
+                    fs::remove_dir_all(entry.path())?;
+                } else {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
+        copy_tree(&commit, &repo)?;
+        git(&repo, &["add", "-A"])?;
+        git(&repo, &["commit", "--quiet", "--allow-empty", "-m", "fixture"])?;
+        ids.push(git(&repo, &["rev-parse", "HEAD"])?);
+    }
+    let entry = scratch.dir.join("corpus").join(name);
+    copy_tree(&fixture.join("overlay"), &entry.join("overlay"))?;
+    let mut manifest = fs::read_to_string(fixture.join("corpus.toml"))?;
+    let (start, rest) = ids.split_first().unwrap();
+    manifest.push_str(&format!(
+        "url = {:?}\nstart = {start:?}\nreplay = {}\ncommits = {rest:?}\n",
+        repo.to_string_lossy(),
+        rest.len()
+    ));
+    fs::write(entry.join("corpus.toml"), manifest)?;
+    Ok((scratch, ids))
+}
+
+/// Runs `cargo xtask corpus` on the scratch corpus; returns the exit code, the report and the
+/// text it printed.
+fn replay(scratch: &Scratch) -> Result<(i32, Value, String)> {
+    let report = scratch.dir.join("report.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .arg("corpus")
+        .arg("--corpus")
+        .arg(scratch.dir.join("corpus"))
+        .arg("--work")
+        .arg(scratch.dir.join("work"))
+        .arg("--report")
+        .arg(&report)
+        .output()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let value: Value = serde_json::from_str(
+        &fs::read_to_string(&report).map_err(|e| format!("no report ({e}):\n{text}"))?,
+    )?;
+    validate(&value)?;
+    Ok((output.status.code().unwrap_or(-1), value, text))
+}
+
+fn committed_schema() -> Result<Value> {
+    Ok(serde_json::from_str(&fs::read_to_string(
+        root().join("tests/corpus/codebase-corpus-1.json"),
+    )?)?)
+}
+
+fn validate(report: &Value) -> Result<()> {
+    let schema = committed_schema()?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let errors: Vec<String> = validator
+        .iter_errors(report)
+        .map(|e| format!("{e} at {}", e.instance_path()))
+        .collect();
+    assert!(errors.is_empty(), "the report does not validate: {errors:#?}");
+    assert_eq!(report["schema"], "codebase-corpus/1");
+    Ok(())
+}
+
+fn findings<'a>(report: &'a Value, kind: &str) -> Vec<&'a Value> {
+    report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|f| f["kind"] == kind)
+        .collect()
+}
+
+#[test]
+fn an_undeclared_read_is_a_false_hit() -> Result<()> {
+    let (scratch, ids) = corpus_of("undeclared")?;
+    let (code, report, text) = replay(&scratch)?;
+    assert_eq!(code, 1, "{text}");
+    let hits = findings(&report, "false_hit");
+    assert_eq!(hits.len(), 1, "{text}");
+    let hit = hits[0];
+    assert_eq!(hit["repository"], "undeclared");
+    assert_eq!(hit["commit"], ids[1].as_str());
+    assert_eq!(hit["task"], ".#build");
+    assert_eq!(hit["path"], "dist/out.txt");
+    let key = hit["key"].as_str().unwrap();
+    assert!(
+        key.len() == 64 && key.bytes().all(|b| b.is_ascii_hexdigit()),
+        "{key}"
+    );
+    assert!(text.contains("FALSE HIT: undeclared"), "{text}");
+    assert!(text.contains("dist/out.txt"), "{text}");
+    assert_eq!(report["totals"]["false_hits"], 1);
+    Ok(())
+}
+
+#[test]
+fn too_narrow_inputs_are_a_missed_affected() -> Result<()> {
+    let (scratch, ids) = corpus_of("narrow")?;
+    let (code, report, text) = replay(&scratch)?;
+    assert_eq!(code, 1, "{text}");
+    assert!(findings(&report, "false_hit").is_empty(), "{text}");
+    let missed = findings(&report, "missed_affected");
+    assert_eq!(missed.len(), 1, "{text}");
+    assert_eq!(missed[0]["repository"], "narrow");
+    assert_eq!(missed[0]["commit"], ids[1].as_str());
+    assert_eq!(missed[0]["task"], ".#bundle");
+    assert_eq!(missed[0]["path"], "dist/bundle.txt");
+    assert!(text.contains("MISSED AFFECTED: narrow"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn the_honest_fixture_gives_a_clean_report() -> Result<()> {
+    let (scratch, ids) = corpus_of("honest")?;
+    let (code, report, text) = replay(&scratch)?;
+    assert_eq!(code, 0, "{text}");
+    assert!(report["findings"].as_array().unwrap().is_empty(), "{text}");
+    let repository = &report["repositories"][0];
+    assert!(repository.get("error").is_none(), "{text}");
+    let commits = repository["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), ids.len());
+    // The last commit changed only the README: both tasks are hits.
+    assert_eq!(commits[2]["hits"], 2, "{text}");
+    assert!(repository["hit_rate"].as_f64().unwrap() > 0.0);
+    // The first commit compared nothing with a previous one; the second changed build's output
+    // and --affected reported it.
+    assert!(commits[0].get("affected").is_none());
+    assert_eq!(commits[1]["changed"], 1, "{text}");
+    // The declared non-reproducible file is excluded, and named.
+    let named = repository["non_reproducible"].as_array().unwrap();
+    assert!(
+        named.iter().any(|n| n["task"] == ".#build"
+            && n["path"] == "dist/stamp.txt"
+            && n["source"] == "declared"),
+        "{named:?}"
+    );
+    assert!(
+        text.contains("not reproducible (declared): .#build dist/stamp.txt"),
+        "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn the_committed_schema_is_the_generated_one() -> Result<()> {
+    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        .args(["corpus", "--schema"])
+        .output()?;
+    assert!(output.status.success());
+    let generated: Value = serde_json::from_slice(&output.stdout)?;
+    assert_eq!(
+        generated,
+        committed_schema()?,
+        "tests/corpus/codebase-corpus-1.json is out of date: regenerate it with \
+         `cargo xtask corpus --schema > tests/corpus/codebase-corpus-1.json`"
+    );
+    Ok(())
+}

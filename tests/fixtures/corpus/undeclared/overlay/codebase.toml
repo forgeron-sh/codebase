@@ -1,0 +1,16 @@
+# `build` reads config/extra.txt, which its inputs do not name: the planted undeclared read.
+schema = 1
+name = "undeclared"
+
+[kinds.repository]
+description = "The fixture."
+paths = ["."]
+
+[tasks.build]
+for = "kind:repository"
+script = "mkdir -p dist && cat src/a.txt config/extra.txt > dist/out.txt"
+inputs = ["src/**"]
+outputs = ["dist/**"]
+
+[workflows.corpus]
+steps = ["build"]

@@ -1,0 +1,18 @@
+# `bundle` is never cached, and its inputs are too narrow: it reads src/b.txt, they name only
+# src/a.txt.
+schema = 1
+name = "narrow"
+
+[kinds.repository]
+description = "The fixture."
+paths = ["."]
+
+[tasks.bundle]
+for = "kind:repository"
+script = "mkdir -p dist && cat src/a.txt src/b.txt > dist/bundle.txt"
+inputs = ["src/a.txt"]
+outputs = ["dist/**"]
+cache = false
+
+[workflows.corpus]
+steps = ["bundle"]
