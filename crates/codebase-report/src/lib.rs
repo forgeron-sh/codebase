@@ -18,6 +18,8 @@ pub use checks::{
     Batch, CHECK_RUN_NAME, CheckRun, Conclusion, OUTPUT_TEXT_MAX_CHARS, check_run,
 };
 
+pub mod steps;
+
 mod sarif;
 pub use sarif::{
     DEFAULT_SARIF_CATEGORY, SARIF_MAX_BYTES, SARIF_MAX_RESULTS, Sarif, SarifLimit, sarif_category,
@@ -30,6 +32,9 @@ pub mod codes {
     pub const SARIF_LIMIT: &str = "CBK-0540";
     /// A `--sarif-category` that is not a category.
     pub const SARIF_CATEGORY: &str = "CBK-0541";
+    /// `codebase run --report-md`: the file cannot be opened or written (MIS-0052), described
+    /// in `docs/run.md`.
+    pub const REPORT_MD: &str = "CBK-0552";
 }
 
 /// The value of the `schema` field of the JSON form.

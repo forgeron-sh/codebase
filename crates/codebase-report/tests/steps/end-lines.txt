@@ -1,0 +1,12 @@
+codebase: check / fmt: successful in 1.2s
+codebase: check / clippy: failing after 31.0s: x#clippy exit 101
+codebase: check / test (linux): successful in 4.2s (flaky)
+codebase: check / test (darwin-arm64): skipped: platform darwin-arm64
+codebase: check / docs: skipped: when is false
+codebase: check / lint: skipped: not affected
+codebase: check / deploy: skipped: blocked by clippy
+codebase: check / late: skipped: after a failure
+codebase: check / slow: timed out after 300.0s: y#slow
+codebase: check / stop: cancelled after 2.0s
+codebase: check / done: failing: clippy failure
+codebase: check / ok-gate: successful

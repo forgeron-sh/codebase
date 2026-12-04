@@ -367,6 +367,7 @@ name = "codebase-report"
 version = "0.0.0"
 dependencies = [
  "codebase-model",
+ "codebase-run",
  "insta",
  "jsonschema",
  "schemars",
