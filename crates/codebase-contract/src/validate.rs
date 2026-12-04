@@ -44,12 +44,7 @@ pub(crate) fn validate(
     checker.rules();
     checker.deps_rules();
     checker.tasks();
-    // A text with `extends` is only a part of its workflows: the steps and tasks of its layers
-    // are not in it, and a table here replaces a layer's whole. The problems of the workflows
-    // are those of the merged contract, reported after the merge (`codebase/src/extends.rs`).
-    if contract.extends.is_empty() {
-        checker.workflows();
-    }
+    checker.workflows();
     checker.envs();
     checker.toolchain();
     checker.waivers();
@@ -451,7 +446,19 @@ impl Checker<'_, '_, '_> {
     }
 
     fn workflows(&mut self) {
+        // A text with `extends` is only a part of its workflows: a table here replaces a
+        // layer's whole, and the steps and tasks of the layers are not in it. What needs the
+        // whole workflow (an unknown need, a cycle, no steps, the names and targets) is found
+        // on the merged contract (`codebase/src/extends.rs`); what depends on the text alone
+        // (ids, duplicates, self needs, gates, empty targets) is found here.
+        let partial = !self.contract.extends.is_empty();
         for problem in crate::workflow::workflow_problems(self.contract) {
+            if partial
+                && [codes::WORKFLOW, codes::STEP_UNKNOWN_NEED, codes::STEP_CYCLE]
+                    .contains(&problem.code)
+            {
+                continue;
+            }
             let mut path = vec![key("workflows"), key(&problem.workflow)];
             let at = match problem.step {
                 Some(index) => {
