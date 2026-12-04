@@ -230,6 +230,19 @@ pub fn blobs_named(result: &ActionResult) -> Vec<Digest> {
     out
 }
 
+/// Makes one directory, readable by its owner only (Unix), whatever the umask.
+fn make_private_dir(path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(path)
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(path)
+    }
+}
+
 /// Lets the owner write the file again (a blob is read-only once named): removing it needs that
 /// on some systems.
 fn make_writable(path: &Path) {
@@ -307,7 +320,15 @@ impl Store {
 
     /// `<root>/<parts...>`, each directory made when missing and checked not to be a link.
     fn ensure_dir(&self, parts: &[&str]) -> Result<PathBuf, Problem> {
-        fs::create_dir_all(&self.root).map_err(|error| {
+        let root = || match make_private_dir(&self.root) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+            other => other,
+        };
+        let made = match self.root.parent() {
+            Some(home) => fs::create_dir_all(home).and_then(|()| root()),
+            None => root(),
+        };
+        made.map_err(|error| {
             Problem::unusable(format!(
                 "the store directory `{}` cannot be made: {error}",
                 self.root.display()
@@ -325,7 +346,7 @@ impl Store {
                     )));
                 }
                 Err(error) if error.kind() == ErrorKind::NotFound => {
-                    match fs::create_dir(&path) {
+                    match make_private_dir(&path) {
                         Ok(()) => {}
                         Err(error) if error.kind() == ErrorKind::AlreadyExists => {
                             // Made by another process meanwhile: it must be a real directory.
@@ -448,16 +469,19 @@ impl Store {
             NEXT.fetch_add(1, Ordering::Relaxed)
         );
         let path = dir.join(name);
-        let file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(|error| {
-                Problem::unusable(format!(
-                    "a temporary file `{}` cannot be made: {error}",
-                    path.display()
-                ))
-            })?;
+        let mut options = OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.open(&path).map_err(|error| {
+            Problem::unusable(format!(
+                "a temporary file `{}` cannot be made: {error}",
+                path.display()
+            ))
+        })?;
         Ok((path, file))
     }
 
@@ -546,17 +570,28 @@ impl Store {
         // The same digest is the same content: the file that is there is kept, unless it is
         // not what its name says (a truncated one), which the new one replaces.
         if self.has_blob(digest) {
-            fs::remove_file(tmp).ok();
-            return Ok(());
+            if self.verify_blob(digest).is_ok() {
+                fs::remove_file(tmp).ok();
+                return Ok(());
+            }
+            // The name is there with the right size and the bytes are not the content: what was
+            // just written is, and takes its place.
+            self.remove_blob(digest);
         }
         let mut permissions = fs::metadata(tmp)
             .map_err(|error| Problem::unusable(format!("`{}`: {error}", tmp.display())))?
             .permissions();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(0o400);
+        }
+        #[cfg(not(unix))]
         permissions.set_readonly(true);
         fs::set_permissions(tmp, permissions).ok();
         if let Err(error) = fs::rename(tmp, &target) {
             // Another process named the same blob first (Windows does not replace a file).
-            if self.has_blob(digest) {
+            if self.has_blob(digest) && self.verify_blob(digest).is_ok() {
                 fs::remove_file(tmp).ok();
                 return Ok(());
             }
@@ -577,6 +612,15 @@ impl Store {
         fs::symlink_metadata(path).is_ok_and(|meta| {
             meta.file_type().is_file() && i64::try_from(meta.len()) == Ok(digest.size_bytes)
         })
+    }
+
+    /// Reads the blob and checks its size and its digest, writing nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::copy_to`].
+    pub fn verify_blob(&self, digest: &Digest) -> Result<(), BlobError> {
+        self.copy_to(digest, &mut std::io::sink())
     }
 
     /// Copies the blob to `out`, verifying its digest and size while it copies. A caller that
