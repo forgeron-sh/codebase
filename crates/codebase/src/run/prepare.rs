@@ -231,7 +231,7 @@ fn class_name(task: &PlanTask) -> Option<Result<ClassName, codebase_broker::Inva
 }
 
 /// A diagnostic of the broker.
-fn broker_diagnostic(error: &BrokerError) -> Diagnostic {
+pub(super) fn broker_diagnostic(error: &BrokerError) -> Diagnostic {
     Diagnostic::new(
         error.code,
         error.what.clone(),

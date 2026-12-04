@@ -336,6 +336,28 @@ impl Config {
         Self::parse(&text, &file)
     }
 
+    /// The configuration, as a run that has no class reads it only to know about the cache: a
+    /// file that is not understood is the defaults unless it has a `[cache]` table, so that a run
+    /// that uses no class and does not ask for the cache reads `config.toml` as it always did
+    /// (not at all). The error of such a file is told when a class needs it.
+    ///
+    /// # Errors
+    ///
+    /// The file has a `[cache]` table and it is not understood.
+    pub fn load_for_cache(home: &Path) -> Result<Self, BrokerError> {
+        match Self::load(home) {
+            Ok(config) => Ok(config),
+            Err(error) => {
+                let text = std::fs::read_to_string(home.join(CONFIG_FILE)).unwrap_or_default();
+                if text.lines().any(|line| line.trim() == "[cache]") {
+                    Err(error)
+                } else {
+                    Ok(Self::default())
+                }
+            }
+        }
+    }
+
     /// The configuration in `text`, the content of `file` (as it is shown in errors).
     ///
     /// # Errors

@@ -1,0 +1,278 @@
+//! Restore: what a hit does to the working tree (DEC-0063 1).
+//!
+//! Done in two steps, so that a record that is refused changes nothing:
+//!
+//! 1. [`plan`] reads the record and checks all of it, touching no file of the repository: every
+//!    path is relative, plain, and covered by the outputs of the task being restored (a record
+//!    can write only where the contract says the task writes); no path is inside another that
+//!    is a file or a link; every link points inside the project; every blob a log or a file
+//!    names can be read.
+//! 2. [`apply`] deletes the paths the outputs cover (never following a link: a link is removed,
+//!    not what it points to), then writes the recorded directories, files and links. Each parent
+//!    directory is looked at with `symlink_metadata` before anything is made in it, and a link or
+//!    a file where a directory must be refuses the restore: nothing is ever written through a
+//!    link. A file is made with `create_new` and copied from the store, verified while copied.
+//!
+//! A path the repository's own directories hold in a way that a check and a write cannot see (a
+//! process that swaps a directory for a link between the two) is out of reach of `std`; see the
+//! limits in `docs/cache.md`.
+
+use std::collections::BTreeSet;
+use std::fs::{self, OpenOptions};
+use std::path::Path;
+
+use codebase_cache::record::{ActionResult, Digest};
+use codebase_cache::store::{BlobError, Store, is_hex_digest};
+
+use super::outputs::{Kind, Limits, TaskOutputs, WalkError, valid_path};
+
+/// The most bytes of one log a record may hold, as the capture bounds them.
+pub(crate) const LOG_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// Why a record was not restored.
+#[derive(Debug)]
+pub(crate) enum Refusal {
+    /// The record names what it must not: it is not used, and it is removed.
+    Record(String),
+    /// The working tree is in the way (a link or a file where a directory must be): the record
+    /// may be good, it is kept.
+    Tree(String),
+    /// A blob is missing or does not match its digest.
+    Blob(BlobError),
+    /// The disk refused.
+    Io(String),
+}
+
+impl Refusal {
+    /// The words of the warning.
+    pub(crate) fn what(&self) -> String {
+        match self {
+            Self::Record(what) | Self::Tree(what) | Self::Io(what) => what.clone(),
+            Self::Blob(error) => error.to_string(),
+        }
+    }
+}
+
+/// A record that was checked: what to write, and the two logs.
+pub(crate) struct Plan {
+    files: Vec<(String, Digest, bool)>,
+    links: Vec<(String, String)>,
+    directories: Vec<String>,
+    pub(crate) stdout: Vec<u8>,
+    pub(crate) stderr: Vec<u8>,
+}
+
+fn hex_digest(digest: Option<&Digest>, what: &str) -> Result<Digest, Refusal> {
+    let digest = digest.ok_or_else(|| Refusal::Record(format!("{what} has no digest")))?;
+    if !is_hex_digest(&digest.hash) || digest.size_bytes < 0 {
+        return Err(Refusal::Record(format!(
+            "{what} has a digest that is not one"
+        )));
+    }
+    Ok(digest.clone())
+}
+
+/// Checks `record` against `outputs` and reads its logs.
+pub(crate) fn plan(
+    store: &Store,
+    outputs: &TaskOutputs,
+    record: &ActionResult,
+) -> Result<Plan, Refusal> {
+    let covered = |path: &str| -> Result<(), Refusal> {
+        if !valid_path(path) {
+            return Err(Refusal::Record(format!(
+                "`{}` is not a path a restore may write",
+                codebase_store::escape_control(path)
+            )));
+        }
+        if !outputs.covers(path) {
+            return Err(Refusal::Record(format!(
+                "`{path}` is not covered by the outputs of the task"
+            )));
+        }
+        Ok(())
+    };
+    let mut files = Vec::new();
+    let mut links = Vec::new();
+    let mut directories = Vec::new();
+    // Every path with whether it is a directory, to see what is inside what.
+    let mut named: BTreeSet<(String, bool)> = BTreeSet::new();
+    for file in &record.output_files {
+        covered(&file.path)?;
+        let digest = hex_digest(file.digest.as_ref(), &format!("the file `{}`", file.path))?;
+        named.insert((file.path.clone(), false));
+        files.push((file.path.clone(), digest, file.is_executable));
+    }
+    for link in &record.output_symlinks {
+        covered(&link.path)?;
+        if !outputs.link_stays_inside(&link.path, &link.target) {
+            return Err(Refusal::Record(format!(
+                "the link `{}` points outside the project",
+                link.path
+            )));
+        }
+        named.insert((link.path.clone(), false));
+        links.push((link.path.clone(), link.target.clone()));
+    }
+    for directory in &record.output_directories {
+        covered(&directory.path)?;
+        let digest = hex_digest(
+            directory.tree_digest.as_ref(),
+            &format!("the directory `{}`", directory.path),
+        )?;
+        let tree = store.read_tree(&digest).map_err(Refusal::Blob)?;
+        let empty = tree.children.is_empty()
+            && tree.root.as_ref().is_none_or(|root| {
+                root.files.is_empty() && root.directories.is_empty() && root.symlinks.is_empty()
+            });
+        if !empty {
+            return Err(Refusal::Record(format!(
+                "the directory `{}` holds files: only empty directories are recorded",
+                directory.path
+            )));
+        }
+        named.insert((directory.path.clone(), true));
+        directories.push(directory.path.clone());
+    }
+    // A path twice, or something inside a file or a link.
+    let total = files.len() + links.len() + directories.len();
+    if named.len() != total {
+        return Err(Refusal::Record("a path is named twice".to_owned()));
+    }
+    for (path, _) in &named {
+        let mut inside = String::new();
+        for part in path
+            .split('/')
+            .take(path.split('/').count().saturating_sub(1))
+        {
+            if !inside.is_empty() {
+                inside.push('/');
+            }
+            inside.push_str(part);
+            if named.contains(&(inside.clone(), false)) {
+                return Err(Refusal::Record(format!(
+                    "`{path}` is inside `{inside}`, which is a file or a link"
+                )));
+            }
+        }
+    }
+    let log = |digest: Option<&Digest>, what: &str| -> Result<Vec<u8>, Refusal> {
+        let digest = hex_digest(digest, what)?;
+        store.read_bytes(&digest, LOG_LIMIT).map_err(Refusal::Blob)
+    };
+    Ok(Plan {
+        files,
+        links,
+        directories,
+        stdout: log(record.stdout_digest.as_ref(), "the standard output")?,
+        stderr: log(record.stderr_digest.as_ref(), "the standard error")?,
+    })
+}
+
+/// Deletes what the outputs cover, then writes the plan.
+pub(crate) fn apply(
+    store: &Store,
+    root: &Path,
+    outputs: &TaskOutputs,
+    plan: &Plan,
+) -> Result<(), Refusal> {
+    let stale = outputs
+        .walk(root, &Limits::none())
+        .map_err(|error| match error {
+            WalkError::Unsupported(what) => Refusal::Tree(what),
+            WalkError::Limits(what) | WalkError::Io(what) => Refusal::Io(what),
+        })?;
+    // Deepest first: what is in a directory goes before it.
+    for entry in stale.iter().rev() {
+        let full = root.join(&entry.path);
+        match entry.kind {
+            Kind::File { .. } | Kind::Link { .. } => fs::remove_file(&full).map_err(|error| {
+                Refusal::Io(format!("`{}` cannot be removed: {error}", entry.path))
+            })?,
+            // A directory that holds what the outputs do not cover (a `!` pattern) stays.
+            Kind::Dir { .. } => {
+                fs::remove_dir(&full).ok();
+            }
+        }
+    }
+    for path in &plan.directories {
+        make_directories(root, path)?;
+    }
+    for (path, digest, executable) in &plan.files {
+        let full = root.join(path);
+        if let Some((parent, _)) = path.rsplit_once('/') {
+            make_directories(root, parent)?;
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&full)
+            .map_err(|error| Refusal::Tree(format!("`{path}` cannot be made: {error}")))?;
+        store.copy_to(digest, &mut file).map_err(Refusal::Blob)?;
+        drop(file);
+        set_mode(&full, *executable)?;
+    }
+    for (path, target) in &plan.links {
+        if let Some((parent, _)) = path.rsplit_once('/') {
+            make_directories(root, parent)?;
+        }
+        link(&root.join(path), path, target)?;
+    }
+    Ok(())
+}
+
+/// Makes each directory of `path` (relative, checked) that is not there, and refuses a link or
+/// a file where one must be.
+fn make_directories(root: &Path, path: &str) -> Result<(), Refusal> {
+    let mut so_far = String::new();
+    for part in path.split('/') {
+        if !so_far.is_empty() {
+            so_far.push('/');
+        }
+        so_far.push_str(part);
+        let full = root.join(&so_far);
+        match fs::symlink_metadata(&full) {
+            Ok(meta) if meta.is_dir() => {}
+            Ok(_) => {
+                return Err(Refusal::Tree(format!(
+                    "`{so_far}` is a link or a file where a directory is needed: nothing is written through it"
+                )));
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                fs::create_dir(&full).map_err(|error| {
+                    Refusal::Tree(format!("`{so_far}` cannot be made: {error}"))
+                })?;
+            }
+            Err(error) => {
+                return Err(Refusal::Io(format!("`{so_far}`: {error}")));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
+fn set_mode(path: &Path, executable: bool) -> Result<(), Refusal> {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = if executable { 0o755 } else { 0o644 };
+    fs::set_permissions(path, fs::Permissions::from_mode(mode))
+        .map_err(|error| Refusal::Io(format!("`{}`: {error}", path.display())))
+}
+
+#[cfg(not(unix))]
+fn set_mode(_path: &Path, _executable: bool) -> Result<(), Refusal> {
+    Ok(())
+}
+
+#[cfg(unix)]
+fn link(full: &Path, path: &str, target: &str) -> Result<(), Refusal> {
+    std::os::unix::fs::symlink(target, full)
+        .map_err(|error| Refusal::Tree(format!("the link `{path}` cannot be made: {error}")))
+}
+
+#[cfg(not(unix))]
+fn link(_full: &Path, path: &str, _target: &str) -> Result<(), Refusal> {
+    Err(Refusal::Record(format!(
+        "`{path}` is a link, and links are not restored on this system"
+    )))
+}

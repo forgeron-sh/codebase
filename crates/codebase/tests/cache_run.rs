@@ -117,12 +117,15 @@ impl Rig {
     /// The `cache` of the task `id` in the document of the last run.
     fn cache_of(&self, id: &str) -> Result<Value, Box<dyn Error>> {
         let document = self.document()?;
-        let tasks = document["tasks"].as_array().ok_or("no tasks")?;
+        let tasks = document
+            .get("tasks")
+            .and_then(Value::as_array)
+            .ok_or("no tasks")?;
         let task = tasks
             .iter()
-            .find(|t| t["id"] == id)
+            .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
             .ok_or_else(|| format!("no task {id}"))?;
-        Ok(task["cache"].clone())
+        Ok(task.get("cache").cloned().unwrap_or(Value::Null))
     }
 
     fn config(&self, text: &str) -> Test {
@@ -185,7 +188,7 @@ fn a_task_runs_once_over_two_runs_and_the_second_is_a_hit() -> Test {
         return Ok(());
     }
     let rig = Rig::new("hit", "COUNT,put:out/a.txt:made", BUILD)?;
-    let first = rig.go("build", &["--cache"], &[])?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
     assert_eq!(rig.runs(), 1);
     assert!(
@@ -202,7 +205,7 @@ fn a_task_runs_once_over_two_runs_and_the_second_is_a_hit() -> Test {
     assert_eq!(rig.records(), 1);
 
     fs::remove_dir_all(rig.out_dir())?;
-    let second = rig.go("build", &["--cache"], &[])?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
     assert_eq!(rig.runs(), 1, "the task ran again");
     assert!(
@@ -235,16 +238,19 @@ fn changing_an_input_runs_the_task_again() -> Test {
         return Ok(());
     }
     let rig = Rig::new("input", "COUNT,put:out/a.txt:made", BUILD)?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     assert_eq!(rig.runs(), 1);
     rig.repo.write("packages/a/src/in.txt", "2\n")?;
-    let third = rig.go("build", &["--cache"], &[])?;
+    let third = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&third), 0, "{}{}", out(&third), err(&third));
     assert_eq!(rig.runs(), 2);
-    assert_eq!(rig.cache_of("packages/a#build")?["status"], "miss");
+    assert_eq!(
+        rig.cache_of("packages/a#build")?.get("status"),
+        Some(&Value::from("miss"))
+    );
     // The new result is stored: a fourth run is a hit again.
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     assert_eq!(rig.runs(), 2);
     assert_eq!(rig.cache_of("packages/a#build")?["status"], "hit");
     Ok(())
@@ -257,27 +263,27 @@ fn without_the_cache_nothing_changes_and_nothing_is_written() -> Test {
         return Ok(());
     }
     let rig = Rig::new("off", "COUNT,out:hello,put:out/a.txt:made", BUILD)?;
-    let plain = rig.go("build", &[], &[])?;
+    let plain = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(code(&plain), 0, "{}{}", out(&plain), err(&plain));
     let plain_document = rig.document()?;
     assert!(plain_document["tasks"][0].get("cache").is_none());
     let (plain_out, plain_err) = (masked(&out(&plain))?, err(&plain));
     assert!(!plain_err.contains("cache"), "{plain_err}");
 
-    let flag = rig.go("build", &["--no-cache"], &[])?;
+    let flag = rig.go("packages/a#build", &["--no-cache"], &[])?;
     assert_eq!(masked(&out(&flag))?, plain_out);
     assert_eq!(err(&flag), plain_err);
     assert!(rig.document()?["tasks"][0].get("cache").is_none());
 
     rig.config("[cache]\nenabled = false\n")?;
-    let configured = rig.go("build", &[], &[])?;
+    let configured = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(masked(&out(&configured))?, plain_out);
     assert_eq!(err(&configured), plain_err);
     assert!(rig.document()?["tasks"][0].get("cache").is_none());
 
     // `--no-cache` wins over a configuration that turns it on, and over `--cache`.
     rig.config("[cache]\nenabled = true\n")?;
-    let beaten = rig.go("build", &["--no-cache"], &[])?;
+    let beaten = rig.go("packages/a#build", &["--no-cache"], &[])?;
     assert_eq!(masked(&out(&beaten))?, plain_out);
     assert_eq!(err(&beaten), plain_err);
 
@@ -294,21 +300,21 @@ fn the_configuration_turns_the_cache_on_and_the_two_flags_together_are_a_usage_e
     }
     let rig = Rig::new("config", "COUNT,put:out/a.txt:made", BUILD)?;
     rig.config("[cache]\nenabled = true\n")?;
-    let first = rig.go("build", &[], &[])?;
+    let first = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
     assert_eq!(err(&first).matches(EXPERIMENTAL).count(), 1);
-    let second = rig.go("build", &[], &[])?;
+    let second = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(code(&second), 0);
     assert_eq!(rig.runs(), 1);
     assert!(out(&second).contains("  cached  "), "{}", out(&second));
 
-    let both = rig.go("build", &["--cache", "--no-cache"], &[])?;
+    let both = rig.go("packages/a#build", &["--cache", "--no-cache"], &[])?;
     assert_eq!(code(&both), 2, "{}{}", out(&both), err(&both));
     assert_eq!(rig.runs(), 1);
 
     // A file the reader does not understand is CBK-0537, with the cache as without it.
     rig.config("[cache]\nenabled = maybe\n")?;
-    let broken = rig.go("build", &[], &[])?;
+    let broken = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(code(&broken), 2, "{}{}", out(&broken), err(&broken));
     assert!(err(&broken).contains("CBK-0537"), "{}", err(&broken));
     Ok(())
@@ -325,9 +331,9 @@ fn a_hit_replays_the_lines_of_the_run_that_stored_them() -> Test {
         "COUNT,out:hello world,err:to stderr,control,partial:no end of line",
         BUILD,
     )?;
-    let first = rig.go("build", &["--cache"], &[])?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
-    let second = rig.go("build", &["--cache"], &[])?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(rig.runs(), 1);
     for (run, label) in [(&first, "stored"), (&second, "replayed")] {
         assert_eq!(
@@ -355,7 +361,7 @@ fn a_hit_takes_no_slot_of_its_class() -> Test {
         "COUNT,put:out/a.txt:made",
         &format!("{BUILD}resources = {{ class = \"heavy\" }}\n"),
     )?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     assert_eq!(rig.runs(), 1);
     // Another process holds the only slot of the class, as another run would.
     let class = codebase_broker::ClassName::new("heavy").map_err(|e| e.to_string())?;
@@ -369,7 +375,7 @@ fn a_hit_takes_no_slot_of_its_class() -> Test {
         codebase_broker::Taken::Held(slot) => slot,
         codebase_broker::Taken::Busy(_) => return Err("the slot is not free".into()),
     };
-    let second = rig.go("build", &["--cache"], &[])?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
     assert!(
         !err(&second).contains("waiting for slot"),
@@ -485,21 +491,21 @@ fn the_tree_after_a_hit_equals_the_tree_after_a_real_run() -> Test {
         return Ok(());
     }
     let rig = Rig::new("tree", MAKES, BUILD)?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     let real = snapshot(&rig.out_dir())?;
     assert!(real.len() >= 6, "{real:?}");
     #[cfg(unix)]
     {
         assert!(
             real.iter()
-                .any(|l| l.starts_with("file out/bin/tool exec=true"))
+                .any(|l| l.starts_with("file bin/tool exec=true"))
         );
-        assert!(real.iter().any(|l| l == "link out/link -> a.txt"));
+        assert!(real.iter().any(|l| l == "link link -> a.txt"));
     }
 
     // The whole directory gone, then a stale file and a changed one beside what is recorded.
     fs::remove_dir_all(rig.out_dir())?;
-    let hit = rig.go("build", &["--cache"], &[])?;
+    let hit = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&hit), 0, "{}{}", out(&hit), err(&hit));
     assert_eq!(rig.runs(), 1);
     assert_eq!(snapshot(&rig.out_dir())?, real);
@@ -509,14 +515,14 @@ fn the_tree_after_a_hit_equals_the_tree_after_a_real_run() -> Test {
     fs::create_dir_all(rig.out_dir().join("old/dir"))?;
     fs::write(rig.out_dir().join("old/dir/x"), "x")?;
     fs::write(rig.out_dir().join("a.txt"), "changed\n")?;
-    let again = rig.go("build", &["--cache"], &[])?;
+    let again = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&again), 0, "{}{}", out(&again), err(&again));
     assert_eq!(rig.runs(), 1);
     assert_eq!(snapshot(&rig.out_dir())?, real);
 
     // What does not match the outputs stays: the input, and a file beside `out`.
     fs::write(rig.repo.dir.join("packages/a/keep.txt"), "keep\n")?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     assert_eq!(
         fs::read_to_string(rig.repo.dir.join("packages/a/keep.txt"))?,
         "keep\n"
@@ -541,13 +547,16 @@ fn first_record(
     let store = codebase_cache::store::Store::new(home, codebase_cache::store::Options::default())
         .map_err(|p| p.to_string())?;
     for two in fs::read_dir(home.join("cache/ac/sha256"))? {
-        for record in fs::read_dir(two?.path())? {
+        if let Some(record) = fs::read_dir(two?.path())?.next() {
             let name = record?.file_name().to_string_lossy().into_owned();
             let key = codebase_cache::key::Sum::from_hex(&name)
                 .ok_or("a record that is not named by a key")?;
             return match store.find(&key) {
                 codebase_cache::store::Found::Hit(result) => Ok((key, *result)),
-                other => Err(format!("the record is not usable: {other:?}").into()),
+                codebase_cache::store::Found::Miss => Err("the record is a miss".into()),
+                codebase_cache::store::Found::Bad(why) => {
+                    Err(format!("the record is not usable: {why:?}").into())
+                }
             };
         }
     }
@@ -580,7 +589,7 @@ fn refused(
         return Ok(());
     }
     let rig = Rig::new(label, "COUNT,put:out/a.txt:alpha", task)?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     assert_eq!(rig.runs(), 1);
     for (path, text) in sentinels {
         rig.repo.write(path, text)?;
@@ -588,7 +597,7 @@ fn refused(
     let (key, mut result) = first_record(&rig.repo.home)?;
     change(&mut result);
     rewrite(&rig.repo.home, &key, &result)?;
-    let output = rig.go("build", &["--cache"], &[])?;
+    let output = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     assert_eq!(
         rig.runs(),
@@ -597,7 +606,10 @@ fn refused(
         err(&output)
     );
     assert!(err(&output).contains("CBK-0607"), "{}", err(&output));
-    assert_eq!(rig.cache_of("packages/a#build")?["status"], "miss");
+    assert_eq!(
+        rig.cache_of("packages/a#build")?.get("status"),
+        Some(&Value::from("miss"))
+    );
     for (path, text) in sentinels {
         assert_eq!(
             fs::read_to_string(rig.repo.dir.join(path))?,
@@ -692,21 +704,28 @@ fn a_file_is_never_written_through_a_link() -> Test {
         "COUNT,put:out/sub/a.txt:alpha",
         "inputs = [\"src/**\"]\noutputs = [\"out/sub/**\"]\n",
     )?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
+    // The record also names a file the task did not make: it must not appear through the link.
+    let (key, mut result) = first_record(&rig.repo.home)?;
+    result
+        .output_files
+        .push(file_named("packages/a/out/sub/zzz.txt"));
+    rewrite(&rig.repo.home, &key, &result)?;
     let elsewhere = rig.repo.dir.join("packages/b/elsewhere");
     fs::create_dir_all(&elsewhere)?;
     fs::write(elsewhere.join("sentinel.txt"), "sentinel\n")?;
     fs::remove_dir_all(rig.out_dir())?;
     std::os::unix::fs::symlink("../b/elsewhere", rig.out_dir())?;
-    let output = rig.go("build", &["--cache"], &[])?;
+    let output = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     assert_eq!(rig.runs(), 2, "{}", err(&output));
+    assert!(err(&output).contains("CBK-0607"), "{}", err(&output));
     assert_eq!(
         fs::read_to_string(elsewhere.join("sentinel.txt"))?,
         "sentinel\n"
     );
     assert!(
-        !elsewhere.join("sub").exists(),
+        !elsewhere.join("sub/zzz.txt").exists(),
         "a file was written through the link"
     );
     Ok(())
@@ -720,13 +739,13 @@ fn a_link_inside_the_outputs_is_removed_not_followed() -> Test {
         return Ok(());
     }
     let rig = Rig::new("inside", "COUNT,put:out/a.txt:alpha", BUILD)?;
-    assert_eq!(code(&rig.go("build", &["--cache"], &[])?), 0);
+    assert_eq!(code(&rig.go("packages/a#build", &["--cache"], &[])?), 0);
     // A directory beside the project, with a file in it, and a link to it inside the outputs.
     let outside = rig.repo.dir.join("packages/b/data");
     fs::create_dir_all(&outside)?;
     fs::write(outside.join("keep.txt"), "keep\n")?;
     std::os::unix::fs::symlink("../../b/data", rig.out_dir().join("stale-link"))?;
-    let output = rig.go("build", &["--cache"], &[])?;
+    let output = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     assert_eq!(rig.runs(), 1, "{}", err(&output));
     assert!(fs::symlink_metadata(rig.out_dir().join("stale-link")).is_err());
@@ -749,13 +768,16 @@ fn never_stored(
     let first = rig.go(target, args, env)?;
     let cache = rig.cache_of(id)?;
     assert_eq!(
-        cache["status"],
-        status,
+        cache.get("status"),
+        Some(&Value::from(status)),
         "{cache}\n{}{}",
         out(&first),
         err(&first)
     );
-    let said = cache["reason"].as_str().unwrap_or_default();
+    let said = cache
+        .get("reason")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     assert!(said.contains(reason), "`{said}` does not say `{reason}`");
     assert_eq!(rig.records(), 0, "a record was stored: {cache}");
     Ok(())
@@ -763,8 +785,20 @@ fn never_stored(
 
 fn second_is_not_a_hit(rig: &Rig, target: &str, args: &[&str], id: &str, runs: usize) -> Test {
     let second = rig.go(target, args, &[])?;
-    assert_ne!(rig.cache_of(id)?["status"], "hit", "{}", out(&second));
-    assert_eq!(rig.runs(), runs, "{}{}", out(&second), err(&second));
+    assert_ne!(
+        rig.cache_of(id)?.get("status"),
+        Some(&Value::from("hit")),
+        "{}",
+        out(&second)
+    );
+    assert_eq!(
+        rig.runs(),
+        runs,
+        "{}{}\n{:?}",
+        out(&second),
+        err(&second),
+        fs::read_to_string(&rig.counter)
+    );
     Ok(())
 }
 
@@ -777,8 +811,16 @@ fn a_failing_task_is_never_stored() -> Test {
         return Ok(());
     }
     let rig = Rig::new("failing", "COUNT,put:out/a.txt:x,exit:1", BUILD)?;
-    never_stored(&rig, "build", &["--cache"], &[], ID, "miss", "fail")?;
-    second_is_not_a_hit(&rig, "build", &["--cache"], ID, 2)
+    never_stored(
+        &rig,
+        "packages/a#build",
+        &["--cache"],
+        &[],
+        ID,
+        "miss",
+        "fail",
+    )?;
+    second_is_not_a_hit(&rig, "packages/a#build", &["--cache"], ID, 2)
 }
 
 #[test]
@@ -793,7 +835,7 @@ fn a_flaky_task_is_never_stored() -> Test {
         "COUNT,put:out/a.txt:x,ONCE",
         &format!("{BUILD}retries = 1\n"),
     )?;
-    let first = rig.go("build", &["--cache"], &[])?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
     assert!(
         out(&first).contains("1 flaky"),
         "{}{}",
@@ -809,7 +851,7 @@ fn a_flaky_task_is_never_stored() -> Test {
         "{cache}"
     );
     assert_eq!(rig.records(), 0);
-    let second = rig.go("build", &["--cache"], &[])?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_ne!(rig.cache_of(ID)?["status"], "hit", "{}", out(&second));
     assert_eq!(rig.runs(), 3, "two attempts, then one");
     Ok(())
@@ -831,7 +873,7 @@ fn an_interrupted_task_is_never_stored() -> Test {
     guard.spawn(&mut rig.repo.command(
         &[
             "run",
-            "build",
+            "packages/a#build",
             "--jobs",
             "1",
             "--cache",
@@ -864,7 +906,7 @@ fn an_interrupted_task_is_never_stored() -> Test {
     assert_eq!(rig.records(), 0);
     // Let the task end this time: the next run is no hit.
     fs::write(&go, "")?;
-    let second = rig.go("build", &["--cache"], &[])?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_ne!(rig.cache_of(ID)?["status"], "hit", "{}", out(&second));
     assert_eq!(rig.runs(), 2);
     Ok(())
@@ -877,10 +919,18 @@ fn a_task_that_changes_its_own_input_is_never_stored() -> Test {
         return Ok(());
     }
     let rig = Rig::new("c7", "COUNT,put:out/a.txt:x,bump:src/in.txt", BUILD)?;
-    never_stored(&rig, "build", &["--cache"], &[], ID, "miss", "input")?;
+    never_stored(
+        &rig,
+        "packages/a#build",
+        &["--cache"],
+        &[],
+        ID,
+        "miss",
+        "input",
+    )?;
     // The input is different now (the task changed it): the key is another one, and the task
     // changes it again, so it never is a hit.
-    second_is_not_a_hit(&rig, "build", &["--cache"], ID, 2)
+    second_is_not_a_hit(&rig, "packages/a#build", &["--cache"], ID, 2)
 }
 
 #[test]
@@ -901,7 +951,7 @@ fn tasks_whose_outputs_overlap_are_never_stored() -> Test {
         ],
         "",
     )?;
-    let first = rig.go("build pack", &["--cache"], &[])?;
+    let first = rig.go("packages/a#build packages/a#pack", &["--cache"], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
     for id in ["packages/a#build", "packages/a#pack"] {
         let cache = rig.cache_of(id)?;
@@ -928,8 +978,16 @@ fn a_task_with_no_key_is_never_stored() -> Test {
         "COUNT,put:out/a.txt:x",
         "outputs = [\"out/**\"]\n",
     )?;
-    never_stored(&rig, "build", &["--cache"], &[], ID, "uncacheable", "input")?;
-    second_is_not_a_hit(&rig, "build", &["--cache"], ID, 2)
+    never_stored(
+        &rig,
+        "packages/a#build",
+        &["--cache"],
+        &[],
+        ID,
+        "uncacheable",
+        "input",
+    )?;
+    second_is_not_a_hit(&rig, "packages/a#build", &["--cache"], ID, 2)
 }
 
 #[test]
@@ -945,14 +1003,14 @@ fn a_task_with_cache_false_is_never_stored() -> Test {
     )?;
     never_stored(
         &rig,
-        "build",
+        "packages/a#build",
         &["--cache"],
         &[],
         ID,
         "uncacheable",
         "cache = false",
     )?;
-    second_is_not_a_hit(&rig, "build", &["--cache"], ID, 2)
+    second_is_not_a_hit(&rig, "packages/a#build", &["--cache"], ID, 2)
 }
 
 #[test]
@@ -988,7 +1046,7 @@ fn observe_turns_the_cache_off_for_the_run() -> Test {
         return Ok(());
     }
     let rig = Rig::new("observe", "COUNT,put:out/a.txt:x", BUILD)?;
-    let first = rig.go("build", &["--cache", "--observe"], &[])?;
+    let first = rig.go("packages/a#build", &["--cache", "--observe"], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
     assert!(
         err(&first).contains(
@@ -1007,7 +1065,7 @@ fn observe_turns_the_cache_off_for_the_run() -> Test {
     );
     assert_eq!(rig.records(), 0);
     assert!(!rig.repo.home.join("cache/cas").exists());
-    second_is_not_a_hit(&rig, "build", &["--cache", "--observe"], ID, 2)
+    second_is_not_a_hit(&rig, "packages/a#build", &["--cache", "--observe"], ID, 2)
 }
 
 #[test]
@@ -1018,8 +1076,16 @@ fn outputs_over_the_bound_are_never_stored() -> Test {
     }
     let rig = Rig::new("bound", "COUNT,put:out/a.txt:x,put:out/b.txt:y", BUILD)?;
     let env = [("CODEBASE_TEST_CACHE_MAX_FILES", "1")];
-    never_stored(&rig, "build", &["--cache"], &env, ID, "miss", "bound")?;
-    let second = rig.go("build", &["--cache"], &env)?;
+    never_stored(
+        &rig,
+        "packages/a#build",
+        &["--cache"],
+        &env,
+        ID,
+        "miss",
+        "bound",
+    )?;
+    let second = rig.go("packages/a#build", &["--cache"], &env)?;
     assert_ne!(rig.cache_of(ID)?["status"], "hit", "{}", out(&second));
     assert_eq!(rig.runs(), 2);
     assert!(err(&second).contains("CBK-0609"), "{}", err(&second));
@@ -1034,7 +1100,7 @@ fn a_capture_that_fails_is_never_stored_and_says_so() -> Test {
     }
     let rig = Rig::new("capture", "COUNT,put:out/a.txt:x", BUILD)?;
     let env = [("CODEBASE_TEST_CACHE_FAIL", "blob-renamed")];
-    let first = rig.go("build", &["--cache"], &env)?;
+    let first = rig.go("packages/a#build", &["--cache"], &env)?;
     assert_eq!(
         code(&first),
         0,
@@ -1052,7 +1118,7 @@ fn a_capture_that_fails_is_never_stored_and_says_so() -> Test {
         "{cache}"
     );
     assert_eq!(rig.records(), 0);
-    let second = rig.go("build", &["--cache"], &[])?;
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
     assert_ne!(rig.cache_of(ID)?["status"], "hit", "{}", out(&second));
     assert_eq!(rig.runs(), 2);
     Ok(())

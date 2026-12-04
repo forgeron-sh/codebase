@@ -527,6 +527,19 @@ fn run_command() -> Command {
                 .help("With --observe: also write the report as JSON (codebase-observe/1) to FILE, after the last task"),
         )
         .arg(
+            Arg::new("cache")
+                .long("cache")
+                .action(ArgAction::SetTrue)
+                .conflicts_with("no-cache")
+                .help("Use the local task cache for this run (experimental, docs/cache.md): a task whose key is stored is restored instead of run"),
+        )
+        .arg(
+            Arg::new("no-cache")
+                .long("no-cache")
+                .action(ArgAction::SetTrue)
+                .help("Do not use the task cache for this run, whatever `[cache] enabled` says in $CODEBASE_HOME/config.toml"),
+        )
+        .arg(
             Arg::new("json")
                 .long("json")
                 .value_name("FILE")
@@ -890,6 +903,13 @@ fn main() -> ExitCode {
                 .and_then(|id| codebase_tools::Platform::from_id(id)),
             base: run_matches.get_one::<String>("base").cloned(),
             observe: run_matches.get_flag("observe"),
+            cache: if run_matches.get_flag("cache") {
+                Some(true)
+            } else if run_matches.get_flag("no-cache") {
+                Some(false)
+            } else {
+                None
+            },
             observe_report: run_matches
                 .get_one::<std::path::PathBuf>("observe-report")
                 .cloned(),

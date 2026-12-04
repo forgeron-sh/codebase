@@ -43,10 +43,10 @@ pub(crate) fn run(options: &Options<'_>) -> ExitCode {
     }
 }
 
-fn explain(options: &Options<'_>) -> Result<(), ExitCode> {
-    let platform = platform_or_fail(options.platform)?;
-    let (plan, contract, workspace) =
-        build_with_workspace(options.targets, options.affected, Some(platform))?;
+/// The identity of the toolchain of the repository for `platform` (`codebase-identity/1`): its
+/// digest, and the text `sha256:<hex>` a report prints. The key of a task holds it
+/// (DEC-0060 4).
+pub(crate) fn toolchain_identity(platform: Platform) -> Result<(Sum, String), ExitCode> {
     let loaded = load_contract()?;
     let locked = load_lock()?.map(|(_, lock)| lock.tools).unwrap_or_default();
     let ordered = ordered_tools(&loaded);
@@ -54,7 +54,7 @@ fn explain(options: &Options<'_>) -> Result<(), ExitCode> {
     let home = home_from_env(None).map_err(|error| fail(&[store_diagnostic(&error)]))?;
     let identity = crate::identity::compute(&loaded, &toolchain, &home, platform)
         .map_err(|diagnostics| fail(&diagnostics))?;
-    let toolchain_sum = identity
+    let sum = identity
         .hash
         .strip_prefix("sha256:")
         .and_then(Sum::from_hex)
@@ -62,6 +62,14 @@ fn explain(options: &Options<'_>) -> Result<(), ExitCode> {
             crate::print::stderr("error: the toolchain identity is not a SHA-256\n");
             ExitCode::from(EXIT_ENVIRONMENT)
         })?;
+    Ok((sum, identity.hash))
+}
+
+fn explain(options: &Options<'_>) -> Result<(), ExitCode> {
+    let platform = platform_or_fail(options.platform)?;
+    let (plan, contract, workspace) =
+        build_with_workspace(options.targets, options.affected, Some(platform))?;
+    let (toolchain_sum, toolchain_text) = toolchain_identity(platform)?;
     let tree = DiskTree::open(Path::new(".")).map_err(|error| {
         crate::print::stderr(&format!(
             "error: the files of the repository cannot be listed: {}\n",
@@ -105,7 +113,7 @@ fn explain(options: &Options<'_>) -> Result<(), ExitCode> {
         key_schema: codebase_cache::key::SCHEMA,
         platform: platform.id().to_owned(),
         targets: plan.targets.clone(),
-        toolchain: identity.hash,
+        toolchain: toolchain_text,
         tasks,
         builtins: plan
             .builtins

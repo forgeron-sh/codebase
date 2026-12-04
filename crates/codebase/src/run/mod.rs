@@ -19,6 +19,7 @@
 //! skipped, or a plan error; 2 the contract is invalid or cannot be run as it is, or a usage
 //! error; 4 the environment (a tool not installed, a command not found); 130 interrupted.
 
+mod cache;
 mod checks;
 mod observe;
 mod output;
@@ -55,6 +56,9 @@ pub(crate) struct Options {
     pub(crate) base: Option<String>,
     /// `--observe` (MIS-0042).
     pub(crate) observe: bool,
+    /// `--cache` (`Some(true)`) or `--no-cache` (`Some(false)`); `None` leaves it to
+    /// `[cache] enabled` of `$CODEBASE_HOME/config.toml` (MIS-0055).
+    pub(crate) cache: Option<bool>,
     /// `--observe-report <file>`, relative to the current directory.
     pub(crate) observe_report: Option<PathBuf>,
     /// `--json <file>`: where the run's `codebase-run/1` document is written (MIS-0041).
@@ -138,7 +142,8 @@ fn jobs(asked: Option<u32>) -> u32 {
 fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let targets: Vec<&str> = options.targets.iter().map(String::as_str).collect();
     // With `--affected`, the change is analysed here, before any task starts.
-    let (plan, contract) = crate::plan::build(&targets, options.base.as_deref(), options.platform)?;
+    let (plan, contract, workspace) =
+        crate::plan::build_with_workspace(&targets, options.base.as_deref(), options.platform)?;
     let ready = prepare::prepare(&plan, &contract, options.platform)?;
     // The built-in steps first, in the order of `prepare`: they have no project and no
     // `needs`, and nothing needs them; the positions of the tasks follow them.
@@ -246,6 +251,12 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         ready.broker.as_ref(),
         observer,
     );
+    if let Some((cache, lines)) = cache_for(options, &plan, &contract, &workspace, &ready)? {
+        for line in lines {
+            processes.say_line(line);
+        }
+        processes.set_cache(cache);
+    }
     // One task at a time, so that every change is the task's (`docs/observe.md`).
     let jobs = if options.observe {
         processes.say_line("codebase: --observe runs one task at a time\n".to_owned());
@@ -299,6 +310,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     let mut ends = processes.take_ends().into_iter();
     let mut tests = processes.take_tests().into_iter();
+    let cache_results = processes.take_cache();
     let seen: Vec<Seen> = plan
         .builtins
         .iter()
@@ -340,6 +352,9 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             .collect();
         let mut document = document_steps(&options.targets, &seen, &outcome, &step_reports);
         document.set_step_titles(&titles);
+        if let Some(results) = &cache_results {
+            document.set_cache(results);
+        }
         if let Some(posted) = &posted {
             document.set_step_posted(posted);
         }
@@ -372,6 +387,74 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
     processes.finish(output::Stream::Out, text);
     Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// The local task cache of the run (MIS-0055), and the lines to say about it first: `None` when
+/// the cache is off. It is on with `--cache`, or with `[cache] enabled = true` of
+/// `$CODEBASE_HOME/config.toml` unless `--no-cache` is given; the file is not read when a flag
+/// decides. A store that cannot be used does not stop the run: it goes on without the cache.
+fn cache_for<'a>(
+    options: &Options,
+    plan: &'a codebase_plan::Plan,
+    contract: &'a codebase_model::contract::Contract,
+    workspace: &'a codebase_model::Workspace,
+    ready: &prepare::Ready,
+) -> Result<Option<(cache::Cache<'a>, Vec<String>)>, ExitCode> {
+    let home = || {
+        codebase_store::home_from_env(None).map_err(|error| {
+            crate::print::stderr(&crate::tool_common::rendered(
+                &crate::exec::store_diagnostic(&error),
+            ));
+            ExitCode::from(EXIT_ENVIRONMENT)
+        })
+    };
+    let enabled = match options.cache {
+        Some(enabled) => enabled,
+        // No flag: a home that cannot be found leaves the cache off, as a run always did.
+        None => match codebase_store::home_from_env(None) {
+            Err(_) => false,
+            Ok(path) => codebase_broker::Config::load_for_cache(&path)
+                .map_err(|error| {
+                    crate::print::stderr(&crate::tool_common::rendered(
+                        &prepare::broker_diagnostic(&error),
+                    ));
+                    ExitCode::from(EXIT_CONTRACT)
+                })?
+                .cache_enabled()
+                .unwrap_or(false),
+        },
+    };
+    if !enabled {
+        return Ok(None);
+    }
+    let home = home()?;
+    let count = ready.tasks.len();
+    if options.observe {
+        return Ok(Some((
+            cache::Cache::observed(count),
+            vec![cache::OBSERVE_LINE.to_owned()],
+        )));
+    }
+    let platform = crate::exec::platform_or_fail(options.platform)?;
+    let (toolchain, _) = crate::explain::toolchain_identity(platform)?;
+    let inputs = cache::Inputs {
+        root: ready.root.clone(),
+        home,
+        platform,
+        contract,
+        workspace,
+        toolchain,
+        tasks: &plan.tasks,
+        offset: plan.builtins.len(),
+        ids: ready.tasks.iter().map(|task| task.id.clone()).collect(),
+    };
+    Ok(Some(match cache::Cache::open(inputs) {
+        Ok(cache) => (cache, vec![cache::EXPERIMENTAL.to_owned()]),
+        Err(line) => (
+            cache::Cache::off(count, "the store cannot be used"),
+            vec![line],
+        ),
+    }))
 }
 
 /// The steps of the plan for the scheduler (DEC-0057, MIS-0050): each holds the positions, in

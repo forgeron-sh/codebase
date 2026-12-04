@@ -1,0 +1,601 @@
+//! `codebase run` with the local task cache (MIS-0055, DEC-0063, DEC-0064): what is looked up
+//! when a task is ready, restored on a hit, and stored once a miss succeeded.
+//!
+//! The cache is off unless `--cache` or `[cache] enabled = true` of `$CODEBASE_HOME/config.toml`
+//! turns it on, and `--no-cache` wins over both. While it is on, the run holds the store lock
+//! shared from here until it ends. For each task, in the order the scheduler asks:
+//!
+//! 1. the key is computed when the task is ready, from the files of the repository as they are
+//!    then (`gather`); the files are listed again whenever a task has ended since the last list,
+//!    since a task may have written files other tasks read;
+//! 2. a record of the key that passes every check ([`restore::plan`]) is restored: the paths the
+//!    outputs cover are deleted, the recorded ones are written, the logs are replayed, and the
+//!    task ends `ok` with no attempt;
+//! 3. otherwise the task runs as without a cache, its two logs captured as they are read; when it
+//!    ended `ok` on its only attempt, and the key computed again from the files as they are then
+//!    equals the first (C7), its outputs, logs and key are stored, the record last.
+//!
+//! What is never stored, and why, is in `docs/cache.md`; each task's result is in the `cache`
+//! of the run's JSON.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use codebase_cache::key::{Sum, key, preimage};
+use codebase_cache::record::ActionResult;
+use codebase_cache::store::{Found, Lock, Options, Stage, Store, codes};
+use codebase_model::Workspace;
+use codebase_model::contract::Contract;
+use codebase_plan::Task as PlanTask;
+use codebase_run::State;
+use codebase_run::document::CacheResult;
+use codebase_tools::Platform;
+
+use super::output::Stream;
+use crate::cache::capture::{self, Failure};
+use crate::cache::gather::{Gathered, Setup};
+use crate::cache::outputs::{Limits, TaskOutputs, overlapping};
+use crate::cache::restore::{self, LOG_LIMIT, Refusal};
+use crate::cache::tree::DiskTree;
+use crate::exec::{Environment, System};
+
+/// Said once, on standard error, when the cache is on (DEC-0064).
+pub(super) const EXPERIMENTAL: &str =
+    "codebase: the task cache is on (experimental, see docs/cache.md)\n";
+
+/// Said once when `--observe` turns the cache off for the run (DEC-0063 5).
+pub(super) const OBSERVE_LINE: &str =
+    "codebase: --observe runs every task for real: the task cache is not read or written\n";
+
+/// How long a run waits for the store lock while a collection holds it, as installs wait.
+const LOCK_WAIT: Duration = Duration::from_secs(600);
+
+/// The reasons a task is not stored or not cached, as the run's JSON and `docs/cache.md` say.
+mod reason {
+    pub(super) const BUILTIN: &str = "a built-in step is never cached";
+    pub(super) const NO_CACHE: &str = "the task says `cache = false`";
+    pub(super) const PERSISTENT: &str = "a persistent task is never cached";
+    pub(super) const FAILED: &str = "the task failed";
+    pub(super) const TIMED_OUT: &str = "the task timed out";
+    pub(super) const FLAKY: &str = "the task passed only on a retry (flaky)";
+    pub(super) const INTERRUPTED: &str = "the run was interrupted";
+    pub(super) const NOT_RUN: &str = "the task did not run";
+    pub(super) const INPUT_CHANGED: &str = "an input changed during the run";
+    pub(super) const LOG_BOUND: &str = "a log is over the bound";
+    pub(super) const OBSERVE: &str = "--observe runs every task for real";
+}
+
+/// The two logs of a running task, as the pipes gave them, raw, up to [`LOG_LIMIT`] each.
+#[derive(Default)]
+pub(super) struct Logs {
+    out: Mutex<Vec<u8>>,
+    err: Mutex<Vec<u8>>,
+    /// A log went over the bound: it is not stored.
+    overflow: AtomicBool,
+}
+
+impl Logs {
+    /// Keeps `bytes` of `stream`.
+    pub(super) fn push(&self, stream: Stream, bytes: &[u8]) {
+        let log = match stream {
+            Stream::Out => &self.out,
+            Stream::Err => &self.err,
+        };
+        let Ok(mut log) = log.lock() else {
+            self.overflow.store(true, Ordering::Relaxed);
+            return;
+        };
+        let room = usize::try_from(LOG_LIMIT)
+            .unwrap_or(usize::MAX)
+            .saturating_sub(log.len());
+        if bytes.len() > room {
+            self.overflow.store(true, Ordering::Relaxed);
+            return;
+        }
+        log.extend_from_slice(bytes);
+    }
+
+    fn take(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+        if self.overflow.load(Ordering::Relaxed) {
+            return None;
+        }
+        let out = self.out.lock().ok()?.clone();
+        let err = self.err.lock().ok()?.clone();
+        Some((out, err))
+    }
+}
+
+/// What the cache needs of the run.
+pub(super) struct Inputs<'a> {
+    pub(super) root: PathBuf,
+    pub(super) home: PathBuf,
+    pub(super) platform: Platform,
+    pub(super) contract: &'a Contract,
+    pub(super) workspace: &'a Workspace,
+    pub(super) toolchain: Sum,
+    /// The tasks of the plan; the built-in steps come first in the run, `offset` of them.
+    pub(super) tasks: &'a [PlanTask],
+    pub(super) offset: usize,
+    /// The id of each task of the run (built-in steps first), escaped for the terminal.
+    pub(super) ids: Vec<String>,
+}
+
+/// What was found of the key of a task that may be stored.
+struct Pending {
+    key: Sum,
+    preimage: Vec<u8>,
+}
+
+/// What a lookup came to.
+pub(super) enum Restore {
+    /// The result was restored: replay these logs.
+    Hit { stdout: Vec<u8>, stderr: Vec<u8> },
+    /// The task runs; these lines are said first.
+    No(Vec<String>),
+}
+
+pub(super) struct Cache<'a> {
+    on: Option<On<'a>>,
+    results: Vec<Option<CacheResult>>,
+}
+
+/// The cache while it is used.
+struct On<'a> {
+    store: Store,
+    _lock: Lock,
+    root: PathBuf,
+    platform: Platform,
+    contract: &'a Contract,
+    workspace: &'a Workspace,
+    toolchain: Sum,
+    inherited: Environment,
+    system: System,
+    tasks: &'a [PlanTask],
+    offset: usize,
+    ids: Vec<String>,
+    /// For each task of the run, why it is never cached, when it is not.
+    never: Vec<Option<String>>,
+    outputs: Vec<Option<TaskOutputs>>,
+    keys: HashMap<String, Option<Sum>>,
+    tree: Option<DiskTree>,
+    pending: Vec<Option<Pending>>,
+    logs: Vec<Option<Arc<Logs>>>,
+}
+
+#[cfg(debug_assertions)]
+fn hook(stage: Stage) -> Result<(), String> {
+    let name = match stage {
+        Stage::BlobSynced => "blob-synced",
+        Stage::BlobRenamed => "blob-renamed",
+        Stage::RecordSynced => "record-synced",
+        Stage::RecordRenamed => "record-renamed",
+    };
+    match std::env::var("CODEBASE_TEST_CACHE_FAIL") {
+        Ok(value) if value == name => Err(format!("the disk refused the write at `{name}`")),
+        Ok(_) | Err(_) => Ok(()),
+    }
+}
+
+/// The hook a debug build gives the store, so that a test can fail a write as a full disk would
+/// (`CODEBASE_TEST_CACHE_FAIL=<stage>`); none in a release build.
+fn test_hook() -> Option<fn(Stage) -> Result<(), String>> {
+    #[cfg(debug_assertions)]
+    {
+        Some(hook)
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        None
+    }
+}
+
+fn warning(code: &str, id: &str, what: &str, then: &str) -> String {
+    format!(
+        "codebase: warning[{code}]: {id}: {}; {then}; see docs/cache.md\n",
+        codebase_store::escape_control(what)
+    )
+}
+
+impl<'a> Cache<'a> {
+    /// A run that does not use the cache, `count` tasks, each told why.
+    pub(super) fn off(count: usize, why: &str) -> Self {
+        Self {
+            on: None,
+            results: (0..count).map(|_| Some(CacheResult::off(why))).collect(),
+        }
+    }
+
+    /// A run that does not use the cache because of `--observe`.
+    pub(super) fn observed(count: usize) -> Self {
+        Self::off(count, reason::OBSERVE)
+    }
+
+    /// Opens the store of the home and takes its lock, shared.
+    ///
+    /// # Errors
+    ///
+    /// The line to say when the store cannot be used: the run goes on without the cache.
+    pub(super) fn open(inputs: Inputs<'a>) -> Result<Self, String> {
+        let problem = |what: String| {
+            format!(
+                "codebase: warning[{}]: {what}; the task cache is not used for this run; see docs/cache.md\n",
+                codes::UNUSABLE
+            )
+        };
+        let store = Store::new(
+            &inputs.home,
+            Options {
+                test_hook: test_hook(),
+            },
+        )
+        .map_err(|p| {
+            problem(format!(
+                "[{}] {}",
+                p.code,
+                codebase_store::escape_control(&p.what)
+            ))
+        })?;
+        let lock = store.lock_shared(LOCK_WAIT).map_err(|p| {
+            problem(format!(
+                "[{}] {}",
+                p.code,
+                codebase_store::escape_control(&p.what)
+            ))
+        })?;
+        let count = inputs.offset + inputs.tasks.len();
+        let mut never: Vec<Option<String>> = vec![None; count];
+        let mut outputs: Vec<Option<TaskOutputs>> = (0..count).map(|_| None).collect();
+        for (index, slot) in never.iter_mut().enumerate().take(inputs.offset) {
+            *slot = Some(reason::BUILTIN.to_owned());
+            let _ = index;
+        }
+        for (position, task) in inputs.tasks.iter().enumerate() {
+            let index = inputs.offset + position;
+            if let Some(slot) = outputs.get_mut(index) {
+                *slot = Some(TaskOutputs::new(&task.cwd, &task.outputs));
+            }
+        }
+        for (position, task) in inputs.tasks.iter().enumerate() {
+            let index = inputs.offset + position;
+            let why = if task.cache == Some(false) {
+                Some(reason::NO_CACHE.to_owned())
+            } else if task.persistent == Some(true) {
+                Some(reason::PERSISTENT.to_owned())
+            } else if let Some(mine) = outputs.get(index).and_then(Option::as_ref) {
+                if let Some(pattern) = mine.unreadable().first() {
+                    Some(format!(
+                        "an output pattern is not one the matcher reads: `{}`",
+                        codebase_store::escape_control(pattern)
+                    ))
+                } else {
+                    let others = inputs
+                        .tasks
+                        .iter()
+                        .enumerate()
+                        .filter(|(other, _)| *other != position)
+                        .filter_map(|(other, task)| {
+                            outputs
+                                .get(inputs.offset + other)
+                                .and_then(Option::as_ref)
+                                .map(|o| (task.id.as_str(), o))
+                        });
+                    overlapping(mine, others).map(|other| {
+                        format!(
+                            "its outputs overlap those of {}",
+                            codebase_store::escape_control(other)
+                        )
+                    })
+                }
+            } else {
+                None
+            };
+            if let Some(slot) = never.get_mut(index) {
+                *slot = why;
+            }
+        }
+        Ok(Self {
+            results: vec![None; count],
+            on: Some(On {
+                store,
+                _lock: lock,
+                root: inputs.root,
+                platform: inputs.platform,
+                contract: inputs.contract,
+                workspace: inputs.workspace,
+                toolchain: inputs.toolchain,
+                inherited: std::env::vars_os().collect(),
+                system: System::host(),
+                tasks: inputs.tasks,
+                offset: inputs.offset,
+                ids: inputs.ids,
+                never,
+                outputs,
+                keys: HashMap::new(),
+                tree: None,
+                pending: (0..count).map(|_| None).collect(),
+                logs: (0..count).map(|_| None).collect(),
+            }),
+        })
+    }
+
+    /// What the cache did for each task of the run.
+    pub(super) fn results(&self) -> Vec<Option<CacheResult>> {
+        self.results.clone()
+    }
+
+    /// The logs to capture for the attempt that starts, when the task may be stored.
+    pub(super) fn logs_for(&mut self, index: usize) -> Option<Arc<Logs>> {
+        let on = self.on.as_mut()?;
+        on.pending.get(index)?.as_ref()?;
+        let slot = on.logs.get_mut(index)?;
+        Some(Arc::clone(slot.get_or_insert_with(Arc::default)))
+    }
+
+    /// The task at `index` is ready: its key, a lookup, and, on a hit, the restore.
+    pub(super) fn restore(&mut self, index: usize) -> Restore {
+        let Some(on) = self.on.as_mut() else {
+            return Restore::No(Vec::new());
+        };
+        let (result, restored) = on.restore(index);
+        if let Some(slot) = self.results.get_mut(index) {
+            *slot = Some(result);
+        }
+        restored
+    }
+
+    /// The task at `index` ended in `state` after `attempts` attempts: a miss that succeeded is
+    /// stored. Returns the lines to say.
+    pub(super) fn finished(&mut self, index: usize, state: State, attempts: usize) -> Vec<String> {
+        let Some(on) = self.on.as_mut() else {
+            return Vec::new();
+        };
+        let (result, lines) = on.finished(index, state, attempts);
+        if let (Some(result), Some(slot)) = (result, self.results.get_mut(index)) {
+            *slot = Some(result);
+        }
+        lines
+    }
+}
+
+impl On<'_> {
+    fn id(&self, index: usize) -> String {
+        self.ids.get(index).cloned().unwrap_or_default()
+    }
+
+    /// The components of the key of `task`, from the files as they are now.
+    fn gather(&mut self, task: &PlanTask) -> Result<Gathered, String> {
+        if self.tree.is_none() {
+            let tree = DiskTree::open(&self.root).map_err(|error| {
+                format!(
+                    "the files of the repository cannot be listed: {}",
+                    error.message
+                )
+            })?;
+            self.tree = Some(tree);
+        }
+        let Some(tree) = self.tree.as_ref() else {
+            return Err("the files of the repository are not listed".to_owned());
+        };
+        let setup = Setup::new(
+            self.platform,
+            self.contract,
+            self.workspace,
+            tree,
+            self.toolchain,
+            &self.inherited,
+            self.system,
+        );
+        Ok(setup.gather(task, &self.keys))
+    }
+
+    fn restore(&mut self, index: usize) -> (CacheResult, Restore) {
+        let nothing = |result: CacheResult, lines: Vec<String>| (result, Restore::No(lines));
+        let Some(position) = index.checked_sub(self.offset) else {
+            return nothing(CacheResult::uncacheable(reason::BUILTIN), Vec::new());
+        };
+        let Some(task) = self.tasks.get(position) else {
+            return nothing(CacheResult::uncacheable(reason::BUILTIN), Vec::new());
+        };
+        let id = self.id(index);
+        let gathered = match self.gather(task) {
+            Ok(gathered) => gathered,
+            Err(what) => {
+                self.keys.insert(task.id.clone(), None);
+                return nothing(CacheResult::uncacheable(&what), Vec::new());
+            }
+        };
+        let components = match gathered.components {
+            Some(components) => components,
+            None => {
+                self.keys.insert(task.id.clone(), None);
+                let why = gathered
+                    .no_key
+                    .map_or_else(|| "it has no key".to_owned(), |n| n.reason);
+                let why = self.never.get(index).cloned().flatten().unwrap_or(why);
+                return nothing(CacheResult::uncacheable(&why), Vec::new());
+            }
+        };
+        let task_key = key(&components);
+        self.keys.insert(task.id.clone(), Some(task_key));
+        if let Some(why) = self.never.get(index).cloned().flatten() {
+            return nothing(CacheResult::uncacheable(&why), Vec::new());
+        }
+        let Some(outputs) = self.outputs.get(index).and_then(Option::as_ref) else {
+            return nothing(CacheResult::uncacheable(reason::BUILTIN), Vec::new());
+        };
+        let hex = task_key.hex();
+        let mut lines = Vec::new();
+        let found = self.store.find(&task_key);
+        let miss = |lines: Vec<String>, this: &mut Self| {
+            if let Some(slot) = this.pending.get_mut(index) {
+                *slot = Some(Pending {
+                    key: task_key,
+                    preimage: preimage(&components),
+                });
+            }
+            (CacheResult::miss(&hex, None), Restore::No(lines))
+        };
+        let record: Box<ActionResult> = match found {
+            Found::Miss => return miss(lines, self),
+            Found::Bad(problem) => {
+                lines.push(warning(problem.code, &id, &problem.what, "the task runs"));
+                return miss(lines, self);
+            }
+            Found::Hit(record) => record,
+        };
+        let outcome = restore::plan(&self.store, outputs, &record).and_then(|plan| {
+            restore::apply(&self.store, &self.root, outputs, &plan).map(|()| plan)
+        });
+        match outcome {
+            Ok(plan) => {
+                self.store.touch(&task_key);
+                self.last(index, &task_key);
+                (
+                    CacheResult::hit(&hex),
+                    Restore::Hit {
+                        stdout: plan.stdout,
+                        stderr: plan.stderr,
+                    },
+                )
+            }
+            Err(refusal) => {
+                let (code, then) = match &refusal {
+                    Refusal::Record(_) => {
+                        self.store.discard(&task_key, None);
+                        (codes::REFUSED, "the record was removed and the task runs")
+                    }
+                    Refusal::Blob(_) => {
+                        self.store.discard(&task_key, None);
+                        (codes::CORRUPT, "the record was removed and the task runs")
+                    }
+                    Refusal::Tree(_) => (codes::REFUSED, "the task runs"),
+                    Refusal::Io(_) => (codes::UNUSABLE, "the task runs"),
+                };
+                lines.push(warning(
+                    code,
+                    &id,
+                    &format!(
+                        "the record of {} was not restored: {}",
+                        &hex[..12],
+                        refusal.what()
+                    ),
+                    then,
+                ));
+                miss(lines, self)
+            }
+        }
+    }
+
+    /// `last/<worktree and task>` names the key the task last used.
+    fn last(&self, index: usize, task_key: &Sum) {
+        let name = Sum::of(
+            format!(
+                "{}\0{}",
+                self.root.display(),
+                self.ids.get(index).map_or("", String::as_str)
+            )
+            .as_bytes(),
+        );
+        self.store.write_last(&name, task_key).ok();
+    }
+
+    fn finished(
+        &mut self,
+        index: usize,
+        state: State,
+        attempts: usize,
+    ) -> (Option<CacheResult>, Vec<String>) {
+        // Files may have changed: the next key reads the files again.
+        self.tree = None;
+        let Some(pending) = self.pending.get_mut(index).and_then(Option::take) else {
+            return (None, Vec::new());
+        };
+        let hex = pending.key.hex();
+        let not_stored = |why: &str| (Some(CacheResult::miss(&hex, Some(why))), Vec::new());
+        match state {
+            State::Ok if attempts == 1 => {}
+            State::Ok | State::Flaky => return not_stored(reason::FLAKY),
+            State::Failed => return not_stored(reason::FAILED),
+            State::TimedOut => return not_stored(reason::TIMED_OUT),
+            State::Interrupted => return not_stored(reason::INTERRUPTED),
+            State::Skipped(_) => return not_stored(reason::NOT_RUN),
+        }
+        let id = self.id(index);
+        let Some(task) = index
+            .checked_sub(self.offset)
+            .and_then(|position| self.tasks.get(position))
+        else {
+            return (None, Vec::new());
+        };
+        // C7: the key from the files as they are after the run is the key from before it.
+        let again = match self.gather(task) {
+            Ok(gathered) => gathered.components.map(|c| key(&c)),
+            Err(_) => None,
+        };
+        if again != Some(pending.key) {
+            return not_stored(reason::INPUT_CHANGED);
+        }
+        let Some(outputs) = self.outputs.get(index).and_then(Option::as_ref) else {
+            return (None, Vec::new());
+        };
+        let Some((stdout, stderr)) = self
+            .logs
+            .get(index)
+            .and_then(Option::as_ref)
+            .and_then(|logs| logs.take())
+        else {
+            let (result, _) = not_stored(reason::LOG_BOUND);
+            return (
+                result,
+                vec![warning(
+                    codes::LIMITS,
+                    &id,
+                    "a log is over the bound of 64 MiB",
+                    "nothing is stored for the task",
+                )],
+            );
+        };
+        let stored = capture::capture(
+            &self.store,
+            &self.root,
+            outputs,
+            &Limits::record(),
+            (&stdout, &stderr),
+            &pending.preimage,
+        )
+        .and_then(|record| {
+            self.store
+                .put_record(&pending.key, &record)
+                .map_err(|problem| Failure {
+                    code: codes::CAPTURE_FAILED,
+                    what: problem.what,
+                })
+        });
+        match stored {
+            Ok(()) => {
+                self.last(index, &pending.key);
+                (None, Vec::new())
+            }
+            Err(failure) => {
+                let why = if failure.code == codes::LIMITS {
+                    format!("its outputs are over the bound: {}", failure.what)
+                } else {
+                    format!("its outputs could not be captured: {}", failure.what)
+                };
+                (
+                    Some(CacheResult::miss(&hex, Some(&why))),
+                    vec![warning(
+                        failure.code,
+                        &id,
+                        &failure.what,
+                        "nothing is stored for the task",
+                    )],
+                )
+            }
+        }
+    }
+}
