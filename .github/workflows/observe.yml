@@ -31,6 +31,10 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  # No debug information in the dev and test builds: a faster build, a smaller cache.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_NET_RETRY: "10"
+  RUSTUP_MAX_RETRIES: "10"
 
 jobs:
   observe:
@@ -46,9 +50,31 @@ jobs:
           rustup show
           cargo --version
 
+      - name: Cache the registry and the build
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: cargo-observe-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-observe-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-
+
+      - name: Cache the installed tools
+        id: tools
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest*
+            ~/.cargo/bin/cargo-deny*
+          key: tools-${{ runner.os }}-nextest-0.9.152-deny-0.21.0
+
       # The `check` task runs the workspace's tests with cargo-nextest; they include
       # `cargo deny check` (xtask::j2), so cargo-deny is installed too, as in ci.yml.
       - name: Install cargo-nextest and cargo-deny
+        if: steps.tools.outputs.cache-hit != 'true'
         run: |
           cargo install cargo-nextest --version 0.9.152 --locked
           cargo install cargo-deny --version 0.21.0 --locked
