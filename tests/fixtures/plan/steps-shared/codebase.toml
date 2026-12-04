@@ -1,0 +1,20 @@
+schema = 1
+
+[kinds.package]
+paths = ["app", "lib"]
+
+[tasks.lint]
+for = "*"
+run = "lint"
+
+[tasks.test]
+for = "*"
+run = "test"
+
+# `lint` is a task of both steps: one task of the plan, in both.
+[workflows.check]
+steps = [
+  { id = "lint-only", targets = ["lint"] },
+  { id = "lint-and-test", targets = ["lint", "app#test"] },
+  { id = "done", targets = [], needs = ["lint-only", "lint-and-test"] },
+]

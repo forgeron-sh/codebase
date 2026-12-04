@@ -1,0 +1,6 @@
+step check/lint-only  2 tasks
+step check/lint-and-test  3 tasks
+gate check/done  needs lint-only, lint-and-test  0 tasks
+app#lint
+app#test
+lib#lint

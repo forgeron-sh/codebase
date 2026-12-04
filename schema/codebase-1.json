@@ -1128,6 +1128,50 @@
         "info"
       ]
     },
+    "StepEntry": {
+      "description": "A step of a workflow (DEC-0057): a string, a target of `codebase plan` or a built-in step\n(its id is its text), or a table with an `id`, `targets` and `needs`.",
+      "anyOf": [
+        {
+          "description": "`\"fmt\"`, `\"app#test\"`, `\"codebase:check\"`.",
+          "type": "string"
+        },
+        {
+          "description": "`{ id = \"gate\", targets = [], needs = [\"fmt\"] }`.",
+          "$ref": "#/$defs/StepTable"
+        }
+      ]
+    },
+    "StepTable": {
+      "description": "A step written as a table. `matrix` and `when` come with DEC-0058 and are unknown keys\nuntil then.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "1 to 64 characters: ASCII letters, digits, `-`, `_` and `.`, starting with a letter or\na digit. Unique in the workflow.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "The ids of the steps of the workflow that must succeed before any task of this step\nstarts.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "targets": {
+          "description": "The targets of the step, each read as `codebase plan` reads a target, or a built-in\nstep. Absent means the id; an empty list makes the step a gate.",
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "id"
+      ]
+    },
     "Task": {
       "description": "A task, in Assay's vocabulary (DEC-0008).",
       "type": "object",
@@ -1415,7 +1459,7 @@
         "steps": {
           "type": "array",
           "items": {
-            "type": "string"
+            "$ref": "#/$defs/StepEntry"
           }
         }
       },

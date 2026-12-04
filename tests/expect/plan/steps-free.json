@@ -1,0 +1,191 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "app#build",
+      "project": "app",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "app#test",
+      "project": "app",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "app#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "test"
+        }
+      ]
+    },
+    {
+      "id": "lib#build",
+      "project": "lib",
+      "name": "build",
+      "command": {
+        "run": "build"
+      },
+      "cwd": "lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      }
+    },
+    {
+      "id": "lib#test",
+      "project": "lib",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [
+        "lib#build"
+      ],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "needs": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "test"
+        }
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "app#test",
+      "to": "app#build"
+    },
+    {
+      "from": "lib#test",
+      "to": "lib#build"
+    }
+  ],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "test",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "app#test",
+        "lib#test"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "done",
+      "position": 2,
+      "targets": [],
+      "needs": [
+        "test"
+      ],
+      "gate": true,
+      "tasks": [],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    }
+  ]
+}

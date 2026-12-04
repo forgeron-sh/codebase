@@ -46,15 +46,76 @@ A workflow is a named list of steps (`design/02`, MIS-0033):
 steps = ["codebase:check", "lint", "app#test", "tag:ui#build"]
 ```
 
-A target that is the name of a workflow stands for its steps. Each step is a target as above (`name`, `project#name`, `selector#name`), or a built-in step. The plan of a workflow is the union of the tasks its steps select, each once, closed over `needs` and ordered as for any list of targets: there is no order between the steps beyond the `needs` of their tasks, and a step that comes first in the list does not run first. Several targets may mix workflows and tasks (`codebase plan check build`): the union again. A workflow that is not among the targets is not planned, and its steps are not resolved.
+A target that is the name of a workflow stands for its steps. Each step is a target as above (`name`, `project#name`, `selector#name`), or a built-in step, or a table of targets ("Steps as tables", below). The plan of a workflow is the union of the tasks its steps select, each once, closed over `needs` and ordered as for any list of targets: there is no order between the steps beyond the `needs` of their tasks and, for a step written as a table, the `needs` between steps below; a step that comes first in the list does not run first. Several targets may mix workflows and tasks (`codebase plan check build`): the union again. A workflow that is not among the targets is not planned, and its steps are not resolved.
 
-The built-in step `codebase:check` is the repository's own `codebase check`, run by `codebase run` as a task with no project, with the environment `codebase run` received (`docs/run.md`). It needs nothing and nothing needs it. It is a step of a workflow only: as a target on the command line it is a task name like any other, which no project has. `codebase:check` is the only built-in.
+The built-in step `codebase:check` is the repository's own `codebase check`, run by `codebase run` as a task with no project, with the environment `codebase run` received (`docs/run.md`). It needs nothing and nothing needs it. It is a step of a workflow only (a string, or one of the `targets` of a table): as a target on the command line it is a task name like any other, which no project has. `codebase:check` is the only built-in.
 
 A step that selects nothing (a task no project has, a project that does not exist, a selector that matches no project) is the error that target gives (CBK-0517 to CBK-0522), its message starting with the workflow and the step's 1-based position (``workflow `check`, step 2 (`nothing`): target `nothing` selects no task: ...``), and pointing at the line of the step. A step written twice points at each of its two entries, not twice at the first; across the layers of `extends`, each step of the merged workflow points at the entry of the text it comes from, by the merge's own rule (the first text that lists steps gives them as written, a later text adds only the steps not listed yet: with one layer `["all", "all"]` and a later one `["x", "all"]`, both `all` point at the first layer; MIS-0036). Every failing step is reported, however many there are (each line is found once per workflow, not by a search per step: MIS-0035).
 
 CBK-0539: a problem a workflow shows in the contract itself, an error of the contract (`codebase check` reports it too, exit 2): a workflow with no steps; a workflow whose name is the name of a task, of `[tasks.<name>]` or of a `[project."x".tasks.<name>]` (no shadowing: a target would not say which it means); a step that names a workflow, itself included (no nesting); a step that starts with `codebase:` and is no built-in (the message lists the built-ins). The code is a code of the contract (`codebase_contract::codes::WORKFLOW`), the first free number after CBK-0538. A problem that appears only once the layers of `extends` are merged with the repository's contract (a workflow of one, a task of the same name in the other) is found when the contract is loaded, after the merge, by the same function as the plan (`codebase_plan::workflow_errors`): `codebase check`, `codebase commit-msg`, `codebase plan`, `codebase run`, and the commands of the tools (`tool add`, `tool outdated`, `setup`, `exec`, `doctor`, since MIS-0036; `docs/cli.md`) report it with the same code, the text and line of the workflow or step (a layer's fragment names its layer), and exit 2 (MIS-0035; before, `codebase check` passed and `codebase plan` and `codebase run` exited 1).
 
-Not supported: ordering between steps, `matrix`, `when` and a step written as a table, which `design/06` section 14 describes; a step is a string. Other built-ins (`codebase:lock`, `codebase:check --delegates`) are not either.
+### Steps as tables, `needs` and gates
+
+A step is a string, as above, or a table (MIS-0050, DEC-0057). The two forms mix in one array, or a list of tables is written as an array of tables; the inline table may span several lines (the pinned `toml` reads TOML 1.1):
+
+```toml
+[workflows.check]
+steps = [
+  "codebase:check",
+  { id = "fmt" },
+  { id = "clippy", targets = ["clippy"] },
+  { id = "unit", targets = ["lib#test", "app#test"], needs = ["fmt"] },
+  { id = "done", targets = [], needs = ["codebase:check", "fmt", "clippy", "unit"] },
+]
+
+[[workflows.ci.steps]]
+id = "fmt"
+
+[[workflows.ci.steps]]
+id = "done"
+targets = []
+needs = ["fmt"]
+```
+
+A table has `id`, `targets` and `needs`, and no other key (`matrix` and `when` are the unknown-key error until they exist):
+
+- `id`: 1 to 64 characters, ASCII letters, digits, `-`, `_` and `.`, starting with a letter or a digit. A string step's id is its text (`"fmt"`, `"app#test"`, `"codebase:check"`), so `needs = ["codebase:check"]` names that step.
+- `targets`: the targets of the step, each read as above (`name`, `project#name`, `selector#name`, `codebase:check`). Absent means `[id]`. `targets = []` makes the step a **gate**: it has no task and no process, and must have `needs`.
+- `needs`: the ids of steps of the same workflow. No task of the step starts before every step it needs has ended and **succeeded**: the position in the list orders nothing, and a workflow of strings (which has no `needs`) plans and runs exactly as before.
+
+A step's tasks are the tasks its targets select. The tasks they need through the tasks' `needs` are planned and run, and belong to the step only when its targets select them (a task that no step selects runs whenever its own `needs` allow). A task that two steps select is one task of the plan, in both. The plan holds each step as a node with no process: a task of step S waits for the steps S needs, and a step ends when its tasks have; no edge from every task of a step to every task of the next is drawn, so a plan of 10 steps of 200 tasks each costs the tasks and the steps (`edges` holds only the `needs` of tasks).
+
+Across the layers of `extends`, the steps of a workflow are merged by id, in the order of first appearance: a later text's table with an id already listed replaces that step whole, where it stands (a table is not merged key by key); a string already listed is a no-op; an entry `"!x"` removes the string `x` (as for every list of the contract). Each step keeps the line of the entry it comes from, in `origin`. A problem that only the merge shows (a repository's table whose `needs` close a cycle with a layer's) is found after the merge.
+
+A cycle among the `needs` of steps is a contract problem (CBK-0570, below). A cycle through tasks and steps together, such as a task of step S that needs a task of step T while T needs S, is a plan error, CBK-0521, exit 1: one line per task or step, `task needs step` or `step needs task` for the entry that makes it wait for the next (`needs = ["s1"] of step ci/s2` for a step's `needs`), and where it is written.
+
+The plan's `steps` array and its text lines are present only when a target is a workflow with at least one table step or one `needs`; a workflow of strings has none, and neither does a plan of other targets, so every plan of today is byte for byte the same. The steps come each after the steps it needs, ties by position, one workflow after the other in the order of the targets. Each step has `workflow`, `id`, `position` (from 1, in the workflow), `targets` (as written; none for a gate), `needs`, `gate`, `tasks` (ids; the built-in `codebase:check` first, then the tasks in the order of the plan), `not_affected` (only when true) and `origin`. The text form puts one line per step before the built-in steps and the tasks, `step <workflow>/<id>  needs <ids>  <n> tasks`, or `gate <workflow>/<id>  needs <ids>  0 tasks`, followed by `  not affected` when it is:
+
+```text
+step check/fmt  2 tasks
+step check/unit  needs fmt  1 task
+gate check/done  needs fmt, unit  0 tasks
+```
+
+With `--affected`, the filter applies to tasks as before. A step left with no task is kept in the plan, `not_affected` (it will be skipped, and counts as passed for the steps that need it); a gate is never `not_affected`. `codebase:check` is kept when at least one path changed.
+
+Seven problems of the steps are shown by a contract alone. Each is a contract error of `codebase check` and of every command that loads the contract (exit 2), at the line of the step, with its own code (`codebase_contract::codes::STEPS`, the first free numbers after CBK-0565; CBK-0580 to CBK-0599 are kept for observe) and the what, why and fix of DEC-0039. The targets of a table are checked as those of a string step (CBK-0539, then CBK-0517 to CBK-0522 in the plan).
+
+CBK-0566: the `id` of a table is not valid (1 to 64 characters of ASCII letters, digits, `-`, `_` and `.`, starting with a letter or a digit).
+
+CBK-0567: two steps of a workflow have one id: two tables, or a table and a string whose text is that id (a string written twice is one step).
+
+CBK-0568: a `needs` entry names no step of the workflow; the fix lists the ids.
+
+CBK-0569: a step needs itself.
+
+CBK-0570: steps need each other in a cycle: one error for each step of the cycle, each at its own line, saying which step it needs and the whole cycle.
+
+CBK-0571: a gate (`targets = []`) has no `needs`: it would pass whatever happens.
+
+CBK-0572: an empty string among the `targets` of a step.
+
+Not supported: `matrix` and `when` (the unknown-key error until MIS-0051), conditions on the outcome of another step, `continue-on-error`, outputs passed between steps, nested workflows. Other built-ins (`codebase:lock`, `codebase:check --delegates`) are not either.
 
 ## Output
 
@@ -151,7 +212,7 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 
 ## Limits
 
-Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is described above ("Affected tasks"). What `design/06` section 14 adds to workflows (`matrix`, `when`, ordering between steps) is not part of the plan.
+Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan. `--affected` is described above ("Affected tasks"). What `design/06` section 14 adds to workflows (`matrix`, `when`) is not part of the plan.
 
 When a layer and the repository state the same list, the merge of the layers (`design/02` section 6) drops the entries of both that start with `!`: an exclusion such as `"!src/gen/**"` in `inputs` is then lost. The `"!replace"` of an override is read from the text where it is written, so it applies all the same.
 

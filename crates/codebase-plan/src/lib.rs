@@ -21,8 +21,8 @@ use codebase_model::contract::{Contract, workflow_problems};
 
 pub use affected::{Analysis, Base, Change, analyse, plan_affected};
 pub use types::{
-    Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, Reason, ReasonKind, SCHEMA,
-    Task, WorkflowStep, json_schema,
+    Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, PlanStep, Reason, ReasonKind,
+    SCHEMA, Task, WorkflowStep, json_schema,
 };
 
 /// One text the contract was merged from.

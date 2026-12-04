@@ -48,6 +48,30 @@ pub mod codes {
     /// A `reports` entry of a task that is not `junit:<glob>` with a relative glob that does
     /// not leave the project (MIS-0041, `docs/run.md`).
     pub const REPORTS: &str = "CBK-0560";
+    /// A step table whose `id` is not valid (MIS-0050, `docs/plan.md`).
+    pub const STEP_ID: &str = "CBK-0566";
+    /// Two steps of a workflow with one id, or a table with the text of a string step.
+    pub const STEP_DUPLICATE: &str = "CBK-0567";
+    /// A `needs` entry of a step that names no step of the workflow.
+    pub const STEP_UNKNOWN_NEED: &str = "CBK-0568";
+    /// A step that needs itself.
+    pub const STEP_SELF_NEED: &str = "CBK-0569";
+    /// Steps that need each other in a cycle.
+    pub const STEP_CYCLE: &str = "CBK-0570";
+    /// A gate (`targets = []`) with no `needs`.
+    pub const STEP_GATE: &str = "CBK-0571";
+    /// An empty string in the `targets` of a step.
+    pub const STEP_EMPTY_TARGET: &str = "CBK-0572";
+    /// The codes of the steps of a workflow, in order (MIS-0050).
+    pub const STEPS: [&str; 7] = [
+        STEP_ID,
+        STEP_DUPLICATE,
+        STEP_UNKNOWN_NEED,
+        STEP_SELF_NEED,
+        STEP_CYCLE,
+        STEP_GATE,
+        STEP_EMPTY_TARGET,
+    ];
 }
 
 /// Where the documentation of the codes will live. A placeholder host until the product

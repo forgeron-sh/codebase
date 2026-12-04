@@ -243,8 +243,39 @@ pub struct WorkflowStep {
     /// The 1-based position of the step in the workflow's `steps`.
     #[schemars(range(min = 1))]
     pub position: u32,
-    /// The step as written.
+    /// The step as written: a string step's text, a table step's `id`.
     pub step: String,
+}
+
+/// A step of a workflow as a node of the plan (DEC-0057): no process, only an order. A task of
+/// the step starts after every step it needs has ended and succeeded; the step ends when its
+/// tasks have. No edge joins the tasks of the steps: the order is these nodes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct PlanStep {
+    /// The name of the workflow.
+    pub workflow: String,
+    /// A string step's text, a table step's `id`.
+    pub id: String,
+    /// The 1-based position of the step in the workflow's `steps`.
+    #[schemars(range(min = 1))]
+    pub position: u32,
+    /// The targets of the step as written (none for a gate).
+    pub targets: Vec<String>,
+    /// The ids of the steps it needs, in the order written.
+    pub needs: Vec<String>,
+    /// `targets = []`: no task, its state comes from the steps it needs.
+    pub gate: bool,
+    /// The tasks its targets select, and the built-in steps (`codebase:check`), in the order of
+    /// the plan: the built-ins first.
+    pub tasks: Vec<String>,
+    /// With `--affected`: no task of the step is affected, so it will be skipped (and counts as
+    /// passed for the steps that need it). Absent otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub not_affected: bool,
+    /// Where the step is written: the entry of the text it comes from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
 }
 
 /// A built-in step of a workflow: a command of Codebase itself, run as a task with no project
@@ -289,6 +320,11 @@ pub struct Plan {
     /// none.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub builtins: Vec<Builtin>,
+    /// The steps of the workflows of the targets that have a table step or a `needs`, each
+    /// after the steps it needs, a workflow after the one before it among the targets; absent
+    /// when no target is such a workflow (MIS-0050).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<PlanStep>,
     /// With `--affected` (MIS-0039): what was compared; absent without it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub affected: Option<Affected>,
@@ -316,6 +352,24 @@ impl Plan {
             ));
         }
         let everything = self.affected.as_ref().and_then(|a| a.everything.as_deref());
+        for step in &self.steps {
+            out.push_str(if step.gate { "gate " } else { "step " });
+            out.push_str(&format!("{}/{}", escape(&step.workflow), escape(&step.id)));
+            if !step.needs.is_empty() {
+                let needs: Vec<String> = step.needs.iter().map(|n| escape(n)).collect();
+                out.push_str("  needs ");
+                out.push_str(&needs.join(", "));
+            }
+            let count = step.tasks.len();
+            out.push_str(&format!(
+                "  {count} {}",
+                if count == 1 { "task" } else { "tasks" }
+            ));
+            if step.not_affected {
+                out.push_str("  not affected");
+            }
+            out.push('\n');
+        }
         for builtin in &self.builtins {
             out.push_str(&escape(&builtin.id));
             out.push('\n');
@@ -346,7 +400,7 @@ pub fn json_schema() -> String {
 }
 
 /// One step of a cycle: `task` needs `needs`, by the `needs` entry `entry` written at
-/// `origin`.
+/// `origin`. With steps, `task` and `needs` may name a step (`step <workflow>/<id>`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CycleStep {
     pub task: String,

@@ -1,0 +1,27 @@
+schema = 1
+
+[kinds.package]
+paths = ["app", "lib"]
+
+[tasks.fmt]
+for = "*"
+run = "fmt"
+
+[tasks.clippy]
+for = "*"
+run = "clippy"
+
+[tasks.test]
+for = "*"
+run = "test"
+
+# Three steps that run together, and a gate that waits for all of them and for the repository's
+# own check.
+[workflows.check]
+steps = [
+  "codebase:check",
+  { id = "fmt" },
+  { id = "clippy", targets = ["clippy"] },
+  { id = "unit", targets = ["lib#test"] },
+  { id = "done", targets = [], needs = ["codebase:check", "fmt", "clippy", "unit"] },
+]

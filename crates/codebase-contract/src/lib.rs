@@ -23,10 +23,11 @@ pub use schema::{
     EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches, Hooks, Kind,
     LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck, Policy,
     PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity,
-    Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+    StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
 };
 pub use workflow::{
-    BUILTIN_PREFIX, BUILTINS, Step, WorkflowProblem, builtins_shown, workflow_problems,
+    BUILTIN_PREFIX, BUILTINS, Step, WorkflowProblem, builtins_shown, valid_step_id,
+    workflow_problems,
 };
 
 /// Parses and validates a contract. Everything that does not need today's date is checked;

@@ -1,0 +1,8 @@
+{
+  "name": "steps-free",
+  "private": true,
+  "workspaces": [
+    "app",
+    "lib"
+  ]
+}

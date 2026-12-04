@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use codebase_model::contract::{Contract, Task};
+use codebase_model::contract::{Contract, StepEntry, Task};
 use toml::Spanned;
 use toml::de::{DeTable, DeValue};
 
@@ -217,8 +217,8 @@ impl<'a> Sources<'a> {
     /// of it in the last text whose list holds it that many times, else its last occurrence in
     /// the last text that holds it. Each text's list is read once, so that the lines of
     /// thousands of steps cost no more than the steps.
-    pub(crate) fn steps(&self, workflow: &str, steps: &[String]) -> Vec<Option<Origin>> {
-        let lists: Vec<&[String]> = self
+    pub(crate) fn steps(&self, workflow: &str, steps: &[StepEntry]) -> Vec<Option<Origin>> {
+        let lists: Vec<&[StepEntry]> = self
             .items
             .iter()
             .map(|item| {
@@ -242,11 +242,11 @@ impl<'a> Sources<'a> {
             && replayed
                 .iter()
                 .zip(steps)
-                .all(|((value, _, _), step)| *value == step.as_str())
+                .all(|((value, _, _, _), step)| *value == step.id())
         {
             return replayed
                 .into_iter()
-                .map(|(_, text, index)| line(self.items.get(text)?, index))
+                .map(|(_, _, text, index)| line(self.items.get(text)?, index))
                 .collect();
         }
         // For each text, the positions of each value in its list of steps, in order.
@@ -255,7 +255,7 @@ impl<'a> Sources<'a> {
             .map(|list| {
                 let mut found: HashMap<&str, Vec<usize>> = HashMap::new();
                 for (index, step) in list.iter().enumerate() {
-                    found.entry(step.as_str()).or_default().push(index);
+                    found.entry(step.id()).or_default().push(index);
                 }
                 found
             })
@@ -263,19 +263,16 @@ impl<'a> Sources<'a> {
         let mut seen: HashMap<&str, usize> = HashMap::new();
         steps
             .iter()
+            .map(StepEntry::id)
             .map(|value| {
-                let count = seen.entry(value.as_str()).or_default();
+                let count = seen.entry(value).or_default();
                 let occurrence = *count;
                 *count += 1;
                 let texts = || self.items.iter().zip(&positions).rev();
                 texts()
-                    .find_map(|(item, found)| {
-                        line(item, *found.get(value.as_str())?.get(occurrence)?)
-                    })
+                    .find_map(|(item, found)| line(item, *found.get(value)?.get(occurrence)?))
                     .or_else(|| {
-                        texts().find_map(|(item, found)| {
-                            line(item, *found.get(value.as_str())?.last()?)
-                        })
+                        texts().find_map(|(item, found)| line(item, *found.get(value)?.last()?))
                     })
             })
             .collect()
@@ -296,16 +293,21 @@ impl<'a> Sources<'a> {
 }
 
 /// The merge of the lists of steps of the texts, in order, by the rule of [`Sources::steps`]:
-/// each merged entry with the text (its position in `lists`) and the index in that text's
-/// list it comes from. Linear in the entries: membership is kept in a set of the values.
+/// each merged entry with its id, whether it is a string, the text (its position in `lists`)
+/// and the index in that text's list it comes from. Linear in the entries: the position of
+/// each id is kept in a map.
 ///
 /// An empty slice stands for a text that does not state the workflow (`Sources::steps` gives
 /// one for each such text), or for an empty list, which `parse` refuses. Such a text changes
 /// nothing, as the merge leaves an absent key alone: the entries already merged stay as they
 /// are, an entry that starts with `!` included, since only a later text that states the
 /// workflow drops those (MIS-0038).
-fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
-    let mut merged: Vec<(&'s str, usize, usize)> = Vec::new();
+///
+/// The rule is `merge_steps` of `codebase-contract` (MIS-0050): a table replaces the entry of
+/// its id where it stands (and takes its text and index), a string whose id is listed is a
+/// no-op, and a `!x` removes the strings `x` only.
+fn replay<'s>(lists: &[&'s [StepEntry]]) -> Vec<(&'s str, bool, usize, usize)> {
+    let mut merged: Vec<(&'s str, bool, usize, usize)> = Vec::new();
     for (text, list) in lists.iter().enumerate() {
         if list.is_empty() {
             continue;
@@ -314,16 +316,41 @@ fn replay<'s>(lists: &[&'s [String]]) -> Vec<(&'s str, usize, usize)> {
             merged = list
                 .iter()
                 .enumerate()
-                .map(|(index, step)| (step.as_str(), text, index))
+                .map(|(index, step)| (step.id(), step.is_text(), text, index))
                 .collect();
             continue;
         }
-        let removed: HashSet<&str> = list.iter().filter_map(|s| s.strip_prefix('!')).collect();
-        merged.retain(|(value, _, _)| !value.starts_with('!') && !removed.contains(value));
-        let mut present: HashSet<&str> = merged.iter().map(|(value, _, _)| *value).collect();
+        let removed: HashSet<&str> = list
+            .iter()
+            .filter_map(|s| match s {
+                StepEntry::Text(text) => text.strip_prefix('!'),
+                StepEntry::Table(_) => None,
+            })
+            .collect();
+        merged.retain(|(id, is_text, _, _)| {
+            !*is_text || (!id.starts_with('!') && !removed.contains(id))
+        });
+        let mut at: HashMap<&str, usize> = HashMap::new();
+        for (position, (id, _, _, _)) in merged.iter().enumerate() {
+            at.entry(id).or_insert(position);
+        }
         for (index, step) in list.iter().enumerate() {
-            if !step.starts_with('!') && present.insert(step.as_str()) {
-                merged.push((step.as_str(), text, index));
+            if matches!(step, StepEntry::Text(text) if text.starts_with('!')) {
+                continue;
+            }
+            let entry = (step.id(), step.is_text(), text, index);
+            match at.get(step.id()).copied() {
+                Some(position) => {
+                    if !step.is_text()
+                        && let Some(slot) = merged.get_mut(position)
+                    {
+                        *slot = entry;
+                    }
+                }
+                None => {
+                    at.insert(step.id(), merged.len());
+                    merged.push(entry);
+                }
             }
         }
     }
@@ -335,7 +362,7 @@ pub(crate) const REPLACE: &str = "!replace";
 
 #[cfg(test)]
 mod tests {
-    use codebase_model::contract::{Contract, merge};
+    use codebase_model::contract::{Contract, StepEntry, merge};
 
     use super::{Sources, replay};
     use crate::Source;
@@ -356,11 +383,11 @@ mod tests {
         let steps = merged
             .workflows
             .get("ci")
-            .map(|w| w.steps.clone())
+            .map(|w| w.steps.iter().map(|s| s.id().to_owned()).collect())
             .unwrap_or_default();
         // As `Sources::steps` builds them: a text that does not state the workflow gives an
         // empty slice.
-        let lists: Vec<&[String]> = contracts
+        let lists: Vec<&[StepEntry]> = contracts
             .iter()
             .map(|c| {
                 c.workflows
@@ -370,7 +397,7 @@ mod tests {
             .collect();
         let replayed = replay(&lists)
             .into_iter()
-            .map(|(value, text, index)| (value.to_owned(), text, index))
+            .map(|(value, _, text, index)| (value.to_owned(), text, index))
             .collect();
         (steps, replayed)
     }
@@ -408,7 +435,7 @@ mod tests {
             text,
         });
         let lines: Vec<Option<u32>> = Sources::new(&sources)
-            .steps("ci", &["!a".to_owned(), "b".to_owned()])
+            .steps("ci", &["!a".into(), "b".into()])
             .into_iter()
             .map(|origin| origin.map(|o| o.line))
             .collect();

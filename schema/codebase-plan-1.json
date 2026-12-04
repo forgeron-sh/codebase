@@ -35,6 +35,13 @@
       "type": "string",
       "const": "codebase-plan/1"
     },
+    "steps": {
+      "description": "The steps of the workflows of the targets that have a table step or a `needs`, each\nafter the steps it needs, a workflow after the one before it among the targets; absent\nwhen no target is such a workflow (MIS-0050).",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/PlanStep"
+      }
+    },
     "targets": {
       "description": "The targets as given.",
       "type": "array",
@@ -254,6 +261,76 @@
       "required": [
         "file",
         "line"
+      ]
+    },
+    "PlanStep": {
+      "description": "A step of a workflow as a node of the plan (DEC-0057): no process, only an order. A task of\nthe step starts after every step it needs has ended and succeeded; the step ends when its\ntasks have. No edge joins the tasks of the steps: the order is these nodes.",
+      "type": "object",
+      "properties": {
+        "gate": {
+          "description": "`targets = []`: no task, its state comes from the steps it needs.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "A string step's text, a table step's `id`.",
+          "type": "string"
+        },
+        "needs": {
+          "description": "The ids of the steps it needs, in the order written.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "not_affected": {
+          "description": "With `--affected`: no task of the step is affected, so it will be skipped (and counts as\npassed for the steps that need it). Absent otherwise.",
+          "type": "boolean"
+        },
+        "origin": {
+          "description": "Where the step is written: the entry of the text it comes from.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Origin"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "position": {
+          "description": "The 1-based position of the step in the workflow's `steps`.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 1
+        },
+        "targets": {
+          "description": "The targets of the step as written (none for a gate).",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "tasks": {
+          "description": "The tasks its targets select, and the built-in steps (`codebase:check`), in the order of\nthe plan: the built-ins first.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "workflow": {
+          "description": "The name of the workflow.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "workflow",
+        "id",
+        "position",
+        "targets",
+        "needs",
+        "gate",
+        "tasks"
       ]
     },
     "Reason": {
@@ -558,7 +635,7 @@
           "minimum": 1
         },
         "step": {
-          "description": "The step as written.",
+          "description": "The step as written: a string step's text, a table step's `id`.",
           "type": "string"
         },
         "workflow": {

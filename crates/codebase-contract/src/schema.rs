@@ -400,7 +400,106 @@ pub struct Resources {
 #[serde(deny_unknown_fields)]
 pub struct Workflow {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub steps: Vec<String>,
+    pub steps: Vec<StepEntry>,
+}
+
+/// A step of a workflow (DEC-0057): a string, a target of `codebase plan` or a built-in step
+/// (its id is its text), or a table with an `id`, `targets` and `needs`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum StepEntry {
+    /// `"fmt"`, `"app#test"`, `"codebase:check"`.
+    Text(String),
+    /// `{ id = "gate", targets = [], needs = ["fmt"] }`.
+    Table(StepTable),
+}
+
+/// A step written as a table. `matrix` and `when` come with DEC-0058 and are unknown keys
+/// until then.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StepTable {
+    /// 1 to 64 characters: ASCII letters, digits, `-`, `_` and `.`, starting with a letter or
+    /// a digit. Unique in the workflow.
+    pub id: String,
+    /// The targets of the step, each read as `codebase plan` reads a target, or a built-in
+    /// step. Absent means the id; an empty list makes the step a gate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub targets: Option<Vec<String>>,
+    /// The ids of the steps of the workflow that must succeed before any task of this step
+    /// starts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
+}
+
+impl StepEntry {
+    /// The id of the step: the text of a string, the `id` of a table.
+    #[must_use]
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Text(text) => text,
+            Self::Table(table) => &table.id,
+        }
+    }
+
+    /// The targets of the step as written: the text of a string, the `targets` of a table or,
+    /// when it has none, its id.
+    #[must_use]
+    pub fn targets(&self) -> Vec<&str> {
+        match self {
+            Self::Text(text) => vec![text.as_str()],
+            Self::Table(table) => match &table.targets {
+                Some(targets) => targets.iter().map(String::as_str).collect(),
+                None => vec![table.id.as_str()],
+            },
+        }
+    }
+
+    /// The ids of the steps this one needs; none for a string.
+    #[must_use]
+    pub fn needs(&self) -> &[String] {
+        match self {
+            Self::Text(_) => &[],
+            Self::Table(table) => &table.needs,
+        }
+    }
+
+    /// Whether the step is a gate: a table with `targets = []`.
+    #[must_use]
+    pub fn is_gate(&self) -> bool {
+        matches!(self, Self::Table(StepTable { targets: Some(targets), .. }) if targets.is_empty())
+    }
+
+    /// Whether the step is a string.
+    #[must_use]
+    pub fn is_text(&self) -> bool {
+        matches!(self, Self::Text(_))
+    }
+}
+
+impl From<&str> for StepEntry {
+    fn from(text: &str) -> Self {
+        Self::Text(text.to_owned())
+    }
+}
+
+impl<'de> Deserialize<'de> for StepEntry {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Entry;
+        impl<'de> Visitor<'de> for Entry {
+            type Value = StepEntry;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a step: a string, or a table with `id`, `targets` and `needs`")
+            }
+            fn visit_str<E: de::Error>(self, value: &str) -> Result<StepEntry, E> {
+                Ok(StepEntry::Text(value.to_owned()))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<StepEntry, A::Error> {
+                StepTable::deserialize(MapAccessDeserializer::new(map)).map(StepEntry::Table)
+            }
+        }
+        deserializer.deserialize_any(Entry)
+    }
 }
 
 /// How exact the versions in native manifests must be.

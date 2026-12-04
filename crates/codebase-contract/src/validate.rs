@@ -456,7 +456,7 @@ impl Checker<'_, '_, '_> {
                 }
                 None => self.at(self.locator.span(&path)),
             };
-            self.push(codes::WORKFLOW, problem.what, problem.why, problem.fix, at);
+            self.push(problem.code, problem.what, problem.why, problem.fix, at);
         }
     }
 

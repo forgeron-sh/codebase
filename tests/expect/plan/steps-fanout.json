@@ -1,0 +1,281 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "app#clippy",
+      "project": "app",
+      "name": "clippy",
+      "command": {
+        "run": "clippy"
+      },
+      "cwd": "app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 3,
+          "step": "clippy"
+        }
+      ]
+    },
+    {
+      "id": "app#fmt",
+      "project": "app",
+      "name": "fmt",
+      "command": {
+        "run": "fmt"
+      },
+      "cwd": "app",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "fmt"
+        }
+      ]
+    },
+    {
+      "id": "lib#clippy",
+      "project": "lib",
+      "name": "clippy",
+      "command": {
+        "run": "clippy"
+      },
+      "cwd": "lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 10
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 12
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 3,
+          "step": "clippy"
+        }
+      ]
+    },
+    {
+      "id": "lib#fmt",
+      "project": "lib",
+      "name": "fmt",
+      "command": {
+        "run": "fmt"
+      },
+      "cwd": "lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "fmt"
+        }
+      ]
+    },
+    {
+      "id": "lib#test",
+      "project": "lib",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "lib",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 14
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 16
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 4,
+          "step": "unit"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "builtins": [
+    {
+      "id": "codebase:check",
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "codebase:check"
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "codebase:check",
+      "position": 1,
+      "targets": [
+        "codebase:check"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "codebase:check"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 22
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "fmt",
+      "position": 2,
+      "targets": [
+        "fmt"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "app#fmt",
+        "lib#fmt"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 23
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "clippy",
+      "position": 3,
+      "targets": [
+        "clippy"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "app#clippy",
+        "lib#clippy"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 24
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit",
+      "position": 4,
+      "targets": [
+        "lib#test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "lib#test"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 25
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "done",
+      "position": 5,
+      "targets": [],
+      "needs": [
+        "codebase:check",
+        "fmt",
+        "clippy",
+        "unit"
+      ],
+      "gate": true,
+      "tasks": [],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 26
+      }
+    }
+  ]
+}

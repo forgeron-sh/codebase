@@ -1,0 +1,117 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "app#test",
+      "project": "app",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "app",
+      "inputs": [
+        "test/**"
+      ],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 11
+        }
+      ],
+      "provenance": {
+        "inputs": [
+          {
+            "file": "codebase.toml",
+            "line": 14
+          }
+        ],
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 13
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 2,
+          "step": "test"
+        }
+      ],
+      "affected_by": [
+        {
+          "kind": "input",
+          "path": "app/test/a.test.js",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "fmt",
+      "position": 1,
+      "targets": [
+        "fmt"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [],
+      "not_affected": true,
+      "origin": {
+        "file": "codebase.toml",
+        "line": 18
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "test",
+      "position": 2,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "app#test"
+      ],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 19
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "done",
+      "position": 3,
+      "targets": [],
+      "needs": [
+        "fmt",
+        "test"
+      ],
+      "gate": true,
+      "tasks": [],
+      "origin": {
+        "file": "codebase.toml",
+        "line": 20
+      }
+    }
+  ],
+  "affected": {
+    "base": "main",
+    "merge_base": "<merge-base>",
+    "head": "<head>",
+    "changed": [
+      "app/test/a.test.js"
+    ]
+  }
+}

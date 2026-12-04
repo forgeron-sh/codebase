@@ -1,0 +1,8 @@
+{
+  "name": "steps-cycle",
+  "private": true,
+  "workspaces": [
+    "app",
+    "lib"
+  ]
+}
