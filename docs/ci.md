@@ -92,4 +92,9 @@ GitHub code scanning only uses the key `primaryLocationLineHash` (F6), which it 
 - CBK-0546: `GITHUB_API_URL` is not an `https://` URL without credentials, query or fragment; nothing is sent. Fix: unset it, or set it to the API of the GitHub host (`https://<host>/api/v3`).
 - CBK-0547: `--annotate github` with `--format json`, `sarif` or `github`; exit 2. Fix: run `--annotate github` with the text form, and the other form in a step of its own.
 
-The codes CBK-0548 to CBK-0559 are kept for this reporting.
+- CBK-0548: `codebase run --checks github` lacks an input (`GITHUB_TOKEN`, `GITHUB_REPOSITORY` as `owner/name`, `GITHUB_SHA`, or `pull_request.head.sha` of the event file of a pull request), or `GITHUB_API_URL` is refused: nothing is posted. Fix: run in GitHub Actions and pass `GITHUB_TOKEN` to the step.
+- CBK-0549: the creation of a check run of `--checks github` was refused with `403` or `404`: the token cannot write checks, as for a pull request from a fork (F8); no more is tried. Fix: give the job `permissions: checks: write`; a pull request from a fork keeps the fallback.
+- CBK-0550: the GitHub API could not be used for a check run of `--checks github` after the one retry the case allows (a connection failure, a `5xx`, a rate limit, a redirect, another status, an answer without an id). Fix: run the step again; the message quotes what the API said.
+- CBK-0551: `--checks github` posted some of the check runs of the run and not the others (the line says how many were posted of how many); the run was interrupted, or the API failed for one of them. Fix: run the step again.
+
+The code CBK-0552 is that of `--report-md` (`docs/run.md`); CBK-0553 to CBK-0559 are kept for this reporting.

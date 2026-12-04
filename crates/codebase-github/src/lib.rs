@@ -495,14 +495,56 @@ impl Client {
     /// which names its commit and its conclusion.
     #[must_use]
     pub fn post_completed_check_run(&self, repository: &str, body: &str) -> Posting {
-        let _ = (repository, body);
-        Posting::Fallback(Fallback {
-            code: codes::CHECKS_MISSING_INPUT,
-            reason: String::new(),
-            sent_updates: 0,
-            created: false,
-            completed: false,
-        })
+        let fallback = |code, reason| {
+            Posting::Fallback(Fallback {
+                code,
+                reason,
+                sent_updates: 0,
+                created: false,
+                completed: false,
+            })
+        };
+        if !valid_repository(repository) {
+            return fallback(
+                codes::CHECKS_MISSING_INPUT,
+                format!(
+                    "`GITHUB_REPOSITORY` is `{}`, not `owner/name`",
+                    self.quote(repository)
+                ),
+            );
+        }
+        let path = format!("/repos/{repository}/check-runs");
+        match self.send("POST", &path, body) {
+            Ok(answer) => match serde_json::from_str::<Value>(&answer.body)
+                .ok()
+                .and_then(|value| value.get("id").and_then(Value::as_u64))
+            {
+                Some(id) => Posting::Posted { id },
+                None => fallback(
+                    codes::CHECKS_API_FAILED,
+                    format!(
+                        "the GitHub API answered {} to POST {path} without the id of the check run",
+                        answer.status
+                    ),
+                ),
+            },
+            Err(failure) => {
+                let refused = matches!(
+                    failure,
+                    Failure::Status {
+                        status: 403 | 404,
+                        limited: false,
+                        ..
+                    }
+                );
+                let code = if refused {
+                    codes::CHECKS_NOT_PERMITTED
+                } else {
+                    codes::CHECKS_API_FAILED
+                };
+                fallback(code, self.describe("POST", &path, &failure))
+            }
+        }
     }
 
     /// Creates the check run of `bodies` in `repository` (`owner/name`) and sends its updates.
