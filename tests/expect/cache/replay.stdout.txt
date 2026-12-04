@@ -1,0 +1,5 @@
+packages/a#build |
+packages/a#build | running 1 test
+packages/a#build | hello world
+packages/a#build | a\u{1b}[31mred\u{7}\u{d}b	c
+packages/a#build | no end of line

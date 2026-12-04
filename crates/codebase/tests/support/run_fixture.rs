@@ -217,6 +217,43 @@ pub fn act_as_tool() {
                     fs::copy(from, dir.join(format!("r{index:03}.xml"))).ok();
                 }
             }
+            // The actions of the tests of the cache (MIS-0055). `append:<text>:<file>` adds a
+            // line to a file (the counter of the runs of a task, outside the repository).
+            "append" => {
+                let (text, file) = rest.split_once(':').unwrap_or((rest, "counter"));
+                append(Path::new(file), text);
+            }
+            // `put:<path>:<text>` writes a file, making its directories; `putx` also sets its
+            // executable bit (Unix); `link:<path>:<target>` makes a symbolic link (Unix);
+            // `dir:<path>` makes a directory; `bump:<file>` appends to a file (an input
+            // changed by the task itself).
+            "put" | "putx" => {
+                let (path, text) = rest.split_once(':').unwrap_or((rest, ""));
+                let path = Path::new(path);
+                if let Some(parent) = path.parent() {
+                    fs::create_dir_all(parent).ok();
+                }
+                fs::write(path, format!("{text}\n")).ok();
+                #[cfg(unix)]
+                if verb == "putx" {
+                    use std::os::unix::fs::PermissionsExt;
+                    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).ok();
+                }
+            }
+            "link" => {
+                let (path, target) = rest.split_once(':').unwrap_or((rest, ""));
+                if let Some(parent) = Path::new(path).parent() {
+                    fs::create_dir_all(parent).ok();
+                }
+                #[cfg(unix)]
+                std::os::unix::fs::symlink(target, path).ok();
+                #[cfg(not(unix))]
+                let _ = (path, target);
+            }
+            "dir" => {
+                fs::create_dir_all(rest).ok();
+            }
+            "bump" => append(Path::new(rest), "changed by the task"),
             "exit" => std::process::exit(rest.parse().unwrap_or(1)),
             _ => {}
         }
