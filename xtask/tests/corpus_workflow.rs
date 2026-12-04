@@ -50,37 +50,157 @@ fn pinned(action: &str) -> bool {
             .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 }
 
-/// Every problem of the text of a workflow, by the rules of C3.
+fn identifier(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+/// What a line says of the `secrets` and `github` contexts, in any spelling. GitHub expressions
+/// ignore case, and `toJSON(...)`, `ctx[...]` and `ctx.*` read a context as a whole, so the
+/// checks are on words, not on `secrets.`: the word `secrets` is refused wherever it is, and
+/// `github` only as `github.<property>` (not `token`) or as the owner of an action
+/// (`github/...`).
+fn context_problems(line: &str) -> Vec<&'static str> {
+    let lower = line.to_lowercase();
+    let mut out = Vec::new();
+    let mut rest = lower.as_str();
+    let mut previous: Option<char> = None;
+    while let Some(c) = rest.chars().next() {
+        if !identifier(c) || previous.is_some_and(identifier) {
+            previous = Some(c);
+            rest = &rest[c.len_utf8()..];
+            continue;
+        }
+        let end = rest.find(|c: char| !identifier(c)).unwrap_or(rest.len());
+        let (word, after) = rest.split_at(end);
+        let next = after.trim_start();
+        match word {
+            "secrets" => out.push("names the `secrets` context"),
+            "github_token" => out.push("names the GitHub token"),
+            "github" => {
+                let fine = match next.strip_prefix('.') {
+                    Some(property) => {
+                        let property: String = property
+                            .trim_start()
+                            .chars()
+                            .take_while(|c| identifier(*c))
+                            .collect();
+                        !property.is_empty() && property != "token"
+                    }
+                    None => next.starts_with('/'),
+                };
+                if !fine {
+                    out.push(
+                        "names the GitHub token (the `github` context other than by a property)",
+                    );
+                }
+            }
+            _ => {}
+        }
+        previous = word.chars().last();
+        rest = after;
+    }
+    out
+}
+
+/// A line split as `key: value`, at the first `:` followed by a space, a tab or the end; the key
+/// and the value trimmed (the value empty for `key:`).
+fn key_value(content: &str) -> Option<(&str, &str)> {
+    let at = content.char_indices().find_map(|(at, c)| {
+        let after = content.get(at + 1..)?;
+        (c == ':' && (after.is_empty() || after.starts_with(char::is_whitespace))).then_some(at)
+    })?;
+    let (key, value) = content.split_at(at);
+    Some((key.trim(), value.get(1..).unwrap_or("").trim()))
+}
+
+/// Whether a value opens a block scalar (`|`, `>-`, `|2+`, ...).
+fn block_scalar(value: &str) -> bool {
+    let mut chars = value.chars();
+    matches!(chars.next(), Some('|' | '>'))
+        && chars.all(|c| c == '-' || c == '+' || c.is_ascii_digit())
+}
+
+/// Every problem of the text of a workflow, by the rules of C3. The workflow must be in block
+/// style: a flow collection (`{...}`, `[...]`) or a quoted or explicit key is refused, so the
+/// line checks below see every key. The one flow form allowed is `permissions: { contents: read
+/// }`. A top-level `permissions:` is required, and every `permissions:` (the top one and those
+/// of the jobs) is exactly `contents: read`, so a job without its own block gets that.
 fn problems(text: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let mut out = Vec::new();
-    let mut permission_blocks = 0;
+    let mut top_level_permissions = false;
+    // The indent of the line that opened the block scalar being read, if any.
+    let mut scalar: Option<usize> = None;
     for (at, line) in lines.iter().enumerate() {
         let number = at + 1;
+        for problem in context_problems(line) {
+            out.push(format!("line {number}: {problem}"));
+        }
+        if let Some(opener) = scalar {
+            if quiet(line) || indent(line) > opener {
+                continue;
+            }
+            scalar = None;
+        }
+        if quiet(line) {
+            continue;
+        }
         let code = without_comment(line);
-        if line.contains("secrets.") {
-            out.push(format!("line {number}: names `secrets.`"));
+        if code[..indent(code)].contains('\t') {
+            out.push(format!("line {number}: a tab in the indent"));
         }
-        if line.contains("GITHUB_TOKEN") || line.contains("github.token") {
-            out.push(format!("line {number}: names the GitHub token"));
-        }
-        let trimmed = code.trim().trim_start_matches("- ").trim();
-        if let Some(action) = trimmed.strip_prefix("uses:") {
-            let action = action.trim();
-            if !pinned(action) {
-                out.push(format!(
-                    "line {number}: `{action}` is not pinned by a 40-hex commit"
-                ));
+        let mut content = code.trim();
+        while let Some(item) = content.strip_prefix('-') {
+            if item.is_empty() || item.starts_with(char::is_whitespace) {
+                content = item.trim_start();
+            } else {
+                break;
             }
         }
-        if let Some(rest) = trimmed.strip_prefix("permissions:") {
-            permission_blocks += 1;
-            let rest: String = rest.split_whitespace().collect();
-            if !rest.is_empty() {
-                if rest != "{contents:read}" {
+        if content.starts_with('{') || content.starts_with('[') {
+            out.push(format!("line {number}: a flow collection, not block style"));
+            continue;
+        }
+        if content.starts_with('?') {
+            out.push(format!("line {number}: an explicit key (`?`)"));
+            continue;
+        }
+        if let Some(quote) = content.chars().next().filter(|c| *c == '"' || *c == '\'') {
+            let after = content[1..].find(quote).map(|end| &content[end + 2..]);
+            if after.is_some_and(|after| after.trim_start().starts_with(':')) {
+                out.push(format!("line {number}: a quoted key"));
+            }
+            continue;
+        }
+        let Some((key, value)) = key_value(content) else {
+            continue;
+        };
+        if block_scalar(value) {
+            scalar = Some(indent(line));
+            continue;
+        }
+        let flat: String = value.split_whitespace().collect();
+        if (value.starts_with('{') || value.starts_with('['))
+            && !(key == "permissions" && flat == "{contents:read}")
+        {
+            out.push(format!(
+                "line {number}: `{key}` is a flow collection, not block style"
+            ));
+            continue;
+        }
+        if key == "uses" && !pinned(value) {
+            out.push(format!(
+                "line {number}: `{value}` is not pinned by a 40-hex commit"
+            ));
+        }
+        if key == "permissions" {
+            if indent(line) == 0 {
+                top_level_permissions = true;
+            }
+            if !value.is_empty() {
+                if flat != "{contents:read}" {
                     out.push(format!(
-                        "line {number}: permissions `{}` is not `contents: read`",
-                        rest
+                        "line {number}: permissions `{flat}` is not `contents: read`"
                     ));
                 }
                 continue;
@@ -102,8 +222,11 @@ fn problems(text: &str) -> Vec<String> {
             }
         }
     }
-    if permission_blocks == 0 {
-        out.push("no `permissions:`: the default token would be granted".to_owned());
+    if !top_level_permissions {
+        out.push(
+            "no top-level `permissions:`: a job without its own block would get the default token"
+                .to_owned(),
+        );
     }
     // The triggers: a schedule and a manual dispatch, nothing else.
     match lines
@@ -220,7 +343,7 @@ fn a_secret_or_the_token_fails() {
         &format!("          SOME: ${{{{ {}.SOME }}}}\n{anchor}", "secrets"),
         1,
     );
-    fails_with(&secret, "names `secrets.`");
+    fails_with(&secret, "names the `secrets` context");
     let token = text.replacen(
         anchor,
         &format!(
