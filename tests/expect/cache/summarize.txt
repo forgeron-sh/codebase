@@ -1,0 +1,15 @@
+input-bytes | miss: input packages/a/src/in.txt changed (<d>… → <d>…)
+input-added | miss: input packages/a/src/new.txt was added
+input-removed | miss: input packages/a/src/other.txt was removed
+input-executable-bit | miss: input packages/a/src/run.sh executable bit changed (off → on)
+symlink-target | miss: symlink packages/a/src/link target changed (in.txt → other.txt)
+hashed-value | miss: hashed variable HASHV changed (<d>… → <d>…)
+pass-name | miss: pass name PASSW was added
+env-file | miss: environment file ci.env changed (<d>… → <d>…)
+manifest | miss: manifest packages/a/package.json changed (<d>… → <d>…)
+dependency-project | miss: dependency project packages/b changed (<d>… → <d>…)
+lockfile | miss: lockfile package-lock.json changed (<d>… → <d>…)
+codebase-lock | miss: global file codebase.lock changed (<d>… → <d>…)
+needed-task | miss: needed task packages/a#prep changed its key (<d>… → <d>…)
+output-glob | miss: output glob types/** was added
+network | miss: network changed (none → any)

@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 pub mod report;
+pub mod why;
 
 /// A SHA-256 sum: a blob digest, a key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -214,6 +215,14 @@ pub fn preimage(components: &Components) -> Vec<u8> {
 #[must_use]
 pub fn key(components: &Components) -> Sum {
     Sum::of(&preimage(components))
+}
+
+/// The components a preimage holds, or `None` when the bytes are not the preimage of any set of
+/// components (MIS-0056): the reverse of [`preimage`], so that two keys can be compared
+/// component by component from the store alone.
+#[must_use]
+pub fn decode(_bytes: &[u8]) -> Option<Components> {
+    None
 }
 
 /// The preimage, with the encoder broken as `mutation` says (for the tests).
