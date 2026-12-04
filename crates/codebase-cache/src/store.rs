@@ -260,6 +260,8 @@ pub fn is_hex_digest(text: &str) -> bool {
 const MAX_RECORD: u64 = 16 * 1024 * 1024;
 /// The most the preimage blob of a key may hold.
 const MAX_PREIMAGE: u64 = 16 * 1024 * 1024;
+/// The most bytes a tree blob may hold when it is read.
+const MAX_TREE_BYTES: u64 = 16 * 1024 * 1024;
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -653,8 +655,8 @@ impl Store {
     /// # Errors
     ///
     /// The disk refuses ([`codes::UNUSABLE`]).
-    pub fn put_tree(&self, _tree: &crate::record::Tree) -> Result<Digest, Problem> {
-        Err(Problem::unusable("not written yet"))
+    pub fn put_tree(&self, tree: &crate::record::Tree) -> Result<Digest, Problem> {
+        self.put_bytes(&tree.encode_to_vec())
     }
 
     /// The tree a blob holds, read verified.
@@ -662,8 +664,10 @@ impl Store {
     /// # Errors
     ///
     /// As [`Store::copy_to`]; bytes that are not a tree are corrupt.
-    pub fn read_tree(&self, _digest: &Digest) -> Result<crate::record::Tree, BlobError> {
-        Err(BlobError::Missing)
+    pub fn read_tree(&self, digest: &Digest) -> Result<crate::record::Tree, BlobError> {
+        let bytes = self.read_bytes(digest, MAX_TREE_BYTES)?;
+        crate::record::Tree::decode(bytes.as_slice())
+            .map_err(|error| BlobError::Corrupt(format!("the blob is not a tree: {error}")))
     }
 
     /// Writes the record of `key`, once every blob it names is in place.
