@@ -83,6 +83,46 @@
         "task"
       ]
     },
+    "CacheResult": {
+      "description": "The `cache` of a task, present only when the cache was on.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "Why nothing was stored, for `not_stored`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/CacheStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "status"
+      ]
+    },
+    "CacheStatus": {
+      "description": "What the cache did for a task (DEC-0063).",
+      "oneOf": [
+        {
+          "description": "The result was restored: no process ran.",
+          "type": "string",
+          "const": "hit"
+        },
+        {
+          "description": "The task ran and its result was stored.",
+          "type": "string",
+          "const": "stored"
+        },
+        {
+          "description": "The task ran (or was a hit that could not be used) and nothing was stored; `reason`\nsays why.",
+          "type": "string",
+          "const": "not_stored"
+        }
+      ]
+    },
     "End": {
       "description": "How one attempt ended.",
       "oneOf": [
@@ -519,6 +559,17 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "cache": {
+          "description": "What the cache did for it; absent when the cache was off (MIS-0055).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CacheResult"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "duration_ms": {
           "description": "From the start of its first attempt to the end of its last; 0 when it never started.",

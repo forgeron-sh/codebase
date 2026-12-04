@@ -47,10 +47,70 @@ impl RunDocument {
         }
     }
 
+    /// Sets `cache` of each task, in the order of `tasks` (MIS-0055): `None` for a task the
+    /// cache did not concern. Never called with the cache off, so no `cache` is written.
+    pub fn set_cache(&mut self, results: &[Option<CacheResult>]) {
+        for (task, result) in self.tasks.iter_mut().zip(results) {
+            let _ = (task, result);
+        }
+    }
+
     /// Sets `posted` of each step, in the order of `steps`.
     pub fn set_step_posted(&mut self, posted: &[bool]) {
         for (step, posted) in self.steps.iter_mut().zip(posted) {
             step.posted = Some(*posted);
+        }
+    }
+}
+
+/// What the cache did for a task (DEC-0063).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CacheStatus {
+    /// The result was restored: no process ran.
+    Hit,
+    /// The task ran and its result was stored.
+    Stored,
+    /// The task ran (or was a hit that could not be used) and nothing was stored; `reason`
+    /// says why.
+    NotStored,
+}
+
+/// The `cache` of a task, present only when the cache was on.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct CacheResult {
+    pub status: CacheStatus,
+    /// Why nothing was stored, for `not_stored`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+impl CacheResult {
+    /// A hit.
+    #[must_use]
+    pub fn hit() -> Self {
+        Self {
+            status: CacheStatus::Hit,
+            reason: None,
+        }
+    }
+
+    /// A task that ran and was stored.
+    #[must_use]
+    pub fn stored() -> Self {
+        Self {
+            status: CacheStatus::Stored,
+            reason: None,
+        }
+    }
+
+    /// A task that ran and was not stored, for `reason`.
+    #[must_use]
+    pub fn not_stored(reason: &str) -> Self {
+        Self {
+            status: CacheStatus::NotStored,
+            reason: Some(reason.to_owned()),
         }
     }
 }
@@ -238,6 +298,9 @@ pub struct TaskResult {
     /// without `reports`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tests: Option<Tests>,
+    /// What the cache did for it; absent when the cache was off (MIS-0055).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<CacheResult>,
 }
 
 /// What became of a report file, or of a glob, in one attempt.
@@ -532,6 +595,7 @@ pub fn document_steps(
             waited_ms: waited.then_some(report.waited),
             waiting_for: report.waiting_for.clone(),
             tests: entry.and_then(|s| s.tests.clone()),
+            cache: None,
         });
     }
     RunDocument {

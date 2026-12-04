@@ -10,8 +10,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codebase_run::document::{
-    ReportFile, ReportStatus, Seen, TestAttempt, TestCase, TestOutcome, TestTotals, Tests,
-    document, run_json_schema, to_json,
+    CacheResult, ReportFile, ReportStatus, Seen, TestAttempt, TestCase, TestOutcome, TestTotals,
+    Tests, document, run_json_schema, to_json,
 };
 use codebase_run::{AttemptEnd, Outcome, Report, Skip, State};
 use serde_json::{Value, json};
@@ -379,5 +379,47 @@ fn a_step_has_its_conclusion_its_title_and_posted_only_when_checks_were_asked() 
     // A run with no steps has none of it.
     let plain: Value = serde_json::from_str(&to_json(&document(&[], &seen, &outcome)))?;
     assert!(plain.get("steps").is_none());
+    Ok(())
+}
+
+/// MIS-0055 (DEC-0063 1): with the cache on, each task says whether it was a hit, was stored,
+/// or was not stored and why. Without the cache the document has no `cache` at all.
+#[test]
+fn the_cache_of_a_task_is_in_its_entry_only_when_it_was_told() -> Test {
+    let (seen, outcome) = five();
+    let mut doc = document(&[], &seen, &outcome);
+    let plain: Value = serde_json::from_str(&to_json(&doc))?;
+    assert!(
+        plain["tasks"]
+            .as_array()
+            .ok_or("no tasks")?
+            .iter()
+            .all(|t| t.get("cache").is_none())
+    );
+    doc.set_cache(&[
+        None,
+        Some(CacheResult::hit()),
+        Some(CacheResult::stored()),
+        Some(CacheResult::not_stored("the task failed")),
+    ]);
+    let value: Value = serde_json::from_str(&to_json(&doc))?;
+    let tasks = value["tasks"].as_array().ok_or("no tasks")?;
+    assert!(tasks[0].get("cache").is_none());
+    assert_eq!(tasks[1]["cache"], json!({"status": "hit"}));
+    assert_eq!(tasks[2]["cache"], json!({"status": "stored"}));
+    assert_eq!(
+        tasks[3]["cache"],
+        json!({"status": "not_stored", "reason": "the task failed"})
+    );
+    assert!(tasks[4].get("cache").is_none());
+    let schema: Value = serde_json::from_str(&fs::read_to_string(
+        root().join("schema/codebase-run-1.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let errors: Vec<String> = validator
+        .iter_errors(&value)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
     Ok(())
 }
