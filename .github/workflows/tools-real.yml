@@ -1,20 +1,18 @@
 name: tools-real
 
 # The manifests of registry/tools installed from the real downloads of their vendors (MIS-0029,
-# MIS-0032 for Bun):
-# on the pushes to main, and on the pull requests that change a manifest, the download and
-# extraction code, the store, or this check itself. No schedule.
+# MIS-0032 for Bun): every night when something changed (changed.sh), on a manual dispatch, and
+# on a pull request that edits this very file. Not on every pull request: the offline tests of
+# the manifests (crates/codebase/tests/registry.rs) run in ci.yml.
 on:
-  push:
-    branches: [main]
+  schedule:
+    # Every night at 03:17 UTC; the minute is off the hour and the half hour.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
   pull_request:
     paths:
-      - "registry/**"
-      - "crates/codebase-fetch/**"
-      - "crates/codebase-store/**"
-      - "crates/codebase/tests/node_real.rs"
-      - "crates/codebase/tests/bun_real.rs"
       - ".github/workflows/tools-real.yml"
+      - ".github/workflows/changed.sh"
 
 permissions:
   contents: read
@@ -34,7 +32,36 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
+  # Anything to test since the last good night? (changed.sh): not when the last successful
+  # scheduled run tested this commit, nor when only work/, design/ or research/ changed.
+  changed:
+    name: changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Anything changed since the last good night?
+        id: decide
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_EVENT: ${{ github.event_name }}
+          CHANGED_REPO: ${{ github.repository }}
+          CHANGED_WORKFLOW: tools-real.yml
+          CHANGED_HEAD: ${{ github.sha }}
+        run: bash .github/workflows/changed.sh
+
   node:
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
     name: node (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -74,6 +101,8 @@ jobs:
 
   bun:
     name: bun (${{ matrix.os }})
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false

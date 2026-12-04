@@ -1,7 +1,7 @@
-//! Milestone J4 acceptance check (MIS-0042): the weekly run of observe on Codebase itself.
+//! Milestone J4 acceptance check (MIS-0042): the nightly run of observe on Codebase itself.
 //!
-//! `.github/workflows/observe.yml`, read as text: one weekly cron line whose minute is neither 0
-//! nor 30, `workflow_dispatch`, a `pull_request` limited to the paths of observe, `permissions:
+//! `.github/workflows/observe.yml`, read as text: one nightly cron line whose minute is neither 0
+//! nor 30, `workflow_dispatch`, a `pull_request` limited to the files of the workflow itself, `permissions:
 //! contents: read`, a timeout, every `uses:` pinned to a 40-hex commit with its tag in a comment,
 //! cargo-nextest 0.9.152, the `--observe-report` path, the standard output saved with
 //! `pipefail`, and the upload of both files with `if: always()` and `if-no-files-found: error`.
@@ -24,7 +24,7 @@ fn workflow() -> Result<String, Box<dyn Error>> {
 }
 
 #[test]
-fn one_weekly_cron_line_with_a_jittered_minute() -> Test {
+fn one_nightly_cron_line_with_a_jittered_minute() -> Test {
     let text = workflow()?;
     let cron = Regex::new(r#"(?m)^\s*- cron: "([^"]*)"\s*$"#)?;
     let lines: Vec<String> = cron
@@ -47,8 +47,7 @@ fn one_weekly_cron_line_with_a_jittered_minute() -> Test {
     let hour: u32 = hour.parse()?;
     assert!(hour < 24, "hour {hour}");
     assert_eq!((*day, *month), ("*", "*"));
-    let weekday: u32 = weekday.parse()?;
-    assert!(weekday < 7, "one day of the week: {weekday}");
+    assert_eq!(*weekday, "*", "every night");
     assert!(text.contains("UTC"), "the comment says the cron is UTC");
     Ok(())
 }
@@ -71,10 +70,8 @@ fn the_triggers_and_the_permissions() -> Test {
     assert_eq!(
         entries,
         [
+            ".github/workflows/changed.sh",
             ".github/workflows/observe.yml",
-            "codebase.toml",
-            "crates/codebase-observe/**",
-            "crates/codebase/src/run/**",
         ]
     );
     assert!(
@@ -86,7 +83,11 @@ fn the_triggers_and_the_permissions() -> Test {
         .captures_iter(&text)
         .filter_map(|c| c.get(1).map(|m| m.as_str()))
         .collect();
-    assert_eq!(runners, ["ubuntu-24.04"]);
+    assert_eq!(
+        runners,
+        ["ubuntu-24.04", "ubuntu-24.04"],
+        "changed, then observe"
+    );
     let timeout = Regex::new(r"(?m)^    timeout-minutes: \d+$")?;
     assert!(timeout.is_match(&text), "timeout-minutes");
     Ok(())

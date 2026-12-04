@@ -1,7 +1,7 @@
 name: observe
 
 # MIS-0042, J4: `codebase run --observe` on Codebase's own `check` task (codebase.toml), every
-# week, and on a pull request that changes observe. The report lists every file the task wrote
+# night when something changed (changed.sh), and on a pull request that edits this very file. The report lists every file the task wrote
 # outside its declared outputs; it never fails the run (docs/observe.md). The job's status is
 # the exit code of `codebase run check` itself.
 #
@@ -10,16 +10,14 @@ name: observe
 # version.
 on:
   schedule:
-    # Wednesdays at 03:37 UTC (GitHub reads cron in UTC); the minute is off the hour and the
-    # half hour, when scheduled runs queue.
-    - cron: "37 3 * * 3"
+    # Every night at 02:47 UTC (GitHub reads cron in UTC); the minute is off the hour and the
+    # half hour, when scheduled runs queue. changed.sh skips the night when nothing changed.
+    - cron: "47 2 * * *"
   workflow_dispatch:
   pull_request:
     paths:
       - ".github/workflows/observe.yml"
-      - "crates/codebase-observe/**"
-      - "crates/codebase/src/run/**"
-      - "codebase.toml"
+      - ".github/workflows/changed.sh"
 
 permissions:
   contents: read
@@ -37,8 +35,37 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
+  # Anything to test since the last good night? (changed.sh): not when the last successful
+  # scheduled run tested this commit, nor when only work/, design/ or research/ changed.
+  changed:
+    name: changed
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: Anything changed since the last good night?
+        id: decide
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANGED_EVENT: ${{ github.event_name }}
+          CHANGED_REPO: ${{ github.repository }}
+          CHANGED_WORKFLOW: observe.yml
+          CHANGED_HEAD: ${{ github.sha }}
+        run: bash .github/workflows/changed.sh
+
   observe:
     name: observe check
+    needs: changed
+    if: ${{ needs.changed.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     steps:

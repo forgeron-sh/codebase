@@ -63,7 +63,7 @@ deny = { from = "kind:*", to = "kind:binary" }
 severity = "error"
 message = "A binary is a root of the graph: nothing depends on it."
 
-# Codebase's own checks, one task of the repository project, run every week under `codebase run
+# Codebase's own checks, one task of the repository project, run every night under `codebase run
 # --observe` (MIS-0042, `.github/workflows/observe.yml`). The tasks of `codebase run` have a strict
 # environment and PATH (`docs/run.md`) that do not hold rustup's directory, so the script calls
 # rustup's `cargo` by its path and passes the variables rustup and cargo read to find their homes
