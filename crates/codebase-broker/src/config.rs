@@ -256,6 +256,18 @@ impl Config {
         })
     }
 
+    /// `[cache] enabled`, when the file gives it.
+    #[must_use]
+    pub fn cache_enabled(&self) -> Option<bool> {
+        None
+    }
+
+    /// `[cache] max_size` in bytes, when the file gives it.
+    #[must_use]
+    pub fn cache_max_size(&self) -> Option<u64> {
+        None
+    }
+
     /// The slots of `class`.
     #[must_use]
     pub fn max_concurrent(&self, class: &ClassName) -> u32 {

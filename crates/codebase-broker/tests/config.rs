@@ -185,3 +185,114 @@ fn the_messages_are_clear_and_escaped() -> Test {
     assert!(!error.what.contains("``"), "{}", error.what);
     Ok(())
 }
+
+/// MIS-0055: `[cache]` has two keys, `enabled` (a bool) and `max_size` (a size in a string).
+/// The same reader reads them, with the same rules: what it does not read is CBK-0537.
+#[test]
+fn the_cache_table_holds_enabled_and_max_size() -> Test {
+    let config = Config::parse("", "/h/config.toml")?;
+    assert_eq!(config.cache_enabled(), None);
+    assert_eq!(config.cache_max_size(), None);
+    let text = "[resources.class.heavy]\nmax_concurrent = 2\n\n[cache] # experimental\nenabled = true # on\nmax_size = \"20GiB\"\n";
+    let config = Config::parse(text, "/h/config.toml")?;
+    assert_eq!(config.cache_enabled(), Some(true));
+    assert_eq!(config.cache_max_size(), Some(20 * 1024 * 1024 * 1024));
+    assert_eq!(config.max_concurrent(&class("heavy")?), 2);
+    let config = Config::parse("[cache]\nenabled = false\n", "/h/config.toml")?;
+    assert_eq!(config.cache_enabled(), Some(false));
+    assert_eq!(config.cache_max_size(), None);
+    // The tables come in any order.
+    let config = Config::parse(
+        "[cache]\nmax_size = \"512MiB\"\n[resources.class.a]\nmax_concurrent = 3\n",
+        "/h/config.toml",
+    )?;
+    assert_eq!(config.cache_max_size(), Some(512 * 1024 * 1024));
+    assert_eq!(config.max_concurrent(&class("a")?), 3);
+    Ok(())
+}
+
+#[test]
+fn the_sizes_are_a_number_and_a_unit() -> Test {
+    let size = |text: &str| -> Result<Option<u64>, Box<dyn Error>> {
+        Ok(Config::parse(&format!("[cache]\nmax_size = \"{text}\"\n"), "/h/c")?.cache_max_size())
+    };
+    assert_eq!(size("1B")?, Some(1));
+    assert_eq!(size("3KiB")?, Some(3 * 1024));
+    assert_eq!(size("2MiB")?, Some(2 * 1024 * 1024));
+    assert_eq!(size("10GiB")?, Some(10 * 1024 * 1024 * 1024));
+    assert_eq!(size("1TiB")?, Some(1024 * 1024 * 1024 * 1024));
+    assert_eq!(size("5KB")?, Some(5_000));
+    assert_eq!(size("5MB")?, Some(5_000_000));
+    assert_eq!(size("5GB")?, Some(5_000_000_000));
+    assert_eq!(size("1TB")?, Some(1_000_000_000_000));
+    Ok(())
+}
+
+#[test]
+fn what_the_cache_table_does_not_read_is_an_error_with_its_key_and_line() -> Test {
+    let cases: &[(&str, &str, usize)] = &[
+        // A key the table does not have.
+        ("[cache]\nenable = true\n", "cache.enable", 2),
+        (
+            "[cache]\nmax_size = \"1GiB\"\nroot = \"/x\"\n",
+            "cache.root",
+            3,
+        ),
+        // A bool is `true` or `false`, bare.
+        ("[cache]\nenabled = \"true\"\n", "cache.enabled", 2),
+        ("[cache]\nenabled = yes\n", "cache.enabled", 2),
+        ("[cache]\nenabled = 1\n", "cache.enabled", 2),
+        ("[cache]\nenabled =\n", "cache.enabled", 2),
+        // A size is a string: a number and a unit.
+        ("[cache]\nmax_size = 10\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"10\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"GiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"10 GiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"10gib\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"10XiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"0GiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"-1GiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"1.5GiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"010GiB\"\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = \"10GiB\n", "cache.max_size", 2),
+        ("[cache]\nmax_size = '10GiB'\n", "cache.max_size", 2),
+        // Over what a `u64` holds.
+        (
+            "[cache]\nmax_size = \"99999999999999999999B\"\n",
+            "cache.max_size",
+            2,
+        ),
+        ("[cache]\nmax_size = \"20000000TiB\"\n", "cache.max_size", 2),
+        // Twice the same.
+        ("[cache]\n[cache]\n", "cache", 2),
+        (
+            "[cache]\nenabled = true\nenabled = false\n",
+            "cache.enabled",
+            3,
+        ),
+        (
+            "[cache]\nmax_size = \"1GiB\"\nmax_size = \"2GiB\"\n",
+            "cache.max_size",
+            3,
+        ),
+        // Sub-tables and arrays of tables.
+        ("[cache.remote]\n", "cache.remote", 1),
+        ("[[cache]]\n", "", 1),
+    ];
+    for (text, key, line) in cases {
+        let error = refused(text)?;
+        assert_eq!(error.code, codes::CONFIG, "{text:?}");
+        assert_eq!(error.key, *key, "{text:?}");
+        assert_eq!(error.line, Some(*line), "{text:?}");
+        assert!(!error.what.is_empty() && !error.fix.is_empty(), "{text:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_key_before_any_table_is_still_refused() -> Test {
+    let error = refused("enabled = true\n")?;
+    assert_eq!(error.key, "enabled");
+    assert_eq!(error.line, Some(1));
+    Ok(())
+}
