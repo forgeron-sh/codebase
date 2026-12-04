@@ -32,6 +32,14 @@ struct Fake {
     /// For each task: when it started and when it ended.
     started: BTreeMap<usize, Millis>,
     ended: BTreeMap<usize, Millis>,
+    /// For each task, how many leading attempts fail (the others follow `ok`).
+    fail_attempts: BTreeMap<usize, u32>,
+    /// When Ctrl-C is delivered.
+    interrupts: Vec<Millis>,
+    delivered: usize,
+    /// Every attempt as (start, end), for the bound of the slots.
+    intervals: Vec<(Millis, Millis)>,
+    open: BTreeMap<u32, Millis>,
 }
 
 impl Fake {
@@ -44,6 +52,11 @@ impl Fake {
             next: 0,
             started: BTreeMap::new(),
             ended: BTreeMap::new(),
+            fail_attempts: BTreeMap::new(),
+            interrupts: Vec::new(),
+            delivered: 0,
+            intervals: Vec::new(),
+            open: BTreeMap::new(),
         }
     }
 
@@ -64,15 +77,17 @@ impl Executor for Fake {
         self.now
     }
 
-    fn start(&mut self, task: usize, _attempt: u32) -> Result<u32, String> {
+    fn start(&mut self, task: usize, attempt: u32) -> Result<u32, String> {
         self.started.insert(task, self.now);
         self.next += 1;
+        self.open.insert(self.next, self.now);
+        let failing = self.fail_attempts.get(&task).copied().unwrap_or(0);
         self.procs.insert(
             self.next,
             Proc {
                 task,
                 end: self.now + self.durations.get(task).copied().unwrap_or(1),
-                ok: self.ok.get(task).copied().unwrap_or(true),
+                ok: attempt > failing && self.ok.get(task).copied().unwrap_or(true),
             },
         );
         Ok(self.next)
@@ -84,6 +99,9 @@ impl Executor for Fake {
         }
         let proc = self.procs.remove(handle)?;
         self.ended.insert(proc.task, proc.end);
+        if let Some(start) = self.open.remove(handle) {
+            self.intervals.push((start, proc.end));
+        }
         Some(if proc.ok {
             Exit::Success
         } else {
@@ -105,12 +123,26 @@ impl Executor for Fake {
 
     fn wait(&mut self, until: Option<Millis>) -> Wake {
         let next_end = self.procs.values().map(|p| p.end).min();
-        if let Some(next) = [until, next_end].into_iter().flatten().min() {
+        let next_interrupt = self.interrupts.get(self.delivered).copied();
+        if let Some(next) = [until, next_end, next_interrupt]
+            .into_iter()
+            .flatten()
+            .min()
+        {
             self.now = self.now.max(next);
+        }
+        let mut interrupts = 0;
+        while self
+            .interrupts
+            .get(self.delivered)
+            .is_some_and(|at| *at <= self.now)
+        {
+            self.delivered += 1;
+            interrupts += 1;
         }
         Wake {
             now: self.now,
-            interrupts: 0,
+            interrupts,
         }
     }
 
@@ -310,6 +342,102 @@ fn a_step_that_needs_a_later_step_or_holds_a_missing_task_is_a_plan_error() {
     assert!(err.is_err());
 }
 
+#[test]
+fn ctrl_c_cancels_the_steps_and_the_gate_and_starts_nothing_behind_them() -> Test {
+    // a (0, long) -> gate -> after (1): Ctrl-C at 50 while task 0 runs.
+    let plan = tasks(2, &[]);
+    let steps = [
+        step("a", &[0], &[]),
+        gate("ready", &[0]),
+        step("after", &[1], &[1]),
+    ];
+    let mut fake = Fake::new(vec![200, 10], vec![true; 2]);
+    fake.interrupts = vec![50];
+    let outcome = run_steps(&plan, &steps, &options(2, OnFailure::Continue), &mut fake)?;
+    assert!(outcome.outcome.interrupted);
+    assert_eq!(outcome.outcome.exit_code(), 130);
+    assert_eq!(state(&outcome, 0), Some(State::Interrupted));
+    assert_eq!(
+        state(&outcome, 1),
+        Some(State::Skipped(Skip::AfterInterrupt))
+    );
+    assert_eq!(step_state(&outcome, 0), Some(StepState::Cancelled));
+    assert_eq!(step_state(&outcome, 1), Some(StepState::Cancelled));
+    assert_eq!(step_state(&outcome, 2), Some(StepState::Cancelled));
+    assert!(!fake.started.contains_key(&1));
+    Ok(())
+}
+
+#[test]
+fn fail_fast_ends_the_running_tasks_and_cancels_their_step() -> Test {
+    // Task 0 fails at 10 while task 1 runs until 500: fail-fast stops task 1.
+    let plan = tasks(3, &[]);
+    let steps = [
+        step("a", &[0], &[]),
+        step("b", &[1], &[]),
+        gate("ready", &[0, 1]),
+        step("after", &[2], &[2]),
+    ];
+    let mut fake = Fake::new(vec![10, 500, 10], vec![false, true, true]);
+    let outcome = run_steps(&plan, &steps, &options(2, OnFailure::FailFast), &mut fake)?;
+    assert_eq!(state(&outcome, 0), Some(State::Failed));
+    assert_eq!(state(&outcome, 1), Some(State::Interrupted));
+    assert!(fake.ended.get(&1).is_some_and(|end| *end < 500));
+    assert_eq!(step_state(&outcome, 0), Some(StepState::Failure));
+    assert_eq!(step_state(&outcome, 1), Some(StepState::Cancelled));
+    assert_eq!(step_state(&outcome, 2), Some(StepState::Cancelled));
+    assert!(!fake.started.contains_key(&2));
+    assert_eq!(outcome.outcome.exit_code(), 1);
+    Ok(())
+}
+
+#[test]
+fn a_retry_that_passes_keeps_the_step_a_success_and_marks_it_flaky() -> Test {
+    let mut plan = tasks(2, &[]);
+    for task in &mut plan {
+        task.retries = 1;
+    }
+    let steps = [step("a", &[0], &[]), step("b", &[1], &[0])];
+    let mut fake = Fake::all(2, 10);
+    fake.fail_attempts.insert(0, 1);
+    let outcome = run_steps(&plan, &steps, &options(1, OnFailure::Stop), &mut fake)?;
+    assert_eq!(state(&outcome, 0), Some(State::Flaky));
+    assert_eq!(step_state(&outcome, 0), Some(StepState::Success));
+    assert_eq!(outcome.steps.first().map(|s| s.flaky), Some(true));
+    // The second step waited for the retry, not for the first attempt.
+    assert_eq!(fake.started.get(&1), Some(&20));
+    assert_eq!(outcome.outcome.exit_code(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_timeout_makes_its_step_timed_out_and_blocks_what_waits_for_it() -> Test {
+    let mut plan = tasks(2, &[]);
+    if let Some(task) = plan.first_mut() {
+        task.timeout = Some(30);
+    }
+    let steps = [
+        step("a", &[0], &[]),
+        gate("ready", &[0]),
+        step("b", &[1], &[1]),
+    ];
+    let mut fake = Fake::new(vec![500, 10], vec![true; 2]);
+    let outcome = run_steps(&plan, &steps, &options(2, OnFailure::Continue), &mut fake)?;
+    assert_eq!(state(&outcome, 0), Some(State::TimedOut));
+    assert_eq!(step_state(&outcome, 0), Some(StepState::TimedOut));
+    assert_eq!(step_state(&outcome, 1), Some(StepState::Failure));
+    assert_eq!(
+        state(&outcome, 1),
+        Some(State::Skipped(Skip::BlockedByStep { step: 1 }))
+    );
+    assert_eq!(
+        step_state(&outcome, 2),
+        Some(StepState::Skipped(StepSkip::Blocked(Blocker::Step(1))))
+    );
+    assert_eq!(outcome.outcome.exit_code(), 1);
+    Ok(())
+}
+
 /// A small deterministic generator (no dependency).
 struct Lcg(u64);
 
@@ -339,7 +467,7 @@ fn case(seed: u64) -> Case {
             needs.push((task, rng.next(task)));
         }
     }
-    let plan = tasks(count, &needs);
+    let mut plan = tasks(count, &needs);
     let step_count = 1 + rng.next(5);
     let mut steps = Vec::new();
     for index in 0..step_count {
@@ -356,13 +484,32 @@ fn case(seed: u64) -> Case {
             step(&id, &held, &waits)
         });
     }
-    let durations = (0..count).map(|_| 1 + rng.next(20) as Millis).collect();
-    let ok = (0..count).map(|_| rng.next(5) != 0).collect();
-    Case {
-        plan,
-        steps,
-        fake: Fake::new(durations, ok),
+    let mut durations: Vec<Millis> = (0..count).map(|_| 1 + rng.next(20) as Millis).collect();
+    let ok: Vec<bool> = (0..count).map(|_| rng.next(5) != 0).collect();
+    let mut fail_attempts = BTreeMap::new();
+    for (index, task) in plan.iter_mut().enumerate() {
+        task.retries = u32::try_from(rng.next(3)).unwrap_or(0);
+        if rng.next(4) == 0 {
+            fail_attempts.insert(index, 1 + u32::try_from(rng.next(3)).unwrap_or(0));
+        }
+        // A task that times out always does: it lasts well past its timeout.
+        if rng.next(6) == 0 {
+            task.timeout = Some(30);
+            if let Some(duration) = durations.get_mut(index) {
+                *duration = 100;
+            }
+        }
     }
+    let mut fake = Fake::new(durations, ok);
+    fake.fail_attempts = fail_attempts;
+    if rng.next(4) == 0 {
+        let first = 1 + rng.next(60) as Millis;
+        fake.interrupts.push(first);
+        if rng.next(3) == 0 {
+            fake.interrupts.push(first + 1 + rng.next(30) as Millis);
+        }
+    }
+    Case { plan, steps, fake }
 }
 
 /// Whether tasks and steps wait for each other in a circle: such a plan is a plan error before
@@ -405,9 +552,134 @@ fn cyclic(case: &Case) -> bool {
     seen != total
 }
 
+/// What the task at `index` must end as when nothing cancelled the run and it started: from the
+/// inputs alone (its script, its retries, its timeout).
+fn expected_task(case: &Case, index: usize) -> State {
+    let retries = case.plan.get(index).map_or(0, |t| t.retries);
+    if case.plan.get(index).is_some_and(|t| t.timeout.is_some()) {
+        return State::TimedOut;
+    }
+    let fails = case.fake.ok.get(index) == Some(&false);
+    let first_ok = case.fake.fail_attempts.get(&index).copied().unwrap_or(0);
+    if fails || first_ok > retries {
+        State::Failed
+    } else if first_ok > 0 {
+        State::Flaky
+    } else {
+        State::Ok
+    }
+}
+
+/// The state of a step with tasks, from the states of its tasks (DEC-0057 6): the first of
+/// cancelled, failure, timed out, skipped, success.
+fn expected_step(states: &[State]) -> (StepState, bool) {
+    let any = |test: fn(&State) -> bool| states.iter().any(test);
+    if any(|s| matches!(s, State::Interrupted | State::Skipped(Skip::AfterInterrupt))) {
+        return (StepState::Cancelled, false);
+    }
+    if any(|s| matches!(s, State::Failed)) {
+        return (StepState::Failure, false);
+    }
+    if any(|s| matches!(s, State::TimedOut)) {
+        return (StepState::TimedOut, false);
+    }
+    if any(|s| matches!(s, State::Skipped(_))) {
+        let blocker = states
+            .iter()
+            .find_map(|s| match s {
+                State::Skipped(Skip::BlockedByStep { step }) => Some(Blocker::Step(*step)),
+                State::Ok
+                | State::Flaky
+                | State::Failed
+                | State::TimedOut
+                | State::Interrupted
+                | State::Skipped(_) => None,
+            })
+            .or_else(|| {
+                states.iter().find_map(|s| match s {
+                    State::Skipped(Skip::Blocked { by }) => Some(Blocker::Task(*by)),
+                    State::Ok
+                    | State::Flaky
+                    | State::Failed
+                    | State::TimedOut
+                    | State::Interrupted
+                    | State::Skipped(_) => None,
+                })
+            });
+        return (
+            StepState::Skipped(blocker.map_or(StepSkip::AfterFailure, StepSkip::Blocked)),
+            false,
+        );
+    }
+    (StepState::Success, any(|s| matches!(s, State::Flaky)))
+}
+
 /// The states DEC-0057 gives, from the facts of the run: the oracle.
-fn check(case: &Case, outcome: &StepOutcome, mode: OnFailure) -> Result<(), String> {
+fn check(case: &Case, outcome: &StepOutcome, mode: OnFailure, jobs: u32) -> Result<(), String> {
     let passed = |index: usize| outcome.steps.get(index).is_some_and(|s| s.state.passed());
+    let interrupted = case.fake.delivered > 0;
+    let cancelled_run = interrupted || mode == OnFailure::FailFast;
+    if interrupted != outcome.outcome.interrupted {
+        return Err("the run's `interrupted` is not the delivery of a Ctrl-C".to_owned());
+    }
+    if interrupted && outcome.outcome.exit_code() != 130 {
+        return Err(format!("exit {} after Ctrl-C", outcome.outcome.exit_code()));
+    }
+    // No task starts after the first Ctrl-C; the slot bound holds at every start.
+    let first = case.fake.interrupts.first().filter(|_| interrupted);
+    if let Some((task, at, first)) = first.and_then(|first| {
+        let late = case.fake.started.iter().find(|(_, at)| *at > first)?;
+        Some((late.0, late.1, first))
+    }) {
+        return Err(format!(
+            "task {task} started at {at} after Ctrl-C at {first}"
+        ));
+    }
+    for (start, _) in &case.fake.intervals {
+        let running = case
+            .fake
+            .intervals
+            .iter()
+            .filter(|(s, e)| s <= start && start < e)
+            .count();
+        if running > usize::try_from(jobs).unwrap_or(usize::MAX) {
+            return Err(format!(
+                "{running} attempts run at {start} with {jobs} jobs"
+            ));
+        }
+    }
+    // Each task: skipped when it never started; the state its script gives when nothing
+    // cancelled the run; a skip names a blocker that really did not pass.
+    for (task, report) in outcome.outcome.reports.iter().enumerate() {
+        let started = case.fake.started.contains_key(&task);
+        match report.state {
+            State::Skipped(Skip::Blocked { by }) => {
+                let blocker = outcome.outcome.reports.get(by).map(|r| r.state);
+                if matches!(blocker, Some(State::Ok | State::Flaky)) {
+                    return Err(format!("task {task} blocked by task {by}, which passed"));
+                }
+            }
+            State::Skipped(Skip::BlockedByStep { step }) => {
+                if passed(step) {
+                    return Err(format!("task {task} blocked by step {step}, which passed"));
+                }
+            }
+            State::Skipped(_) => {}
+            state if !cancelled_run => {
+                if !started {
+                    return Err(format!("task {task} is {state:?} and never started"));
+                }
+                let wanted = expected_task(case, task);
+                if state != wanted {
+                    return Err(format!("task {task} is {state:?}, wanted {wanted:?}"));
+                }
+            }
+            State::Ok | State::Flaky | State::Failed | State::TimedOut | State::Interrupted => {}
+        }
+        if started && matches!(report.state, State::Skipped(_)) {
+            return Err(format!("task {task} started and is skipped"));
+        }
+    }
     for (index, step) in case.steps.iter().enumerate() {
         let report = outcome
             .steps
@@ -435,49 +707,42 @@ fn check(case: &Case, outcome: &StepOutcome, mode: OnFailure) -> Result<(), Stri
                 }
             }
         }
-        // The state of a step with tasks, by precedence.
-        if !step.tasks.is_empty() {
-            let states: Vec<Option<State>> =
-                step.tasks.iter().map(|t| state(outcome, *t)).collect();
-            let any = |wanted: State| states.contains(&Some(wanted));
-            let all_ran_ok = states
+        let (wanted, flaky) = if step.tasks.is_empty() {
+            let states: Vec<StepState> = step
+                .needs
                 .iter()
-                .all(|s| matches!(s, Some(State::Ok | State::Flaky)));
-            if all_ran_ok && report.state != StepState::Success {
-                return Err(format!(
-                    "step {index} should be success: {:?}",
-                    report.state
-                ));
-            }
-            if any(State::Failed)
-                && report.state != StepState::Failure
-                && !matches!(report.state, StepState::Cancelled)
-            {
-                return Err(format!(
-                    "step {index} should be failure: {:?}",
-                    report.state
-                ));
-            }
-            if report.state == StepState::Success && !all_ran_ok {
-                return Err(format!("step {index} is success with {states:?}"));
-            }
-        } else if step.gate {
-            let all = step.needs.iter().all(|n| passed(*n));
-            let wanted = if all {
-                StepState::Success
+                .filter_map(|n| outcome.steps.get(*n).map(|s| s.state))
+                .collect();
+            let first_unpassed = step.needs.iter().find(|n| !passed(**n)).copied();
+            let wanted = if states.contains(&StepState::Cancelled) {
+                StepState::Cancelled
             } else {
-                StepState::Failure
+                match (step.gate, first_unpassed) {
+                    (true, None) => StepState::Success,
+                    (true, Some(_)) => StepState::Failure,
+                    (false, None) => StepState::Skipped(StepSkip::NotAffected),
+                    (false, Some(need)) => {
+                        StepState::Skipped(StepSkip::Blocked(Blocker::Step(need)))
+                    }
+                }
             };
-            if report.state != wanted && report.state != StepState::Cancelled {
-                return Err(format!(
-                    "gate {index} is {:?}, wanted {wanted:?}",
-                    report.state
-                ));
-            }
+            (wanted, false)
+        } else {
+            let states: Vec<State> = step
+                .tasks
+                .iter()
+                .filter_map(|t| state(outcome, *t))
+                .collect();
+            expected_step(&states)
+        };
+        if report.state != wanted || report.flaky != flaky {
+            return Err(format!(
+                "step {index} is {:?} (flaky {}), wanted {wanted:?} (flaky {flaky})",
+                report.state, report.flaky
+            ));
         }
     }
-    // The default mode starts nothing after the first failure that was not already running;
-    // continue never leaves a task whose barriers all passed unstarted.
+    // Continue never leaves a task whose barriers all passed unstarted for a failure.
     if mode == OnFailure::Continue {
         for (task, report) in outcome.outcome.reports.iter().enumerate() {
             if matches!(report.state, State::Skipped(Skip::AfterFailure { .. })) {
@@ -497,27 +762,28 @@ fn a_thousand_random_plans_obey_the_oracle_and_are_deterministic() -> Test {
         if cyclic(&case(seed)) {
             continue;
         }
-        for mode in [OnFailure::Stop, OnFailure::Continue] {
+        for mode in [OnFailure::Stop, OnFailure::Continue, OnFailure::FailFast] {
+            let jobs = 1 + u32::try_from(seed % 3).unwrap_or(0);
             let mut case_a = case(seed);
             let first = run_steps(
                 &case_a.plan,
                 &case_a.steps,
-                &options(2, mode),
+                &options(jobs, mode),
                 &mut case_a.fake,
             );
             let mut case_b = case(seed);
             let second = run_steps(
                 &case_b.plan,
                 &case_b.steps,
-                &options(2, mode),
+                &options(jobs, mode),
                 &mut case_b.fake,
             );
             let (Ok(first), Ok(second)) = (first, second) else {
                 return Err(format!("seed {seed}: a plan error").into());
             };
             assert_eq!(first, second, "seed {seed} is not deterministic");
-            if let Err(why) = check(&case_a, &first, mode) {
-                return Err(format!("seed {seed} {mode:?}: {why}").into());
+            if let Err(why) = check(&case_a, &first, mode, jobs) {
+                return Err(format!("seed {seed} {mode:?} jobs {jobs}: {why}").into());
             }
             ran += 1;
         }
