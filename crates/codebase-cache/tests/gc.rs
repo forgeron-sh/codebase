@@ -403,7 +403,7 @@ fn a_link_in_the_store_is_never_followed_and_a_linked_directory_is_refused() -> 
         store.root().join("cas/sha256").join("cd"),
     )?;
     symlink(&outside, store.root().join("last").join("x"))
-        .or_else(|_| fs::create_dir_all(store.root().join("last")).map(|()| ()))?;
+        .or_else(|_| fs::create_dir_all(store.root().join("last")))?;
     collect(&store, 0)?;
     assert_eq!(fs::read_to_string(outside.join("precious"))?, "keep");
     assert!(outside.exists());

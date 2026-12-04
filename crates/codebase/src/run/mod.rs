@@ -76,6 +76,12 @@ pub(crate) struct Options {
     pub(crate) checks: bool,
 }
 
+/// What to print for a `[cache]` table of `config.toml` that this version does not read
+/// (CBK-0537), for the commands of the cache (`cache gc`, MIS-0056).
+pub(crate) fn config_error(error: &codebase_broker::BrokerError) -> String {
+    crate::tool_common::rendered(&prepare::broker_diagnostic(error))
+}
+
 /// The most bytes of Markdown one run appends: below the 1 MiB a step summary may hold (F11 of
 /// `research/github-reporting-limits.md`), so that other steps of the job have room too.
 const REPORT_MD_LIMIT: usize = 1_000_000;
@@ -313,7 +319,13 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     let mut ends = processes.take_ends().into_iter();
     let mut tests = processes.take_tests().into_iter();
-    let cache_results = processes.take_cache();
+    let (cache_results, cache_lines) = match processes.take_cache() {
+        Some((results, lines)) => (Some(results), lines),
+        None => (None, Vec::new()),
+    };
+    for line in cache_lines {
+        processes.say_line(line);
+    }
     let seen: Vec<Seen> = plan
         .builtins
         .iter()

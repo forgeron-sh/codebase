@@ -160,7 +160,11 @@ pub(super) struct Cache<'a> {
 /// The cache while it is used.
 struct On<'a> {
     store: Store,
+    home: PathBuf,
     _lock: Lock,
+    /// The bytes restored by the hits of the run, and stored by its misses.
+    restored: u64,
+    stored: u64,
     root: PathBuf,
     platform: Platform,
     contract: &'a Contract,
@@ -341,7 +345,10 @@ impl<'a> Cache<'a> {
             results: vec![None; count],
             on: Some(On {
                 store,
+                home: inputs.home.clone(),
                 _lock: lock,
+                restored: 0,
+                stored: 0,
                 root: inputs.root,
                 platform: inputs.platform,
                 contract: inputs.contract,
@@ -382,6 +389,27 @@ impl<'a> Cache<'a> {
                 })
             })
             .collect()
+    }
+
+    /// The run is over: what the cache did for each task, and the lines to say. The store lock is
+    /// let go, then, when this run stored something and the store is over its limit, the store is
+    /// collected if its lock is free right now (DEC-0061 6); when another process holds it, the
+    /// collection is skipped and says nothing. It happens after the last task, so no task's
+    /// duration counts it.
+    pub(super) fn finish(self) -> (Vec<Option<CacheResult>>, Vec<String>) {
+        let results = self.results();
+        let mut lines = Vec::new();
+        let Some(on) = self.on else {
+            return (results, lines);
+        };
+        let (store, home, stored) = (on.store.clone(), on.home.clone(), on.stored);
+        drop(on);
+        if stored > 0
+            && let Some(line) = collect_if_over(&store, &home)
+        {
+            lines.push(line);
+        }
+        (results, lines)
     }
 
     /// The logs to capture for the attempt that starts, when the task may be stored.
@@ -537,6 +565,7 @@ impl On<'_> {
         match outcome {
             Ok(plan) => {
                 self.store.touch(&task_key);
+                self.restored = self.restored.saturating_add(record_bytes(&record));
                 let lines = self.last(index, &task_key).into_iter().collect();
                 (
                     CacheResult::hit(&hex),
@@ -715,13 +744,17 @@ impl On<'_> {
         .and_then(|record| {
             self.store
                 .put_record(&pending.key, &record)
+                .map(|()| record_bytes(&record))
                 .map_err(|problem| Failure {
                     code: codes::CAPTURE_FAILED,
                     what: problem.what,
                 })
         });
         match stored {
-            Ok(()) => (None, self.last(index, &pending.key).into_iter().collect()),
+            Ok(bytes) => {
+                self.stored = self.stored.saturating_add(bytes);
+                (None, self.last(index, &pending.key).into_iter().collect())
+            }
             Err(failure) => {
                 let why = if failure.code == codes::LIMITS {
                     format!("its outputs are over the bound: {}", failure.what)
@@ -765,4 +798,41 @@ pub(super) fn summarize(ids: &[String], results: &[Option<CacheResult>]) -> Stri
         text.push_str(&format!("cache  {id}  {what}\n"));
     }
     text
+}
+
+/// The bytes a record restores or stores: its files and its two logs.
+fn record_bytes(record: &ActionResult) -> u64 {
+    let size = |digest: &Option<codebase_cache::record::Digest>| {
+        digest
+            .as_ref()
+            .and_then(|d| u64::try_from(d.size_bytes).ok())
+            .unwrap_or(0)
+    };
+    record
+        .output_files
+        .iter()
+        .map(|file| size(&file.digest))
+        .chain([size(&record.stdout_digest), size(&record.stderr_digest)])
+        .fold(0_u64, u64::saturating_add)
+}
+
+/// The automatic collection (DEC-0061 6): when the store is over its limit and its lock is free
+/// right now, collect it; otherwise do nothing and say nothing. A line only when something was
+/// removed.
+fn collect_if_over(store: &Store, home: &std::path::Path) -> Option<String> {
+    let limit = codebase_broker::Config::load_for_cache(home)
+        .ok()
+        .and_then(|config| config.cache_max_size())
+        .unwrap_or(codebase_cache::store::DEFAULT_MAX_BYTES);
+    if store.usage().ok()?.bytes <= limit {
+        return None;
+    }
+    let lock = store.try_lock_exclusive().ok()??;
+    let done = store.gc(&lock, limit, std::time::SystemTime::now()).ok()?;
+    (done.records + done.blobs > 0).then(|| {
+        format!(
+            "codebase: the task cache was over its limit and was collected: {} record(s), {} blob(s), {} byte(s) removed (docs/cache.md)\n",
+            done.records, done.blobs, done.bytes
+        )
+    })
 }

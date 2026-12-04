@@ -83,13 +83,14 @@ impl Rig {
 
     fn status(&self, id: &str) -> Result<String, Box<dyn Error>> {
         let document: Value = serde_json::from_str(&fs::read_to_string(&self.json)?)?;
-        document["tasks"]
-            .as_array()
+        document
+            .get("tasks")
+            .and_then(Value::as_array)
             .and_then(|tasks| {
                 tasks
                     .iter()
-                    .find(|t| t["id"].as_str() == Some(id))
-                    .and_then(|t| t["cache"]["status"].as_str())
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+                    .and_then(|t| t.pointer("/cache/status").and_then(Value::as_str))
                     .map(str::to_owned)
             })
             .ok_or_else(|| format!("no status for {id}").into())
@@ -102,10 +103,15 @@ impl Rig {
     /// The record of a task, from the key of its last run.
     fn record(&self, id: &str) -> Result<PathBuf, Box<dyn Error>> {
         let document: Value = serde_json::from_str(&fs::read_to_string(&self.json)?)?;
-        let key = document["tasks"]
-            .as_array()
-            .and_then(|tasks| tasks.iter().find(|t| t["id"].as_str() == Some(id)))
-            .and_then(|t| t["cache"]["key"].as_str())
+        let key = document
+            .get("tasks")
+            .and_then(Value::as_array)
+            .and_then(|tasks| {
+                tasks
+                    .iter()
+                    .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+            })
+            .and_then(|t| t.pointer("/cache/key").and_then(Value::as_str))
             .ok_or("no key")?
             .to_owned();
         Ok(self
@@ -168,8 +174,8 @@ fn gc_removes_the_least_recently_hit_records_and_what_only_they_reach() -> Test 
     assert_eq!(kept.first(), Some(&3), "{}", out(&all));
     assert_eq!(numbers(&out(&all), "removed")?.first(), Some(&0));
     let total = *kept.get(2).ok_or("no bytes")?;
-    // Room for two records and the blobs they reach (one blob is shared by the three).
-    let limit = total * 2 / 3 + 200;
+    // One byte under the total: the oldest record has to go, and one is enough.
+    let limit = total - 1;
     let done = rig.gc(&["--max", &format!("{limit}B")])?;
     assert_eq!(code(&done), 0, "{}{}", out(&done), err(&done));
     assert_eq!(numbers(&out(&done), "removed")?.first(), Some(&1));
@@ -270,7 +276,7 @@ fn the_limit_comes_from_max_then_from_the_configuration_and_is_checked() -> Test
             out(&refused),
             err(&refused)
         );
-        assert!(err(&refused).contains("--max"), "{}", err(&refused));
+        assert!(err(&refused).contains("invalid value"), "{}", err(&refused));
     }
     fs::write(
         rig.repo.home.join("config.toml"),
@@ -455,12 +461,12 @@ fn a_run_collects_at_its_end_when_the_store_is_over_its_limit_and_nobody_else_ho
         .flatten()
         .count();
     assert!(records >= 1);
+    drop(held);
     assert_eq!(
         numbers(&out(&rig.gc(&["--max", "10GiB"])?), "kept")?.first(),
         Some(&2),
         "the run collected while the store was held"
     );
-    drop(held);
     // Nobody holds it: the run that stores a third record collects, and the most recently used
     // one is what is left.
     let third = rig.go("packages/c#build", &[], &[])?;

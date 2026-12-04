@@ -145,7 +145,7 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 
 ## Codes
 
-The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`:
+The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`, then those of its upkeep, from `CBK-0610`:
 
 - CBK-0600: no key, the task has no `inputs` that select a file, or an entry of `inputs` is one the matcher cannot read (`^:outputs`, `@file:`, braces, brackets, a `..` after a glob). Write the entries as paths and globs, or leave the task without a key.
 - CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected, named by the start of an input, or in a project the task depends on.
@@ -157,10 +157,13 @@ The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`
 - CBK-0607: warning, a record was refused because it names a path or a link that the outputs of the task do not cover or that could leave the project, or because the working tree is in the way (a file or a link where a directory is needed): the task runs. A record that names what it must not is removed. Fix: nothing for a removed record; for a tree in the way, remove the file or link it names.
 - CBK-0608: warning, the outputs of a task could not be captured (an output that cannot be read, a link that leaves the project, a name that is not stored, a write of the store that failed): nothing is stored for the task and its result is as without the cache.
 - CBK-0609: warning, the outputs of a task are over the bounds of a record (100 000 entries, 4 GiB, or a log over 64 MiB): nothing is stored for the task.
+- CBK-0610: error, `cache gc` or `cache verify` waited ten minutes for the lock of the store, which runs hold shared, and did not get it. Fix: wait for the runs to end, then run it again.
+- CBK-0611: error, `cache verify` re-ran a task and its outputs or its exit status are not what its record says: the task is not reproducible (it reads the clock, a random number, a file outside its inputs). The message names the first path that differs. Fix: declare what it reads, or make the task deterministic; `--fix` removes the record.
+- CBK-0612: warning, `cache verify` could not re-run a task (it could not copy the working tree, or the run did not start): nothing is said of its record.
 
 ## Limits
 
-- The cache is off unless asked for, and the store only grows: there is no `cache stats`, no eviction and no `cache verify` yet, and `max_size` is read and not applied.
+- The cache is off unless asked for, and the store is collected by `cache gc` and at the end of a run that stored something (see the next section).
 - The allowlist of the strict environment (`TERM`, `HOME` and the like) is not in the key (DEC-0062): a task whose result depends on one needs it in `hashed`.
 - A tool a script finds outside the PATH Codebase builds, as the `rust` layer's scripts search for `cargo`, is known to the key only through `rust-toolchain.toml` and the identity of the native files.
 - The reports (`reports`) of a task are not among its outputs: a hit does not restore them, and a flaky or a failing task is never stored.

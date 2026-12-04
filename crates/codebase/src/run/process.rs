@@ -167,11 +167,15 @@ impl<'a> Processes<'a> {
         self.cache = Some(cache);
     }
 
-    /// What the cache did for each task, when the run had it on or asked for it.
+    /// What the cache did for each task, when the run had it on or asked for it, and the lines
+    /// the end of the cache has to say (the store lock is let go here).
     pub(super) fn take_cache(
         &mut self,
-    ) -> Option<Vec<Option<codebase_run::document::CacheResult>>> {
-        self.cache.take().map(|cache| cache.results())
+    ) -> Option<(
+        Vec<Option<codebase_run::document::CacheResult>>,
+        Vec<String>,
+    )> {
+        self.cache.take().map(Cache::finish)
     }
 
     /// Reports the steps of a workflow run: the transition lines, or the live block.

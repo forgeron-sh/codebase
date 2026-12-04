@@ -892,6 +892,8 @@ fn a_record_is_never_visible_before_its_blobs() -> Test {
                     "no record at {stage:?}: {found:?}"
                 );
             }
+            // The stages of a collection are not among `Stage::ALL` (tests/gc.rs).
+            Stage::GcRecordRemoved | Stage::GcBlobRemoved => {}
         }
         assert_sound(&store)?;
         child.kill()?;

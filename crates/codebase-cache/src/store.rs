@@ -290,6 +290,10 @@ fn make_writable(path: &Path) {
     }
 }
 
+/// The size the store may hold unless `[cache] max_size` of `config.toml` says otherwise (DEC-0061
+/// 6): 10 GiB.
+pub const DEFAULT_MAX_BYTES: u64 = 10 * 1024 * 1024 * 1024;
+
 /// Whether `text` is 64 lower-case hex digits: the only thing a path of the store is made of.
 #[must_use]
 pub fn is_hex_digest(text: &str) -> bool {
@@ -306,6 +310,13 @@ const MAX_TREE_BYTES: u64 = 16 * 1024 * 1024;
 mod gc;
 
 pub use gc::{Collected, Usage};
+
+/// Why a lock was not taken.
+enum Locking {
+    /// It was not free for this many seconds.
+    Busy(u64),
+    Failed(Problem),
+}
 
 static NEXT: AtomicU64 = AtomicU64::new(0);
 
@@ -431,14 +442,75 @@ impl Store {
         after: Duration,
         notice: &mut dyn FnMut(),
     ) -> Result<Lock, Problem> {
-        let dir = self.ensure_dir(&[".locks"])?;
+        self.lock(wait, after, notice, false)
+            .map_err(|problem| match problem {
+                Locking::Busy(waited) => Problem::unusable(format!(
+                    "the store was being collected for more than {waited} s"
+                )),
+                Locking::Failed(problem) => problem,
+            })
+    }
+
+    /// The store lock, exclusive, waiting up to `wait` for the runs that hold it shared (and for
+    /// another collection): a collection runs alone.
+    ///
+    /// # Errors
+    ///
+    /// [`codes::BUSY`] after `wait`; the lock file cannot be made or opened.
+    pub fn lock_exclusive(&self, wait: Duration) -> Result<Lock, Problem> {
+        self.lock_exclusive_noticing(wait, Duration::MAX, &mut || {})
+    }
+
+    /// As [`Store::lock_exclusive`], calling `notice` once when the wait has lasted `after`.
+    ///
+    /// # Errors
+    ///
+    /// As [`Store::lock_exclusive`].
+    pub fn lock_exclusive_noticing(
+        &self,
+        wait: Duration,
+        after: Duration,
+        notice: &mut dyn FnMut(),
+    ) -> Result<Lock, Problem> {
+        self.lock(wait, after, notice, true)
+            .map_err(|problem| match problem {
+                Locking::Busy(waited) => Problem::new(
+                    codes::BUSY,
+                    format!("the store is in use: its lock was not free after {waited} s"),
+                ),
+                Locking::Failed(problem) => problem,
+            })
+    }
+
+    /// The store lock, exclusive, when it is free now; `None` when a run or another collection
+    /// holds it.
+    ///
+    /// # Errors
+    ///
+    /// The lock file cannot be made or opened.
+    pub fn try_lock_exclusive(&self) -> Result<Option<Lock>, Problem> {
+        match self.lock(Duration::ZERO, Duration::MAX, &mut || {}, true) {
+            Ok(lock) => Ok(Some(lock)),
+            Err(Locking::Busy(_)) => Ok(None),
+            Err(Locking::Failed(problem)) => Err(problem),
+        }
+    }
+
+    fn lock(
+        &self,
+        wait: Duration,
+        after: Duration,
+        notice: &mut dyn FnMut(),
+        exclusive: bool,
+    ) -> Result<Lock, Locking> {
+        let dir = self.ensure_dir(&[".locks"]).map_err(Locking::Failed)?;
         let path = dir.join("store.lock");
         match fs::symlink_metadata(&path) {
             Ok(meta) if !meta.file_type().is_file() => {
-                return Err(Problem::unusable(format!(
+                return Err(Locking::Failed(Problem::unusable(format!(
                     "`{}` is a link or not a file: the store lock is not taken through it",
                     path.display()
-                )));
+                ))));
             }
             Ok(_) | Err(_) => {}
         }
@@ -453,27 +525,32 @@ impl Store {
             .open(&path)
             .or_else(|_| File::open(&path))
             .map_err(|error| {
-                Problem::unusable(format!(
+                Locking::Failed(Problem::unusable(format!(
                     "the store lock `{}` cannot be opened: {error}",
                     path.display()
-                ))
+                )))
             })?;
         let start = Instant::now();
         let mut told = false;
         loop {
-            match file.try_lock_shared() {
+            let taken = if exclusive {
+                file.try_lock()
+            } else {
+                file.try_lock_shared()
+            };
+            match taken {
                 Ok(()) => {
                     return Ok(Lock {
                         _file: file,
-                        exclusive: false,
+                        exclusive,
                     });
                 }
                 Err(TryLockError::WouldBlock) => {}
                 Err(TryLockError::Error(error)) => {
-                    return Err(Problem::unusable(format!(
+                    return Err(Locking::Failed(Problem::unusable(format!(
                         "the store lock `{}` cannot be taken: {error}",
                         path.display()
-                    )));
+                    ))));
                 }
             }
             let waited = start.elapsed();
@@ -482,11 +559,7 @@ impl Store {
                 notice();
             }
             if waited >= wait {
-                return Err(Problem::unusable(format!(
-                    "the store was being collected for more than {} s (lock `{}`)",
-                    wait.as_secs(),
-                    path.display()
-                )));
+                return Err(Locking::Busy(wait.as_secs()));
             }
             std::thread::sleep(Duration::from_millis(25).min(wait.saturating_sub(waited)));
         }
@@ -923,12 +996,19 @@ impl Store {
     }
 
     /// Sets the modification time of the record of `key` to now: its last use (DEC-0061 5).
+    /// A record the owner can only read (mode 0400) is touched all the same: setting a time
+    /// needs the owner, not the write permission, on Unix.
     pub fn touch(&self, key: &Sum) {
         let path = self.record_path(key);
-        if fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file())
+        if !fs::symlink_metadata(&path).is_ok_and(|meta| meta.file_type().is_file()) {
+            return;
+        }
+        let now = SystemTime::now();
+        let done = File::open(&path).and_then(|file| file.set_modified(now));
+        if done.is_err()
             && let Ok(file) = OpenOptions::new().write(true).open(&path)
         {
-            file.set_modified(SystemTime::now()).ok();
+            file.set_modified(now).ok();
         }
     }
 

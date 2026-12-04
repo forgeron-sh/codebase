@@ -7,6 +7,7 @@
 //! (`capture`) and their restore from one (`restore`). The run that uses them is `run::cache`.
 
 pub(crate) mod capture;
+pub(crate) mod command;
 pub(crate) mod gather;
 pub(crate) mod outputs;
 pub(crate) mod restore;

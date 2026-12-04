@@ -357,6 +357,24 @@ fn command() -> Command {
                 .args(affected_args()),
         )
         .subcommand(
+            Command::new("cache")
+                .about("The local task cache: `cache gc` collects the store (docs/cache.md)")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("gc")
+                        .about("Remove the least recently used records of the task cache until the store fits its limit, then every blob no record reaches")
+                        .after_help("The limit is --max, else `[cache] max_size` of $CODEBASE_HOME/config.toml, else 10GiB. It waits up to 10 minutes for the runs that hold the store (CBK-0610); `--max 0` empties the store; `cache/releases/` is never touched.\nExit codes: 0 done; 1 a name could not be removed; 2 a usage error or an unreadable config.toml (CBK-0537); 4 the store cannot be used (CBK-0605) or is held (CBK-0610).")
+                        .arg(
+                            Arg::new("max")
+                                .long("max")
+                                .value_name("SIZE")
+                                .allow_hyphen_values(true)
+                                .value_parser(parse_cache_size)
+                                .help("The most the store may hold: digits and a unit (`10GiB`, `512MB`), or `0`"),
+                        ),
+                ),
+        )
+        .subcommand(
             Command::new("explain")
                 .about("Explain what Codebase decides: `explain hash` prints the key of each task")
                 .subcommand_required(true)
@@ -929,6 +947,12 @@ fn main() -> ExitCode {
                 .cloned(),
             checks: run_matches.contains_id("checks"),
         }),
+        Some(("cache", cache_matches)) => match cache_matches.subcommand() {
+            Some(("gc", gc_matches)) => cache::command::gc(&cache::command::GcOptions {
+                max: gc_matches.get_one::<u64>("max").copied(),
+            }),
+            Some(_) | None => ExitCode::from(2),
+        },
         Some(("explain", explain_matches)) => match explain_matches.subcommand() {
             Some(("hash", hash_matches)) => {
                 let targets: Vec<&str> = hash_matches
@@ -959,6 +983,13 @@ fn main() -> ExitCode {
             ExitCode::SUCCESS
         }
     }
+}
+
+/// A size for `--max`: digits and a unit, or `0`.
+fn parse_cache_size(text: &str) -> Result<u64, String> {
+    codebase_cache::size::parse(text).ok_or_else(|| {
+        "write a size as digits with no leading zero and a unit, `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB` or `TiB` (`10GiB`), or `0`".to_owned()
+    })
 }
 
 #[cfg(test)]
