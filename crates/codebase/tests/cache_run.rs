@@ -1459,8 +1459,10 @@ fn the_documents_say_what_a_replay_and_a_hit_do_not_keep() -> Test {
 // ---------------------------------------------------------------------------------------------
 
 /// Every file under `.git` but the index (which git itself refreshes), with its bytes.
-fn git_snapshot(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, Box<dyn Error>> {
-    fn walk(root: &Path, dir: &Path, into: &mut Vec<(String, Vec<u8>)>) -> Test {
+type Snapshot = Vec<(String, Vec<u8>)>;
+
+fn git_snapshot(dir: &Path) -> Result<Snapshot, Box<dyn Error>> {
+    fn walk(root: &Path, dir: &Path, into: &mut Snapshot) -> Test {
         let mut entries = fs::read_dir(dir)?.collect::<Result<Vec<_>, _>>()?;
         entries.sort_by_key(std::fs::DirEntry::file_name);
         for entry in entries {
