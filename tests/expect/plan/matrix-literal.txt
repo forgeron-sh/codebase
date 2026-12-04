@@ -1,0 +1,10 @@
+step check/unit (a, x86)  1 task
+step check/unit (a, arm)  1 task
+step check/unit (b, x86)  1 task
+step check/unit (b, arm)  1 task
+a#gen
+a#test[target=arm]  needs a#gen
+a#test[target=x86]  needs a#gen
+b#gen
+b#test[target=arm]  needs b#gen
+b#test[target=x86]  needs b#gen

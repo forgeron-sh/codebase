@@ -365,6 +365,16 @@
           "description": "No task of it is affected (`--affected`): it counts as passed.",
           "type": "string",
           "const": "not_affected"
+        },
+        {
+          "description": "Its `when` is false for this instance: it counts as passed.",
+          "type": "string",
+          "const": "when"
+        },
+        {
+          "description": "The instance is for another platform than the run's: it counts as passed.",
+          "type": "string",
+          "const": "platform"
         }
       ]
     },

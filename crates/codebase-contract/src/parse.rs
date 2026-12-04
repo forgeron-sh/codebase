@@ -7,7 +7,7 @@ use crate::diagnostic::{Diagnostic, Location, codes};
 use crate::locate::{Locator, Seg, render_path};
 use crate::schema::{Contract, SUPPORTED_SCHEMAS};
 use crate::suggest::closest;
-use crate::validate;
+use crate::validate::{self, ExtraChecks};
 
 /// Where an unknown key was found.
 pub(crate) enum Container {
@@ -54,7 +54,11 @@ pub(crate) fn unknown_key(
     )
 }
 
-pub(crate) fn analyse(src: &str, today: Option<Date>) -> Result<Contract, Vec<Diagnostic>> {
+pub(crate) fn analyse(
+    src: &str,
+    today: Option<Date>,
+    extra: Option<&ExtraChecks<'_>>,
+) -> Result<Contract, Vec<Diagnostic>> {
     let table = DeTable::parse(src).map_err(|e| vec![syntax(src, &e)])?;
     let locator = Locator::new(&table);
     if let Some(diagnostic) = check_schema(src, &locator) {
@@ -62,7 +66,7 @@ pub(crate) fn analyse(src: &str, today: Option<Date>) -> Result<Contract, Vec<Di
     }
     let contract: Contract =
         toml::from_str(src).map_err(|e| vec![from_serde(src, &locator, &e)])?;
-    let mut diagnostics = validate::validate(&contract, src, &locator, today);
+    let mut diagnostics = validate::validate(&contract, src, &locator, today, extra);
     if diagnostics.is_empty() {
         return Ok(contract);
     }

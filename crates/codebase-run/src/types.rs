@@ -38,6 +38,10 @@ pub struct Step {
     pub tasks: Vec<usize>,
     /// The positions, among the steps, of the steps it needs; each comes before it.
     pub needs: Vec<usize>,
+    /// Skipped when the plan was made (`StepSkip::When` or `StepSkip::Platform`, MIS-0051): it
+    /// has no task, never waits for the steps it needs, and counts as passed. `None` for every
+    /// other step.
+    pub skip: Option<StepSkip>,
 }
 
 /// What a failure does to the rest of the run (design/06 section 11).
@@ -297,6 +301,10 @@ pub enum StepSkip {
     AfterFailure,
     /// No task of it is affected (`--affected`). Counts as passed.
     NotAffected,
+    /// Its `when` is false for this instance, decided when the plan was made. Counts as passed.
+    When,
+    /// The instance is for a platform other than the run's. Counts as passed.
+    Platform,
 }
 
 /// The final state of a step, the first that applies in the order `Cancelled`, `Failure`,
@@ -316,10 +324,15 @@ pub enum StepState {
 
 impl StepState {
     /// Whether a step in this state counts as passed for the steps that need it: it succeeded,
-    /// or it was skipped because no task of it is affected.
+    /// or it was skipped because no task of it is affected, its `when` is false or it is for
+    /// another platform.
     #[must_use]
     pub fn passed(self) -> bool {
-        matches!(self, Self::Success | Self::Skipped(StepSkip::NotAffected))
+        matches!(
+            self,
+            Self::Success
+                | Self::Skipped(StepSkip::NotAffected | StepSkip::When | StepSkip::Platform)
+        )
     }
 }
 

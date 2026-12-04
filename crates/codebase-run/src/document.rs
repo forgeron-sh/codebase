@@ -65,6 +65,10 @@ pub enum StepReason {
     AfterFailure,
     /// No task of it is affected (`--affected`): it counts as passed.
     NotAffected,
+    /// Its `when` is false for this instance: it counts as passed.
+    When,
+    /// The instance is for another platform than the run's: it counts as passed.
+    Platform,
 }
 
 /// What blocked a step: a step of its workflow, or a task.
@@ -415,6 +419,15 @@ fn step_result(
             StepStateName::Skipped,
             false,
             Some(StepReason::NotAffected),
+            None,
+        ),
+        StepState::Skipped(StepSkip::When) => {
+            (StepStateName::Skipped, false, Some(StepReason::When), None)
+        }
+        StepState::Skipped(StepSkip::Platform) => (
+            StepStateName::Skipped,
+            false,
+            Some(StepReason::Platform),
             None,
         ),
     };

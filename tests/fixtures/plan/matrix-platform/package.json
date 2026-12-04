@@ -1,0 +1,9 @@
+{
+  "name": "matrix-platform",
+  "private": true,
+  "workspaces": [
+    "a",
+    "b",
+    "c"
+  ]
+}

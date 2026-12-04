@@ -1,0 +1,173 @@
+{
+  "schema": "codebase-plan/1",
+  "targets": [
+    "check"
+  ],
+  "tasks": [
+    {
+      "id": "a#test",
+      "project": "a",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "a",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (a)"
+        }
+      ]
+    },
+    {
+      "id": "b#test",
+      "project": "b",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "b",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (b)"
+        }
+      ]
+    },
+    {
+      "id": "c#test",
+      "project": "c",
+      "name": "test",
+      "command": {
+        "run": "test"
+      },
+      "cwd": "c",
+      "inputs": [],
+      "outputs": [],
+      "needs": [],
+      "protected": [],
+      "defined": [
+        {
+          "file": "codebase.toml",
+          "line": 6
+        }
+      ],
+      "provenance": {
+        "run": [
+          {
+            "file": "codebase.toml",
+            "line": 8
+          }
+        ]
+      },
+      "workflow_steps": [
+        {
+          "workflow": "check",
+          "position": 1,
+          "step": "unit (c)"
+        }
+      ]
+    }
+  ],
+  "edges": [],
+  "steps": [
+    {
+      "workflow": "check",
+      "id": "unit (a)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "a#test"
+      ],
+      "matrix": {
+        "project": "a"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (b)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "b#test"
+      ],
+      "matrix": {
+        "project": "b"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    },
+    {
+      "workflow": "check",
+      "id": "unit (c)",
+      "position": 1,
+      "targets": [
+        "test"
+      ],
+      "needs": [],
+      "gate": false,
+      "tasks": [
+        "c#test"
+      ],
+      "matrix": {
+        "project": "c"
+      },
+      "origin": {
+        "file": "codebase.toml",
+        "line": 17
+      }
+    }
+  ]
+}

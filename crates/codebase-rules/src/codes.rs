@@ -66,3 +66,15 @@ pub const EXPR_FALSE: &str = "CBK-0360";
 /// An expression that cannot be evaluated for a project (an error, a budget exceeded, a value
 /// that is not a bool): a failure of the rule, never a pass.
 pub const EXPR_ERROR: &str = "CBK-0361";
+
+/// A `when` of a workflow step that cannot be evaluated, or that names something the `when`
+/// API does not bind (MIS-0051, `docs/plan.md`).
+pub const WHEN_ERROR: &str = "CBK-0362";
+/// A `when` whose result is not a bool.
+pub const WHEN_NOT_BOOL: &str = "CBK-0363";
+/// A `when` that exceeds the budget of iterations or the deadline of an evaluation.
+pub const WHEN_BUDGET: &str = "CBK-0364";
+/// A `when` that is not CEL: a code of the contract, here for the one place that reports it.
+pub use codebase_model::contract::codes::WHEN_SYNTAX;
+/// The codes of the evaluation of a `when`, in order.
+pub const WHEN: [&str; 3] = [WHEN_ERROR, WHEN_NOT_BOOL, WHEN_BUDGET];

@@ -173,6 +173,7 @@ fn step(id: &str, held: &[usize], needs: &[usize]) -> Step {
         gate: false,
         tasks: held.to_vec(),
         needs: needs.to_vec(),
+        skip: None,
     }
 }
 
@@ -292,6 +293,35 @@ fn a_step_with_no_affected_task_counts_as_passed() -> Test {
     );
     assert_eq!(step_state(&outcome, 1), Some(StepState::Success));
     assert_eq!(state(&outcome, 0), Some(State::Ok));
+    assert_eq!(outcome.outcome.exit_code(), 0);
+    Ok(())
+}
+
+#[test]
+fn a_step_skipped_when_the_plan_was_made_counts_as_passed() -> Test {
+    // Instances skipped for their `when` or their platform (MIS-0051): reported with their
+    // reason, never waiting, and the step that needs them runs.
+    let plan = tasks(1, &[]);
+    let when = Step {
+        skip: Some(StepSkip::When),
+        ..step("lint (a)", &[], &[])
+    };
+    let platform = Step {
+        skip: Some(StepSkip::Platform),
+        ..step("lint (b)", &[], &[])
+    };
+    let steps = [when, platform, step("build", &[0], &[0, 1])];
+    let mut fake = Fake::all(1, 10);
+    let outcome = run_steps(&plan, &steps, &options(1, OnFailure::Stop), &mut fake)?;
+    assert_eq!(
+        step_state(&outcome, 0),
+        Some(StepState::Skipped(StepSkip::When))
+    );
+    assert_eq!(
+        step_state(&outcome, 1),
+        Some(StepState::Skipped(StepSkip::Platform))
+    );
+    assert_eq!(step_state(&outcome, 2), Some(StepState::Success));
     assert_eq!(outcome.outcome.exit_code(), 0);
     Ok(())
 }

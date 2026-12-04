@@ -6,8 +6,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use codebase_tools::Platform;
+
 use crate::diagnostic::codes;
-use crate::schema::{Contract, StepEntry};
+use crate::schema::{Contract, StepEntry, StepTable};
 
 /// The prefix of a built-in step.
 pub const BUILTIN_PREFIX: &str = "codebase:";
@@ -52,6 +54,8 @@ pub struct WorkflowProblem {
     pub workflow: String,
     /// 0-based; `None` for the workflow itself.
     pub step: Option<usize>,
+    /// The key of the step's table the problem is about (`matrix`, `when`), for its line.
+    pub key: Option<&'static str>,
     pub what: String,
     pub why: &'static str,
     pub fix: String,
@@ -94,6 +98,7 @@ pub fn workflow_problems(contract: &Contract) -> Vec<WorkflowProblem> {
                 code: codes::WORKFLOW,
                 workflow: name.clone(),
                 step: None,
+                key: None,
                 what: format!("workflow `{name}` has the name of a task"),
                 why: "a target names a task or a workflow; a workflow named like a task would hide it",
                 fix: format!("rename the workflow `{name}` or the task"),
@@ -104,6 +109,7 @@ pub fn workflow_problems(contract: &Contract) -> Vec<WorkflowProblem> {
                 code: codes::WORKFLOW,
                 workflow: name.clone(),
                 step: None,
+                key: None,
                 what: format!("workflow `{name}` has no steps"),
                 why: "a workflow runs the targets of its steps, and one with none would run nothing",
                 fix: format!("list the targets of `{name}` in `steps`, or remove the workflow"),
@@ -113,8 +119,188 @@ pub fn workflow_problems(contract: &Contract) -> Vec<WorkflowProblem> {
             targets(contract, name, index, entry, &mut out);
         }
         steps(name, &workflow.steps, &mut out);
+        for (index, entry) in workflow.steps.iter().enumerate() {
+            if let StepEntry::Table(table) = entry {
+                matrix(name, index, table, &mut out);
+            }
+        }
     }
     out
+}
+
+/// The most axes a `matrix` may have.
+pub const MAX_AXES: usize = 4;
+/// The most values an axis may have.
+pub const MAX_VALUES: usize = 64;
+/// The most instances one step may expand to (the product of its axes).
+pub const MAX_INSTANCES: usize = 256;
+
+/// Whether `name` is a valid axis name: 1 to 32 characters, lowercase ASCII letters, digits
+/// and `_`, starting with a letter.
+#[must_use]
+pub fn valid_axis_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(|c| c.is_ascii_lowercase())
+        && name.len() <= 32
+        && name
+            .chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+/// Whether `value` is a valid value of a literal axis: 1 to 64 ASCII letters, digits, `.`,
+/// `_`, `-` and `/`.
+#[must_use]
+pub fn valid_axis_value(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-' | '/'))
+}
+
+/// The values of an axis as text, when the axis is a list of strings.
+#[must_use]
+pub fn axis_values(value: &serde_json::Value) -> Option<Vec<&str>> {
+    value
+        .as_array()?
+        .iter()
+        .map(serde_json::Value::as_str)
+        .collect()
+}
+
+/// The problems of the `matrix` of one step that need no workspace (DEC-0058 1 to 6): the
+/// count and names of the axes, the values of each, the platform ids, a matrix on a gate.
+/// Every one depends on the step's own table, which a later text replaces whole, so each is
+/// found per text.
+fn matrix(name: &str, index: usize, table: &StepTable, out: &mut Vec<WorkflowProblem>) {
+    let Some(axes) = &table.matrix else {
+        return;
+    };
+    let at = format!("workflow `{name}`, step {} (`{}`)", index + 1, table.id);
+    let mut problem = |code: &'static str, what: String, why: &'static str, fix: String| {
+        out.push(WorkflowProblem {
+            code,
+            workflow: name.to_owned(),
+            step: Some(index),
+            key: Some("matrix"),
+            what,
+            why,
+            fix,
+        });
+    };
+    if table.targets.as_ref().is_some_and(Vec::is_empty) {
+        problem(
+            codes::MATRIX_GATE,
+            format!("{at} is a gate (`targets = []`) with a `matrix`"),
+            "a gate has no task to expand: its state comes from the steps it needs",
+            "remove the `matrix` of the gate, or give the step targets".to_owned(),
+        );
+    }
+    if axes.is_empty() {
+        problem(
+            codes::MATRIX_AXIS,
+            format!("{at} has a `matrix` with no axis"),
+            "a matrix expands a step over its axes, and with none there is nothing to expand",
+            "add an axis (`project`, `platform` or a name of your own), or remove the `matrix`"
+                .to_owned(),
+        );
+    }
+    if axes.len() > MAX_AXES {
+        problem(
+            codes::MATRIX_AXIS,
+            format!(
+                "{at} has a `matrix` of {} axes, and the most is {MAX_AXES}",
+                axes.len()
+            ),
+            "the instances of a matrix are the product of its axes, and more than four make a plan nobody can read",
+            format!("keep at most {MAX_AXES} axes"),
+        );
+    }
+    for (axis, value) in axes {
+        if !valid_axis_name(axis) {
+            problem(
+                codes::MATRIX_AXIS,
+                format!("{at} has a `matrix` axis named `{axis}`, which is not a valid name"),
+                "an axis name is 1 to 32 lowercase ASCII letters, digits and `_`, starting with a letter: it becomes `CODEBASE_MATRIX_<AXIS>` in the environment of a task",
+                "write a name such as `target` or `node_version`".to_owned(),
+            );
+            continue;
+        }
+        if axis == "project" {
+            if value.as_str().is_none_or(|text| text.trim().is_empty()) {
+                problem(
+                    codes::MATRIX_PROJECT,
+                    format!("{at}: the `project` axis of the `matrix` is not a selector"),
+                    "`project` is one selector string, read as the selectors of `for`: `kind:crate`, `tag:ui`, `path:apps/*`",
+                    "write a string such as `project = \"kind:crate\"`".to_owned(),
+                );
+            }
+            continue;
+        }
+        let Some(values) = axis_values(value) else {
+            problem(
+                codes::MATRIX_VALUES,
+                format!("{at}: the axis `{axis}` of the `matrix` is not a list of strings"),
+                "an axis lists the values it takes, each a string",
+                format!("write `{axis} = [\"a\", \"b\"]`"),
+            );
+            continue;
+        };
+        if values.is_empty() {
+            problem(
+                codes::MATRIX_VALUES,
+                format!("{at}: the axis `{axis}` of the `matrix` has no value"),
+                "an axis with no value would expand the step to no instance",
+                format!("list at least one value for `{axis}`, or remove the axis"),
+            );
+        }
+        if values.len() > MAX_VALUES {
+            problem(
+                codes::MATRIX_VALUES,
+                format!(
+                    "{at}: the axis `{axis}` of the `matrix` has {} values, and the most is {MAX_VALUES}",
+                    values.len()
+                ),
+                "an axis is a short list: every value multiplies the instances of the step",
+                format!("keep at most {MAX_VALUES} values in `{axis}`"),
+            );
+        }
+        let mut seen: BTreeSet<&str> = BTreeSet::new();
+        for text in &values {
+            if !seen.insert(text) {
+                problem(
+                    codes::MATRIX_VALUES,
+                    format!("{at}: the axis `{axis}` of the `matrix` lists `{text}` twice"),
+                    "a value listed twice would be two instances with one id",
+                    format!("remove one `{text}` from `{axis}`"),
+                );
+            }
+        }
+        for text in &values {
+            if axis == "platform" {
+                if Platform::from_id(text).is_none() {
+                    let ids: Vec<&str> = Platform::ALL.iter().map(|p| p.id()).collect();
+                    problem(
+                        codes::MATRIX_PLATFORM,
+                        format!(
+                            "{at}: `{text}` in the `platform` axis of the `matrix` is no platform id"
+                        ),
+                        "the instance whose id is the platform of the run is the one that runs",
+                        format!("write one of {}", ids.join(", ")),
+                    );
+                }
+            } else if !valid_axis_value(text) {
+                problem(
+                    codes::MATRIX_VALUES,
+                    format!(
+                        "{at}: `{text}` in the axis `{axis}` of the `matrix` is not a valid value"
+                    ),
+                    "a value is 1 to 64 ASCII letters, digits, `.`, `_`, `-` and `/`: it is set in the environment of the tasks and written in the ids of the instances",
+                    "write a value such as `18`, `x86_64-unknown-linux-gnu` or `stable`".to_owned(),
+                );
+            }
+        }
+    }
 }
 
 /// The problems of the targets of one step.
@@ -132,6 +318,7 @@ fn targets(
                 code: codes::STEP_EMPTY_TARGET,
                 workflow: name.to_owned(),
                 step: Some(index),
+                key: None,
                 what: format!("{at} has an empty entry in `targets`"),
                 why: "a target is `name`, `project#name`, `selector#name` or a built-in step, and an empty string selects nothing",
                 fix: "write a target, or remove the entry; `targets = []` makes the step a gate"
@@ -150,6 +337,7 @@ fn targets(
                     code: codes::WORKFLOW,
                     workflow: name.to_owned(),
                     step: Some(index),
+                    key: None,
                     what: format!(
                         "{shown} is no built-in step; the built-ins are {}",
                         builtins_shown()
@@ -163,6 +351,7 @@ fn targets(
                     code: codes::WORKFLOW,
                     workflow: name.to_owned(),
                     step: Some(index),
+                    key: None,
                     what: format!("{shown} names a workflow"),
                     why: "a step is a target of tasks or a built-in step: a workflow does not run another",
                     fix: format!("write the steps of `{target}` in `{name}` instead"),
@@ -181,6 +370,7 @@ fn steps(name: &str, entries: &[StepEntry], out: &mut Vec<WorkflowProblem>) {
                 code,
                 workflow: name.to_owned(),
                 step: Some(index),
+                key: None,
                 what,
                 why,
                 fix,
@@ -349,6 +539,7 @@ fn cycles(
                 code: codes::STEP_CYCLE,
                 workflow: name.to_owned(),
                 step: Some(index),
+                key: None,
                 what: format!(
                     "workflow `{name}`, step {} (`{id}`) needs `{next}`, in a cycle of steps: {shown}",
                     index + 1

@@ -970,6 +970,9 @@ impl<E: Executor> Scheduler<'_, E> {
 
     /// A gate, or a step none of whose tasks is affected: from the steps it needs alone.
     fn state_of_empty(&self, step: &Step, states: &[StepState]) -> StepState {
+        if let Some(skip) = step.skip {
+            return StepState::Skipped(skip);
+        }
         let needed = |index: &usize| states.get(*index).copied();
         let cancelled = step
             .needs

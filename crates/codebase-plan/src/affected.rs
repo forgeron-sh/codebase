@@ -10,6 +10,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use codebase_model::contract::Contract;
 use codebase_model::{Project, Workspace, dir_of, glob_matches, join};
 
+use codebase_rules::when::WhenValues;
+
 use crate::graph::{self, Keep};
 use crate::types::{Affected, Error, Plan, Reason, ReasonKind, Task};
 use crate::{Repository, resolve};
@@ -531,10 +533,31 @@ pub fn plan_affected(
     change: &Change<'_>,
     targets: &[&str],
 ) -> Result<Plan, Vec<Error>> {
+    plan_affected_with(head, base, change, targets, &WhenValues::default())
+}
+
+/// [`plan_affected`] with the values the `when` of the steps read (MIS-0051): an instance is
+/// `affected` for its `when` when it selects at least one affected task, and a task instance
+/// is as affected as the task it is an instance of, with the reasons of that task.
+///
+/// # Errors
+///
+/// As for [`crate::plan_with`] on `head`.
+pub fn plan_affected_with(
+    head: &Repository<'_>,
+    base: &Base<'_>,
+    change: &Change<'_>,
+    targets: &[&str],
+    values: &WhenValues,
+) -> Result<Plan, Vec<Error>> {
     let tasks = match crate::resolve(head) {
         Ok(tasks) => tasks,
         // The plan reports every problem, those of the targets too.
-        Err(errors) => return Err(crate::plan(head, targets).err().unwrap_or(errors)),
+        Err(errors) => {
+            return Err(crate::plan_with(head, targets, values)
+                .err()
+                .unwrap_or(errors));
+        }
     };
     let analysis = analyse_tasks(head, &tasks, base, change.changed);
     let affected: BTreeSet<String> = analysis.reasons.keys().cloned().collect();
@@ -542,7 +565,7 @@ pub fn plan_affected(
         affected: &affected,
         builtins: !change.changed.is_empty(),
     };
-    let mut plan = graph::plan(head, resolve::tasks(head), targets, Some(&keep))?;
+    let mut plan = graph::plan(head, resolve::tasks(head), targets, Some(&keep), values)?;
     let position: HashMap<String, usize> = plan
         .tasks
         .iter()
@@ -550,7 +573,13 @@ pub fn plan_affected(
         .map(|(i, t)| (t.id.clone(), i))
         .collect();
     for task in &mut plan.tasks {
-        let Some(reasons) = analysis.reasons.get(&task.id) else {
+        // A task instance has the reasons of the task it is an instance of.
+        let own = if task.matrix.is_empty() {
+            task.id.clone()
+        } else {
+            format!("{}#{}", task.project, task.name)
+        };
+        let Some(reasons) = analysis.reasons.get(&own) else {
             continue;
         };
         task.affected_by = reasons.clone();

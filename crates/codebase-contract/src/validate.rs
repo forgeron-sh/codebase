@@ -17,8 +17,13 @@ const DEFAULT_WAIVER_DAYS: u32 = 90;
 /// The ecosystems of design/02 section 3.9.
 const ECOSYSTEMS: &[&str] = &["cargo", "npm", "go", "python"];
 
+/// More problems of the workflows, found by a caller that has what the contract crate lacks
+/// (the CEL engine, for the `when` of a step): they are placed at their lines like the others.
+pub type ExtraChecks<'f> = dyn Fn(&Contract) -> Vec<crate::workflow::WorkflowProblem> + 'f;
+
 struct Checker<'c, 'a, 'i> {
     contract: &'c Contract,
+    extra: Option<&'c ExtraChecks<'c>>,
     src: &'c str,
     locator: &'c Locator<'a, 'i>,
     today: Option<Date>,
@@ -30,8 +35,10 @@ pub(crate) fn validate(
     src: &str,
     locator: &Locator<'_, '_>,
     today: Option<Date>,
+    extra: Option<&ExtraChecks<'_>>,
 ) -> Vec<Diagnostic> {
     let mut checker = Checker {
+        extra,
         contract,
         src,
         locator,
@@ -452,7 +459,11 @@ impl Checker<'_, '_, '_> {
         // on the merged contract (`codebase/src/extends.rs`); what depends on the text alone
         // (ids, duplicates, self needs, gates, empty targets) is found here.
         let partial = !self.contract.extends.is_empty();
-        for problem in crate::workflow::workflow_problems(self.contract) {
+        let mut problems = crate::workflow::workflow_problems(self.contract);
+        if let Some(extra) = self.extra {
+            problems.extend(extra(self.contract));
+        }
+        for problem in problems {
             if partial
                 && [codes::WORKFLOW, codes::STEP_UNKNOWN_NEED, codes::STEP_CYCLE]
                     .contains(&problem.code)
@@ -464,7 +475,14 @@ impl Checker<'_, '_, '_> {
                 Some(index) => {
                     path.push(key("steps"));
                     path.push(Seg::Index(index));
-                    self.at_value(&path)
+                    let step = self.at_value(&path);
+                    match problem.key {
+                        Some(name) => {
+                            path.push(key(name));
+                            self.at_value(&path)
+                        }
+                        None => step,
+                    }
                 }
                 None => self.at(self.locator.span(&path)),
             };

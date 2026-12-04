@@ -9,6 +9,7 @@
 //! every field), and the workspace model (projects and project edges).
 
 mod affected;
+mod checks;
 pub mod codes;
 mod graph;
 mod reference;
@@ -19,10 +20,12 @@ mod types;
 use codebase_model::Workspace;
 use codebase_model::contract::{Contract, workflow_problems};
 
-pub use affected::{Analysis, Base, Change, analyse, plan_affected};
+pub use affected::{Analysis, Base, Change, analyse, plan_affected, plan_affected_with};
+pub use checks::when_problems;
+pub use codebase_rules::when::WhenValues;
 pub use types::{
     Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, PlanStep, Reason, ReasonKind,
-    SCHEMA, Task, WorkflowStep, json_schema,
+    SCHEMA, SkipReason, Task, WhenInputs, WorkflowStep, json_schema,
 };
 
 /// One text the contract was merged from.
@@ -65,8 +68,24 @@ pub fn resolve(repository: &Repository<'_>) -> Result<Vec<Task>, Vec<Error>> {
 /// As for [`resolve`], and a target that cannot be read or selects nothing; every problem is
 /// reported, not only the first.
 pub fn plan(repository: &Repository<'_>, targets: &[&str]) -> Result<Plan, Vec<Error>> {
+    plan_with(repository, targets, &WhenValues::default())
+}
+
+/// [`plan`] with the values the `when` of the steps read and the platform of the run
+/// (MIS-0051): the steps with a `matrix` or a `when` are expanded into their instances, each
+/// `when` is evaluated once per instance, and an instance that is skipped keeps no task.
+///
+/// # Errors
+///
+/// As for [`plan`], and a `when` that cannot be evaluated (`CBK-0362` to `CBK-0364`), a
+/// `matrix` that makes more than 256 instances (`CBK-0705`) or leaves none (`CBK-0706`).
+pub fn plan_with(
+    repository: &Repository<'_>,
+    targets: &[&str],
+    values: &WhenValues,
+) -> Result<Plan, Vec<Error>> {
     let resolved = resolve::tasks(repository);
-    graph::plan(repository, resolved, targets, None)
+    graph::plan(repository, resolved, targets, None, values)
 }
 
 /// The problems of the workflows of the merged contract `contract` (CBK-0539), each with the
@@ -77,9 +96,20 @@ pub fn plan(repository: &Repository<'_>, targets: &[&str]) -> Result<Plan, Vec<E
 /// are then not read.
 #[must_use]
 pub fn workflow_errors(contract: &Contract, sources: &[Source<'_>]) -> Vec<Error> {
-    let problems = workflow_problems(contract);
+    let problems = merged_problems(contract);
     if problems.is_empty() {
         return Vec::new();
     }
     graph::workflow_errors(contract, problems, &sources::Sources::new(sources))
+}
+
+/// Every problem of the workflows of a merged contract: those of the contract crate, then the
+/// `when` and `project` problems that need the CEL engine and the selector reader, the names
+/// of `env` included (the merged contract holds the `[env]` of its layers).
+pub(crate) fn merged_problems(
+    contract: &Contract,
+) -> Vec<codebase_model::contract::WorkflowProblem> {
+    let mut problems = workflow_problems(contract);
+    problems.extend(when_problems(contract, true));
+    problems
 }

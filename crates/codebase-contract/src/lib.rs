@@ -25,8 +25,10 @@ pub use schema::{
     PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity,
     StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
 };
+pub use validate::ExtraChecks;
 pub use workflow::{
-    BUILTIN_PREFIX, BUILTINS, Step, WorkflowProblem, builtins_shown, valid_step_id,
+    BUILTIN_PREFIX, BUILTINS, MAX_AXES, MAX_INSTANCES, MAX_VALUES, Step, WorkflowProblem,
+    axis_values, builtins_shown, valid_axis_name, valid_axis_value, valid_step_id,
     workflow_problems,
 };
 
@@ -37,7 +39,22 @@ pub use workflow::{
 ///
 /// Every problem found, in source order, each with a code, what, why, fix and location.
 pub fn parse(source: &str) -> Result<Contract, Vec<Diagnostic>> {
-    parse::analyse(source, None)
+    parse::analyse(source, None, None)
+}
+
+/// [`parse`] (with `today` when given, as [`check`] does), and in addition the problems of the
+/// workflows that `extra` finds in the contract: the ones that need more than this crate has
+/// (the CEL engine for a `when`). They are located and sorted like the contract's own.
+///
+/// # Errors
+///
+/// As for [`parse`].
+pub fn parse_with(
+    source: &str,
+    today: Option<Date>,
+    extra: &ExtraChecks<'_>,
+) -> Result<Contract, Vec<Diagnostic>> {
+    parse::analyse(source, today, Some(extra))
 }
 
 /// [`parse`], and in addition the checks that need `today`: a waiver whose `expires` is
@@ -47,7 +64,7 @@ pub fn parse(source: &str) -> Result<Contract, Vec<Diagnostic>> {
 ///
 /// As for [`parse`].
 pub fn check(source: &str, today: Date) -> Result<Contract, Vec<Diagnostic>> {
-    parse::analyse(source, Some(today))
+    parse::analyse(source, Some(today), None)
 }
 
 /// The JSON Schema (2020-12) of the contract, generated from the Rust types, with a final

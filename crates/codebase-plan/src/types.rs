@@ -111,6 +111,11 @@ pub struct Task {
     /// For each field a contract states, where: the one that sets a scalar, every one that
     /// adds to a list or a table.
     pub provenance: BTreeMap<String, Vec<Origin>>,
+    /// For a task instance (a step with a `matrix`, MIS-0051): the literal axes of the
+    /// instance and their values, `CODEBASE_MATRIX_<AXIS>` in its environment; absent for every
+    /// task that is no instance. The id of an instance is `<project>#<name>[<axis>=<value>,...]`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub matrix: BTreeMap<String, String>,
     /// The steps of the workflows of the targets that select this task, sorted; absent when
     /// none does (a task of a target that is no workflow, or that only a `needs` brings).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -273,9 +278,69 @@ pub struct PlanStep {
     /// passed for the steps that need it). Absent otherwise.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub not_affected: bool,
+    /// For an instance of a step with a `matrix` (DEC-0058): the value of each axis, `project`
+    /// and `platform` included. Absent otherwise.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub matrix: BTreeMap<String, String>,
+    /// The `when` of the step, as written; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// The result of the `when` for this instance; absent without one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when_value: Option<bool>,
+    /// What the `when` read: the names of `env` (never a value) and the values of `ci`,
+    /// `git`, `platform` and `affected` it used; absent without a `when`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub when_inputs: Option<WhenInputs>,
+    /// Why the instance is skipped before any task starts: its `when` is false, or its
+    /// platform is not the run's (it counts as passed, DEC-0057 6); absent otherwise.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<SkipReason>,
     /// Where the step is written: the entry of the text it comes from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+}
+
+/// Why an instance of a step is skipped at plan time (DEC-0058).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum SkipReason {
+    /// Its `when` is false.
+    When,
+    /// Its `platform` is not the run's.
+    Platform,
+}
+
+impl SkipReason {
+    /// The name of the JSON form.
+    #[must_use]
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::When => "when",
+            Self::Platform => "platform",
+        }
+    }
+}
+
+/// What a `when` read, for the plan to explain a skip. Never a value of `env`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct WhenInputs {
+    /// The names of `env` it reads, sorted.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<String>,
+    /// The value of `ci`, when it reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci: Option<bool>,
+    /// The value of `affected`, when it reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub affected: Option<bool>,
+    /// The fields of `git` it reads, with their values.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub git: BTreeMap<String, String>,
+    /// The fields of `platform` it reads, with their values.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub platform: BTreeMap<String, String>,
 }
 
 /// A built-in step of a workflow: a command of Codebase itself, run as a task with no project
@@ -368,6 +433,12 @@ impl Plan {
             if step.not_affected {
                 out.push_str("  not affected");
             }
+            if let (Some(when), Some(value)) = (&step.when, step.when_value) {
+                out.push_str(&format!("  when `{}` is {value}", escape(when)));
+            }
+            if let Some(reason) = step.reason {
+                out.push_str(&format!("  skipped: {}", reason.as_str()));
+            }
             out.push('\n');
         }
         for builtin in &self.builtins {
@@ -443,6 +514,16 @@ impl Error {
             origin,
             cycle: Vec::new(),
         }
+    }
+
+    /// True when the error is a problem of the contract and not of the plan: a `when` that
+    /// cannot be evaluated (`CBK-0362` to `CBK-0364`), or a `matrix` or `when` the contract
+    /// refuses (`CBK-0573` to `CBK-0579`, found when the plan is made from a contract not
+    /// checked before). `codebase` exits 2 for it, 1 for the rest.
+    #[must_use]
+    pub fn is_contract(&self) -> bool {
+        codebase_rules::codes::WHEN.contains(&self.code)
+            || codebase_model::contract::codes::MATRIX.contains(&self.code)
     }
 
     /// The text for a terminal.

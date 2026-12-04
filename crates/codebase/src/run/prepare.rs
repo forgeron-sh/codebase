@@ -22,7 +22,7 @@ use codebase_tools::{Diagnostic, Platform};
 
 use crate::exec::{
     Environment, System, bin_dirs, child_environment, child_path, find_command, has_entry,
-    is_a_path, is_runnable, lookup, ordered_tools, path_value, platform_or_fail, store_diagnostic,
+    is_a_path, is_runnable, ordered_tools, path_value, platform_or_fail, store_diagnostic,
     tools_of,
 };
 use crate::tool_common::{load_contract, load_lock, rendered};
@@ -347,6 +347,26 @@ fn set(env: &mut Environment, name: &str, value: OsString, system: System) {
     env.push((name.into(), value));
 }
 
+/// The variables `CODEBASE_MATRIX_<AXIS>` of a task instance (axis name in capitals), set on
+/// every process of the task after every other source, the `NAME=value` words of a `run`
+/// included: no other `CODEBASE_MATRIX_*` reaches the process, whatever set it.
+fn with_matrix(steps: &mut [Step], matrix: &BTreeMap<String, String>, system: System) {
+    for step in steps {
+        step.env.retain(|(key, _)| {
+            !key.to_str()
+                .is_some_and(|key| crate::exec::is_matrix_name(key, system))
+        });
+        for (axis, value) in matrix {
+            let name = format!(
+                "{}{}",
+                crate::exec::MATRIX_PREFIX,
+                axis.to_ascii_uppercase()
+            );
+            step.env.push((name.into(), value.into()));
+        }
+    }
+}
+
 /// The environment of a task: the allowlist of `exec --strict`, the `pass` and `hashed` names
 /// of `[env]` then of the task, taken from Codebase's environment when they are set, then the
 /// variables of the files of `[env]` then of the task.
@@ -358,12 +378,8 @@ fn task_environment(
     system: System,
 ) -> Environment {
     let mut env = base.clone();
-    for scope in envs.iter().flatten() {
-        for name in scope.pass.iter().chain(&scope.hashed) {
-            if let Some(value) = lookup(inherited, name, system) {
-                set(&mut env, name, value.clone(), system);
-            }
-        }
+    for (name, value) in crate::exec::declared_values(inherited, &envs, system) {
+        set(&mut env, &name, value, system);
     }
     for scope in envs.iter().flatten() {
         for file in &scope.files {
@@ -576,21 +592,29 @@ pub(super) fn prepare(
     for task in &plan.tasks {
         let cwd = root.join(&task.cwd);
         match steps(task, &cwd, &dirs, &inherited, &path_text, system) {
-            Ok(steps) => tasks.push(Prepared {
-                id: shown(task),
-                env: task_environment(
+            Ok(mut steps) => {
+                with_matrix(&mut steps, &task.matrix, system);
+                let mut env = task_environment(
                     &base,
                     &inherited,
                     [contract.env.as_ref(), task.env.as_ref()],
                     &files,
                     system,
-                ),
-                cwd,
-                steps,
-                timeout: task.timeout.clone(),
-                class: class_name(task).and_then(Result::ok),
-                strict: true,
-            }),
+                );
+                env.retain(|(key, _)| {
+                    !key.to_str()
+                        .is_some_and(|key| crate::exec::is_matrix_name(key, system))
+                });
+                tasks.push(Prepared {
+                    id: shown(task),
+                    env,
+                    cwd,
+                    steps,
+                    timeout: task.timeout.clone(),
+                    class: class_name(task).and_then(Result::ok),
+                    strict: true,
+                });
+            }
             Err(problem) => problems.push(*problem),
         }
     }
