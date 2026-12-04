@@ -2,7 +2,7 @@
 id = "MIS-0050"
 title = "Workflow steps as a graph: table steps, `needs` between steps, gates, and the state of each step in the plan, the scheduler and the run JSON"
 initiative = "INI-0012"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0057", "DEC-0056", "DEC-0039", "DEC-0021", "DEC-0055"]
 touches = ["crates/codebase-contract/", "schema/codebase-1.json", "crates/codebase-plan/", "schema/codebase-plan-1.json", "crates/codebase-run/", "schema/codebase-run-1.json", "crates/codebase-observe/src/", "crates/codebase/src/main.rs", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/src/check.rs", "crates/codebase/src/extends.rs", "crates/codebase/src/affected.rs", "crates/codebase/src/workspace.rs", "crates/codebase/tests/", "tests/fixtures/contract/", "tests/fixtures/plan/", "tests/fixtures/run/", "tests/fixtures/observe/", "tests/expect/plan/", "tests/expect/run/", "tests/expect/observe/", "docs/plan.md", "docs/run.md", "docs/cli.md", "docs/observe.md", "design/11-architecture-and-codebase.md", "xtask/", "examples/", "Cargo.lock", "work/notebook/", "work/runs/MIS-0050/"]
@@ -97,3 +97,11 @@ Answer each in the Log, choosing the most conservative reading that works cleanl
 ## Log
 
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0056, DEC-0057); `ready`.
+- 2026-12-04, coder: J1 to J5 done in five commits (not pushed); `review`. Answers to the four questions:
+  1. The pinned `toml` 1.2.2 (TOML 1.1) reads multi-line inline tables and trailing commas; `docs/plan.md` shows the inline table form, the multi-line form and `[[workflows.<n>.steps]]`.
+  2. The plan has a new optional list `Plan.steps` beside `tasks` and `builtins` (absent for a workflow of strings). `codebase-run` receives `Step { workflow, id, gate, tasks, needs }` by position through the new `run_steps`, `run` being `run_steps` with no step; `PlanError` gained `step: bool`. Reports are a separate `StepOutcome`, so `Outcome` literals in existing tests did not change.
+  3. A step lists the ids of its tasks, `codebase:check` included, so the built-in is a task like any other (built-ins come first in the scheduler's tasks); a step that needs `codebase:check` names the string step whose id is that text.
+  4. A step with some tasks succeeded and others skipped `after_failure` is `skipped` with `blocked` when a skipped task names a step or a task, else `after_failure`; a failed or timed out task wins over it (precedence of DEC-0057 6).
+  Decisions where the contract left room: a step with no task that is no gate (`--affected`) is `skipped`/`not_affected` and counts as passed; a gate takes the state of the steps it needs (`cancelled` if one is); a task that waits for a dead step is `skipped` with `blocked_by_step` (JSON `skipped.reason`) and text `needs step X, which failed|timed out|was cancelled|was skipped`; step contract codes are CBK-0566 to CBK-0572; cycles among steps are contract errors, cycles through tasks and steps are plan errors (CBK-0521, exit 1).
+  Limits: the API tests of J1 to J3 could not be committed apart from the code they test (they do not compile without it); the CLI tests were checked on the old code (11 of 16 fail there). Windows and macOS were not run. `cargo deny check` and `cargo xtask lint-selftest` were not run (not installed here or out of the gate asked by the orchestrator).
+
