@@ -2,7 +2,7 @@
 id = "MIS-0057"
 title = "The differential corpus and the soak: 15 pinned repositories replayed with and without the cache every week, the gate that turns the cache on by default"
 initiative = "INI-0004"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0056"]
 decided = ["DEC-0064", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0055", "DEC-0030", "DEC-0033", "DEC-0039"]
 touches = ["xtask/", "tests/corpus/", "tests/fixtures/corpus/", ".github/workflows/corpus.yml", ".github/workflows/ci.yml", ".github/workflows/scope.sh", "docs/cache.md", "docs/corpus.md", "design/11-architecture-and-codebase.md", "research/corpus-repositories.md", "crates/codebase/tests/", "crates/codebase/src/cache/", "crates/codebase/src/run/", "Cargo.toml", "Cargo.lock", "deny.toml", "codebase.toml", "examples/", "work/notebook/", "work/runs/MIS-0057/"]
@@ -74,3 +74,6 @@ DEC-0064 (the gate), DEC-0060 to DEC-0063, DEC-0055; `design/06` §15 (the failu
 - 2026-12-04, orchestrator: contract written under the owner's delegation (DEC-0064); `blocked` on `depends_on` (MIS-0056) and on the owner's budget for the weekly job.
 - 2026-12-04, owner (in chat): no runner budget limit. The weekly job runs on GitHub-hosted runners, timeout 360 minutes; S8 passes on any projection that fits that timeout. Mission stays `blocked` on MIS-0056 only.
 - 2026-12-04, orchestrator: MIS-0056 done; set `ready`.
+- 2026-12-04, coder: started on branch `claude/project-thread-dao92l` from 23c4379.
+- 2026-12-04, coder, spike S8 (passes): the harness (`cargo xtask corpus`, uncommitted prototype of J2) on two candidates, 5 commits after the pinned one (6 commits each, the first replayed three times: twice without the cache for reproducibility, once with it), locally (4 cores, 15 GB, release `codebase`, Rust 1.97.0, Node 22.23.5, npm and cargo download caches warm after the first run). uuid (TypeScript, npm): 130 s in all; per commit 8.4 to 11.0 s without the cache and 6.9 to 9.5 s with it (`npm ci` dominates both: the cache skips build, test and lint only); 4 hits, 14 misses; 362 MB of disk. ripgrep (Rust, 11 projects, 18 edges): 137 s in all; per commit 47.0 s without the cache at the first commit (the cold build of the shared target directory), then 2.8 to 21.0 s, and 1.9 to 3.9 s with it; 25 hits, 47 misses; 3.8 GB of disk (the target directory), removed after the repository. Projection for 15 repositories of this size: 15 x about 2.5 min = about 40 min, 2 h with a runner three times slower, plus the release build of `codebase` (about 5 min): within the 360 minutes the owner gave. No false hit, no missed affected.
+
