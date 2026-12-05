@@ -2,7 +2,7 @@
 id = "MIS-0090"
 title = "`codebase hooks install` puts one dispatcher in the git hooks directory, coexists with other hook managers, and `commit-msg` and `pre-commit` run Codebase's own checks"
 initiative = "INI-0013"
-status = "ready"
+status = "blocked"
 depends_on = []
 decided = ["DEC-0067", "DEC-0068", "DEC-0065", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase/src/hooks.rs", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/tests/", "crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-vcs/src/", "schema/codebase-1.json", "docs/hooks.md", "docs/cli.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0090/", "work/flow-log.md"]
@@ -58,3 +58,5 @@ Workflow steps in hooks, `scope`, `{files}` and the snapshot of the index (MIS-0
 - A recognised foreign hook cannot be told from a Codebase one without guessing: stop and record the two files.
 
 ## Log
+
+- 2026-12-05 (coder): blocked before any code, on a contract defect. J1 makes any `[hooks]` entry other than `codebase:check` and `codebase:commit-msg` a contract error, but two valid fixtures hold the old command-line form: `tests/fixtures/contract/valid/forgeron.toml` (`commit-msg = ["codebase commit-msg"]`, `pre-push = ["codebase run check ..."]`) and `tests/fixtures/contract/valid/all-sections.toml` (`pre-commit = ["codebase check --staged"]`, `pre-push = ["codebase run check --affected"]`). They are read by `crates/codebase-contract/tests/parse.rs` (`valid_contracts_also_pass_the_dated_check`, `every_section_of_the_schema_parses`), `json_schema.rs` and several `crates/codebase/tests/` files. `tests/fixtures/` is not in `touches`. Needed from the owner: add `tests/fixtures/contract/valid/` (and `tests/golden/` if it also holds hook text) to `touches`, or decide that old-form entries stay valid until MIS-0094. Also open: `pre-push` is a field of `Hooks` but is neither installed nor run here; the fixtures use it, so J1 must say whether `pre-push` entries are validated now or left as they are.
