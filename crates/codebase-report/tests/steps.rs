@@ -710,7 +710,7 @@ fn a_step_whose_tasks_all_hit_the_cache_says_cached() -> Test {
     Ok(())
 }
 
-// MIS-0064 K2 and K3: the failure behind a blocked step, the escapes of the Markdown, the frame
+// MIS-0065 K2 and K3: the failure behind a blocked step, the escapes of the Markdown, the frame
 // in columns and rows, the tracker's model at 4000 steps.
 
 /// `fmt` failed, `lint` was blocked by it, `test` by `lint`.

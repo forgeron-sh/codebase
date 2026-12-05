@@ -51,7 +51,7 @@ const ERASE: &str = "\u{1b}[1A\u{1b}[2K";
 pub(super) struct LiveStyle {
     /// The columns of the terminal: each line is cut to one less.
     pub(super) width: usize,
-    /// The rows of the terminal: the block has at most one less (MIS-0064).
+    /// The rows of the terminal: the block has at most one less (MIS-0065).
     pub(super) rows: usize,
     pub(super) colour: bool,
 }

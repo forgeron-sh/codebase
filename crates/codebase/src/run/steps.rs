@@ -38,7 +38,7 @@ pub(super) struct Tracker {
     ended: Vec<Ended>,
     /// The final state of each instance, once it has ended: made once, when it ends.
     done: Vec<Option<Done>>,
-    /// The instances that hold each task, by position of the task (MIS-0064: not a search of
+    /// The instances that hold each task, by position of the task (MIS-0065: not a search of
     /// every step at every event).
     owners: Vec<Vec<usize>>,
     /// Where the steps are and the roots of their chains of blocks.
@@ -386,7 +386,7 @@ mod tests {
 
     use super::*;
 
-    /// MIS-0064 K3 (NB-0102 N5): 4000 steps in a chain, the first one failing, take their events
+    /// MIS-0065 K3 (NB-0102 N5): 4000 steps in a chain, the first one failing, take their events
     /// in well under a second in release and under two in debug. Before, each event looked at
     /// every step and rebuilt every instance: 15.8 s.
     #[test]

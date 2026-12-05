@@ -561,7 +561,7 @@ fn give_to(path: &std::path::Path, uid: u32, gid: u32) -> Test {
 }
 
 /// MIS-0060 J4 (NB-0102 N11): a file that may be written and not read gets the table; the
-/// last-byte read is a separate open whose failure is ignored. MIS-0064 K4 (NB-0114 N5): root
+/// last-byte read is a separate open whose failure is ignored. MIS-0065 K4 (NB-0114 N5): root
 /// reads a file of mode 0200 all the same, so when the tests run as root the run is made by an
 /// unprivileged user (`nobody`, 65534) that owns the repository and the file: there the mode
 /// 0200 is really write-only, and the code that opens the file for reading too fails.
@@ -625,7 +625,7 @@ fn a_limit_below_the_heading_writes_the_heading_and_the_not_shown_row() -> Test 
     Ok(())
 }
 
-/// MIS-0064 K2 (NB-0101 N3): a step skipped because a step failed, through one or several
+/// MIS-0065 K2 (NB-0101 N3): a step skipped because a step failed, through one or several
 /// skipped steps, names the failure behind it: in the final block, the transition line and the
 /// Markdown. The run JSON is not changed: its `skipped` already carries `by` for the step that
 /// blocked it.
@@ -678,7 +678,7 @@ fn a_step_behind_skipped_steps_names_the_failed_step() -> Test {
     Ok(())
 }
 
-/// MIS-0064 K3 (NB-0102 N4): the live block never has more lines than the rows of the terminal
+/// MIS-0065 K3 (NB-0102 N4): the live block never has more lines than the rows of the terminal
 /// minus one (`LINES`, 24 when unknown): the lines of what is not done come first, a last line
 /// says how many more, and the final block still lists every instance.
 #[test]

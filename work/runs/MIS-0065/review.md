@@ -1,4 +1,4 @@
-# MIS-0064 review (reviewer)
+# MIS-0065 review (reviewer)
 
 **Verdict: valid.** No blocking finding.
 
@@ -35,4 +35,4 @@ Tests committed first (418c21a, a0d35b4), code after (8061ece, 87e85ea, 801561d)
 1. `codebase-report/src/steps.rs` `escape_md`: a leading `#` is escaped only at a word start; `+`, `-`, `1.` at the start of a cell are not (a table cell is not a block start, so harmless today). Note only.
 2. The throttle (100 instances, 25 ms) has no test of its own; the only check is that small plans still draw every change. A test with 101 instances that ends on the final state would pin it.
 3. K1 N7/N2 measurements: the 4 axes x 64 timing was taken in a scratch edit at the plan level, not on the `codebase` binary in release; N2's 7000 versus 2187 is unresolved.
-4. NB-0118 N1 (`crates/codebase-run/src/text.rs`) still says `needs step lint, which was skipped`, outside `touches`.
+4. NB-0119 N1 (`crates/codebase-run/src/text.rs`) still says `needs step lint, which was skipped`, outside `touches`.

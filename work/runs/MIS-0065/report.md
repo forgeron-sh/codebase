@@ -1,4 +1,4 @@
-# MIS-0064 report (coder)
+# MIS-0065 report (coder)
 
 Branch `claude/project-thread-w4u2qw` from 7738e43 (the contract). The pull request is opened by the orchestrator.
 
@@ -62,8 +62,8 @@ One scratch worktree (`/tmp/mis62-old`, its own target directory), only the name
 - Run `cargo deny check` (offline); no dependency was added.
 - A release build of the `codebase` binary for the 4 axes timing.
 - Check the Windows build (no Windows here): the parse thread and the `LINES` read are portable; the K4 test is `cfg(unix)` as before.
-- The summary line of a task blocked through a skipped step still says `needs step lint, which was skipped` (`crates/codebase-run/src/text.rs`, outside `touches`): NB-0118 N1.
+- The summary line of a task blocked through a skipped step still says `needs step lint, which was skipped` (`crates/codebase-run/src/text.rs`, outside `touches`): NB-0119 N1.
 
 ## Decisions and notes
 
-NB-0101, NB-0102, NB-0114: the points fixed are marked `fixed (MIS-0064)` with their test. NB-0118 holds my leftovers.
+NB-0101, NB-0102, NB-0114: the points fixed are marked `fixed (MIS-0065)` with their test. NB-0119 holds my leftovers.

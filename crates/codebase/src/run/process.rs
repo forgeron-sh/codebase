@@ -72,7 +72,7 @@ const DRAIN: Duration = Duration::from_secs(2);
 const TICK: Duration = Duration::from_millis(25);
 
 /// The number of instances from which the live block is handed a frame at most once a tick
-/// (MIS-0064): below it, every change of a small plan is a frame, as before.
+/// (MIS-0065): below it, every change of a small plan is a frame, as before.
 const LARGE_PLAN: usize = 100;
 
 /// A running attempt: the process of its current step.
@@ -127,7 +127,7 @@ pub(super) struct Processes<'a> {
     paused: Duration,
     /// The steps of the workflows as checks (MIS-0052): where each instance is.
     tracker: Option<Tracker>,
-    /// When the live block was last handed a frame (MIS-0064): a frame is made at most once a
+    /// When the live block was last handed a frame (MIS-0065): a frame is made at most once a
     /// tick, so that a run of thousands of steps does not rebuild every instance at every event.
     last_panel: Option<Instant>,
     /// The local task cache (MIS-0055), when the run uses it or says why it does not.

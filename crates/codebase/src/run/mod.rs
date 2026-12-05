@@ -126,7 +126,7 @@ fn live_style(plain: bool) -> Option<LiveStyle> {
         .and_then(|columns| columns.trim().parse::<usize>().ok())
         .filter(|columns| *columns > 0)
         .unwrap_or(80);
-    // The rows, as the columns: `LINES`, else a fixed 24 (MIS-0064).
+    // The rows, as the columns: `LINES`, else a fixed 24 (MIS-0065).
     let rows = std::env::var("LINES")
         .ok()
         .and_then(|lines| lines.trim().parse::<usize>().ok())
@@ -377,7 +377,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         .map(|tracker| tracker.instances())
         .unwrap_or_default();
     // What `--report-md` and `--checks github` report: the steps of the plan and those of the
-    // workflows of strings, in the order of the plan's targets (MIS-0064), not the graph steps
+    // workflows of strings, in the order of the plan's targets (MIS-0065), not the graph steps
     // first.
     let mut reported = instances.clone();
     reported.extend(steps::string_instances(&string_reports, &outcome, &ids));

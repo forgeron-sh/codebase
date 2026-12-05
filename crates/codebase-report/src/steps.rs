@@ -128,7 +128,7 @@ fn passes(end: &End) -> bool {
 }
 
 /// Where the steps are, by workflow and id, and the root of each chain of blocks already
-/// followed: what makes the model of a long chain linear instead of quadratic (MIS-0064, NB-0102
+/// followed: what makes the model of a long chain linear instead of quadratic (MIS-0065, NB-0102
 /// N5). A step skipped because a step of its workflow blocked it is followed to the step that
 /// started the chain: one that is not blocked that way (or is blocked by a task, which is no
 /// step). A root is remembered once found, so it is asked for only after the steps of the chain
@@ -338,7 +338,7 @@ fn escape(text: &str) -> String {
 
 /// `text` escaped for a Markdown table cell, the title or the summary of a check run: what
 /// GitHub would interpret in the text of the contract (step ids, workflow names), never in a
-/// task's output (MIS-0064, NB-0102 N3). A backslash goes before `|`, a backtick, `*`, `_`, `<`,
+/// task's output (MIS-0065, NB-0102 N3). A backslash goes before `|`, a backtick, `*`, `_`, `<`,
 /// `>`, `[`, `]`, `\`, `&`, `~` and `@` (a mention), before a `#` that starts a word (a heading,
 /// an issue), before the `:` of `://` (a bare URL is a link) and before the `.` of a `www.` that
 /// starts a word.
@@ -579,7 +579,7 @@ pub fn frame(instances: &[Instance], now_ms: u64, width: usize, colour: bool) ->
     frame_rows(instances, now_ms, width, usize::MAX, colour)
 }
 
-/// The live block for a terminal of `width` columns that gives it `rows` lines (MIS-0064): as
+/// The live block for a terminal of `width` columns that gives it `rows` lines (MIS-0065): as
 /// [`frame`] when every instance has a line; else the lines of the instances that are not done
 /// come first, then the last ones done, in the order of the plan, and a last line says
 /// `... n more`. Never more than `rows` lines.
