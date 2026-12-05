@@ -248,7 +248,8 @@ fn ctrl_c_ends_an_interactive_task_that_catches_it_and_it_gets_the_signal_once()
     if !has_git() {
         return Ok(());
     }
-    // The task logs each SIGINT it gets and cleans up for a moment; SIGTERM is logged apart.
+    // The task logs each signal it gets and cleans up for half a second after SIGINT: the run
+    // sends it nothing more in that time.
     let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\nscript = \"trap 'echo int >> ../../sigs.log; sleep 0.5; exit 7' INT; trap 'echo term >> ../../sigs.log' TERM; echo $$ > shell.pid; while :; do sleep 0.1; done\"\n";
     let repo = RunRepo::new("ia-catch", contract, &["a"])?;
     let pid_file = repo.project_file("a", "shell.pid");
@@ -263,9 +264,9 @@ fn ctrl_c_ends_an_interactive_task_that_catches_it_and_it_gets_the_signal_once()
     );
     let log = fs::read_to_string(repo.dir.join("sigs.log")).unwrap_or_default();
     assert_eq!(
-        log.lines().filter(|l| *l == "int").count(),
-        1,
-        "the task got SIGINT more than once (the run signalled it again): {log}"
+        log.lines().collect::<Vec<_>>(),
+        ["int"],
+        "the task got a signal besides the Ctrl-C of the terminal while it cleaned up: {log}"
     );
     assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())
@@ -294,6 +295,35 @@ fn a_second_ctrl_c_kills_an_interactive_task_that_ignores_both_signals() -> Test
     let (stdout, stderr) = (out(&output), err(&output));
     assert_eq!(code(&output), 130, "{stdout}{stderr}");
     assert!(stderr.contains("killing"), "{stderr}");
+    assert!(
+        run_fixture::gone(task, Duration::from_secs(10)),
+        "{task} remains"
+    );
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn a_sigterm_to_the_run_alone_reaches_the_task_after_the_grace() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    // Nothing sent the task a signal (the terminal did not): after the grace the run asks.
+    let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\nscript = \"echo $$ > shell.pid; while :; do sleep 0.1; done\"\n";
+    let repo = RunRepo::new("ia-term", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "shell.pid");
+    let (mut guard, task) = start(
+        &repo,
+        &["run", "shell", "--no-cache", "--kill-grace", "500ms"],
+        &pid_file,
+    )?;
+    let run = i32::try_from(guard.pid().ok_or("no pid")?)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or("no pid")?;
+    rustix::process::kill_process(run, rustix::process::Signal::TERM)?;
+    let output = guard.finish(EXIT)?;
+    assert_eq!(code(&output), 130, "{}{}", out(&output), err(&output));
     assert!(
         run_fixture::gone(task, Duration::from_secs(10)),
         "{task} remains"

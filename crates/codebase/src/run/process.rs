@@ -91,6 +91,9 @@ pub(super) struct Handle {
     watch: Option<Arc<LogWatch>>,
     /// A service with probes: the thread that asks them. Dropped with the handle.
     prober: Option<Prober>,
+    /// An interactive task after a Ctrl-C: the Ctrl-C reached it from the terminal already, so
+    /// the termination request waits for this time, to let it clean up (MIS-0123).
+    term_at: Option<Instant>,
 }
 
 struct Proc {
@@ -822,6 +825,12 @@ fn unix_seconds() -> u64 {
 impl Processes<'_> {
     /// Looks at the process of `handle`'s task: its exit once it and its output are done.
     fn poll_task(&mut self, handle: &mut Handle) -> Option<Exit> {
+        if handle.term_at.is_some_and(|at| at <= Instant::now()) {
+            handle.term_at = None;
+            if let Some(proc) = &handle.current {
+                signal_group(proc, Some(Stop::Interrupt));
+            }
+        }
         loop {
             let proc = handle.current.as_mut()?;
             if proc.exited.is_none() {
@@ -991,6 +1000,7 @@ impl Executor for Processes<'_> {
             engine_logs: None,
             watch: None,
             prober: None,
+            term_at: None,
         };
         let service = self.tasks.get(task).and_then(|t| t.service.as_ref());
         let probes = service.map(|service| service.spec.clone());
@@ -1036,6 +1046,13 @@ impl Executor for Processes<'_> {
 
     fn terminate(&mut self, handle: &mut Handle, why: Stop) {
         handle.stopped = true;
+        if why == Stop::Interrupt && self.is_interactive(handle.task) {
+            // The terminal sent the task its Ctrl-C itself: a second signal now would cut its
+            // cleanup short. The request comes after the grace, for an interrupt that did not
+            // come from the terminal (a `kill` of Codebase alone); a second Ctrl-C kills.
+            handle.term_at = Some(Instant::now() + Duration::from_millis(self.kill_grace));
+            return;
+        }
         if let Some(proc) = &handle.current {
             signal_group(proc, Some(why));
         }
