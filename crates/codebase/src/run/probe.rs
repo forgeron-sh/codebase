@@ -12,8 +12,6 @@
 //! `log` is a literal substring tested on each whole line the task prints, before the line is
 //! escaped for the terminal; the readers of the task's output call [`LogWatch::line`].
 
-#![allow(dead_code, reason = "wired by the next commit of MIS-0122")]
-
 use std::io::{Read, Write};
 use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
@@ -269,9 +267,7 @@ mod tests {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         stream.set_nonblocking(false).ok();
-                        stream
-                            .set_read_timeout(Some(Duration::from_secs(1)))
-                            .ok();
+                        stream.set_read_timeout(Some(Duration::from_secs(1))).ok();
                         let mut buffer = [0_u8; 1024];
                         let read = stream.read(&mut buffer).unwrap_or(0);
                         let request = String::from_utf8_lossy(&buffer[..read]).into_owned();

@@ -29,6 +29,7 @@ mod probe;
 mod process;
 mod remote;
 mod reports;
+mod services;
 mod steps;
 
 use std::io::IsTerminal;
@@ -172,6 +173,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // The built-in steps first, in the order of `prepare`: they have no project and no
     // `needs`, and nothing needs them; the positions of the tasks follow them.
     let offset = plan.builtins.len();
+    let held = services::held(&plan, &workspace, &targets);
     let mut tasks = Vec::with_capacity(offset + plan.tasks.len());
     for builtin in &plan.builtins {
         tasks.push(Task {
@@ -184,7 +186,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             ..Task::default()
         });
     }
-    for task in &plan.tasks {
+    for (position, task) in plan.tasks.iter().enumerate() {
         let timeout = match &task.timeout {
             Some(text) => Some(parse_duration(text).ok_or_else(|| {
                 crate::print::stderr(&format!(
@@ -195,6 +197,23 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
                 ExitCode::from(EXIT_CONTRACT)
             })?),
             None => None,
+        };
+        let service = ready
+            .tasks
+            .get(offset + position)
+            .and_then(|p| p.service.as_ref());
+        let kind = match service {
+            Some(service) => codebase_run::Kind::Service {
+                held: held.get(position).copied().unwrap_or(false),
+                ready: if service.spec == probe::Spec::default() {
+                    codebase_run::Readiness::AtStart
+                } else {
+                    codebase_run::Readiness::Probe {
+                        timeout: service.timeout,
+                    }
+                },
+            },
+            None => codebase_run::Kind::Ordinary,
         };
         tasks.push(Task {
             project: task.project.clone(),
@@ -208,8 +227,38 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             cpus: task.resources.as_ref().and_then(|r| r.cpus).unwrap_or(1),
             retries: task.retries.unwrap_or(0),
             timeout,
+            kind,
             ..Task::default()
         });
+    }
+    // One task at a time with `--observe`, so that every change is the task's.
+    let jobs = if options.observe {
+        1
+    } else {
+        jobs(options.jobs)
+    };
+    if let Some((id, services, needed)) = services::starved(&plan, jobs) {
+        crate::print::stderr(&crate::tool_common::rendered(
+            &codebase_tools::Diagnostic::new(
+                codebase_run::codes::NO_SLOT,
+                format!(
+                    "`{}` needs {} ({} slots with its own) and `--jobs` is {jobs}",
+                    codebase_store::escape_control(&id),
+                    services
+                        .iter()
+                        .map(|s| format!("`{}`", codebase_store::escape_control(s)))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    needed
+                ),
+                "a service keeps its slots until the tasks that need it have ended, so the task would wait for a slot for ever",
+                "raise `--jobs` to at least the slots of the services it needs plus its own, or lower their `resources.cpus`",
+                "codebase.toml",
+                "needs",
+                None,
+            ),
+        ));
+        return Err(ExitCode::from(1));
     }
     let mut steps = plan_steps(&plan.steps, &plan);
     // A workflow of strings is reported as checks only when asked (MIS-0060): its steps are
@@ -294,13 +343,9 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         }
         processes.set_cache(cache);
     }
-    // One task at a time, so that every change is the task's (`docs/observe.md`).
-    let jobs = if options.observe {
+    if options.observe {
         processes.say_line("codebase: --observe runs one task at a time\n".to_owned());
-        1
-    } else {
-        jobs(options.jobs)
-    };
+    }
     processes.set_reports(
         plan.builtins
             .iter()

@@ -49,10 +49,6 @@ fn pid_files(repo: &RunRepo, projects: &[&str], names: &[&str]) -> Vec<std::path
         .collect()
 }
 
-fn read_pid(file: &std::path::Path) -> Option<u32> {
-    std::fs::read_to_string(file).ok()?.trim().parse().ok()
-}
-
 #[test]
 fn a_dependant_starts_after_the_ready_line_and_the_service_stops_at_the_end() -> Test {
     if !has_git() {
@@ -70,7 +66,10 @@ fn a_dependant_starts_after_the_ready_line_and_the_service_stops_at_the_end() ->
     let (stdout, stderr) = (out(&output), err(&output));
     assert_eq!(code(&output), 0, "{stdout}{stderr}");
     let order = std::fs::read_to_string(repo.dir.join("order.log"))?;
-    assert_eq!(order, "svc\ntest\n", "the test started before the ready line");
+    assert_eq!(
+        order, "svc\ntest\n",
+        "the test started before the ready line"
+    );
     assert!(
         stderr.contains("codebase: packages/a#dev: ready (log \"listening\") after "),
         "{stderr}"
@@ -172,12 +171,21 @@ fn two_held_services_print_with_prefixes_and_ctrl_c_stops_both() -> Test {
     let output = guard.finish(EXIT)?;
     let (stdout, stderr) = (out(&output), err(&output));
     assert_eq!(code(&output), 130, "{stdout}{stderr}");
-    assert!(stdout.lines().any(|l| l == "packages/a#dev | up"), "{stdout}");
-    assert!(stdout.lines().any(|l| l == "packages/b#dev | up"), "{stdout}");
+    assert!(
+        stdout.lines().any(|l| l == "packages/a#dev | up"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.lines().any(|l| l == "packages/b#dev | up"),
+        "{stdout}"
+    );
     assert!(stderr.contains("packages/a#dev: ready"), "{stderr}");
     assert!(stderr.contains("packages/b#dev: ready"), "{stderr}");
     for pid in pids {
-        assert!(run_fixture::gone(pid, Duration::from_secs(10)), "{pid} remains");
+        assert!(
+            run_fixture::gone(pid, Duration::from_secs(10)),
+            "{pid} remains"
+        );
     }
     assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())
@@ -194,7 +202,10 @@ fn a_service_that_exits_by_itself_fails_the_run_and_stops_the_other() -> Test {
     );
     let repo = RunRepo::new("svc-crash", &contract, &["a"])?;
     let mut guard = Guard::new(pid_files(&repo, &["a"], &["dev"]));
-    guard.spawn(&mut repo.command(&["run", "dev", "crash", "--no-cache", "--kill-grace", "1s"], &[]))?;
+    guard.spawn(&mut repo.command(
+        &["run", "dev", "crash", "--no-cache", "--kill-grace", "1s"],
+        &[],
+    ))?;
     let output = guard.finish(EXIT)?;
     let (stdout, stderr) = (out(&output), err(&output));
     assert_eq!(code(&output), 1, "{stdout}{stderr}");
@@ -226,7 +237,11 @@ fn with_continue_the_other_service_keeps_running_after_one_ended() -> Test {
     interrupt(guard.pid().ok_or("no pid")?)?;
     let output = guard.finish(EXIT)?;
     assert_eq!(code(&output), 130, "{}{}", out(&output), err(&output));
-    assert!(out(&output).contains("failed      packages/a#crash"), "{}", out(&output));
+    assert!(
+        out(&output).contains("failed      packages/a#crash"),
+        "{}",
+        out(&output)
+    );
     assert!(run_fixture::gone(pid, Duration::from_secs(10)));
     assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())

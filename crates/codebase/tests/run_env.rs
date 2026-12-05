@@ -2,7 +2,7 @@
 //! exactly the allowlist of `exec --strict`, the `pass` and `hashed` names of `[env]` and of the
 //! task, and the variables of its environment files, and nothing else: a canary variable and a
 //! fake secret of the parent are absent, also from a `script`. Its PATH is the tools of the
-//! contract, then the system directories. A loose environment, a persistent task, a template,
+//! contract, then the system directories. A loose environment, a template,
 //! a pipe or a `$` in `run`, a missing or broken environment file and a tool that is not
 //! installed each stop the run with their error before any task starts.
 
@@ -383,11 +383,6 @@ fn each_refusal_stops_the_run_before_any_task() -> Test {
             "loose-task",
             bad("run = \"x\"\nenv = { mode = \"loose\" }"),
             "CBK-0527",
-        ),
-        (
-            "persistent",
-            bad("run = \"x\"\npersistent = true"),
-            "CBK-0528",
         ),
         (
             "template",
