@@ -74,6 +74,8 @@ run = "cargo fmt --all -- --check"
 staged = { glob = "**/*.rs", run = "rustfmt --edition 2024 --check {files}" }
 ```
 
+> **As built (MIS-0090, 2026-12-05).** The first mission ships the list form for `pre-commit` and `commit-msg` with two built-in steps, `codebase:check` and `codebase:commit-msg`, and `[hooks] on_missing`; the tables, `budget`, `scope`, `fix` and `when` below are MIS-0094 and MIS-0095. Any other entry is CBK-0116. `pre-push` is left as written until MIS-0095. `docs/hooks.md` is what runs.
+
 - A step with `scope = "staged"` runs the task's `staged.run` once with the matching staged paths (split in chunks under the OS argument limit). A task with no `staged` variant runs whole-project for each project with a staged file.
 - `when` gains the names `hook` (the event) and `staged` (`staged.any(glob)`, `staged.all(glob)`, `staged.count`), next to `ci`, `git`, `platform`, `affected` (DEC-0058). A name outside the API stays an error (CBK-0362).
 - The cache key of a staged run is the command, the digests of the listed files and the toolchain, like any task (DEC-0060). Whether the list in `{files}` belongs to the key or only the digests do is a question for the mission that builds it (spike, 12).
@@ -133,7 +135,7 @@ The `pre-commit-hooks` repository is mostly checks of the model. Mapping, all L1
 | Check | Rule | New primitive |
 | --- | --- | --- |
 | large added file | `max-file-size` (default 500 KiB, per kind override) | `max_size` |
-| merge conflict markers | `no-conflict-markers` | `forbids_content` over a regex, anchored on a line |
+| merge conflict markers | `no-conflict-markers` | `forbids_content` over a regex, anchored on a line (`(?m)`) |
 | private key | `no-private-key` | `forbids_content` |
 | case-insensitive path collision | `no-case-collisions` | model-level, on the file list |
 | symlink to outside the repository | `no-escaping-symlinks` | model-level |
@@ -142,6 +144,8 @@ The `pre-commit-hooks` repository is mostly checks of the model. Mapping, all L1
 | commit on `main` | `protect-branch` | hook context only (not a content rule) |
 | DCO `Signed-off-by` | `signed-off` | `commit-msg` option |
 | trailing whitespace, end of file | not rules: the formatters do it, and a rule would double their job | none |
+
+Built in MIS-0091 (base 1.5.0): `max-file-size`, `no-conflict-markers` and `no-private-key`, with the primitives `max_size` and `forbids_content` (`docs/rules.md`). The size is a fixed 500 KiB; a per kind override is a rule of the repository's own contract that reuses the id. The other rows are later missions.
 
 ## 9. Trust and bypass
 

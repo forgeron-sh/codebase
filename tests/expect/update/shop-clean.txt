@@ -1,5 +1,5 @@
-Updating 3 layers: base 1.4.0 → 1.5.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
-created   .github/dependabot.yml (new in base 1.5.0)
+Updating 3 layers: base 1.5.0 → 1.6.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
+created   .github/dependabot.yml (new in base 1.6.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -30,4 +30,4 @@ info[CBK-0340]: rule `no-secrets` is a delegate rule, which this version does no
    = fix: none yet: level 2 and delegate rules come with a later version of codebase
    = docs: https://docs.codebase.invalid/r/no-secrets
 
-conform: 0 errors, 0 warnings, 2 infos · 22 rules
+conform: 0 errors, 0 warnings, 2 infos · 25 rules

@@ -722,8 +722,8 @@ impl Contract {
 }
 
 /// A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,
-/// `file_contains`, `file_matches`, `json_path`, `toml_path`, `codeowners`, `commit_msg`),
-/// `expr` and `delegate`.
+/// `file_contains`, `file_matches`, `max_size`, `forbids_content`, `json_path`, `toml_path`,
+/// `codeowners`, `commit_msg`), `expr` and `delegate`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
@@ -764,6 +764,12 @@ pub struct Rule {
     /// last character.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_matches: Option<FileMatches>,
+    /// Level 1. A file of the selected projects is over a size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_size: Option<MaxSize>,
+    /// Level 1. A file of the selected projects has a text that matches an expression anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbids_content: Option<ForbidsContent>,
     /// Level 1. A value of a JSON file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub json_path: Option<PathCheck>,
@@ -809,6 +815,46 @@ pub struct FileMatches {
     pub file: String,
     /// A regular expression (Rust `regex` syntax).
     pub pattern: String,
+}
+
+/// A file must not be over a size.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaxSize {
+    /// The largest size of a file, in bytes: a file of exactly this size is accepted.
+    pub bytes: u64,
+    /// Which files are measured, relative to the project (`/x` is relative to the root of the
+    /// repository). A glob that starts with `!` leaves out the files it matches. Without a
+    /// glob that does not start with `!`, every file of the project is measured.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+}
+
+/// What `forbids_content` reports: one finding for each file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ForbidsPer {
+    /// A finding for each file that has a match, at the line of the first one.
+    #[default]
+    File,
+}
+
+/// A file must not have a text that matches a regular expression anywhere in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForbidsContent {
+    /// A regular expression (Rust `regex` syntax) that may match anywhere in the file, not
+    /// from its first to its last character. `^` and `$` are the ends of the file unless the
+    /// expression starts with `(?m)`.
+    pub regex: String,
+    /// Which files are read, relative to the project (`/x` is relative to the root of the
+    /// repository). A glob that starts with `!` leaves out the files it matches. Without a
+    /// glob that does not start with `!`, every file of the project is read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// One finding for each file (the only value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per: Option<ForbidsPer>,
 }
 
 /// A value an expected JSON or TOML value is compared with.
@@ -943,16 +989,144 @@ pub struct Waiver {
     pub owner: Option<String>,
 }
 
-/// Git hooks: each is a list of commands.
+/// Git hooks: each event is a list of built-in steps (DEC-0067, MIS-0090).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Hooks {
+    /// Steps of the `pre-commit` hook: `codebase:check`. Absent or empty: `codebase:check`.
     #[serde(default, rename = "pre-commit", skip_serializing_if = "Vec::is_empty")]
     pub pre_commit: Vec<String>,
+    /// Steps of the `commit-msg` hook: `codebase:commit-msg`, `codebase:check`. Absent or
+    /// empty: `codebase:commit-msg`.
     #[serde(default, rename = "commit-msg", skip_serializing_if = "Vec::is_empty")]
     pub commit_msg: Vec<String>,
+    /// Not read before MIS-0095: the entries are kept as they are written.
     #[serde(default, rename = "pre-push", skip_serializing_if = "Vec::is_empty")]
     pub pre_push: Vec<String>,
+    /// What the dispatcher does when it finds no `codebase`: `warn` (pass, the default) or
+    /// `fail`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_missing: Option<OnMissing>,
+}
+
+/// What a git hook does when `codebase` is not installed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OnMissing {
+    /// One line on standard error, the hook passes.
+    #[default]
+    Warn,
+    /// One line on standard error, the hook fails.
+    Fail,
+}
+
+impl OnMissing {
+    /// The word written in the contract and in the dispatcher.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Warn => "warn",
+            Self::Fail => "fail",
+        }
+    }
+}
+
+/// The git events `codebase hook run` serves in MIS-0090.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookEvent {
+    PreCommit,
+    CommitMsg,
+}
+
+impl HookEvent {
+    /// Both events, in the order `hooks status` lists them.
+    pub const ALL: [Self; 2] = [Self::CommitMsg, Self::PreCommit];
+
+    /// The event named `name`; `pre-push` is not one before MIS-0095.
+    #[must_use]
+    pub fn of(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|event| event.name() == name)
+    }
+
+    /// The name of the git hook.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PreCommit => "pre-commit",
+            Self::CommitMsg => "commit-msg",
+        }
+    }
+}
+
+/// A built-in step of a hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookStep {
+    /// `codebase:check`: `codebase check --staged`.
+    Check,
+    /// `codebase:commit-msg`: `codebase commit-msg FILE`.
+    CommitMsg,
+}
+
+impl HookStep {
+    /// The built-in steps, as written in the contract.
+    pub const NAMES: [&'static str; 2] = ["codebase:check", "codebase:commit-msg"];
+
+    /// The step written `text`, when it is one.
+    #[must_use]
+    pub fn of(text: &str) -> Option<Self> {
+        match text {
+            "codebase:check" => Some(Self::Check),
+            "codebase:commit-msg" => Some(Self::CommitMsg),
+            _ => None,
+        }
+    }
+
+    /// Whether the step can run in `event`: the commit message exists only in `commit-msg`.
+    #[must_use]
+    pub fn fits(self, event: HookEvent) -> bool {
+        match self {
+            Self::Check => true,
+            Self::CommitMsg => event == HookEvent::CommitMsg,
+        }
+    }
+}
+
+impl Hooks {
+    /// The entries of `event` as written, `pre-push` aside.
+    #[must_use]
+    pub fn entries(&self, event: HookEvent) -> &[String] {
+        match event {
+            HookEvent::PreCommit => &self.pre_commit,
+            HookEvent::CommitMsg => &self.commit_msg,
+        }
+    }
+}
+
+/// The steps of `event`, as the contract says. An event the contract does not list (or lists
+/// empty) has the one step that fits it: `codebase:check` for `pre-commit`,
+/// `codebase:commit-msg` for `commit-msg`. An entry that is no step (a contract error, found
+/// by the validation) is left out.
+#[must_use]
+pub fn hook_steps(hooks: Option<&Hooks>, event: HookEvent) -> Vec<HookStep> {
+    let written: Vec<HookStep> = hooks
+        .map(|hooks| hooks.entries(event))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| HookStep::of(entry))
+        .collect();
+    if !written.is_empty() {
+        return written;
+    }
+    vec![match event {
+        HookEvent::PreCommit => HookStep::Check,
+        HookEvent::CommitMsg => HookStep::CommitMsg,
+    }]
+}
+
+/// The `on_missing` policy of the contract, `warn` when it says nothing.
+#[must_use]
+pub fn hook_on_missing(hooks: Option<&Hooks>) -> OnMissing {
+    hooks.and_then(|hooks| hooks.on_missing).unwrap_or_default()
 }
 
 /// Agent instruction files.

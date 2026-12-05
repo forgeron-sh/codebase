@@ -1,5 +1,11 @@
 # Changelog of the layer base
 
+## 1.5.0
+
+- Three rules for the files of every project, each a warning that becomes an error on 2027-03-01 like the other rules of the layer, each with a fix text and pass and fail fixtures: `max-file-size` (a file over 500 KiB, 512000 bytes; `*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock` and `*.snap` are left out), `no-conflict-markers` (a block that starts with a line `<<<<<<< `, has a line that is only `=======` and ends with a line that starts `>>>>>>> `; a lone `=======`, the underline of a Markdown or reStructuredText heading, is not a conflict) and `no-private-key` (the header of an RSA, EC, DSA, OpenSSH, PGP or encrypted private key, or a plain `PRIVATE KEY`). A finding names the file and, for the last two, the line; it never carries the text that matched.
+- They use two new level 1 primitives, `max_size` and `forbids_content` (`docs/rules.md`), so `codebase check`, and a hook that runs `codebase check --staged`, report them.
+- `codebase update` from 1.4.0 adds the three rules to the contract of the repository; the rules are warnings until 2027-03-01, so `codebase check` still exits 0 and `codebase check --strict` reports what they find. No migration.
+
 ## 1.4.0
 
 - The generated `.github/workflows/check.yml` pins `actions/checkout` by its commit, with the tag as a comment: `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2` (the commit of the tag `v4.2.2`, checked with `git ls-remote`).

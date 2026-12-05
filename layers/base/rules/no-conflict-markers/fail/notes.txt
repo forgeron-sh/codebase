@@ -1,0 +1,8 @@
+one
+two
+<<<<<<< HEAD
+mine
+=======
+theirs
+>>>>>>> feature
+after
