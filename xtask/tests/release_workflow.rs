@@ -393,7 +393,8 @@ fn non_numeric_offset(script: &str) -> Option<String> {
             let tail = &body[colon + 1..];
             let offset = tail.split(':').next().unwrap_or("");
             let default = tail.starts_with(['-', '=', '+', '?']);
-            if !default && !(!offset.is_empty() && offset.chars().all(|c| c.is_ascii_digit())) {
+            let numeric = !offset.is_empty() && offset.chars().all(|c| c.is_ascii_digit());
+            if !default && !numeric {
                 return Some(format!("${{{body}}}"));
             }
         }
