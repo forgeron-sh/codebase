@@ -211,12 +211,38 @@ fn layer_sources(
 }
 
 /// The lock entry of a layer, for a repository whose root is the current directory (`update`
-/// and `add` run there): a `path:` source is recorded relative to it (MIS-0045).
+/// and `add` run there). The lock records a source the way `extends` of the contract spells
+/// it, since `check` matches the two texts: a `path:` source that `extends` names, relative or
+/// absolute (a repository made before MIS-0045), keeps that spelling; one it does not name is
+/// recorded relative to the repository (MIS-0045).
 pub(crate) fn locked(resolved: &Resolved) -> LockedLayer {
-    match std::env::current_dir() {
-        Ok(root) => locked_at(resolved, &root),
-        Err(_) => locked_at(resolved, Path::new("")),
+    let root = std::env::current_dir().unwrap_or_default();
+    let mut entry = locked_at(resolved, &root);
+    if let Some(spelled) = extends_spelling(&root, &resolved.source) {
+        entry.source = spelled;
     }
+    entry
+}
+
+/// The entry of `extends` of the contract at `root` that names the directory of the `path:`
+/// source `source`, as it is written there. `None` for a `git:` or `gh:` source, a contract
+/// that cannot be read, or a directory that `extends` does not name.
+fn extends_spelling(root: &Path, source: &LayerSource) -> Option<String> {
+    let LayerSource::Path(path) = source else {
+        return None;
+    };
+    let directory = physical(Path::new(path))?;
+    let text = fs::read_to_string(root.join(CONTRACT_FILE)).ok()?;
+    let contract = codebase_contract::parse(&text).ok()?;
+    contract
+        .extends
+        .into_iter()
+        .find(|written| match LayerSource::parse(written) {
+            Ok(LayerSource::Path(named)) => {
+                physical(&root.join(named)).is_some_and(|named| named == directory)
+            }
+            _ => false,
+        })
 }
 
 /// The lock entry of a layer, for the repository at `root`.
