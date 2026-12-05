@@ -1,5 +1,5 @@
 //! `codebase status [--json] [--latest] [--today <date>]`: the status report of the
-//! repository in the current directory, `codebase-status/1` (design/09 section 2, MIS-0063).
+//! repository in the current directory, `codebase-status/1` (design/09 section 2, MIS-0064).
 //!
 //! It reads and never writes: not in the repository, not in `.codebase/`. It needs no network
 //! unless `--latest` asks the sources of the layers for their latest version, with the logic

@@ -85,6 +85,8 @@ so that a pull request shows the table in the summary of the job and one check r
 
 Codebase's own `ci` workflow has a job `checks-report` that runs the same command, with the binary built from the commit, on `tests/fixtures/run/checks-report/` (a fan-out of three steps, a `project` matrix over two projects, a step skipped by `when`, a gate; nothing fails), so that a pull request of this repository shows the report and its check runs (`check / fan-a`, `check / per-project (packages/a)`, ...). The job has `contents: read` and `checks: write` only, gives `GITHUB_TOKEN` to the one step that posts, runs beside the `check` job, and is skipped when `scope` says the run is `reduced`. On a pull request whose head is this repository, the job fails when the run's standard error holds CBK-0548 to CBK-0551 (the posting fell back); a pull request from a fork has a read-only token, falls back as expected, and passes.
 
+A `reduced` run cites an earlier run B only when every `check (...)` job of B, and its `checks-report` job when B has one, concluded `success`, and at least one `check (...)` job exists (`scope.sh`; a run without a `checks-report` job, from before the job existed, is judged on its `check` jobs). The log of `scope` prints the jobs that were not `success`.
+
 ## The Action
 
 `forgeron-sh/codebase` is one composite action (`action.yml` at the root of this repository, named `setup-codebase`, MIS-0062). A repository that uses it gets `codebase` on the `PATH`, `CODEBASE_HOME` set, the task cache restored and, when asked, a task or a workflow run with its report published:

@@ -400,6 +400,61 @@ fn a_run_whose_checks_are_not_all_success_is_not_a_b() -> Result<()> {
     Ok(())
 }
 
+/// The three green `check` jobs plus extra jobs `(name, conclusion)`.
+fn green_with(s: &Scratch, id: u64, extra: &[(&str, &str)]) -> Result<()> {
+    let mut jobs: Vec<(&str, &str, Option<&str>)> =
+        CHECKS.iter().map(|name| (*name, "success", None)).collect();
+    jobs.extend(
+        extra
+            .iter()
+            .map(|(name, conclusion)| (*name, *conclusion, None)),
+    );
+    s.jobs(id, &jobs)
+}
+
+#[test]
+fn a_run_with_a_red_checks_report_is_not_a_b() -> Result<()> {
+    // NB-0103 N5: a failed, cancelled or skipped `checks-report` stops the citation.
+    for conclusion in ["failure", "cancelled", "skipped", "timed_out"] {
+        let s = Scratch::new("report-red")?;
+        let b = s.initial()?;
+        let head = s.commit(&[("work/runs/r.md", Some("edited\n"))])?;
+        s.runs(&[(41, &b)])?;
+        green_with(&s, 41, &[("checks-report", conclusion)])?;
+        let outcome = s.scope("push", &head)?;
+        outcome.assert_mode("full");
+        assert!(
+            outcome.log.contains("checks-report"),
+            "the reason is printed: {}",
+            outcome.log
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn a_run_with_a_green_checks_report_is_a_b() -> Result<()> {
+    let s = Scratch::new("report-green")?;
+    let b = s.initial()?;
+    let head = s.commit(&[("work/runs/r.md", Some("edited\n"))])?;
+    s.runs(&[(41, &b)])?;
+    green_with(&s, 41, &[("checks-report", "success")])?;
+    s.scope("push", &head)?.assert_mode("reduced");
+    Ok(())
+}
+
+#[test]
+fn a_run_without_a_checks_report_job_is_still_a_b() -> Result<()> {
+    // Older runs have no such job: only the `check (...)` jobs count then.
+    let s = Scratch::new("report-absent")?;
+    let b = s.initial()?;
+    let head = s.commit(&[("work/runs/r.md", Some("edited\n"))])?;
+    s.runs(&[(41, &b)])?;
+    s.green(41, None)?;
+    s.scope("push", &head)?.assert_mode("reduced");
+    Ok(())
+}
+
 #[test]
 fn a_rejected_candidate_does_not_stop_the_search() -> Result<()> {
     let s = Scratch::new("search")?;

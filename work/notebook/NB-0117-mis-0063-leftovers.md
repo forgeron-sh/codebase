@@ -1,18 +1,15 @@
-+++
-id = "NB-0117"
-title = "MIS-0063 (status --json) leftovers: the id collision, the child process of check, GitHub Enterprise, the error report"
+# NB-0117: MIS-0063 leftovers
+
 status = "open"
-+++
 
-# NB-0117 MIS-0063 (status --json) leftovers
+Points left by the coder of MIS-0063 (the contract named this note NB-0116; that number was taken by MIS-0062 on `main` in the meantime).
 
-Non-blocking findings of the coder of the mission `MIS-0063-status-json` (`work/runs/MIS-0063-status/report.md`). NB-0116 belongs to the other MIS-0063 (the Action).
-
-- N1. Two missions were given the id MIS-0062 in parallel threads (the Action, merged, and the status mission, renumbered MIS-0063). A check that mission ids are unique, and that the next free one is taken from `origin/main` at the last moment, would have caught it.
-- N2. The contract's `touches` lacks `crates/codebase/src/check_update.rs`, which its own Context asks to edit (move the layer-status function so that both commands call it). The edit was made (a move, `Latest::status`), outside `touches`.
-- N3. `codebase status` evaluates the conformance by running `codebase check --format json` as a child of the same binary, because `check::evaluate` prints its diagnostic and returns only an exit code (`check.rs` was outside `touches`). A function of `check.rs` that returns the diagnostics would let `status` run in process, and the reason of an `error` report would not depend on reading the first line of a standard error.
-- N4. An `error` report holds no findings, waivers, toolchains or projects, even when the contract loads and only the lock is invalid. A fleet that wants the waivers of a half-broken repository would need the report to keep what it could read.
-- N5. A GitHub Enterprise `origin` is `forge = "unknown"` (only `github.com` is recognised); `GITHUB_REPOSITORY` makes it `github` in CI. The forge enum is where a second forge goes (DEC-0036).
-- N6. `repo.default_branch` is absent in a shallow checkout of Actions (no `refs/remotes/origin/HEAD`); `docs/status.md` says so. The default branch could also come from `GITHUB_EVENT_PATH` (`repository.default_branch`) without a network call.
-- N7. A layer in a lock with no `extends` in the contract (as the fixture `tofu`) is listed and, with `--latest`, asked for: the lock is the source of the list, not the contract.
-- N8. `codebase-status` has no test that the text form stays one line per field for a very long `source`; it never wraps.
+- N1: NB-0103 N6, N7, N8 and N9 (check-run links, the generated `check.yml` checking the contract twice, a deleted `check` workflow, `checks-report` on a push to `main`) need `crates/` or `layers/` and stay open by the owner's scope (CI files and xtask only).
+- N2: NB-0112 N3, N4, N5 (`verify`), N7, N9 and NB-0113 N2, N4 stay open: outside the contract.
+- N3: the soak recomputation of `corpus --check-report` reads the report's own `totals` and records; a report whose `totals` and `soak` were forged together still reads. The report job relies on the seal for that (`docs/corpus.md`, Limits).
+- N4: the permission rule of `corpus_workflow.rs` is a word scan of the lines from the proof step on: it does not follow a command built at run time (`$cmd`), and only the two committed commands (`install -d -m 0700`, `chmod 0400`) are allowed by exact line. A change of either committed line needs the constant `COMMITTED_AFTER_PROOF` changed with it.
+- N5: the release checker holds the committed `gh release create` text in `COMMITTED_CREATE` (`xtask/tests/release_workflow.rs`): changing the release notes or the title in `release.yml` needs that constant changed too.
+- N6: the NB-0100 measure is three runs of one day on one runner type; a warm `check` job at 4 min 14 s (run 47529144183) is already close to the 5 minute threshold the note sets. Measure again after the next mission that adds tests.
+- N-review-1: the `release.yml` checker still accepts quoted or escaped test operators (`[ "$TAG" "-eq" 1 ]`, `-\eq`) and a quoted `-v` for `printf` (`printf "-v" X y`). Refuse them.
+- N-review-2: the checker accepts `${!TAG}`, `$[TAG]` and a non-numeric `${TAG:TAG}` offset. Refuse `${!`, `$[` and non-numeric offsets.
+- N-review-3: the contract template's `touches` should list `work/flow-log.md` and `work/initiatives/` (J4 changed them).

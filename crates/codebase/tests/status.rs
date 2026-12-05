@@ -1,4 +1,4 @@
-//! Milestones S2 and S3 acceptance checks (MIS-0063): `codebase status [--json] [--latest]`
+//! Milestones S2 and S3 acceptance checks (MIS-0064): `codebase status [--json] [--latest]`
 //! over fixture repositories, `tests/fixtures/status/`, with the goldens of
 //! `tests/expect/status/`.
 //!
