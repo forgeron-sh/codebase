@@ -138,6 +138,28 @@ fn every_primitive_has_a_fixture() -> Test {
     Ok(())
 }
 
+/// MIS-0091: `max_size` and `forbids_content` are exercised by rules of the layer `base`, whose
+/// fixtures are in `layers/base/rules/`, and a Markdown heading underline is not a conflict.
+#[test]
+fn the_hygiene_primitives_have_fixtures_in_the_base_layer() -> Test {
+    let base = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../layers/base/rules");
+    let rule = |name: &str| fs::read_to_string(base.join(name).join("rule.toml"));
+    assert!(rule("max-file-size")?.contains("max_size"));
+    assert!(rule("no-conflict-markers")?.contains("forbids_content"));
+    assert!(rule("no-private-key")?.contains("forbids_content"));
+    let pass = base.join("no-conflict-markers/pass");
+    let mut underline = false;
+    for entry in fs::read_dir(&pass)? {
+        let text = fs::read_to_string(entry?.path()).unwrap_or_default();
+        underline |= text.lines().any(|line| line == "=======");
+    }
+    assert!(
+        underline,
+        "the pass fixture of no-conflict-markers has a lone `=======` line (a heading underline)"
+    );
+    Ok(())
+}
+
 #[test]
 fn the_self_test_fails_when_a_fail_fixture_is_removed() -> Test {
     let scratch = Scratch::new("no-fail")?;
