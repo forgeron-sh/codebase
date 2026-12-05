@@ -1,0 +1,9 @@
+[[finding]]
+project = "."
+path = "deploy.pem"
+line = 2
+
+[[finding]]
+project = "."
+path = "id_rsa"
+line = 1

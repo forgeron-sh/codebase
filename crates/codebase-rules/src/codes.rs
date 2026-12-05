@@ -39,6 +39,10 @@ pub const TOOLCHAIN: &str = "CBK-0321";
 pub const COMMIT_MSG: &str = "CBK-0322";
 /// A project without an owner in CODEOWNERS.
 pub const CODEOWNERS: &str = "CBK-0323";
+/// A file over the size a `max_size` rule allows.
+pub const MAX_SIZE: &str = "CBK-0324";
+/// A file with a text a `forbids_content` rule forbids.
+pub const FORBIDS_CONTENT: &str = "CBK-0325";
 
 /// A waiver that has expired (an error that names its owner).
 pub const WAIVER_EXPIRED: &str = "CBK-0330";
