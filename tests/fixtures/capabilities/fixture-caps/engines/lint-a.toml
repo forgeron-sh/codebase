@@ -1,0 +1,11 @@
+schema = 1
+engine = "lint-a"
+provides = ["lint"]
+tool = "lint-a"
+selects = ["**/*.txt"]
+speed = "normal"
+
+[lint.check]
+run = "lint-a --project {project} --format sarif"
+files = "project"
+parse = "sarif"

@@ -11,6 +11,7 @@ mod glob;
 mod locate;
 mod merge;
 mod parse;
+mod resolve;
 mod schema;
 mod suggest;
 mod validate;
@@ -25,6 +26,10 @@ pub use capability::{
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
+pub use resolve::{
+    CapabilitiesReport, CapabilityLine, CapabilityModel, Level, Levels, ProjectLine, RECOMMENDED,
+    REPORT_SCHEMA, Resolution, Say, Status, WaiverInfo, capabilities_json_schema, resolve,
+};
 pub use schema::{
     Agents, CacheSettings, CapabilityChoice, Ci, Classify, Codeowners, CommitMsg, Contract,
     Delegate, Deps, DepsRule, Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions,
