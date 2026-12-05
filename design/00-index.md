@@ -36,6 +36,10 @@ Written 2026-11-22. The body of every file is in English; only this summary is i
 | [13-forgotten-and-wrong.md](13-forgotten-and-wrong.md) | what the plan forgets or gets wrong, corrections to the research |
 | [14-decisions-log.md](14-decisions-log.md) | DEC-0005 to DEC-0045 as a table, positions on DEC-0001 to DEC-0004 |
 | [15-open-questions.md](15-open-questions.md) | 20 questions for the owners, ordered by how much they block, with defaults |
+| [16-repository-infrastructure-map.md](16-repository-infrastructure-map.md) | the repository-infrastructure candidates (hooks, secrets, hygiene, dependency health, release, forge policy...), ranked by value and effort, with the recommended order |
+| [17-git-hooks-and-secrets.md](17-git-hooks-and-secrets.md) | git hooks as workflows, install and coexistence, staged scope, speed budget, trust and bypass, secret scanning behind a swappable tool (INI-0013) |
+| [18-dependency-health.md](18-dependency-health.md) | licence policy, vulnerability audit and SBOM from the model (INI-0014) |
+| [19-capabilities-and-engines.md](19-capabilities-and-engines.md) | capabilities required by the contract, interchangeable engines, config rendered not committed, one diagnostic type, editors and agents, the benchmarks that choose the fast engines (INI-0015, INI-0016) |
 | [sources.md](sources.md) | numbered sources, contradictions with the research, unverified claims |
 
 ## The ten decisions that matter most

@@ -82,6 +82,14 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0064 | process | When the cache ships | as DEC-0024 read; opt-in before the soak; on now | **opt-in (`--cache`, machine config) with `explain hash` and `--summarize` before the soak; on by default after 8 clean weeks**; supersedes DEC-0024, by delegation 2026-12-04; **superseded by DEC-0066** | H | the soak passes, or two resets | 06 §15, 12 §6 |
 | DEC-0065 | process | How a mission is run | lanes (DEC-0052); one review | **one thread per mission, one fresh review, one targeted fix round, the full gate once in CI, contracts linted before `ready`; no lanes**; supersedes DEC-0052, owner 2026-12-05 | H | a defect a second review round would have caught reaches `main` | work/FLOW.md |
 | DEC-0066 | product | When the cache is on by default | after 8 clean weeks (DEC-0064); once green | **on by default once the tests and the corpus are green; off by `--no-cache`, machine config, or a `codebase.toml` setting that can only turn it off**; supersedes DEC-0064, owner 2026-12-05 | H | a false hit on the weekly corpus | 06 §15 |
+| DEC-0067 | product | A git hook is a workflow | command lists; workflow with hook context | **workflow with a hook context; hooks advisory, CI is the gate** | M | snapshot cost over budget | 17 |
+| DEC-0068 | architecture | Hook dispatcher | per-tool scripts; one dispatcher | **one `sh` dispatcher, coexists, no network** | H | a GUI ignores sh hooks | 17 §5 |
+| DEC-0069 | architecture | Secrets tool slot | fixed gitleaks; swappable slot; built-in | **swappable slot, gitleaks today, Betterleaks by spike** | H | spike result | 17 §7.2 |
+| DEC-0070 | architecture | Dependency health | build; delegate; delegate and generate SBOM | **delegate audit, SBOM from the model** | H | model lacks transitive data | 18 |
+| DEC-0071 | product | Capabilities and engines | fixed tools; capabilities with engines | **required capabilities, interchangeable pinned engines** | M | two engines cannot share a type | 19 |
+| DEC-0072 | architecture | Engine configuration | files in the repository; rendered at run time | **rendered under `.codebase/`, native escape hatch** | H | native settings are the majority | 19 §5 |
+| DEC-0073 | architecture | Diagnostic type | per-tool output; one type | **one `Diagnostic`, `Finding` is its projection** | H | normalised ids mislead | 19 §6 |
+| DEC-0074 | product | Editor and agent surfaces | LSP first; CLI and MCP first | **CLI, MCP, compat mode, LSP proxy on a measured spike** | H | spike result | 19 §9 |
 
 ## Example files, ready to copy
 
