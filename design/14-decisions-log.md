@@ -90,6 +90,7 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0072 | architecture | Engine configuration | files in the repository; rendered at run time | **rendered under `.codebase/`, native escape hatch** | H | native settings are the majority | 19 §5 |
 | DEC-0073 | architecture | Diagnostic type | per-tool output; one type | **one `Diagnostic`, `Finding` is its projection** | H | normalised ids mislead | 19 §6 |
 | DEC-0074 | product | Editor and agent surfaces | LSP first; CLI and MCP first | **CLI, MCP, compat mode, LSP proxy on a measured spike** | H | spike result | 19 §9 |
+| DEC-0075 | process | Work method | the DEC-0065 flow; Nanofactory v0.2 | **Nanofactory v0.2: one agent per mission, review on named triggers, `work/` in the Minifactory model**; would supersede DEC-0065; proposed 2026-12-05 | H | a cause repeats in `work/log.md`, or a defect reaches `main` on a mission without a review trigger | .nanofactory/METHOD.md |
 
 ## Example files, ready to copy
 
