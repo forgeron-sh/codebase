@@ -147,6 +147,8 @@ This is the existing finding of `codebase check`, extended with a range and edit
 
 Normalised rule ids are a convenience, never a promise: two linters agree on a handful of rules and disagree on thousands, and the adapter maps only what it can.
 
+The type, its JSON Schema and the five parsers are built (MIS-0092, crate `codebase-diagnostic`, `docs/diagnostics.md`): a range is lines and columns in Unicode scalar values with an exclusive end, a parser leaves the capability, engine and version to the caller, and `to_finding` keeps what a `Finding` cannot hold in its `detail`.
+
 ## 7. Cache, speed and the hooks
 
 - A capability run is a task instance of the existing graph: its key is the engine, its version, the digest of the rendered config, the command and the digests of the files (DEC-0060). A `format` check on an unchanged project is a hit, whoever asked and wherever (hook, CI, `run check`).
