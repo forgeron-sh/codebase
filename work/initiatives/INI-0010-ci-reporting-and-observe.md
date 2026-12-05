@@ -19,4 +19,4 @@ INI-0003 done (DEC-0053).
 
 ## Missions
 
-MIS-0040 (reporting facts, annotations and SARIF limits), MIS-0041 (flaky reporting and JUnit), MIS-0042 (observe, write-diff). The tracer on Linux (R13 of the study) waits for its spike.
+MIS-0040 (reporting facts, annotations and SARIF limits), MIS-0041 (flaky reporting and JUnit), MIS-0042 (observe, write-diff). The initiative is done with the three missions. The Linux ptrace tracer (R13 of the study: reads, undeclared inputs, `--fix-inputs`) is not part of it and is not planned in any initiative yet: it waits for its spike (S5, TC-22) and a mission written then (`docs/observe.md` states the limit, DEC-0025 is partly `proposed`).
