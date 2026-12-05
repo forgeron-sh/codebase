@@ -448,18 +448,26 @@ fn in_copy(target: &Path, root: &Path, copy: &Path) -> PathBuf {
         return target.to_path_buf();
     }
     if let Ok(rest) = target.strip_prefix(root) {
-        return copy.join(rest);
+        return under(copy, rest);
     }
     for part in target.ancestors() {
         let Ok(real) = fs::canonicalize(part) else {
             continue;
         };
         return match (real.strip_prefix(root), target.strip_prefix(part)) {
-            (Ok(inside), Ok(rest)) => copy.join(inside).join(rest),
+            (Ok(inside), Ok(rest)) => under(copy, &inside.join(rest)),
             _ => target.to_path_buf(),
         };
     }
     target.to_path_buf()
+}
+
+/// `copy` joined with `rest`, with no trailing separator: joining an empty part adds one, and
+/// a link to `file/` cannot be opened (review B1 of MIS-0058). A directory target is written
+/// the same way, without it.
+#[cfg(unix)]
+fn under(copy: &Path, rest: &Path) -> PathBuf {
+    copy.join(rest).components().collect()
 }
 
 /// One step of a path being resolved.
@@ -882,6 +890,9 @@ mod tests {
             in_copy(&base.join("alias/shared"), &root, &copy).as_os_str(),
             copy.join("shared").as_os_str()
         );
+        for whole in [base.join("alias"), root.clone()] {
+            assert_eq!(in_copy(&whole, &root, &copy).as_os_str(), copy.as_os_str());
+        }
         assert_eq!(
             in_copy(&base.join("elsewhere"), &root, &copy),
             base.join("elsewhere")
