@@ -15,7 +15,9 @@ mod error;
 mod slot;
 
 pub use class::{ClassName, InvalidClass};
-pub use config::{CONFIG_FILE, Config, DEFAULT_MAX};
+pub use config::{
+    CONFIG_FILE, Config, DEFAULT_MAX, DEFAULT_TRUSTED_REF, RemoteConfig, RemoteWrite,
+};
 pub use error::{BrokerError, Detail};
 pub use slot::{
     Holder, Slot, Taken, elapsed_text, holder, holder_path, slot_path, slots_dir, try_take,

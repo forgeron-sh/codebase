@@ -24,7 +24,7 @@ const MAX_KEY: &str = "max_concurrent";
 
 const WHY: &str = "the configuration of the classes is read from `$CODEBASE_HOME/config.toml` before any task starts, and a value that is not understood is never guessed";
 
-const ONLY_CLASSES: &str = "write only `[resources.class.<name>]` tables, each with `max_concurrent = <integer>`, and a `[cache]` table with `enabled` and `max_size`";
+const ONLY_CLASSES: &str = "write only `[resources.class.<name>]` tables, each with `max_concurrent = <integer>`, a `[cache]` table with `enabled` and `max_size`, and a `[remote]` table with `endpoint`";
 
 /// The keys of the `[cache]` table.
 const ENABLED_KEY: &str = "enabled";
@@ -43,12 +43,41 @@ const UNITS: &[(&str, u64)] = &[
     ("TiB", 1 << 40),
 ];
 
+/// Who may write to the remote cache from this machine (`[remote] write`, DEC-0027).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteWrite {
+    /// Only a run on one of `trusted_refs` writes (the default).
+    Trusted,
+    /// Never: this machine reads only.
+    Never,
+}
+
+/// The `[remote]` table (MIS-0070): where the remote cache is and who writes to it. It is the
+/// machine's: a repository cannot name a server. The secret of the server is never in the
+/// file: `authorization_env` names the environment variable that holds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteConfig {
+    /// `grpc://host:port` or `grpcs://host:port`.
+    pub endpoint: String,
+    /// The REAPI instance name, empty for none.
+    pub instance: String,
+    /// The name of the variable holding the value of the `authorization` header.
+    pub authorization_env: Option<String>,
+    pub write: RemoteWrite,
+    /// The full names of the refs a write is allowed from.
+    pub trusted_refs: Vec<String>,
+}
+
+/// The default of `trusted_refs`.
+pub const DEFAULT_TRUSTED_REF: &str = "refs/heads/main";
+
 /// The `max_concurrent` of each class the configuration names.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Config {
     classes: BTreeMap<ClassName, u32>,
     cache_enabled: Option<bool>,
     cache_max_size: Option<u64>,
+    remote: Option<RemoteConfig>,
 }
 
 /// The table being read.
@@ -58,6 +87,7 @@ enum Table {
     None,
     Class(ClassName),
     Cache,
+    Remote,
 }
 
 /// Control characters escaped, so that a file name or a key cannot drive the terminal.
@@ -84,6 +114,43 @@ struct Reader<'a> {
     cache_seen: bool,
     cache_enabled: Option<bool>,
     cache_max_size: Option<u64>,
+    /// The line of `[remote]` when it was seen, and what it holds.
+    remote_line: Option<usize>,
+    remote_endpoint: Option<String>,
+    remote_instance: Option<String>,
+    remote_auth_env: Option<String>,
+    remote_write: Option<RemoteWrite>,
+    remote_refs: Option<Vec<String>>,
+}
+
+/// A string in double quotes with no quote, backslash or control character inside.
+fn parse_string(value: &str) -> Option<&str> {
+    let inner = value.strip_prefix('"')?.strip_suffix('"')?;
+    (!inner
+        .chars()
+        .any(|c| c == '"' || c == '\\' || c.is_control()))
+    .then_some(inner)
+}
+
+/// An array of strings on one line: `["a", "b"]`.
+fn parse_strings(value: &str) -> Option<Vec<String>> {
+    let inner = value.strip_prefix('[')?.strip_suffix(']')?.trim();
+    if inner.is_empty() {
+        return Some(Vec::new());
+    }
+    inner
+        .split(',')
+        .map(|part| parse_string(part.trim()).map(str::to_owned))
+        .collect()
+}
+
+/// Whether `name` can be the name of an environment variable.
+fn is_env_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// A size such as `"10GiB"`: digits with no leading zero, then a unit, in double quotes, at
@@ -130,6 +197,19 @@ impl Reader<'_> {
             }
             self.cache_seen = true;
             self.table = Table::Cache;
+            return Ok(());
+        }
+        if parts.as_slice() == ["remote"] {
+            if self.remote_line.is_some() {
+                return Err(self.error(
+                    "the table `[remote]` is written twice",
+                    "write the `[remote]` table once",
+                    inner,
+                    line,
+                ));
+            }
+            self.remote_line = Some(line);
+            self.table = Table::Remote;
             return Ok(());
         }
         let ["resources", "class", rest @ ..] = parts.as_slice() else {
@@ -239,12 +319,121 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// A key of the `[remote]` table.
+    fn remote_pair(&mut self, key: &str, value: &str, line: usize) -> Result<(), BrokerError> {
+        let full = format!("remote.{key}");
+        let twice = |this: &Self| {
+            this.error(
+                &format!("`{}` is written twice", shown(&full)),
+                &format!("write `{}` once", shown(key)),
+                &full,
+                line,
+            )
+        };
+        let bad = |this: &Self, expected: &str, fix: &str| {
+            this.error(
+                &format!("`{}` is `{}`, not {expected}", shown(&full), shown(value)),
+                fix,
+                &full,
+                line,
+            )
+        };
+        match key {
+            "endpoint" => {
+                if self.remote_endpoint.is_some() {
+                    return Err(twice(self));
+                }
+                let found = parse_string(value).filter(|text| {
+                    ["grpc://", "grpcs://"].iter().any(|scheme| {
+                        text.strip_prefix(scheme)
+                            .is_some_and(|rest| rest.contains(':') && !rest.contains(['/', '?']))
+                    })
+                });
+                let Some(text) = found else {
+                    return Err(bad(
+                        self,
+                        "`grpc://host:port` or `grpcs://host:port` in double quotes",
+                        "write `endpoint = \"grpcs://cache.example.com:443\"`: a scheme, a host and a port, no path",
+                    ));
+                };
+                self.remote_endpoint = Some(text.to_owned());
+            }
+            "instance" => {
+                if self.remote_instance.is_some() {
+                    return Err(twice(self));
+                }
+                let Some(text) = parse_string(value) else {
+                    return Err(bad(
+                        self,
+                        "a string in double quotes",
+                        "write `instance = \"main\"`",
+                    ));
+                };
+                self.remote_instance = Some(text.to_owned());
+            }
+            "authorization_env" => {
+                if self.remote_auth_env.is_some() {
+                    return Err(twice(self));
+                }
+                let Some(text) = parse_string(value).filter(|text| is_env_name(text)) else {
+                    return Err(bad(
+                        self,
+                        "the name of an environment variable in double quotes",
+                        "write `authorization_env = \"CODEBASE_REMOTE_AUTH\"`: the secret is in that variable, never in the file",
+                    ));
+                };
+                self.remote_auth_env = Some(text.to_owned());
+            }
+            "write" => {
+                if self.remote_write.is_some() {
+                    return Err(twice(self));
+                }
+                self.remote_write = Some(match parse_string(value) {
+                    Some("trusted") => RemoteWrite::Trusted,
+                    Some("never") => RemoteWrite::Never,
+                    _ => {
+                        return Err(bad(
+                            self,
+                            "`\"trusted\"` or `\"never\"`",
+                            "write `write = \"trusted\"` or `write = \"never\"`",
+                        ));
+                    }
+                });
+            }
+            "trusted_refs" => {
+                if self.remote_refs.is_some() {
+                    return Err(twice(self));
+                }
+                let found = parse_strings(value)
+                    .filter(|refs| refs.iter().all(|r| r.starts_with("refs/") && r.len() > 5));
+                let Some(refs) = found else {
+                    return Err(bad(
+                        self,
+                        "a list of full ref names in double quotes",
+                        "write `trusted_refs = [\"refs/heads/main\"]` on one line, each name starting with `refs/`",
+                    ));
+                };
+                self.remote_refs = Some(refs);
+            }
+            _ => {
+                return Err(self.error(
+                    &format!("the key `{}` is not read by this version", shown(&full)),
+                    "the `[remote]` table holds `endpoint`, `instance`, `authorization_env`, `write` and `trusted_refs` only",
+                    &full,
+                    line,
+                ));
+            }
+        }
+        Ok(())
+    }
+
     fn pair(&mut self, text: &str, line: usize) -> Result<(), BrokerError> {
         let (key, value) = text.split_once('=').unwrap_or((text, ""));
         let (key, value) = (key.trim(), value.trim());
         let class = match self.table.clone() {
             Table::Class(class) => class,
             Table::Cache => return self.cache_pair(key, value, line),
+            Table::Remote => return self.remote_pair(key, value, line),
             Table::None => {
                 return Err(self.error(
                     &format!("the key `{}` is not read by this version", shown(key)),
@@ -349,7 +538,31 @@ impl Config {
             Ok(config) => Ok(config),
             Err(error) => {
                 let text = std::fs::read_to_string(home.join(CONFIG_FILE)).unwrap_or_default();
-                if text.lines().any(|line| line.trim() == "[cache]") {
+                if text
+                    .lines()
+                    .any(|line| matches!(line.trim(), "[cache]" | "[remote]"))
+                {
+                    Err(error)
+                } else {
+                    Ok(Self::default())
+                }
+            }
+        }
+    }
+
+    /// As [`Config::load_for_cache`] for a run whose flag decided the local cache: the file is
+    /// read only for its `[remote]` table, so a file that is not understood is the defaults
+    /// unless it has one.
+    ///
+    /// # Errors
+    ///
+    /// The file has a `[remote]` table and it is not understood.
+    pub fn load_for_remote(home: &Path) -> Result<Self, BrokerError> {
+        match Self::load(home) {
+            Ok(config) => Ok(config),
+            Err(error) => {
+                let text = std::fs::read_to_string(home.join(CONFIG_FILE)).unwrap_or_default();
+                if text.lines().any(|line| line.trim() == "[remote]") {
                     Err(error)
                 } else {
                     Ok(Self::default())
@@ -372,6 +585,12 @@ impl Config {
             cache_seen: false,
             cache_enabled: None,
             cache_max_size: None,
+            remote_line: None,
+            remote_endpoint: None,
+            remote_instance: None,
+            remote_auth_env: None,
+            remote_write: None,
+            remote_refs: None,
         };
         if text.starts_with('\u{feff}') {
             return Err(reader.error(
@@ -406,11 +625,39 @@ impl Config {
             };
             reader.header(inner.trim(), line)?;
         }
+        let remote = match (reader.remote_line, reader.remote_endpoint.take()) {
+            (Some(_), Some(endpoint)) => Some(RemoteConfig {
+                endpoint,
+                instance: reader.remote_instance.take().unwrap_or_default(),
+                authorization_env: reader.remote_auth_env.take(),
+                write: reader.remote_write.unwrap_or(RemoteWrite::Trusted),
+                trusted_refs: reader
+                    .remote_refs
+                    .take()
+                    .unwrap_or_else(|| vec![DEFAULT_TRUSTED_REF.to_owned()]),
+            }),
+            (Some(line), None) => {
+                return Err(reader.error(
+                    "the table `[remote]` has no `endpoint`",
+                    "write `endpoint = \"grpcs://host:port\"` under `[remote]`, or remove the table",
+                    "remote.endpoint",
+                    line,
+                ));
+            }
+            (None, _) => None,
+        };
         Ok(Self {
             classes: reader.classes,
             cache_enabled: reader.cache_enabled,
             cache_max_size: reader.cache_max_size,
+            remote,
         })
+    }
+
+    /// The `[remote]` table, when the file has one.
+    #[must_use]
+    pub fn remote(&self) -> Option<&RemoteConfig> {
+        self.remote.as_ref()
     }
 
     /// `[cache] enabled`, when the file gives it.
