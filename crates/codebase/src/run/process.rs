@@ -705,16 +705,19 @@ fn replay(output: &Output, stream: Stream, prefix: &str, bytes: Vec<u8>) {
 }
 
 /// The exit of a process that has exited, reaped; `None` while it runs. On Unix, the rest of its
-/// group is killed first, while its id still holds the group.
+/// group is killed first, while its id still holds the group, when `own_group`: an interactive
+/// task is in the group of the terminal, which is not Codebase's to kill.
 #[cfg(unix)]
-fn exited(child: &mut Child) -> Option<ExitStatus> {
+fn exited(child: &mut Child, own_group: bool) -> Option<ExitStatus> {
     use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
     let pid = Pid::from_child(child);
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     match waitid(WaitId::Pid(pid), options) {
         Ok(Some(_)) => {
             // A child that outlives its task would hold its output and run on unseen.
-            kill_process_group(pid, Signal::KILL).ok();
+            if own_group {
+                kill_process_group(pid, Signal::KILL).ok();
+            }
             child.wait().ok()
         }
         Ok(None) => None,
@@ -723,7 +726,7 @@ fn exited(child: &mut Child) -> Option<ExitStatus> {
 }
 
 #[cfg(not(unix))]
-fn exited(child: &mut Child) -> Option<ExitStatus> {
+fn exited(child: &mut Child, _own_group: bool) -> Option<ExitStatus> {
     child.try_wait().ok().flatten()
 }
 
@@ -752,10 +755,22 @@ fn signal_text(_status: ExitStatus) -> String {
 }
 
 /// Sends `signal` to the group of a process that is not reaped yet: its id is still its own.
+/// An interactive task has no group of its own: the signal goes to its process only, and never
+/// to the group of the terminal, which is Codebase's too. A Ctrl-C has reached it from the
+/// terminal already, so the request is a `SIGTERM`, not a second `SIGINT`.
 #[cfg(unix)]
 fn signal_group(proc: &Proc, stop: Option<Stop>) {
-    use rustix::process::{Pid, Signal, kill_process_group};
+    use rustix::process::{Pid, Signal, kill_process, kill_process_group};
     if proc.exited.is_some() {
+        return;
+    }
+    if proc.interactive {
+        let signal = if stop.is_some() {
+            Signal::TERM
+        } else {
+            Signal::KILL
+        };
+        kill_process(Pid::from_child(&proc.child), signal).ok();
         return;
     }
     let signal = match stop {
@@ -810,7 +825,7 @@ impl Processes<'_> {
         loop {
             let proc = handle.current.as_mut()?;
             if proc.exited.is_none() {
-                let status = exited(&mut proc.child)?;
+                let status = exited(&mut proc.child, !proc.interactive)?;
                 proc.exited = Some(status);
                 proc.seen = proc.activity.ticks.load(Ordering::Relaxed);
                 proc.quiet_since = Instant::now();

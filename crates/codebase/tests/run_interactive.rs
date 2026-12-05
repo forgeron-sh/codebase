@@ -272,29 +272,63 @@ fn ctrl_c_ends_an_interactive_task_that_catches_it_and_it_gets_the_signal_once()
 }
 
 #[test]
-fn a_task_that_ignores_both_signals_is_killed_by_its_pid_after_the_grace() -> Test {
+fn a_second_ctrl_c_kills_an_interactive_task_that_ignores_both_signals() -> Test {
     if !has_git() {
         return Ok(());
     }
     let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\nscript = \"trap '' INT TERM; echo $$ > shell.pid; while :; do sleep 0.1; done\"\n";
     let repo = RunRepo::new("ia-kill", contract, &["a"])?;
     let pid_file = repo.project_file("a", "shell.pid");
-    let (mut guard, task) = start(
-        &repo,
-        &["run", "shell", "--no-cache", "--kill-grace", "500ms"],
-        &pid_file,
-    )?;
-    ctrl_c(guard.pid().ok_or("no pid")?)?;
+    let (mut guard, task) = start(&repo, &["run", "shell", "--no-cache"], &pid_file)?;
+    let run = guard.pid().ok_or("no pid")?;
+    ctrl_c(run)?;
+    // The task ignores the first one: it runs on, and the run waits for it.
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(
+        run_fixture::alive(task),
+        "the task stopped on the first Ctrl-C"
+    );
+    assert!(guard.running(), "the run did not wait for the task");
+    ctrl_c(run)?;
     let output = guard.finish(EXIT)?;
     let (stdout, stderr) = (out(&output), err(&output));
     assert_eq!(code(&output), 130, "{stdout}{stderr}");
-    assert!(
-        stderr.contains("packages/a#shell: killing") || stderr.contains("still running"),
-        "{stderr}"
-    );
+    assert!(stderr.contains("killing"), "{stderr}");
     assert!(
         run_fixture::gone(task, Duration::from_secs(10)),
         "{task} remains"
+    );
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn a_timeout_asks_an_interactive_task_by_its_pid_then_kills_it_after_the_grace() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\ntimeout = \"1s\"\nscript = \"trap '' INT TERM; echo $$ > shell.pid; while :; do sleep 0.1; done\"\n";
+    let repo = RunRepo::new("ia-timeout", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "shell.pid");
+    let mut guard = Guard::new(vec![pid_file.clone()]);
+    let mut command = repo.command(
+        &["run", "shell", "--no-cache", "--kill-grace", "500ms"],
+        &[],
+    );
+    command.process_group(0);
+    guard.spawn(&mut command)?;
+    let output = guard.finish(EXIT)?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    assert_eq!(code(&output), 1, "{stdout}{stderr}");
+    assert!(stdout.contains("timed out   packages/a#shell"), "{stdout}");
+    // What Codebase said while the task had the terminal comes after it.
+    assert!(
+        stderr.contains("timed out after 1s: terminating"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("still running 500ms after the termination request: killing"),
+        "{stderr}"
     );
     assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())

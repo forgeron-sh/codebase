@@ -84,7 +84,10 @@ pub(super) struct Service {
 /// The service a persistent task is, with its readiness; `None` for any other task. A service
 /// with no `ready_when` is ready as soon as it starts (the spec holds no probe).
 fn service_of(task: &PlanTask) -> Option<Service> {
-    if task.persistent != Some(true) {
+    // An interactive task owns the terminal and runs alone: it is run as one task that lasts
+    // until it ends (or Ctrl-C), whether or not it is persistent (MIS-0123); nothing reads its
+    // output for a probe, and nothing runs beside it to wait for its readiness.
+    if task.persistent != Some(true) || task.interactive == Some(true) {
         return None;
     }
     let ready = task.ready_when.as_ref();
