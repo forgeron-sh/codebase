@@ -23,6 +23,11 @@ jobs:
           echo "::error::codebase_install is release, but no layer is read from gh:forgeron-sh/codebase@<tag>: no version of codebase is pinned. Read the layers from a release tag, or answer codebase_install with the command that installs codebase."
           exit 1
       - run: codebase check --strict
+      # On a fresh runner the toolchain of `rust-toolchain.toml` is not installed, and the tasks of
+      # `codebase run check` run in parallel: each `cargo` would install it at the same moment and
+      # the installs race on `~/.rustup/downloads`. Install it once, here (rustup >= 1.28.0).
+      - name: Install the Rust toolchain
+        run: rustup toolchain install
       # The workflow `check` of the layer `rust` as checks: the report is the step summary of
       # the job, and every step shows as a check run of the commit. Nothing is cached.
       - run: codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github

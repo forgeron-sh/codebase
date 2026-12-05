@@ -2,13 +2,13 @@
 
 A repository made by `codebase new` and `codebase add` records the version of each layer it came from in `codebase.lock`, and what each generated file looked like in `.codebase/answers.toml`. `codebase update` brings it to a newer version of its layers: it renders the old version and the new one, then merges them into your working tree file by file, according to the ownership of each file (`managed`, `regions`, `seeded`, `patch`), runs the migrations of the layers, and ends with `codebase check`.
 
-The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.4.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
+The transcripts below are the three scenarios of the shop (`tests/update_shop.rs`, MIS-0017): the shop at layer v1.0.0 is updated to v2.0.0, where `base` is 1.7.0 and `ts` is 2.0.0. They are copied from `tests/expect/update/`, which the tests compare byte for byte.
 
 ## Is there an update? `check-update`
 
 ```text
 $ codebase check-update
-base 1.5.0 → 1.6.0 available (minor).
+base 1.6.0 → 1.7.0 available (minor).
 ts 1.0.0 → 2.0.0 available (breaking).
 ```
 
@@ -27,8 +27,8 @@ codebase update --to base@v2.0.0 --to ts@v2.0.0 --to rust@v2.0.0
 ### Scenario 1: you changed nothing the layers changed
 
 ```text
-Updating 3 layers: base 1.5.0 → 1.6.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
-created   .github/dependabot.yml (new in base 1.6.0)
+Updating 3 layers: base 1.6.0 → 1.7.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
+created   .github/dependabot.yml (new in base 1.7.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -62,11 +62,11 @@ The update ends with `codebase check`, whose findings follow the listing. `codeb
 
 ### Scenario 2: you changed what the layers changed
 
-The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.4.0 of `base` changes the same line of the workflow and the same key:
+The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.7.0 of `base` changes the same line of the workflow and the same key:
 
 ```text
-Updating 3 layers: base 1.5.0 → 1.6.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
-created   .github/dependabot.yml (new in base 1.6.0)
+Updating 3 layers: base 1.6.0 → 1.7.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
+created   .github/dependabot.yml (new in base 1.7.0)
 conflict  .github/workflows/check.yml (both changed lines 10-15)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -118,6 +118,11 @@ merged    codebase.toml (local + upstream, no conflict)
 - `base` 1.2.0 changes the managed `.github/workflows/check.yml` of a repository that has the layer `rust`: the job gets `checks: write` and a step `codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github`. Without the layer `rust` the file does not change. A local change of the file is merged with it, or conflicts as in the scenario above.
 - `base` 1.3.0 (MIS-0045) replaces the comment above `codebase check --strict` with a step `Install codebase`, with or without the layer `rust`. Its version follows the tag the layers are read at: a repository read from `gh:forgeron-sh/codebase//layers/base@v1.2.0` and updated to `@v1.3.0` installs the release `v1.3.0` (`docs/release.md`). From a `git:` or `path:` policy, which pins no release, the step fails and says what to answer (`codebase_install` in `.codebase/answers.toml`: `none`, or the command that installs `codebase`).
 - `base` 1.4.0 (MIS-0059) pins `actions/checkout` of the managed `check.yml` by its commit (`@11bd719... # v4.2.2`), makes the install step read the two spellings of `sha256sum` and refuse a checksum file of more than one line, and names a bad tag in its error. `codebase update` does not warn about the install step: a repository whose layers are not read from `gh:forgeron-sh/codebase…@<tag>` (a `git:` or `path:` policy) and that keeps the default `codebase_install` gets a `check.yml` whose step `Install codebase` fails, so its CI is red until the layers are read from a release tag or `codebase_install` is answered (`none`, or the command). A line printed by `update` needs `crates/codebase/src/update.rs`, outside the contract of MIS-0059; this paragraph and the CHANGELOG of `base` say it.
+- `base` 1.6.0 (MIS-0110) adds to the managed `check.yml` of a repository that has the layer `rust` a step `Install the Rust toolchain`, `run: rustup toolchain install`, after `codebase check --strict` and before `codebase run check` (rustup >= 1.28.0 installs the toolchain of `rust-toolchain.toml`, its components and its targets). `codebase run check` runs the tasks of each crate in parallel; on a fresh runner each `cargo` would install the toolchain at the same moment and the installs race on `~/.rustup/downloads`. Without the layer `rust` the file does not change. What the update does to a `check.yml` where you added a step by hand at that place (between `codebase check --strict` and the comment `# The workflow `check` of the layer `rust` as checks`), tested in `base_layer_update`:
+  - no local change: `updated   .github/workflows/check.yml (no local changes)`, the step is added;
+  - the same lines as the layer writes (the step and its comment): the merge is clean and the step stays once; the file is the one `codebase new` writes at 1.6.0, and the listing has no line for it;
+  - another step (for instance `run: rustup show`): both sides added lines at the same place, so the update stops with `conflict  .github/workflows/check.yml (both changed lines N-M)` and exit `1`. The file holds both between markers: `<<<<<<< yours`, your step, `=======`, the step of the layer, `>>>>>>> upstream base@1.6.0`. Keep what you want of the two (a repository that keeps only the step of the layer drops its own; keeping both runs `rustup toolchain install` once and your step), remove the markers and run `codebase update --continue`, or undo with `codebase update --abort`. Nothing is lost silently: your step is in the file until you remove it.
+  A line printed by `update` about a hand-patched `check.yml` needs `crates/codebase/src/update.rs`, outside the contract of MIS-0110: this paragraph and the CHANGELOG of `base` say it.
 
 A workflow written only as strings is not reported as checks (`codebase run` has no step graph for it), so a repository that keeps such a `steps` after the update runs `codebase run check` as it always did: the added step of `check.yml` runs the workflow, writes nothing to the step summary, posts no check run, and says so on standard error (`codebase: --checks github posts nothing: ...`). Give the workflow a step written as a table, such as the gate above, to have the report.
 
@@ -154,7 +159,7 @@ tsconfig.base.json
 (`tsconfig.base.json` is listed because a migration wrote it: the agent may leave it as it is.) The agent resolves the two conflicts, keeping the local runner and the local script next to what upstream added, and runs `codebase update --continue`:
 
 ```text
-✓ updated to base 1.6.0, ts 2.0.0, rust 1.3.0 · codebase check: conform
+✓ updated to base 1.7.0, ts 2.0.0, rust 1.3.0 · codebase check: conform
 ```
 
 `.codebase/update/` is gone, the lock pins v2.0.0, and `codebase check-update` says `Up to date.` An agent that also edits a file the guide does not list (`README.md`), or that leaves a marker (`.github/workflows/check.yml:10`), is refused with exit `1` and the update stays pending: fix it, or `--abort`.

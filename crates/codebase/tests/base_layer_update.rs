@@ -9,7 +9,9 @@
 //! MIS-0059 released 1.4.0 (the install step reads the two spellings of `sha256sum`, the
 //! checkout is pinned by its commit). MIS-0091 released 1.5.0 (three rules: `max-file-size`,
 //! `no-conflict-markers`, `no-private-key`, and no change to the files): the tests that follow
-//! the tree name 1.5.0.
+//! the tree name 1.5.0. MIS-0110 released 1.6.0 (the install step of the Rust toolchain before the
+//! parallel tasks of `check.yml`): the tests name 1.6.0, and the last tests update a Rust
+//! repository from 1.5.0 (the tree with that step taken out of the template).
 //! `tests/fixtures/update/base-1.0.0/` holds the
 //! `layer.toml` and `files/` of `layers/base` at daa7b16^, the last commit with base 1.0.0;
 //! its rules and migrations are those of the tree, which MIS-0044 did not change.
@@ -29,7 +31,7 @@ use support::update::{TODAY, stage_all};
 use support::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
 
 /// The tag of the release of the tree, whatever version its `layer.toml` says.
-const RELEASE: &str = "v1.5.0";
+const RELEASE: &str = "v1.6.0";
 
 fn copy_dir(from: &Path, to: &Path) -> Test {
     fs::create_dir_all(to)?;
@@ -128,13 +130,25 @@ const SEEDED: [(&str, bool); 5] = [
 ];
 
 #[test]
-fn the_tree_releases_base_1_5_0_with_a_changelog() -> Test {
-    assert_eq!(tree_version()?, "1.5.0");
+fn the_tree_releases_base_1_6_0_with_a_changelog() -> Test {
+    assert_eq!(tree_version()?, "1.6.0");
     let changelog = fs::read_to_string(repo_root().join("layers/base/CHANGELOG.md"))?;
     assert!(
         changelog.starts_with("# Changelog of the layer base\n"),
         "{changelog}"
     );
+    assert!(changelog.contains("\n## 1.6.0\n"), "{changelog}");
+    // MIS-0110: the entry names the step, the race it prevents, the rustup it needs and what
+    // `codebase update` does to a `check.yml` patched by hand with such a step.
+    let entry = changelog
+        .split("\n## 1.6.0\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n## 1.5.0\n").next())
+        .ok_or("the 1.6.0 entry")?;
+    assert!(entry.contains("`rustup toolchain install`"), "{entry}");
+    assert!(entry.contains("race"), "{entry}");
+    assert!(entry.contains("rustup >= 1.28.0"), "{entry}");
+    assert!(entry.contains("patched by hand"), "{entry}");
     assert!(changelog.contains("\n## 1.5.0\n"), "{changelog}");
     for rule in ["max-file-size", "no-conflict-markers", "no-private-key"] {
         assert!(
@@ -165,7 +179,7 @@ fn the_tree_releases_base_1_5_0_with_a_changelog() -> Test {
 }
 
 #[test]
-fn new_prints_base_1_5_0() -> Test {
+fn new_prints_base_1_6_0() -> Test {
     let scratch = Scratch::new("base-release-new")?;
     let policy = format!("path:{}", repo_root().to_string_lossy());
     let output = codebase(
@@ -184,7 +198,7 @@ fn new_prints_base_1_5_0() -> Test {
     )?;
     assert_eq!(code(&output), 0, "new: {}", err(&output));
     let printed = format!("{}{}", out(&output), err(&output));
-    assert!(printed.contains("base@1.5.0"), "{printed}");
+    assert!(printed.contains("base@1.6.0"), "{printed}");
     Ok(())
 }
 
@@ -264,10 +278,10 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
     let logo = fs::read_to_string(dir.join("docs/assets/logo.svg"))?;
     assert!(logo.contains("<svg"), "{logo}");
     assert!(
-        listing.contains("created   docs/assets/logo.svg (new in base 1.5.0)"),
+        listing.contains("created   docs/assets/logo.svg (new in base 1.6.0)"),
         "{listing}"
     );
-    assert!(listing.contains("base 1.0.0 → 1.5.0"), "{listing}");
+    assert!(listing.contains("base 1.0.0 → 1.6.0"), "{listing}");
 
     // The answers get the new questions, with their defaults, and keep `owner`.
     let after = answers(&dir)?;
@@ -285,7 +299,7 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
         Some("@your-org/maintainers")
     );
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
-    assert!(lock.contains("version = \"1.5.0\""), "{lock}");
+    assert!(lock.contains("version = \"1.6.0\""), "{lock}");
 
     // The update is finished: nothing is pending, and nothing else is newer.
     let output = codebase(&dir, &["check-update"])?;
@@ -434,7 +448,7 @@ fn update_from_base_1_1_0_without_rust_adds_only_the_install_step() -> Test {
     let output = update_base(&dir)?;
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
-    assert!(listing.contains("base 1.1.0 → 1.5.0"), "{listing}");
+    assert!(listing.contains("base 1.1.0 → 1.6.0"), "{listing}");
     assert!(
         listing.contains("updated   .github/workflows/check.yml (no local changes)"),
         "{listing}"
@@ -631,7 +645,7 @@ fn update_from_base_1_2_0_of_a_release_tag_installs_the_new_tag() -> Test {
     )?;
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
-    assert!(listing.contains("base 1.2.0 → 1.5.0"), "{listing}");
+    assert!(listing.contains("base 1.2.0 → 1.6.0"), "{listing}");
     assert!(
         listing.contains("updated   .github/workflows/check.yml (no local changes)"),
         "{listing}"
@@ -658,5 +672,271 @@ fn update_from_base_1_2_0_of_a_release_tag_installs_the_new_tag() -> Test {
         contract.contains(&format!("gh:forgeron-sh/codebase//layers/base@{RELEASE}")),
         "{contract}"
     );
+    Ok(())
+}
+
+// ----- from base 1.5.0: the step that installs the Rust toolchain (MIS-0110) -----
+
+const TOOLCHAIN_STEP_FIRST_LINE: &str =
+    "      # On a fresh runner the toolchain of `rust-toolchain.toml` is not installed";
+const AFTER_STEP: &str = "      # The workflow `check` of the layer `rust` as checks";
+
+/// The step of the template of the tree, comments included, as the file has it.
+fn toolchain_step(template: &str) -> Result<String, Box<dyn Error>> {
+    let start = template
+        .find(TOOLCHAIN_STEP_FIRST_LINE)
+        .ok_or("the template has no toolchain step")?;
+    let end = template.find(AFTER_STEP).ok_or("no step after it")?;
+    Ok(template[start..end].to_owned())
+}
+
+/// A policy repository: `v1.5.0` is the tree with base 1.5.0, that is the template without the
+/// toolchain step and the version 1.5.0 (nothing else of 1.6.0 changed a file), [`RELEASE`] the
+/// tree.
+fn policy_from_1_5_0(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    let repo = scratch.0.join("policy-1-5-0");
+    fs::create_dir_all(&repo)?;
+    git(&repo, &["init", "-q"])?;
+    for tag in ["v1.5.0", RELEASE] {
+        for dir in ["layers", "shapes"] {
+            if repo.join(dir).exists() {
+                fs::remove_dir_all(repo.join(dir))?;
+            }
+            copy_dir(&repo_root().join(dir), &repo.join(dir))?;
+        }
+        if tag == "v1.5.0" {
+            let base = repo.join("layers/base");
+            let template = base.join("files/.github/workflows/check.yml.j2");
+            let text = fs::read_to_string(&template)?;
+            let step = toolchain_step(&text)?;
+            let old = text.replace(&step, "");
+            assert_ne!(old, text, "the step is taken out");
+            fs::write(&template, old)?;
+            let layer = fs::read_to_string(base.join("layer.toml"))?;
+            let layer = layer.replacen("version = \"1.6.0\"", "version = \"1.5.0\"", 1);
+            fs::write(base.join("layer.toml"), layer)?;
+        }
+        stage_all(&repo)?;
+        git(&repo, &["commit", "-q", "-m", &format!("release {tag}")])?;
+        git(&repo, &["tag", tag])?;
+    }
+    Ok(repo)
+}
+
+/// A Rust repository made at base 1.5.0, committed, with its `check.yml`.
+fn rust_repository_at_1_5_0(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    let policy = policy_from_1_5_0(scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@v1.5.0", policy.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let made = format!("{}{}", out(&output), err(&output));
+    assert!(made.contains("base@1.5.0"), "{made}");
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    let workflow = fs::read_to_string(dir.join(".github/workflows/check.yml"))?;
+    assert!(
+        !workflow.contains("rustup"),
+        "1.5.0 has no step: {workflow}"
+    );
+    Ok(dir)
+}
+
+/// The step of a workflow file: the number of lines whose `run` installs the toolchain.
+fn toolchain_runs(workflow: &str) -> usize {
+    workflow
+        .lines()
+        .filter(|line| line.trim() == "run: rustup toolchain install")
+        .count()
+}
+
+/// Adds `step` to the committed `check.yml` where 1.6.0 puts its own, and commits it.
+fn patch_by_hand(dir: &Path, step: &str) -> Test {
+    let path = dir.join(".github/workflows/check.yml");
+    let text = fs::read_to_string(&path)?;
+    let patched = text.replacen(AFTER_STEP, &format!("{step}{AFTER_STEP}"), 1);
+    assert_ne!(patched, text, "the hand-written step is added");
+    fs::write(&path, patched)?;
+    stage_all(dir)?;
+    git(
+        dir,
+        &["commit", "-q", "-m", "ci: install the toolchain once"],
+    )?;
+    Ok(())
+}
+
+#[test]
+fn update_from_base_1_5_0_adds_the_toolchain_step_to_a_rust_repository() -> Test {
+    let scratch = Scratch::new("base-1-6-update-plain")?;
+    let dir = rust_repository_at_1_5_0(&scratch)?;
+    let output = update_base(&dir)?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+    assert!(listing.contains("base 1.5.0 → 1.6.0"), "{listing}");
+    assert!(
+        listing.contains("updated   .github/workflows/check.yml (no local changes)"),
+        "{listing}"
+    );
+    let after = fs::read_to_string(dir.join(".github/workflows/check.yml"))?;
+    assert_eq!(toolchain_runs(&after), 1, "{after}");
+    let install = after.find("run: rustup toolchain install").ok_or("step")?;
+    let tasks = after.find("- run: codebase run check").ok_or("tasks")?;
+    assert!(install < tasks, "{after}");
+    let output = codebase(&dir, &["check-update"])?;
+    assert_eq!(code(&output), 0, "{}\n{}", out(&output), err(&output));
+    Ok(())
+}
+
+#[test]
+fn update_from_base_1_5_0_without_rust_leaves_check_yml_as_it_was() -> Test {
+    let scratch = Scratch::new("base-1-6-update-no-rust")?;
+    let policy = policy_from_1_5_0(&scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let source = format!("git:{}@v1.5.0", policy.to_string_lossy());
+    let output = codebase(
+        &work,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "simple",
+            "--policy",
+            &source,
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}", err(&output));
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    let workflow = dir.join(".github/workflows/check.yml");
+    let before = fs::read(&workflow)?;
+    let output = update_base(&dir)?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+    assert_eq!(fs::read(&workflow)?, before, "{listing}");
+    assert!(!listing.contains("check.yml"), "{listing}");
+    Ok(())
+}
+
+/// The minifactory case: the same step, written by hand where 1.6.0 puts it. Both sides added
+/// the same lines at the same place: the merge is clean, the step is there once, and the file is
+/// the one `codebase new` writes at 1.6.0. `check.yml` is not in the listing: nothing changes in
+/// the file, so there is nothing to say about it.
+#[test]
+fn a_step_added_by_hand_with_the_same_text_is_merged_and_appears_once() -> Test {
+    let scratch = Scratch::new("base-1-6-update-same")?;
+    let dir = rust_repository_at_1_5_0(&scratch)?;
+    let template =
+        fs::read_to_string(repo_root().join("layers/base/files/.github/workflows/check.yml.j2"))?;
+    patch_by_hand(&dir, &toolchain_step(&template)?)?;
+    let output = update_base(&dir)?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+    assert!(listing.contains("base 1.5.0 → 1.6.0"), "{listing}");
+    assert!(listing.contains("Updated, no conflict."), "{listing}");
+    assert!(!listing.contains("conflict  "), "{listing}");
+    assert!(!listing.contains("check.yml"), "{listing}");
+    let after = fs::read_to_string(dir.join(".github/workflows/check.yml"))?;
+    assert_eq!(toolchain_runs(&after), 1, "{after}");
+    assert!(!after.contains("<<<<<<<"), "{after}");
+    let golden = fs::read_to_string(repo_root().join("tests/golden/ci/check-with-rust.yml"))?;
+    assert_eq!(after.replace("\r\n", "\n"), golden.replace("\r\n", "\n"));
+    assert!(!dir.join(".codebase/update").exists(), "nothing is pending");
+    let output = codebase(&dir, &["check-update"])?;
+    assert_eq!(code(&output), 0, "{}\n{}", out(&output), err(&output));
+    Ok(())
+}
+
+/// Another step added by hand where 1.6.0 puts its own: both sides changed the same place, so the
+/// merge conflicts (exit 1). The file keeps both, between markers (`<<<<<<< yours` the hand-written
+/// step, `=======`, the step of 1.6.0, `>>>>>>> upstream base@1.6.0`) and the update stays pending:
+/// `--abort` gives the file back as committed, and keeping both steps then `--continue` finishes.
+#[test]
+fn a_different_step_added_by_hand_at_the_same_place_conflicts_with_markers() -> Test {
+    let scratch = Scratch::new("base-1-6-update-other")?;
+    let dir = rust_repository_at_1_5_0(&scratch)?;
+    let hand = "      - name: Show the toolchain\n        run: rustup show\n";
+    patch_by_hand(&dir, hand)?;
+    let path = dir.join(".github/workflows/check.yml");
+    let committed = fs::read_to_string(&path)?;
+    let template =
+        fs::read_to_string(repo_root().join("layers/base/files/.github/workflows/check.yml.j2"))?;
+    let upstream = toolchain_step(&template)?;
+
+    let output = update_base(&dir)?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 1, "update: {listing}\n{}", err(&output));
+    assert!(
+        listing.contains("conflict  .github/workflows/check.yml (both changed lines "),
+        "{listing}"
+    );
+    assert!(listing.contains("1 conflict."), "{listing}");
+    let stopped = fs::read_to_string(&path)?;
+    let marked = format!(
+        "<<<<<<< yours\n{hand}=======\n{upstream}>>>>>>> upstream base@1.6.0\n{AFTER_STEP}"
+    );
+    assert!(stopped.contains(&marked), "{stopped}");
+    assert_eq!(stopped.matches("<<<<<<<").count(), 1, "{stopped}");
+    assert!(
+        dir.join(".codebase/update").exists(),
+        "the update is pending"
+    );
+
+    // Undo: the file is the committed one.
+    let output = codebase(&dir, &["update", "--abort"])?;
+    assert_eq!(
+        code(&output),
+        0,
+        "abort: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    assert_eq!(fs::read_to_string(&path)?, committed);
+    assert!(!dir.join(".codebase/update").exists());
+
+    // Resolve: keep both steps, then continue.
+    let output = update_base(&dir)?;
+    assert_eq!(
+        code(&output),
+        1,
+        "update: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    let stopped = fs::read_to_string(&path)?;
+    let both = stopped
+        .replace("<<<<<<< yours\n", "")
+        .replace("=======\n", "")
+        .replace(">>>>>>> upstream base@1.6.0\n", "");
+    fs::write(&path, &both)?;
+    let output = codebase(&dir, &["update", "--continue", "--today", TODAY])?;
+    assert_eq!(
+        code(&output),
+        0,
+        "continue: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    let after = fs::read_to_string(&path)?;
+    assert_eq!(after, both);
+    assert_eq!(toolchain_runs(&after), 1, "{after}");
+    assert!(after.contains("run: rustup show"), "{after}");
     Ok(())
 }
