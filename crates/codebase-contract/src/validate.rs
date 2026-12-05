@@ -4,12 +4,13 @@
 use std::collections::HashSet;
 use std::ops::Range;
 
+use crate::capability::is_name;
 use crate::date::Date;
 use crate::diagnostic::{Diagnostic, Location, codes};
 use crate::glob;
 use crate::locate::{Locator, Seg, render_path};
 use crate::parse::{Container, unknown_key};
-use crate::schema::{Contract, Env, Task, ToolSpec, ToolchainEntry};
+use crate::schema::{Contract, Env, OneOrMany, Task, ToolSpec, ToolchainEntry};
 
 /// DEC-0017: a waiver lasts 90 days at most, unless the policy of the rule says otherwise.
 const DEFAULT_WAIVER_DAYS: u32 = 90;
@@ -56,6 +57,7 @@ pub(crate) fn validate(
     checker.toolchain();
     checker.waivers();
     checker.cache();
+    checker.capabilities();
     checker.found
 }
 
@@ -744,6 +746,194 @@ impl Checker<'_, '_, '_> {
                     location,
                 );
             }
+        }
+    }
+
+    /// `[capabilities.*]` of the repository, of the kinds and of the projects, and
+    /// `requires_capabilities` (DEC-0071).
+    fn capabilities(&mut self) {
+        let contract = self.contract;
+        for (name, choice) in &contract.capabilities {
+            let base = [key("capabilities"), key(name)];
+            self.capability_choice(&base, name, choice.engine.as_ref(), &choice.native_file);
+        }
+        for (kind_name, kind) in &contract.kinds {
+            let base = [key("kinds"), key(kind_name)];
+            let mut seen = HashSet::new();
+            for (index, name) in kind.requires_capabilities.iter().enumerate() {
+                let mut path = base.to_vec();
+                path.push(key("requires_capabilities"));
+                path.push(Seg::Index(index));
+                if !is_name(name) {
+                    let at = self.at_value(&path);
+                    self.bad_capability_name(name, at);
+                } else if !seen.insert(name.as_str()) {
+                    let at = self.at_value(&path);
+                    self.push(
+                        codes::DUPLICATE_ID,
+                        format!(
+                            "`{name}` is listed twice in `kinds.{kind_name}.requires_capabilities`"
+                        ),
+                        "a kind requires a capability once",
+                        format!("remove the second `{name}`"),
+                        at,
+                    );
+                }
+            }
+            for (name, choice) in &kind.capabilities {
+                let mut path = base.to_vec();
+                path.push(key("capabilities"));
+                path.push(key(name));
+                self.capability_choice(&path, name, choice.engine.as_ref(), &choice.native_file);
+            }
+        }
+        for (project, over) in &contract.project {
+            for (name, choice) in &over.capabilities {
+                let path = [key("project"), key(project), key("capabilities"), key(name)];
+                self.capability_choice(&path, name, choice.engine.as_ref(), &choice.native_file);
+                self.capability_waiver(&path, name, choice);
+            }
+        }
+    }
+
+    fn bad_capability_name(&mut self, name: &str, at: Option<Location>) {
+        self.push(
+            codes::INVALID_VALUE,
+            format!("`{name}` is not a capability name"),
+            "a name is a lowercase word with digits and dashes, at most 40 characters, starting with a letter",
+            "write a name such as `format` or `static-analysis`".to_owned(),
+            at,
+        );
+    }
+
+    /// The name, the engine and the native file of one `capabilities` table.
+    fn capability_choice(
+        &mut self,
+        base: &[Seg],
+        name: &str,
+        engine: Option<&OneOrMany>,
+        native_file: &Option<String>,
+    ) {
+        if !is_name(name) {
+            let at = self.at_path(base);
+            self.bad_capability_name(name, at);
+        }
+        let mut path = base.to_vec();
+        path.push(key("engine"));
+        match engine {
+            Some(OneOrMany::Many(_)) => {
+                let at = self.at_value(&path);
+                self.push(
+                    codes::ENGINE_LIST,
+                    format!("`engine` of `{}` is a list", render_path(base)),
+                    "one engine per capability and project for now (Q-C2 of design/19); a list comes when a use appears",
+                    "name one engine, or `recommended`".to_owned(),
+                    at,
+                );
+            }
+            Some(OneOrMany::One(engine)) if engine != "recommended" && !is_name(engine) => {
+                let at = self.at_value(&path);
+                self.push(
+                    codes::INVALID_VALUE,
+                    format!("`{engine}` is not an engine name"),
+                    "an engine is a lowercase word with digits and dashes, or `recommended`",
+                    "write the name of an engine of a layer, or `recommended`".to_owned(),
+                    at,
+                );
+            }
+            Some(OneOrMany::One(_)) | None => {}
+        }
+        if native_file
+            .as_deref()
+            .is_some_and(|file| file.trim().is_empty())
+        {
+            let mut path = base.to_vec();
+            path.push(key("native_file"));
+            let at = self.at_value(&path);
+            self.push(
+                codes::INVALID_VALUE,
+                "`native_file` is empty".to_owned(),
+                "it names the engine's own configuration file",
+                "write a path, or remove the key".to_owned(),
+                at,
+            );
+        }
+    }
+
+    /// The waiver of a capability of a project: `waive`, `expires` and `owner` come together,
+    /// the date is a date, it is not past and not further than the policy allows (DEC-0017).
+    fn capability_waiver(
+        &mut self,
+        base: &[Seg],
+        name: &str,
+        choice: &crate::schema::ProjectCapability,
+    ) {
+        let missing: Vec<&str> = [
+            ("waive", choice.waive.is_none()),
+            ("expires", choice.expires.is_none()),
+            ("owner", choice.owner.is_none()),
+        ]
+        .iter()
+        .filter(|(_, absent)| *absent)
+        .map(|(name, _)| *name)
+        .collect();
+        let any = choice.waive.is_some() || choice.expires.is_some() || choice.owner.is_some();
+        if any && !missing.is_empty() {
+            let list = missing
+                .iter()
+                .map(|n| format!("`{n}`"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            let at = self.at_value(base);
+            self.push(
+                codes::WAIVER_INCOMPLETE,
+                format!(
+                    "the waiver of `{name}` in `{}` is missing {list}",
+                    render_path(base)
+                ),
+                "a waiver says why, when it ends and who answers for it (DEC-0017)",
+                format!("add {list}"),
+                at,
+            );
+        }
+        let Some(expires) = choice
+            .expires
+            .as_deref()
+            .and_then(|text| self.date(text, base, "expires"))
+        else {
+            return;
+        };
+        let limit = self
+            .contract
+            .policy
+            .as_ref()
+            .and_then(|p| p.waiver_max_days)
+            .unwrap_or(DEFAULT_WAIVER_DAYS);
+        let Some(today) = self.today else { return };
+        let mut at = base.to_vec();
+        at.push(key("expires"));
+        let days = today.days_until(expires);
+        if days > i64::from(limit) {
+            let location = self.at_value(&at);
+            self.push(
+                codes::WAIVER_TOO_LONG,
+                format!(
+                    "the waiver of `{name}` lasts {days} days (from today {today} to {expires}); the limit is {limit} days"
+                ),
+                "a waiver is a loan, not a decision: it ends, and then the capability is required again (DEC-0017)",
+                format!("set `expires` at most {limit} days from today, or raise `waiver_max_days` in the policy"),
+                location,
+            );
+        }
+        if expires < today {
+            let location = self.at_value(&at);
+            self.push(
+                codes::WAIVER_EXPIRED,
+                format!("the waiver of `{name}` expired on {expires}"),
+                "an expired waiver no longer excuses the project",
+                format!("give the project the capability `{name}`, or renew the waiver with a new `expires`"),
+                location,
+            );
         }
     }
 

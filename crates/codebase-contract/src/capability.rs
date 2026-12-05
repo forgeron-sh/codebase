@@ -210,7 +210,7 @@ fn key(name: &str) -> Seg {
 }
 
 /// A name of a capability, an engine or a tool: a lowercase word with dashes.
-fn is_name(text: &str) -> bool {
+pub(crate) fn is_name(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next().is_some_and(|c| c.is_ascii_lowercase())
         && text.len() <= 40
@@ -778,9 +778,72 @@ pub fn engine_json_schema() -> String {
 /// of the contract, where a problem is placed when the name is written in it.
 #[must_use]
 pub fn capability_name_problems(
-    _source: &str,
-    _contract: &crate::Contract,
-    _known: &[&str],
+    source: &str,
+    contract: &crate::Contract,
+    known: &[&str],
 ) -> Vec<Diagnostic> {
-    Vec::new()
+    let table = DeTable::parse(source).ok();
+    let locator = table.as_ref().map(Locator::new);
+    let at = |path: &[Seg], value: bool| -> Option<Location> {
+        let locator = locator.as_ref()?;
+        let span = if value {
+            locator.value_span(path)
+        } else {
+            locator.span(path)
+        };
+        span.map(|span| Location::of_span(source, &span))
+    };
+    let mut found = Vec::new();
+    let mut check = |name: &str, place: Option<Location>, where_: &str| {
+        if !known.contains(&name) {
+            found.push(Diagnostic::new(
+                codes::CAPABILITY_UNKNOWN,
+                format!("{} ({where_})", unknown_capability(name, known)),
+                "a contract can only name a capability that a layer in `extends` defines (`capabilities/<name>.toml`)",
+                "fix the name, or add the layer that defines the capability".to_owned(),
+                place,
+            ));
+        }
+    };
+    for name in contract.capabilities.keys() {
+        check(
+            name,
+            at(&[key("capabilities"), key(name)], false),
+            "in `[capabilities]`",
+        );
+    }
+    for (kind_name, kind) in &contract.kinds {
+        for (index, name) in kind.requires_capabilities.iter().enumerate() {
+            let path = [
+                key("kinds"),
+                key(kind_name),
+                key("requires_capabilities"),
+                Seg::Index(index),
+            ];
+            check(
+                name,
+                at(&path, true),
+                &format!("in `kinds.{kind_name}.requires_capabilities`"),
+            );
+        }
+        for name in kind.capabilities.keys() {
+            let path = [key("kinds"), key(kind_name), key("capabilities"), key(name)];
+            check(
+                name,
+                at(&path, false),
+                &format!("in `kinds.{kind_name}.capabilities`"),
+            );
+        }
+    }
+    for (project, over) in &contract.project {
+        for name in over.capabilities.keys() {
+            let path = [key("project"), key(project), key("capabilities"), key(name)];
+            check(
+                name,
+                at(&path, false),
+                &format!("in `project.\"{project}\".capabilities`"),
+            );
+        }
+    }
+    sorted(found)
 }
