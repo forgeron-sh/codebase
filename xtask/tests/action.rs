@@ -478,7 +478,9 @@ fn problems(text: &str) -> Vec<String> {
             out.push(format!("the key of `{name}` is not the coarse key"));
         }
     }
-    if step_value(&leaves, restore, "with.restore-keys") != Some(RESTORE_KEYS) {
+    if step_value(&leaves, restore, "with.restore-keys").map(str::trim_end)
+        != Some(RESTORE_KEYS.trim_end())
+    {
         out.push("the `restore-keys` are not the two prefixes".to_owned());
     }
     if step_value(&leaves, save, "with.restore-keys").is_some() {
@@ -615,7 +617,7 @@ fn a_weaker_tag_check_fails() {
     );
     fails_with(
         &replaced("--proto '=https'", "--proto '=https,http'"),
-        "the tag, then download",
+        "https only",
     );
     fails_with(&replaced("--proto '=https'", "--silent"), "https only");
 }
@@ -711,8 +713,8 @@ fn the_token_anywhere_but_the_running_step_fails() {
     );
     fails_with(
         &text.replacen(
-            "default: ${{ github.token }}",
-            "default: ${{ secrets.PAT }}",
+            "CODEBASE_REPORT: ${{ inputs.report }}",
+            "CODEBASE_REPORT: ${{ inputs.report }}\n        PAT: ${{ secrets.PAT }}",
             1,
         ),
         "the token is named at",
