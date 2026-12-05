@@ -1,0 +1,22 @@
+[package]
+name = "codebase-remote"
+description = "The REAPI v2 cache client (SHA-256, gRPC): the action cache and the content addressable storage of a remote server, behind a synchronous API that fails soft."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codebase-cache.workspace = true
+prost.workspace = true
+tonic.workspace = true
+tonic-prost.workspace = true
+tokio.workspace = true
+
+[dev-dependencies]
+tonic = { workspace = true, features = ["server", "router"] }
+tokio = { workspace = true, features = ["sync", "macros", "rt-multi-thread"] }

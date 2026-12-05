@@ -16,6 +16,7 @@ members = [
     "crates/codebase-plan",
     "crates/codebase-cache",
     "crates/codebase-run",
+    "crates/codebase-remote",
     "crates/codebase-broker",
     "crates/codebase-observe",
     "crates/codebase-junit",
@@ -45,6 +46,12 @@ sha2 = { version = "=0.11.1", default-features = false }
 # The REAPI messages of the cache record and action (MIS-0054, spike S7): derives only, no
 # protoc, no build script, no tonic. Reached from `codebase-cache` alone.
 prost = { version = "=0.14.6", default-features = false, features = ["derive"] }
+# The REAPI client of the remote cache (MIS-0068, spike S1): gRPC over HTTP/2, TLS by rustls with
+# `ring` (already in the lock through `ureq`), no `protoc`: the clients are written by hand on
+# `tonic::client::Grpc`. Reached from `codebase-remote` alone.
+tonic = { version = "=0.14.9", default-features = false, features = ["codegen", "transport", "tls-ring", "tls-webpki-roots"] }
+tonic-prost = { version = "=0.14.9", default-features = false }
+tokio = { version = "=1.54.1", default-features = false, features = ["rt", "net", "time"] }
 minijinja = { version = "=3.1.0", default-features = false, features = ["builtins", "macros", "multi_template", "std_collections", "adjacent_loop_items", "serde", "debug", "loop_controls"] }
 toml_edit = { version = "=0.25.20", default-features = false, features = ["parse", "display"] }
 imara-diff = { version = "=0.2.0", default-features = false }
@@ -75,6 +82,7 @@ codebase-store = { path = "crates/codebase-store" }
 codebase-plan = { path = "crates/codebase-plan" }
 codebase-cache = { path = "crates/codebase-cache" }
 codebase-run = { path = "crates/codebase-run" }
+codebase-remote = { path = "crates/codebase-remote" }
 codebase-broker = { path = "crates/codebase-broker" }
 codebase-observe = { path = "crates/codebase-observe" }
 codebase-junit = { path = "crates/codebase-junit" }
