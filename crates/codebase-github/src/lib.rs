@@ -18,7 +18,9 @@
 //!   [`MESSAGE_MAX_CHARS`] characters.
 
 use std::fmt;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
@@ -30,6 +32,12 @@ pub const API_VERSION: &str = "2026-03-10";
 
 /// The longest text of a response that a message quotes.
 pub const MESSAGE_MAX_CHARS: usize = 200;
+
+/// The longest time one request may take, connection included.
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
+
+/// How long a wait before a retry sleeps between two looks at the stop flag.
+const STOP_POLL: Duration = Duration::from_millis(100);
 
 /// The longest wait before the one retry of a rate-limited request.
 const MAX_WAIT: Duration = Duration::from_secs(60);
@@ -132,6 +140,42 @@ pub struct ThreadSleeper;
 impl Sleeper for ThreadSleeper {
     fn sleep(&self, duration: Duration) {
         std::thread::sleep(duration);
+    }
+}
+
+/// What stops the requests of a client (MIS-0060): a deadline, past which no request starts
+/// and none runs, and a flag (the run's interrupt), looked at before each request and while it
+/// waits before a retry. A request that is stopped fails with a transport error.
+#[derive(Clone, Debug, Default)]
+pub struct Limits {
+    pub until: Option<Instant>,
+    pub stop: Option<Arc<AtomicBool>>,
+}
+
+impl Limits {
+    /// Why the requests must stop now, if they must.
+    #[must_use]
+    pub fn stopped(&self) -> Option<&'static str> {
+        if self
+            .stop
+            .as_ref()
+            .is_some_and(|stop| stop.load(Ordering::Relaxed))
+        {
+            return Some("the run was interrupted");
+        }
+        if self.until.is_some_and(|until| Instant::now() >= until) {
+            return Some("the deadline of the posting has passed");
+        }
+        None
+    }
+
+    /// How long the next request may take.
+    fn timeout(&self) -> Duration {
+        self.until.map_or(REQUEST_TIMEOUT, |until| {
+            until
+                .saturating_duration_since(Instant::now())
+                .min(REQUEST_TIMEOUT)
+        })
     }
 }
 
@@ -279,6 +323,7 @@ pub struct Client {
     sleeper: Box<dyn Sleeper>,
     route: Route,
     agent: ureq::Agent,
+    limits: Limits,
 }
 
 impl fmt::Debug for Client {
@@ -362,7 +407,7 @@ impl Client {
             .max_redirects_will_error(false)
             .http_status_as_error(false)
             .timeout_connect(Some(Duration::from_secs(10)))
-            .timeout_global(Some(Duration::from_secs(60)))
+            .timeout_global(Some(REQUEST_TIMEOUT))
             .user_agent(concat!("codebase/", env!("CARGO_PKG_VERSION")));
         if loopback {
             config = config.proxy(None);
@@ -373,7 +418,41 @@ impl Client {
             sleeper,
             route,
             agent: config.build().into(),
+            limits: Limits::default(),
         })
+    }
+
+    /// The client, its requests stopped by `limits` (MIS-0060).
+    #[must_use]
+    pub fn with_limits(mut self, limits: Limits) -> Self {
+        self.limits = limits;
+        self
+    }
+
+    /// Waits `wait` before a retry; with a stop flag, in slices, so that the flag is seen.
+    /// False when the requests must stop instead.
+    fn pause(&self, wait: Duration) -> bool {
+        if self.limits.until.is_some_and(|until| {
+            Instant::now()
+                .checked_add(wait)
+                .is_none_or(|end| end >= until)
+        }) {
+            return false;
+        }
+        if self.limits.stop.is_none() {
+            self.sleeper.sleep(wait);
+            return true;
+        }
+        let mut left = wait;
+        while !left.is_zero() {
+            if self.limits.stopped().is_some() {
+                return false;
+            }
+            let slice = left.min(STOP_POLL);
+            self.sleeper.sleep(slice);
+            left = left.saturating_sub(slice);
+        }
+        self.limits.stopped().is_none()
     }
 
     /// The URL of `path` (`/repos/...`).
@@ -389,6 +468,9 @@ impl Client {
 
     /// One attempt of `method` on `path` with `body`.
     fn attempt(&self, method: &str, path: &str, body: &str) -> Result<Answer, String> {
+        if let Some(reason) = self.limits.stopped() {
+            return Err(reason.to_owned());
+        }
         let url = self.url(path);
         let request = if method == "POST" {
             self.agent.post(&url)
@@ -396,6 +478,9 @@ impl Client {
             self.agent.patch(&url)
         };
         let response = request
+            .config()
+            .timeout_global(Some(self.limits.timeout()))
+            .build()
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", API_VERSION)
             .header("Authorization", &self.token.authorization())
@@ -435,11 +520,10 @@ impl Client {
             Ok(_) => None,
         };
         let result = match wait {
-            Some(wait) => {
-                self.sleeper.sleep(wait);
+            Some(wait) if self.limits.stopped().is_none() && self.pause(wait) => {
                 self.attempt(method, path, body)
             }
-            None => first,
+            Some(_) | None => first,
         };
         match result {
             Ok(answer) if (200..300).contains(&answer.status) => Ok(answer),

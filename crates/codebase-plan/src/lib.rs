@@ -27,6 +27,7 @@ pub use affected::{
 };
 pub use checks::when_problems;
 pub use codebase_rules::when::WhenValues;
+pub use graph::string_steps;
 pub use types::{
     Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, PlanStep, Reason, ReasonKind,
     SCHEMA, SkipReason, Task, WhenInputs, WorkflowStep, json_schema,
@@ -88,8 +89,29 @@ pub fn plan_with(
     targets: &[&str],
     values: &WhenValues,
 ) -> Result<Plan, Vec<Error>> {
+    plan_with_deadline(
+        repository,
+        targets,
+        values,
+        codebase_rules::when::PLAN_DEADLINE,
+    )
+}
+
+/// [`plan_with`] whose `when` evaluations may take `total` together instead of
+/// [`codebase_rules::when::PLAN_DEADLINE`] (MIS-0060): past it the plan stops with `CBK-0364`
+/// and the step it was evaluating.
+///
+/// # Errors
+///
+/// As for [`plan_with`].
+pub fn plan_with_deadline(
+    repository: &Repository<'_>,
+    targets: &[&str],
+    values: &WhenValues,
+    total: std::time::Duration,
+) -> Result<Plan, Vec<Error>> {
     let resolved = resolve::tasks(repository);
-    graph::plan(repository, resolved, targets, None, values)
+    graph::plan(repository, resolved, targets, None, (values, total))
 }
 
 /// The problems of the workflows of the merged contract `contract` (CBK-0539), each with the

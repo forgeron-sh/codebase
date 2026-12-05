@@ -197,7 +197,16 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             timeout,
         });
     }
-    let steps = plan_steps(&plan);
+    let mut steps = plan_steps(&plan.steps, &plan);
+    // A workflow of strings is reported as checks only when asked (MIS-0060): its steps are
+    // given to the scheduler after those of the plan, with no `needs`, so that they order
+    // nothing, and nothing of them is printed or written but the Markdown and the check runs.
+    let graph_steps = steps.len();
+    let strings = if options.report_md.is_some() || options.checks {
+        codebase_plan::string_steps(&plan, &contract)
+    } else {
+        Vec::new()
+    };
     let live = if steps.is_empty() {
         None
     } else {
@@ -214,6 +223,8 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // Read by a snapshot of `--observe`, which stops at once on a Ctrl-C.
     let interrupted = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&interrupted);
+    // Read by `--checks github` too, between two requests (MIS-0060).
+    let posting_stop = Arc::clone(&interrupted);
     // With the `termination` feature of ctrlc, SIGTERM and SIGHUP come here too: the tasks
     // run in their own groups, so a closed terminal or a `kill` would not reach them.
     ctrlc::set_handler(move || {
@@ -303,22 +314,29 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             live.is_none(),
         ));
     }
+    steps.extend(plan_steps(&strings, &plan));
     let scheduling = codebase_run::Options {
         jobs,
         on_failure: options.on_failure,
         kill_grace: options.kill_grace,
         record_events: false,
     };
-    let (outcome, step_reports) = match run_steps(&tasks, &steps, &scheduling, &mut processes) {
-        Ok(stepped) => (stepped.outcome, stepped.steps),
-        Err(error) => {
-            processes.finish(
-                output::Stream::Err,
-                format!("error: the plan cannot be run: {error}\n"),
-            );
-            return Err(ExitCode::from(1));
-        }
-    };
+    let (outcome, step_reports, string_reports) =
+        match run_steps(&tasks, &steps, &scheduling, &mut processes) {
+            Ok(mut stepped) => {
+                let strings = stepped
+                    .steps
+                    .split_off(graph_steps.min(stepped.steps.len()));
+                (stepped.outcome, stepped.steps, strings)
+            }
+            Err(error) => {
+                processes.finish(
+                    output::Stream::Err,
+                    format!("error: the plan cannot be run: {error}\n"),
+                );
+                return Err(ExitCode::from(1));
+            }
+        };
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     let mut ends = processes.take_ends().into_iter();
     let mut tests = processes.take_tests().into_iter();
@@ -351,11 +369,15 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         .take_tracker()
         .map(|tracker| tracker.instances())
         .unwrap_or_default();
-    let posted = if options.checks && instances.is_empty() {
+    // What `--report-md` and `--checks github` report: the steps of the plan, then those of the
+    // workflows of strings.
+    let mut reported = instances.clone();
+    reported.extend(steps::string_instances(&string_reports, &outcome, &ids));
+    let posted = if options.checks && reported.is_empty() {
         processes.say_line(checks::nothing());
         None
     } else if options.checks {
-        let posted = checks::post(&instances);
+        let posted = checks::post(&reported, &posting_stop);
         for line in posted.lines {
             processes.say_line(line);
         }
@@ -379,9 +401,9 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         write_json(&mut processes, file, &document);
     }
     if let Some(file) = &options.report_md
-        && !instances.is_empty()
+        && !reported.is_empty()
     {
-        append_markdown(&mut processes, file, &instances);
+        append_markdown(&mut processes, file, &reported);
     }
     let mut text = summary_steps(&ids, &step_reports, &outcome);
     if options.summarize
@@ -489,18 +511,18 @@ fn cache_for<'a>(
     }))
 }
 
-/// The steps of the plan for the scheduler (DEC-0057, MIS-0050): each holds the positions, in
-/// the tasks given to it (built-in steps first), of the tasks it names, and the positions of
-/// the steps it needs, which the plan lists before it. Empty for a plan with no step graph.
-fn plan_steps(plan: &codebase_plan::Plan) -> Vec<Step> {
+/// The steps `of` the plan for the scheduler (DEC-0057, MIS-0050): each holds the positions,
+/// in the tasks given to it (built-in steps first), of the tasks it names, and the positions of
+/// the steps it needs, which `of` lists before it. Empty for a plan with no step graph; `of` is
+/// the plan's `steps`, or the steps of its workflows of strings (MIS-0060).
+fn plan_steps(of: &[codebase_plan::PlanStep], plan: &codebase_plan::Plan) -> Vec<Step> {
     let ids: Vec<&str> = plan
         .builtins
         .iter()
         .map(|b| b.id.as_str())
         .chain(plan.tasks.iter().map(|t| t.id.as_str()))
         .collect();
-    plan.steps
-        .iter()
+    of.iter()
         .enumerate()
         .map(|(index, step)| Step {
             workflow: step.workflow.clone(),
@@ -515,8 +537,7 @@ fn plan_steps(plan: &codebase_plan::Plan) -> Vec<Step> {
                 .needs
                 .iter()
                 .filter_map(|need| {
-                    plan.steps
-                        .iter()
+                    of.iter()
                         .take(index)
                         .position(|s| s.workflow == step.workflow && &s.id == need)
                 })
@@ -601,18 +622,22 @@ fn append_markdown(
 ) {
     use std::io::{Read, Seek, SeekFrom, Write};
     let text = codebase_report::steps::markdown(instances, report_md_limit());
+    // A file shared with other steps may end in the middle of a line: the heading starts on a
+    // line of its own. The last byte is read through a separate read-only open, whose failure
+    // (a write-only file, a device with no end such as `/dev/null`) means "no last byte"
+    // (MIS-0060): the file itself is opened for appending only.
+    let mut last = [b'\n'];
+    if let Ok(mut read) = std::fs::File::open(file)
+        && read.seek(SeekFrom::End(-1)).is_ok()
+        && read.read_exact(&mut last).is_err()
+    {
+        last = [b'\n'];
+    }
     let written = std::fs::OpenOptions::new()
         .create(true)
-        .read(true)
         .append(true)
         .open(file)
         .and_then(|mut open| {
-            // A file shared with other steps may end in the middle of a line: the heading
-            // starts on a line of its own.
-            let mut last = [b'\n'];
-            if open.seek(SeekFrom::End(-1)).is_ok() {
-                open.read_exact(&mut last)?;
-            }
             if last != [b'\n'] {
                 open.write_all(b"\n")?;
             }

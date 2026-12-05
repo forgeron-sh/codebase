@@ -3,7 +3,9 @@
 //! tasks of an instance with literal axes become task instances. Pure: the values a `when`
 //! reads are given by the caller.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 
 use codebase_model::contract::{MAX_INSTANCES, StepTable, axis_values};
 use codebase_rules::when::{WhenInstance, WhenUses, WhenValues, compile};
@@ -19,6 +21,46 @@ pub(super) struct Eval<'a> {
     pub(super) values: &'a WhenValues,
     /// With `--affected`, the ids of the affected tasks (the tasks, not their instances).
     pub(super) affected: Option<&'a BTreeSet<String>>,
+    /// When the `when` evaluations of the plan must have ended (MIS-0060), and how long that
+    /// is, for the message.
+    pub(super) until: Instant,
+    pub(super) total: Duration,
+    /// Set once the total deadline has passed: no `when` is evaluated after it.
+    pub(super) stopped: Cell<bool>,
+}
+
+impl Eval<'_> {
+    /// The error of a plan whose `when` evaluations passed their total deadline, at `label`.
+    fn past_deadline(&self, subject: &str, label: &str, base: &StepNode) -> Error {
+        self.stopped.set(true);
+        Error::new(
+            codebase_rules::codes::WHEN_BUDGET,
+            format!(
+                "{subject}: the `when` evaluations of the plan passed their total deadline of {} s at the instance `{label}`",
+                self.total.as_secs_f64()
+            ),
+            "the `when` of every instance of a plan are evaluated before any task starts, and together they may take at most this long, so that a plan always ends",
+            "make the expressions simpler, or the matrix smaller",
+            base.origin.clone(),
+        )
+    }
+}
+
+/// The ids of either libc that `--platform` accepts (MIS-0060).
+const ALIASES: [&str; 2] = ["linux-x64", "linux-arm64"];
+
+/// Whether the `platform` value of an instance is the run's platform `run`: the same id, or
+/// the same system and architecture when one of the two is an alias of either libc
+/// (`linux-x64` is `linux-x64-gnu` and `linux-x64-musl`), as `--platform` reads it.
+fn same_platform(value: &str, run: &str) -> bool {
+    let base = |id: &str| {
+        id.strip_suffix("-gnu")
+            .or_else(|| id.strip_suffix("-musl"))
+            .unwrap_or(id)
+            .to_owned()
+    };
+    value == run
+        || ((ALIASES.contains(&value) || ALIASES.contains(&run)) && base(value) == base(run))
 }
 
 /// The name of the instance of the task `name` with the literal axes `literal`.
@@ -168,6 +210,9 @@ pub(super) fn expand(
             })
             .collect();
     }
+    if eval.stopped.get() {
+        return Vec::new();
+    }
     let compiled = table.when.as_deref().and_then(|text| compile(text).ok());
     let uses = compiled.as_ref().map(codebase_rules::when::When::uses);
     let mut made: Vec<StepNode> = Vec::with_capacity(combinations.len());
@@ -204,7 +249,7 @@ pub(super) fn expand(
         node.when.clone_from(&table.when);
         let mut reason = values
             .get("platform")
-            .filter(|platform| **platform != eval.values.platform_id)
+            .filter(|platform| !same_platform(platform, &eval.values.platform_id))
             .map(|_| SkipReason::Platform);
         if let Some(when) = &compiled {
             let instance = WhenInstance {
@@ -212,7 +257,11 @@ pub(super) fn expand(
                 matrix: &values,
                 affected,
             };
-            match when.evaluate(eval.values, &instance) {
+            if Instant::now() >= eval.until {
+                errors.push(eval.past_deadline(&subject, &label, &base));
+                break;
+            }
+            match when.evaluate_until(eval.values, &instance, Some(eval.until)) {
                 Ok(value) => {
                     node.when_value = Some(value);
                     node.when_inputs = uses
@@ -222,16 +271,24 @@ pub(super) fn expand(
                         reason = Some(SkipReason::When);
                     }
                 }
-                Err(error) => errors.push(Error::new(
-                    error.code,
-                    format!(
-                        "{subject}: `when` cannot be used for the instance `{label}`: {}",
-                        error.describe()
-                    ),
-                    "`when` is evaluated once for each instance before any task starts, and must give a bool: an expression that cannot is a problem of the contract, not a false",
-                    "correct the expression: the names it may use are `env` (declared names only), `ci`, `git`, `platform`, `workflow`, `matrix` and `affected`",
-                    base.origin.clone(),
-                )),
+                // One error per step: its other instances are not evaluated.
+                Err(_) if Instant::now() >= eval.until => {
+                    errors.push(eval.past_deadline(&subject, &label, &base));
+                    break;
+                }
+                Err(error) => {
+                    errors.push(Error::new(
+                        error.code,
+                        format!(
+                            "{subject}: `when` cannot be used for the instance `{label}`: {}",
+                            error.describe()
+                        ),
+                        "`when` is evaluated once for each instance before any task starts, and must give a bool: an expression that cannot is a problem of the contract, not a false",
+                        "correct the expression: the names it may use are `env` (declared names only), `ci`, `git`, `platform`, `workflow`, `matrix` and `affected`",
+                        base.origin.clone(),
+                    ));
+                    break;
+                }
             }
         }
         node.reason = reason;

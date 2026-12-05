@@ -1,3 +1,9 @@
++++
+id = "NB-0100"
+title = "Splitting the CI into several runners: proposal and numbers"
+status = "open"
++++
+
 # NB-0100 Splitting the CI into several runners: proposal and numbers
 
 Measured on this repository (public, GitHub-hosted `ubuntu-24.04`, 4 vCPU), run on head 648579a with a warm dependency cache, and dd192c5 with a cold one.
@@ -32,3 +38,5 @@ The slow, ignored tests (differential, merge differential, observe on 100 000 fi
 ## Recommendation
 
 Stay on A for the pull requests. Take C, which is already planned and is the same idea as the owner's graph of runners, at task level: the step graph decides what must run, the task cache skips what did not change, and the CI becomes a thin shell around `codebase run check`. Move to B only if the warm single job grows past about 5 minutes, because then partitioning the tests pays for its 30 s of overhead per runner. The nightly workflow (`nightly.yml`, `observe.yml`, `tools-real.yml`) already carries what a pull request does not need.
+
+DEC-0065 (2026-12-05) kept option A: one `check` job on one runner, the gate run once in CI.

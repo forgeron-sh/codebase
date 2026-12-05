@@ -188,6 +188,22 @@ fn matrix(name: &str, index: usize, table: &StepTable, out: &mut Vec<WorkflowPro
             fix,
         });
     };
+    if table
+        .targets
+        .iter()
+        .flatten()
+        .any(|target| matches!(Step::of(target), Step::Builtin(name) if BUILTINS.contains(&name)))
+    {
+        problem(
+            codes::MATRIX_BUILTIN,
+            format!(
+                "{at} has a `matrix` and the built-in step {}",
+                builtins_shown()
+            ),
+            "a built-in step is planned once for the whole run, so a matrix over it would expand nothing",
+            "move the built-in step to a step of its own without a `matrix`".to_owned(),
+        );
+    }
     if table.targets.as_ref().is_some_and(Vec::is_empty) {
         problem(
             codes::MATRIX_GATE,
@@ -333,18 +349,7 @@ fn targets(
         };
         match Step::of(text) {
             Step::Builtin(builtin) if !BUILTINS.contains(&builtin) => {
-                out.push(WorkflowProblem {
-                    code: codes::WORKFLOW,
-                    workflow: name.to_owned(),
-                    step: Some(index),
-                    key: None,
-                    what: format!(
-                        "{shown} is no built-in step; the built-ins are {}",
-                        builtins_shown()
-                    ),
-                    why: "a step that starts with `codebase:` runs a command of Codebase itself, and only the built-ins are known",
-                    fix: format!("write one of {}, or remove the step", builtins_shown()),
-                });
+                out.push(unknown_builtin(name, index, &shown));
             }
             Step::Target(target) if contract.workflows.contains_key(target) => {
                 out.push(WorkflowProblem {
@@ -360,6 +365,48 @@ fn targets(
             Step::Builtin(_) | Step::Target(_) => {}
         }
     }
+}
+
+/// A `codebase:` target that is no built-in, `shown` as the message names it.
+fn unknown_builtin(name: &str, index: usize, shown: &str) -> WorkflowProblem {
+    WorkflowProblem {
+        code: codes::WORKFLOW,
+        workflow: name.to_owned(),
+        step: Some(index),
+        key: None,
+        what: format!(
+            "{shown} is no built-in step; the built-ins are {}",
+            builtins_shown()
+        ),
+        why: "a step that starts with `codebase:` runs a command of Codebase itself, and only the built-ins are known",
+        fix: format!("write one of {}, or remove the step", builtins_shown()),
+    }
+}
+
+/// The problems of `contract` that [`workflow_problems`] gives for a `codebase:` target that is
+/// no built-in (CBK-0539): they depend on the text alone, so a text with `extends` reports them
+/// too (MIS-0060, NB-0099), while the other problems of CBK-0539 need the merged contract.
+#[must_use]
+pub(crate) fn unknown_builtins(contract: &Contract) -> Vec<WorkflowProblem> {
+    let mut out = Vec::new();
+    for (name, workflow) in &contract.workflows {
+        for (index, entry) in workflow.steps.iter().enumerate() {
+            let at = format!("workflow `{name}`, step {} (`{}`)", index + 1, entry.id());
+            for text in entry.targets() {
+                if let Step::Builtin(builtin) = Step::of(text)
+                    && !BUILTINS.contains(&builtin)
+                {
+                    let shown = if entry.is_text() {
+                        at.clone()
+                    } else {
+                        format!("{at}, target `{text}`")
+                    };
+                    out.push(unknown_builtin(name, index, &shown));
+                }
+            }
+        }
+    }
+    out
 }
 
 /// The problems of the steps of a workflow as a graph: ids, `needs`, gates, cycles.

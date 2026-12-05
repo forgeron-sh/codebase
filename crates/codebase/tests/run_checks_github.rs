@@ -478,9 +478,14 @@ fn no_workflow_among_the_targets_posts_nothing_and_says_so() -> Test {
         return Ok(());
     }
     let repo = repo("gh-none", &fx("out:build"), &fx("out:test"))?;
-    for target in ["build", "plain"] {
+    // A workflow of strings is a workflow: its steps are posted since MIS-0060
+    // (`run_string_checks.rs`).
+    for target in ["build", "build test"] {
         let server = accepting()?;
-        let output = run(&repo, &["run", target, "--checks", "github"], &env(&server))?;
+        let mut args = vec!["run"];
+        args.extend(target.split(' '));
+        args.extend(["--checks", "github"]);
+        let output = run(&repo, &args, &env(&server))?;
         assert_eq!(code(&output), 0, "{}", err(&output));
         assert!(server.requests().is_empty());
         let says = err(&output)
@@ -561,5 +566,200 @@ fn a_failing_run_is_posted_with_its_failure_and_the_exit_code_is_the_runs() -> T
     assert_eq!(bodies[1]["output"]["title"], "skipped: blocked by build");
     assert_eq!(bodies[2]["conclusion"], "failure");
     assert_eq!(bodies[2]["output"]["title"], "failing: build failure");
+    Ok(())
+}
+
+/// MIS-0060 J3: a workflow of strings, `lint` failing (`run_string_checks.rs` has the rest).
+fn strings_contract() -> String {
+    format!(
+        "schema = 1\n\n[tasks.fmt]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.lint]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.test]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.check]\nsteps = [\"fmt\", \"lint\", \"test\"]\n",
+        fx(&format!("out:{OUTPUT_CANARY}")),
+        fx(&format!("out:{OUTPUT_CANARY},exit:3")),
+        fx("out:test"),
+    )
+}
+
+#[test]
+fn checks_github_posts_one_check_run_per_string_step() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = RunRepo::new("strings-gh", &strings_contract(), &["a"])?;
+    let server = accepting()?;
+    let output = run(
+        &repo,
+        &[
+            "run",
+            "check",
+            "--jobs",
+            "1",
+            "--continue",
+            "--checks",
+            "github",
+        ],
+        &env(&server),
+    )?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    let bodies: Vec<Value> = server
+        .requests()
+        .iter()
+        .map(|r| serde_json::from_str(&r.body))
+        .collect::<Result<_, _>>()?;
+    let seen: Vec<(String, String)> = bodies
+        .iter()
+        .map(|body| {
+            (
+                body["name"].as_str().unwrap_or_default().to_owned(),
+                body["conclusion"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("check / fmt".to_owned(), "success".to_owned()),
+            ("check / lint".to_owned(), "failure".to_owned()),
+            ("check / test".to_owned(), "success".to_owned()),
+        ]
+    );
+    for request in server.requests() {
+        assert_eq!(request.path, PATH);
+        assert!(
+            !request.raw.contains(OUTPUT_CANARY),
+            "a task's output was posted"
+        );
+    }
+    assert!(
+        err(&output).contains("3 check runs posted"),
+        "{}",
+        err(&output)
+    );
+    assert!(!err(&output).contains("posts nothing"), "{}", err(&output));
+    assert!(!err(&output).contains(CANARY));
+    Ok(())
+}
+
+/// Waits for `child` at most `within`; kills it past that.
+fn wait_within(
+    mut child: std::process::Child,
+    within: std::time::Duration,
+) -> Result<(Output, std::time::Duration), Box<dyn Error>> {
+    let started = std::time::Instant::now();
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok((child.wait_with_output()?, started.elapsed()));
+        }
+        if started.elapsed() > within {
+            child.kill().ok();
+            let output = child.wait_with_output()?;
+            return Err(format!(
+                "still posting after {within:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// MIS-0060 J4 (NB-0102 N2): a server that accepts and never answers holds the posting until
+/// its total deadline (lowered here through `CODEBASE_TEST_CHECKS_DEADLINE_MS`), then the rest
+/// is not posted, one warning with its code says how many were, and the exit code is the run's.
+#[test]
+fn a_server_that_never_answers_stops_at_the_total_deadline() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    // Every connection is accepted and kept open, never answered.
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    let repo = repo("gh-silent", &fx("out:build"), &fx("out:test"))?;
+    let mut command = repo.command(&["run", "ci", "--jobs", "1", "--checks", "github"], &[]);
+    for name in GITHUB_VARIABLES {
+        command.env_remove(name);
+    }
+    command
+        .env("GITHUB_TOKEN", CANARY)
+        .env("GITHUB_REPOSITORY", "octo/demo")
+        .env("GITHUB_SHA", SHA)
+        .env("GITHUB_EVENT_NAME", "push")
+        .env("GITHUB_API_URL", API)
+        .env("CODEBASE_TEST_LOOPBACK", port.to_string())
+        .env("CODEBASE_TEST_CHECKS_DEADLINE_MS", "1500");
+    let (output, elapsed) = wait_within(command.spawn()?, std::time::Duration::from_secs(40))?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
+    let stderr = err(&output);
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("codebase: warning["))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(warnings[0].contains("warning[CBK-0551]"), "{stderr}");
+    assert!(warnings[0].contains("deadline"), "{stderr}");
+    assert!(warnings[0].contains("0 of 3 check runs posted"), "{stderr}");
+    assert_no_canary(&[&output], &[])?;
+    Ok(())
+}
+
+/// MIS-0060 J4 (NB-0102 N2): a Ctrl-C while the check runs are posted stops the posting
+/// between two requests: the rest is not posted, one warning says how many were, and the exit
+/// code is the run's.
+#[cfg(unix)]
+#[test]
+fn an_interrupt_during_the_posting_stops_it() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let server = Server::start(|index, _| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Reply::new(
+            201,
+            &format!(r#"{{"id": {}, "status": "completed"}}"#, 100 + index),
+        )
+    })?;
+    let repo = RunRepo::new("gh-interrupt", &many(10), &["a"])?;
+    let mut command = repo.command(&["run", "wide", "--checks", "github"], &[]);
+    for name in GITHUB_VARIABLES {
+        command.env_remove(name);
+    }
+    command.env_remove("CODEBASE_TEST_LOOPBACK");
+    for (key, value) in env(&server) {
+        command.env(key, value);
+    }
+    let child = command.spawn()?;
+    let pid = child.id();
+    let started = std::time::Instant::now();
+    while server.requests().is_empty() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "no request"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or("no pid")?;
+    rustix::process::kill_process(pid, rustix::process::Signal::INT)?;
+    let (output, _) = wait_within(child, std::time::Duration::from_secs(30))?;
+    let stderr = err(&output);
+    assert_eq!(code(&output), 0, "{stderr}");
+    let posted = server.requests().len();
+    assert!(posted < 10, "{posted} of 10 posted after the interrupt");
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("codebase: warning["))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(warnings[0].contains("warning[CBK-0551]"), "{stderr}");
+    assert!(warnings[0].contains("interrupted"), "{stderr}");
+    assert!(warnings[0].contains("of 10 check runs posted"), "{stderr}");
     Ok(())
 }
