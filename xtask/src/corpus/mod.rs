@@ -143,7 +143,8 @@ pub(crate) fn run(args: &[String]) -> u8 {
 /// `--check-report <file>` (MIS-0058 C3): reads a report written by another job, refuses it
 /// unless it is a `codebase-corpus/1` document the harness's own types read (every field known,
 /// every required field there, as the committed schema says), and prints its text summary with
-/// the line of the soak. Exit 0 for a report that reads, 2 otherwise; what the report found does
+/// the line of the soak, worked out again from the report's records (a stated `soak` that
+/// differs is refused). Exit 0 for a report that reads, 2 otherwise; what the report found does
 /// not change the exit (the job that replayed has the corpus's own exit).
 fn check_report(path: &Path) -> Result<u8> {
     let bytes = fs::read(path)?;
@@ -157,8 +158,22 @@ fn check_report(path: &Path) -> Result<u8> {
         )
         .into());
     }
-    if report.soak.is_none() {
-        report.soak = Some(report::soak(&report));
+    // The soak is worked out again from the report's records, never trusted (NB-0112 N6): a
+    // report that says otherwise is refused. A report written before MIS-0058 has none.
+    let computed = report::soak(&report);
+    match &report.soak {
+        Some(stated) if *stated != computed => {
+            return Err(format!(
+                "the `soak` of the report (counts {}, {} reasons) is not the one its records give (counts {}, {} reasons)",
+                stated.counts,
+                stated.reasons.len(),
+                computed.counts,
+                computed.reasons.len()
+            )
+            .into());
+        }
+        Some(_) => {}
+        None => report.soak = Some(computed),
     }
     print!("{}", report::text(&report));
     Ok(CLEAN)

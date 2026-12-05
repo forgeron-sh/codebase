@@ -65,6 +65,10 @@ Four ways, from the narrowest:
 
 When it is on, `codebase run` prints `codebase: the task cache is on (docs/cache.md; --no-cache turns it off)` once on standard error, at the start.
 
+### On a hosted runner
+
+A hosted runner starts with an empty store, so the cache hits in CI only if the home is kept between jobs. The GitHub Action restores `$CODEBASE_HOME/cache` and saves it on a push to the default branch only, so that a pull request cannot poison it: see "The Action" in `docs/ci.md`.
+
 ### The store
 
 `$CODEBASE_HOME/cache/` (`$CODEBASE_HOME` is the one of `docs/store.md`; a home that is not absolute is CBK-0493):

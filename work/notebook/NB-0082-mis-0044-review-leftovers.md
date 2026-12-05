@@ -1,3 +1,9 @@
++++
+id = "NB-0082"
+title = "leftovers of the MIS-0044 review"
+status = "open"
++++
+
 # NB-0082: leftovers of the MIS-0044 review
 
 - `layers/base/layer.toml`, question `logo`: the regex allows `..` segments and any path, and only the default path is seeded. A non-default answer makes the README point outside the repository or to a missing file. Forbid `..`, and either check the file exists or seed the mark at the answered path.

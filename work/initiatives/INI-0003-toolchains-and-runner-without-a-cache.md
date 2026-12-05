@@ -2,7 +2,7 @@
 id = "INI-0003"
 title = "Toolchains and runner, without a cache"
 justified_by = ["DEC-0006", "DEC-0018", "DEC-0019", "DEC-0021"]
-status = "running"
+status = "done"
 +++
 
 ## Outcome
@@ -38,3 +38,5 @@ The toolchain half is cut in `design/12` §3.3: MIS-0018 (tool manifest), MIS-00
 2026-12-01: MIS-0035 is done: `codebase check` reports the workflow problems that only the merge of `extends` shows (exit 2), and the review leftovers of MIS-0033 are closed. The Codebase side of INI-0003 stays complete; Forgeron's switch is still not started (owner's call).
 
 2026-12-01: MIS-0036 is done: every command that loads the contract refuses a workflow problem of the merged contract (exit 2); the owner's delegated decisions on the Bun licence, `LOCALAPPDATA`, build metadata and `github-releases` templates are recorded in the docs and the code.
+
+2026-12-05, status `done`: every exit criterion of the Codebase side has been met since MIS-0033 (2026-11-30) and hardened by MIS-0034 to MIS-0036. What is left is Forgeron's switch (`bun run check` and pre-push through `codebase run check`, removal of `.prototools`, `.moon/`, `moon.yml`, lefthook and the lock script, dogfooding milestone D5 of `design/12`): it is a mission of another repository, which the owner chose not to start. `design/06` §14 (ordering between steps, `matrix`, `when`) was built later by INI-0012.
