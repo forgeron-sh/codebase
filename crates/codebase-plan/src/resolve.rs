@@ -5,9 +5,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use codebase_model::contract::{
-    Contract, Env, Network, ReadyWhen, Resources, Task as Declared,
-};
+use codebase_model::contract::{Contract, Env, Network, ReadyWhen, Resources, Task as Declared};
 use codebase_model::{Project, glob_matches};
 use codebase_rules::Selector;
 

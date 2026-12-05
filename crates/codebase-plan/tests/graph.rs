@@ -355,9 +355,9 @@ fn a_task(name: &str, body: &str) -> String {
 
 #[test]
 fn a_ready_when_on_a_task_that_is_not_persistent_is_refused() -> Test {
-    for body in [
-        "ready_when = { port = 3000 }",
-        "persistent = false\nready_when = { port = 3000 }",
+    for (body, line) in [
+        ("ready_when = { port = 3000 }", 5),
+        ("persistent = false\nready_when = { port = 3000 }", 6),
     ] {
         let errors = long_running(&a_task("dev", body))?;
         assert_eq!(
@@ -371,7 +371,7 @@ fn a_ready_when_on_a_task_that_is_not_persistent_is_refused() -> Test {
         assert!(error.fix.contains("persistent = true"), "{}", error.fix);
         assert_eq!(
             error.origin.as_ref().map(ToString::to_string).as_deref(),
-            Some("codebase.toml:3")
+            Some(format!("codebase.toml:{line}").as_str())
         );
     }
     let valid = long_running(&a_task(

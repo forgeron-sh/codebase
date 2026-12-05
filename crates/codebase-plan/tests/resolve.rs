@@ -171,8 +171,14 @@ fn a_project_override_replaces_the_ready_when_table_whole() -> Test {
             .get(field)
             .map(|o| o.iter().map(ToString::to_string).collect::<Vec<_>>())
     };
-    assert_eq!(origin("ready_when"), Some(vec!["codebase.toml:7".to_owned()]));
-    assert_eq!(origin("interactive"), Some(vec!["codebase.toml:8".to_owned()]));
+    assert_eq!(
+        origin("ready_when"),
+        Some(vec!["codebase.toml:7".to_owned()])
+    );
+    assert_eq!(
+        origin("interactive"),
+        Some(vec!["codebase.toml:8".to_owned()])
+    );
     // The other project keeps the table of the layer.
     let b = task(&tasks, "packages/b#t")?;
     assert_eq!(b.ready_when.as_ref().and_then(|r| r.port), Some(3000));

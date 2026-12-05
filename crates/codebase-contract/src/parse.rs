@@ -203,8 +203,7 @@ pub(crate) fn from_serde(src: &str, locator: &Locator<'_, '_>, error: &TomlError
         return unknown_key(unknown.name, &container, &unknown.expected, location);
     }
     let path = found.map(|(path, _)| render_path(&path));
-    if message.starts_with("invalid type: string")
-        && message.ends_with("expected struct ReadyWhen")
+    if message.starts_with("invalid type: string") && message.ends_with("expected struct ReadyWhen")
     {
         return Diagnostic::new(
             codes::INVALID_VALUE,

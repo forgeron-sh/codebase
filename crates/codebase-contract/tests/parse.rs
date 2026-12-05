@@ -109,7 +109,10 @@ fn ready_when_is_a_table_of_probes_and_interactive_a_boolean() -> Test {
     assert_eq!(all.port, Some(65535));
     assert_eq!(all.timeout.as_deref(), Some("1h"));
     assert_eq!(ready("api").and_then(|r| r.timeout.as_deref()), None);
-    assert_eq!(contract.tasks.get("all").and_then(|t| t.interactive), Some(true));
+    assert_eq!(
+        contract.tasks.get("all").and_then(|t| t.interactive),
+        Some(true)
+    );
     assert_eq!(contract.tasks.get("api").and_then(|t| t.interactive), None);
     assert_eq!(
         contract.tasks.get("shell").and_then(|t| t.interactive),
@@ -120,7 +123,13 @@ fn ready_when_is_a_table_of_probes_and_interactive_a_boolean() -> Test {
 
 #[test]
 fn valid_contracts_also_pass_the_dated_check() -> Test {
-    for name in ["minimal", "forgeron", "fonderie", "all-sections", "ready-when"] {
+    for name in [
+        "minimal",
+        "forgeron",
+        "fonderie",
+        "all-sections",
+        "ready-when",
+    ] {
         let src = read("valid", name)?;
         check(&src, today()?).map_err(|d| format!("{name}: {d:?}"))?;
     }
