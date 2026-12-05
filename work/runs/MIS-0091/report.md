@@ -48,3 +48,7 @@ The contract says the `fixture` kind scopes them out. It does not: a rule with `
 
 - No full workspace tests (the gate's). The J3 and J4 commits are in the reverse order of test first (the layer commit precedes the test commit that follows its version), because the tests of J4 only follow the tree.
 - No reviewer, no PR (the caller opens it).
+
+## CI fix (thread)
+
+CI `check` failed in `update_shop`: the v2 change set of `tests/fixtures/update/shop-v2/` named base 1.5.0, which is now also the tree's version. The change set moves to base 1.6.0 (as MIS-0059 did for 1.5.0), with `tests/expect/update/shop-*.txt` (also 22 to 25 rules), `tests/golden/update/shop/GUIDE.md`, `docs/update.md` and `crates/codebase/tests/update_shop.rs` following. Tests: `update_shop`, `update_abort`, `update_handoff` pass.
