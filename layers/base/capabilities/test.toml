@@ -1,0 +1,8 @@
+schema = 1
+name = "test"
+description = "The project's tests run and pass."
+scope = "project"
+modes = ["check"]
+selectors = ["*"]
+speed = "slow"
+result = "verdict"

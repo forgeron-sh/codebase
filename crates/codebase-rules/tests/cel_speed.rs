@@ -100,6 +100,7 @@ fn time(contract: &str, rules: usize, what: &str) -> Result<u128, Box<dyn Error>
         now: Date::new(2026, 11, 23).ok_or("date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     let started = Instant::now();
     let evaluation = evaluate(&input)?;

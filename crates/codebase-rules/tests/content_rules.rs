@@ -46,6 +46,7 @@ fn run(
         now: Date::new(2026, 12, 5).ok_or("the test date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     Ok(evaluate(&input).map(|evaluation| evaluation.findings))
 }

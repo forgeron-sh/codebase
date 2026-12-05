@@ -43,6 +43,7 @@ fn run(
         now: Date::new(now.0, now.1, now.2).ok_or("date")?,
         staged,
         commit_message: None,
+        capabilities: &[],
     };
     Ok(evaluate(&input))
 }
@@ -160,6 +161,7 @@ fn a_wrong_selector_is_a_contract_failure_with_the_place() -> Test {
         now: Date::new(2026, 11, 23).ok_or("date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     let Err(Failure::Contract(diagnostics)) = evaluate(&input) else {
         return Err("a contract failure".into());
