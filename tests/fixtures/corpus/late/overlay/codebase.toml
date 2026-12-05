@@ -1,0 +1,17 @@
+# `build` is reproducible at the first commit and not at the last, where src/a.txt says `late`:
+# only the rerun at the last commit sees it (MIS-0058 C2, NB-0108 N1).
+schema = 1
+name = "late"
+
+[kinds.repository]
+description = "The fixture."
+paths = ["."]
+
+[tasks.build]
+for = "kind:repository"
+script = "mkdir -p dist && if grep -q late src/a.txt; then od -An -N8 -tx8 /dev/urandom > dist/out.txt; else cat src/a.txt > dist/out.txt; fi"
+inputs = ["src/**"]
+outputs = ["dist/**"]
+
+[workflows.corpus]
+steps = ["build"]

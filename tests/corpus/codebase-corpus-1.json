@@ -13,6 +13,14 @@
             "null"
           ]
         },
+        "blind": {
+          "default": [],
+          "description": "Tasks nothing of which was compared at this commit: every output path they have is\nexcluded, or their exit status is (it differed between the two runs at `start`).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "cached_exit": {
           "format": "int32",
           "type": "integer"
@@ -42,6 +50,14 @@
           },
           "type": "array"
         },
+        "excluded": {
+          "default": [],
+          "description": "The output paths of this commit left out of its comparisons, as non-reproducible.",
+          "items": {
+            "$ref": "#/$defs/Excluded"
+          },
+          "type": "array"
+        },
         "failed": {
           "description": "Tasks that did not end `ok` in the run without the cache.",
           "format": "uint",
@@ -64,6 +80,17 @@
           "format": "uint64",
           "minimum": 0,
           "type": "integer"
+        },
+        "result": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CommitResult"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What this commit says of the soak; absent in a report written before MIS-0058."
         },
         "tasks": {
           "description": "Tasks of the plan of the workflow.",
@@ -108,6 +135,52 @@
         "uncacheable",
         "differ_without_hit",
         "tasks_differ"
+      ],
+      "type": "object"
+    },
+    "CommitResult": {
+      "description": "The result of one commit.",
+      "oneOf": [
+        {
+          "const": "clean",
+          "description": "Compared, and no finding.",
+          "type": "string"
+        },
+        {
+          "const": "finding",
+          "description": "A false hit or a missed affected at this commit.",
+          "type": "string"
+        },
+        {
+          "const": "blind",
+          "description": "No finding, but a task was not compared at all (`blind`): the week does not count.",
+          "type": "string"
+        },
+        {
+          "const": "non_reproducible_late",
+          "description": "The rerun without the cache at the last commit wrote an output differently: the week\ndoes not count.",
+          "type": "string"
+        }
+      ]
+    },
+    "Excluded": {
+      "additionalProperties": false,
+      "description": "An output path of one commit left out of its comparisons.",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "task": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "task",
+        "path",
+        "source"
       ],
       "type": "object"
     },
@@ -174,6 +247,13 @@
       "additionalProperties": false,
       "description": "An output file left out of the comparisons.",
       "properties": {
+        "commit": {
+          "description": "The commit where it was seen, for `late`; absent for the others (all of the replay).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "path": {
           "type": "string"
         },
@@ -292,6 +372,28 @@
       ],
       "type": "object"
     },
+    "Soak": {
+      "additionalProperties": false,
+      "description": "Whether a run counts toward the soak.",
+      "properties": {
+        "counts": {
+          "description": "No finding, no error, no blind commit and no late non-reproducible output.",
+          "type": "boolean"
+        },
+        "reasons": {
+          "description": "Why it does not count, one line each; empty when it does.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "counts",
+        "reasons"
+      ],
+      "type": "object"
+    },
     "Source": {
       "description": "Why a file is not compared.",
       "oneOf": [
@@ -304,6 +406,11 @@
           "const": "measured",
           "description": "Two runs without the cache at `start` wrote different bytes.",
           "type": "string"
+        },
+        {
+          "const": "late",
+          "description": "The run without the cache at the last commit and its rerun wrote different bytes (or\nended differently). Reported, not excluded: the week does not count.",
+          "type": "string"
         }
       ]
     },
@@ -311,6 +418,13 @@
       "additionalProperties": false,
       "description": "Counts over the run.",
       "properties": {
+        "blind": {
+          "default": 0,
+          "description": "Commits with a `blind` task.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
         "commits": {
           "format": "uint",
           "minimum": 0,
@@ -344,6 +458,13 @@
         },
         "misses": {
           "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "non_reproducible_late": {
+          "default": 0,
+          "description": "Outputs the rerun at the last commit found not reproducible.",
+          "format": "uint",
           "minimum": 0,
           "type": "integer"
         },
@@ -391,6 +512,17 @@
     "schema": {
       "description": "Always `codebase-corpus/1`.",
       "type": "string"
+    },
+    "soak": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Soak"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "Whether this run counts as a clean week of the soak (DEC-0064), and why not."
     },
     "tools": {
       "description": "The versions of the tools of the machine the tasks use (`CORPUS_TOOLS`, part of every key).",

@@ -25,13 +25,17 @@ use std::time::Instant;
 use serde_json::Value;
 
 use manifest::Entry;
-use report::{Commit, Finding, Kind, NonReproducible, Report, Repository, Source, Totals};
+use report::{
+    Commit, CommitResult, Excluded as ExcludedPath, Finding, Kind, NonReproducible, Report,
+    Repository, Source, Totals,
+};
 use snapshot::Tree;
 
 pub(crate) type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 const USAGE: &str = "usage: cargo xtask corpus [--only <name>] [--commits <n>] [--report <file>] \
-[--corpus <dir>] [--work <dir>] [--keep] | --check-manifests [--corpus <dir>] | --schema";
+[--corpus <dir>] [--work <dir>] [--keep] | --check-manifests [--corpus <dir>] | --schema \
+| --check-report <file>";
 
 /// The exit codes.
 const CLEAN: u8 = 0;
@@ -47,6 +51,7 @@ struct Options {
     keep: bool,
     check_manifests: bool,
     schema: bool,
+    check_report: Option<PathBuf>,
 }
 
 fn parse(args: &[String]) -> Result<Options> {
@@ -60,6 +65,7 @@ fn parse(args: &[String]) -> Result<Options> {
         keep: false,
         check_manifests: false,
         schema: false,
+        check_report: None,
     };
     let mut args = args.iter();
     while let Some(arg) = args.next() {
@@ -83,6 +89,7 @@ fn parse(args: &[String]) -> Result<Options> {
             "--keep" => options.keep = true,
             "--check-manifests" => options.check_manifests = true,
             "--schema" => options.schema = true,
+            "--check-report" => options.check_report = Some(PathBuf::from(value()?)),
             other => return Err(format!("unknown argument `{other}`\n{USAGE}").into()),
         }
     }
@@ -110,6 +117,15 @@ pub(crate) fn run(args: &[String]) -> u8 {
             }
         }
     }
+    if let Some(path) = &options.check_report {
+        return match check_report(path) {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("corpus: {}: {error}", path.display());
+                ERROR
+            }
+        };
+    }
     let result = if options.check_manifests {
         check_manifests(&options)
     } else {
@@ -122,6 +138,30 @@ pub(crate) fn run(args: &[String]) -> u8 {
             ERROR
         }
     }
+}
+
+/// `--check-report <file>` (MIS-0058 C3): reads a report written by another job, refuses it
+/// unless it is a `codebase-corpus/1` document the harness's own types read (every field known,
+/// every required field there, as the committed schema says), and prints its text summary with
+/// the line of the soak. Exit 0 for a report that reads, 2 otherwise; what the report found does
+/// not change the exit (the job that replayed has the corpus's own exit).
+fn check_report(path: &Path) -> Result<u8> {
+    let bytes = fs::read(path)?;
+    let mut report: Report = serde_json::from_slice(&bytes)
+        .map_err(|error| format!("not a codebase-corpus/1 report: {error}"))?;
+    if report.schema != report::SCHEMA {
+        return Err(format!(
+            "the schema is `{}`, not `{}`",
+            report.schema,
+            report::SCHEMA
+        )
+        .into());
+    }
+    if report.soak.is_none() {
+        report.soak = Some(report::soak(&report));
+    }
+    print!("{}", report::text(&report));
+    Ok(CLEAN)
 }
 
 /// Whether a variable of the harness's environment may hold a credential: it is never passed
@@ -327,6 +367,7 @@ fn replay_all(options: &Options) -> Result<u8> {
         repositories: Vec::new(),
         findings: Vec::new(),
         totals: Totals::default(),
+        soak: None,
     };
     for entry in &entries {
         eprintln!("corpus: {}", entry.manifest.name);
@@ -367,6 +408,19 @@ fn replay_all(options: &Options) -> Result<u8> {
     totals.hits = report.repositories.iter().map(|r| r.hits).sum();
     totals.misses = report.repositories.iter().map(|r| r.misses).sum();
     totals.duration_ms = millis(started);
+    totals.blind = report
+        .repositories
+        .iter()
+        .flat_map(|r| &r.commits)
+        .filter(|c| !c.blind.is_empty())
+        .count();
+    totals.non_reproducible_late = report
+        .repositories
+        .iter()
+        .flat_map(|r| &r.non_reproducible)
+        .filter(|n| n.source == Source::Late)
+        .count();
+    report.soak = Some(report::soak(&report));
     print!("{}", report::text(&report));
     if let Some(path) = &options.report {
         let text = serde_json::to_string_pretty(&report)?;
@@ -914,6 +968,7 @@ fn replay_commits(
                         task: id.clone(),
                         path: "(exit status)".to_owned(),
                         source: Source::Measured,
+                        commit: None,
                     });
                 }
                 for path in snapshot::differences(&task.tree, &other.tree) {
@@ -932,9 +987,30 @@ fn replay_commits(
                         } else {
                             Source::Measured
                         },
+                        commit: None,
                     });
                 }
             }
+        }
+        // MIS-0058 C2 (NB-0108 N1, NB-0109 N4): the measure at `start` cannot see what drifts
+        // only after a first change (an incremental state, a build directory kept across
+        // runs). One more run without the cache at the last commit, compared with the first:
+        // a difference is reported, never excluded, and the week does not count.
+        let mut late = Vec::new();
+        if index > 0 && index + 1 == commits.len() {
+            clean_checkout(context, &replayed)?;
+            eprintln!(
+                "corpus: {} {short}: without the cache, again (late reproducibility)",
+                manifest.name
+            );
+            let again = run_workflow(
+                context,
+                &manifest.workflow,
+                false,
+                &format!("{index:02}-{short}-uncached-late"),
+                &outputs,
+            )?;
+            late = late_differences(&uncached, &again, &excluded, commit);
         }
         clean_checkout(context, &replayed)?;
         eprintln!("corpus: {} {short}: with the cache", manifest.name);
@@ -945,7 +1021,8 @@ fn replay_commits(
             &format!("{index:02}-{short}-cached"),
             &outputs,
         )?;
-        let record = compare(
+        let found_before = findings.len();
+        let mut record = compare(
             &manifest.name,
             commit,
             &uncached,
@@ -955,6 +1032,16 @@ fn replay_commits(
             &excluded,
             findings,
         );
+        record.result = Some(if findings.len() > found_before {
+            CommitResult::Finding
+        } else if !late.is_empty() {
+            CommitResult::NonReproducibleLate
+        } else if !record.blind.is_empty() {
+            CommitResult::Blind
+        } else {
+            CommitResult::Clean
+        });
+        repository.non_reproducible.extend(late);
         repository.hits += record.hits;
         repository.misses += record.misses;
         repository.uncacheable += record.uncacheable;
@@ -962,6 +1049,70 @@ fn replay_commits(
         previous = Some((replayed, uncached));
     }
     Ok(())
+}
+
+/// What the rerun at the last commit wrote or ended differently from the first run there,
+/// outside what is already excluded.
+fn late_differences(
+    first: &Run,
+    again: &Run,
+    excluded: &Excluded,
+    commit: &str,
+) -> Vec<NonReproducible> {
+    let mut out = Vec::new();
+    for (id, task) in &first.tasks {
+        let Some(other) = again.tasks.get(id) else {
+            continue;
+        };
+        if task.state != other.state && !excluded.unstable.contains(id) {
+            out.push(NonReproducible {
+                task: id.clone(),
+                path: "(exit status)".to_owned(),
+                source: Source::Late,
+                commit: Some(commit.to_owned()),
+            });
+        }
+        for path in snapshot::differences(&task.tree, &other.tree) {
+            if !excluded.path(&path) {
+                out.push(NonReproducible {
+                    task: id.clone(),
+                    path,
+                    source: Source::Late,
+                    commit: Some(commit.to_owned()),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// What one task of one commit left out of its comparisons, and whether nothing of it was
+/// compared (MIS-0058 C2, NB-0109 N1): every output path it has, in either run, is excluded
+/// (an excluded path is its whole output), or its exit status is excluded and so is every path.
+fn exclusions(
+    id: &str,
+    plain: &Task,
+    with: &Task,
+    excluded: &Excluded,
+) -> (Vec<ExcludedPath>, bool) {
+    let paths: BTreeSet<&String> = plain.tree.keys().chain(with.tree.keys()).collect();
+    let mut out = Vec::new();
+    for path in &paths {
+        if excluded.path(path) {
+            out.push(ExcludedPath {
+                task: id.to_owned(),
+                path: (*path).clone(),
+                source: if excluded.measured.contains(*path) {
+                    Source::Measured
+                } else {
+                    Source::Declared
+                },
+            });
+        }
+    }
+    let every = out.len() == paths.len();
+    let blind = every && (!paths.is_empty() || excluded.unstable.contains(id));
+    (out, blind)
 }
 
 fn state_of(task: Option<&Task>) -> String {
@@ -1003,6 +1154,9 @@ fn compare(
         changed: None,
         differ_without_hit: Vec::new(),
         tasks_differ: Vec::new(),
+        excluded: Vec::new(),
+        blind: Vec::new(),
+        result: None,
     };
     let ids: BTreeSet<&String> = uncached.tasks.keys().chain(cached.tasks.keys()).collect();
     let path_excluded = |path: &str| excluded.path(path);
@@ -1011,6 +1165,11 @@ fn compare(
             record.tasks_differ.push(id.clone());
             continue;
         };
+        let (left_out, blind) = exclusions(id, plain, with, excluded);
+        record.excluded.extend(left_out);
+        if blind {
+            record.blind.push(id.clone());
+        }
         match with.cache.as_deref() {
             Some("hit") => record.hits += 1,
             Some("miss") => record.misses += 1,

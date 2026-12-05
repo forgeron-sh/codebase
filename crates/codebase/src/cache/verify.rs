@@ -4,7 +4,9 @@
 //!
 //! Each task is re-run by `codebase run <task> --cache --cache-home <empty home>` in a copy of
 //! the working tree (`.git` and all, a link copied as a link and never followed, the store left
-//! out), under a private temporary directory that holds the copy, the empty store and the logs of
+//! out; a link whose target is absolute and inside the working tree points at the same path in
+//! the copy, and a task is not re-run when a link of the copy resolves outside it), under a
+//! private temporary directory that holds the copy, the empty store and the logs of
 //! the re-run. The run of the copy captures what the task made with the same code that made the
 //! record, so the two records are compared by [`first_difference`]. The user's working tree, its
 //! `.git` and its store are only read: the one write is the removal of a record proven wrong,
@@ -376,10 +378,25 @@ fn remove_tree(path: &Path) {
     fs::remove_dir_all(path).ok();
 }
 
+/// Where the copy is made, and how its links are written (MIS-0058 C1, NB-0107 N1).
+struct Copying<'a> {
+    /// The working tree, canonical.
+    root: &'a Path,
+    /// The copy of the working tree, canonical: a link whose target is absolute and inside
+    /// `root` points at the same path under it.
+    copy: &'a Path,
+    /// The paths left out (the store, the scratch directory).
+    skip: &'a [&'a Path],
+    /// Every link of the copy, as it was made, to be checked once the copy is complete.
+    links: Vec<PathBuf>,
+}
+
 /// Copies `from` to `to`: files with their modes, directories, links as links (never followed),
-/// and nothing else (no socket, no device). Leaves out every path of `skip`. Stops at once when
-/// the verification is interrupted.
-fn copy_tree(from: &Path, to: &Path, skip: &[&Path]) -> io::Result<()> {
+/// and nothing else (no socket, no device). Leaves out every path of `skip`. A link whose target
+/// is absolute and inside the working tree is written to point at the same path in the copy;
+/// any other target is written as it is, and [`leaving_link`] then refuses the copy if a link
+/// resolves outside it. Stops at once when the verification is interrupted.
+fn copy_tree(from: &Path, to: &Path, copying: &mut Copying<'_>) -> io::Result<()> {
     if interrupted() {
         return Err(io::Error::new(io::ErrorKind::Interrupted, "interrupted"));
     }
@@ -394,16 +411,20 @@ fn copy_tree(from: &Path, to: &Path, skip: &[&Path]) -> io::Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let path = entry.path();
-        if skip.iter().any(|skipped| path == *skipped) {
+        if copying.skip.iter().any(|skipped| path == *skipped) {
             continue;
         }
         let target = to.join(entry.file_name());
         let kind = entry.file_type()?;
         if kind.is_dir() {
-            copy_tree(&path, &target, skip)?;
+            copy_tree(&path, &target, copying)?;
         } else if kind.is_symlink() {
             #[cfg(unix)]
-            std::os::unix::fs::symlink(fs::read_link(&path)?, &target)?;
+            {
+                let points = in_copy(&fs::read_link(&path)?, copying.root, copying.copy);
+                std::os::unix::fs::symlink(points, &target)?;
+                copying.links.push(target);
+            }
             #[cfg(not(unix))]
             return Err(io::Error::other(format!(
                 "`{}` is a link, and links are not copied on this system",
@@ -414,6 +435,120 @@ fn copy_tree(from: &Path, to: &Path, skip: &[&Path]) -> io::Result<()> {
         }
     }
     Ok(())
+}
+
+/// The target a link of the copy gets: an absolute target inside `root` becomes the same path
+/// under `copy`; a relative target, or an absolute one outside `root`, is kept as it is. The
+/// target is inside `root` when it starts with it, or when its longest part that exists resolves
+/// under it (a target written through another spelling of the root, as `/var` for
+/// `/private/var`).
+#[cfg(unix)]
+fn in_copy(target: &Path, root: &Path, copy: &Path) -> PathBuf {
+    if !target.is_absolute() {
+        return target.to_path_buf();
+    }
+    if let Ok(rest) = target.strip_prefix(root) {
+        return under(copy, rest);
+    }
+    for part in target.ancestors() {
+        let Ok(real) = fs::canonicalize(part) else {
+            continue;
+        };
+        return match (real.strip_prefix(root), target.strip_prefix(part)) {
+            (Ok(inside), Ok(rest)) => under(copy, &inside.join(rest)),
+            _ => target.to_path_buf(),
+        };
+    }
+    target.to_path_buf()
+}
+
+/// `copy` joined with `rest`, with no trailing separator: joining an empty part adds one, and
+/// a link to `file/` cannot be opened (review B1 of MIS-0058). A directory target is written
+/// the same way, without it.
+#[cfg(unix)]
+fn under(copy: &Path, rest: &Path) -> PathBuf {
+    copy.join(rest).components().collect()
+}
+
+/// One step of a path being resolved.
+#[cfg(unix)]
+enum Step {
+    Root,
+    Up,
+    Name(std::ffi::OsString),
+}
+
+#[cfg(unix)]
+fn steps(path: &Path) -> Vec<Step> {
+    use std::path::Component;
+    path.components()
+        .filter_map(|part| match part {
+            Component::RootDir | Component::Prefix(_) => Some(Step::Root),
+            Component::ParentDir => Some(Step::Up),
+            Component::Normal(name) => Some(Step::Name(name.to_os_string())),
+            Component::CurDir => None,
+        })
+        .collect()
+}
+
+/// Where the kernel would land opening `path` (absolute), following every link on the way as it
+/// does, a `..` after a link going up from where the link led. The parts that do not exist are
+/// taken as written. `None` when there are too many links (a loop: nothing can be written
+/// through it).
+#[cfg(unix)]
+fn resolve(path: &Path) -> Option<PathBuf> {
+    const MAX_LINKS: usize = 40;
+    let mut todo: std::collections::VecDeque<Step> = steps(path).into();
+    let mut done = PathBuf::from("/");
+    let mut links = 0_usize;
+    while let Some(step) = todo.pop_front() {
+        match step {
+            Step::Root => done = PathBuf::from("/"),
+            Step::Up => {
+                done.pop();
+            }
+            Step::Name(name) => {
+                let next = done.join(&name);
+                let is_link = fs::symlink_metadata(&next).is_ok_and(|m| m.file_type().is_symlink());
+                if is_link {
+                    links += 1;
+                    if links > MAX_LINKS {
+                        return None;
+                    }
+                    let Ok(target) = fs::read_link(&next) else {
+                        return None;
+                    };
+                    for step in steps(&target).into_iter().rev() {
+                        todo.push_front(step);
+                    }
+                } else {
+                    done = next;
+                }
+            }
+        }
+    }
+    Some(done)
+}
+
+/// The first link of the copy that resolves outside it, with its target as written: a re-run
+/// could write through it outside the copy, into the working tree or anywhere.
+#[cfg(unix)]
+fn leaving_link(copy: &Path, links: &[PathBuf]) -> Option<(String, String)> {
+    links.iter().find_map(|link| {
+        let lands = resolve(link)?;
+        if lands.starts_with(copy) {
+            return None;
+        }
+        let name = link
+            .strip_prefix(copy)
+            .unwrap_or(link)
+            .to_string_lossy()
+            .into_owned();
+        let target = fs::read_link(link)
+            .map(|t| t.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Some((name, target))
+    })
 }
 
 /// Re-runs one task in a copy, against an empty store of its own, and compares.
@@ -435,7 +570,15 @@ fn rerun(
         }
     };
     let base = fs::canonicalize(&scratch.base).unwrap_or_else(|_| scratch.base.clone());
-    if let Err(error) = copy_tree(root, &scratch.work, &[store_root, &base]) {
+    let copy = base.join("work");
+    let skip = [store_root, base.as_path()];
+    let mut copying = Copying {
+        root,
+        copy: &copy,
+        skip: &skip,
+        links: Vec::new(),
+    };
+    if let Err(error) = copy_tree(root, &scratch.work, &mut copying) {
         return if error.kind() == io::ErrorKind::Interrupted {
             Err(Interrupted)
         } else {
@@ -443,6 +586,12 @@ fn rerun(
                 "the working tree cannot be copied: {error}"
             )))
         };
+    }
+    #[cfg(unix)]
+    if let Some((link, target)) = leaving_link(&copy, &copying.links) {
+        return Ok(Outcome::NotRun(format!(
+            "the link `{link}` points outside the repository (`{target}`): a re-run could write through it there, so the task is not verifiable and was not re-run"
+        )));
     }
     let json = scratch.base.join("run.json");
     let logs = scratch.base.join("stderr.txt");
@@ -601,7 +750,7 @@ fn compare(scratch: &Scratch, candidate: &Candidate, json: &Path, logs: &Path) -
 
 #[cfg(test)]
 mod tests {
-    use super::{copy_tree, remove_tree};
+    use super::{Copying, copy_tree, remove_tree};
     use std::error::Error;
     use std::fs;
 
@@ -622,25 +771,136 @@ mod tests {
             fs::write(outside.join("canary"), "alive")?;
             std::os::unix::fs::symlink(&outside, from.join("to-outside"))?;
             std::os::unix::fs::symlink(".", from.join("loop"))?;
+            std::os::unix::fs::symlink(from.join("src"), from.join("to-src"))?;
         }
         let to = base.join("to");
-        copy_tree(&from, &to, &[&from.join("store")])?;
+        let store = from.join("store");
+        let skip = [store.as_path()];
+        let mut copying = Copying {
+            root: &from,
+            copy: &to,
+            skip: &skip,
+            links: Vec::new(),
+        };
+        copy_tree(&from, &to, &mut copying)?;
         assert!(to.join("src/a.txt").exists());
         assert!(!to.join("store").exists(), "the store was copied");
         #[cfg(unix)]
         {
             let link = fs::symlink_metadata(to.join("to-outside"))?;
             assert!(link.file_type().is_symlink(), "a link was followed");
+            assert_eq!(fs::read_link(to.join("to-outside"))?, base.join("outside"));
             assert!(
                 fs::symlink_metadata(to.join("loop"))?
                     .file_type()
                     .is_symlink()
             );
+            // An absolute link inside the root points into the copy.
+            assert_eq!(fs::read_link(to.join("to-src"))?, to.join("src"));
+            assert_eq!(copying.links.len(), 3);
+            let leaving = super::leaving_link(&to, &copying.links);
+            assert_eq!(leaving.map(|(name, _)| name), Some("to-outside".to_owned()));
         }
         remove_tree(&base.join("to"));
         assert!(!to.exists());
         #[cfg(unix)]
         assert_eq!(fs::read_to_string(base.join("outside/canary"))?, "alive");
+        remove_tree(&base);
+        Ok(())
+    }
+
+    /// The resolution follows links as the kernel does: a `..` after a link goes up from where
+    /// the link led, a dangling link is taken as written, a loop is `None`.
+    #[cfg(unix)]
+    #[test]
+    fn a_path_is_resolved_through_its_links_as_the_kernel_does() -> Result<(), Box<dyn Error>> {
+        use super::resolve;
+        use std::os::unix::fs::symlink;
+        let base = fs::canonicalize(std::env::temp_dir())?
+            .join(format!("cbv-resolve-{}", std::process::id()));
+        fs::remove_dir_all(&base).ok();
+        let copy = base.join("copy");
+        fs::create_dir_all(copy.join("a/b/c"))?;
+        fs::create_dir_all(base.join("out"))?;
+        symlink("a/b/c", copy.join("deep"))?;
+        symlink("deep/../../../..", copy.join("up"))?;
+        symlink("../out", copy.join("rel-out"))?;
+        symlink("missing/x", copy.join("dangling"))?;
+        symlink("self", copy.join("self"))?;
+        symlink(base.join("out"), copy.join("abs-out"))?;
+        symlink(copy.join("a"), copy.join("abs-in"))?;
+        symlink("abs-out", copy.join("chain"))?;
+        assert_eq!(resolve(&copy.join("deep")), Some(copy.join("a/b/c")));
+        assert_eq!(resolve(&copy.join("up")), Some(base.clone()));
+        assert_eq!(resolve(&copy.join("rel-out")), Some(base.join("out")));
+        assert_eq!(
+            resolve(&copy.join("dangling")),
+            Some(copy.join("missing/x"))
+        );
+        assert_eq!(resolve(&copy.join("self")), None);
+        assert_eq!(resolve(&copy.join("abs-out")), Some(base.join("out")));
+        assert_eq!(resolve(&copy.join("abs-in")), Some(copy.join("a")));
+        assert_eq!(resolve(&copy.join("chain")), Some(base.join("out")));
+        let links: Vec<_> = ["deep", "dangling", "self", "abs-in"]
+            .iter()
+            .map(|name| copy.join(name))
+            .collect();
+        assert_eq!(super::leaving_link(&copy, &links), None);
+        for leaves in ["up", "rel-out", "abs-out", "chain"] {
+            assert!(
+                super::leaving_link(&copy, &[copy.join(leaves)]).is_some(),
+                "{leaves}"
+            );
+        }
+        remove_tree(&base);
+        Ok(())
+    }
+
+    /// An absolute target inside the root, written through another spelling of the root (a
+    /// link to it), points into the copy too.
+    #[cfg(unix)]
+    #[test]
+    fn an_absolute_target_through_another_spelling_of_the_root_points_into_the_copy()
+    -> Result<(), Box<dyn Error>> {
+        use super::in_copy;
+        let base = fs::canonicalize(std::env::temp_dir())?
+            .join(format!("cbv-spelling-{}", std::process::id()));
+        fs::remove_dir_all(&base).ok();
+        let root = base.join("root");
+        fs::create_dir_all(root.join("shared"))?;
+        std::os::unix::fs::symlink(&root, base.join("alias"))?;
+        let copy = base.join("copy");
+        assert_eq!(
+            in_copy(&root.join("shared"), &root, &copy),
+            copy.join("shared")
+        );
+        assert_eq!(
+            in_copy(&base.join("alias/shared/new"), &root, &copy),
+            copy.join("shared/new")
+        );
+        // A file and a directory that exist, through the alias: the same path in the copy, with
+        // no trailing separator (a `file/` cannot be opened). Compared as strings, since paths
+        // compare equal with or without it.
+        fs::write(root.join("shared/file.txt"), "x")?;
+        assert_eq!(
+            in_copy(&base.join("alias/shared/file.txt"), &root, &copy).as_os_str(),
+            copy.join("shared/file.txt").as_os_str()
+        );
+        assert_eq!(
+            in_copy(&base.join("alias/shared"), &root, &copy).as_os_str(),
+            copy.join("shared").as_os_str()
+        );
+        for whole in [base.join("alias"), root.clone()] {
+            assert_eq!(in_copy(&whole, &root, &copy).as_os_str(), copy.as_os_str());
+        }
+        assert_eq!(
+            in_copy(&base.join("elsewhere"), &root, &copy),
+            base.join("elsewhere")
+        );
+        assert_eq!(
+            in_copy(std::path::Path::new("../x"), &root, &copy),
+            std::path::Path::new("../x")
+        );
         remove_tree(&base);
         Ok(())
     }

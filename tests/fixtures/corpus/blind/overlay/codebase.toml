@@ -1,0 +1,17 @@
+# `build` has one output, and corpus.toml declares it not reproducible: nothing of the task is
+# compared, so the corpus is blind on it at every commit (MIS-0058 C2).
+schema = 1
+name = "blind"
+
+[kinds.repository]
+description = "The fixture."
+paths = ["."]
+
+[tasks.build]
+for = "kind:repository"
+script = "mkdir -p dist && cat src/a.txt > dist/out.txt"
+inputs = ["src/**"]
+outputs = ["dist/**"]
+
+[workflows.corpus]
+steps = ["build"]
