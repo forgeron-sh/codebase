@@ -108,6 +108,8 @@ Runs the tasks the targets need, in the order of the plan, in parallel up to `--
 
 ## `codebase check`: CI reporting
 
+An expression of a level-2 rule (`expr`) longer than 8192 bytes or nested more than 24 levels deep is refused before it is parsed, as a syntax error of the contract, CBK-0303, whose message names the bound and its value; the levels are counted as for a `when` (`docs/plan.md`, "`matrix` and `when`"), so that no expression of a contract or a layer can end the process (MIS-0060).
+
 - `--annotate github`: after the text output, posts the findings as annotations of a GitHub check run (`GITHUB_TOKEN`, at most 50 per request), or prints them as workflow commands when that cannot be done; the exit code is unchanged, and it goes with the text form only: `docs/ci.md`.
 - `--sarif-category <category>`: with `--format sarif`, the category of the run (`runs[0].automationDetails.id`, default `codebase/check`); the SARIF output stays within GitHub's limits and gives each result a fingerprint: `docs/ci.md`.
 
