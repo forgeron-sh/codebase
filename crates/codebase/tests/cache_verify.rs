@@ -52,7 +52,7 @@ impl Rig {
             )
         };
         let contract = format!(
-            "schema = 1\n\n{}{}{}{}",
+            "schema = 1\n\n{}{}{}{}{}",
             task("build", "put:out/made.txt:fixed"),
             task("stamp", "clock:out/now.txt"),
             task(
@@ -63,6 +63,7 @@ impl Rig {
                 "slow",
                 &format!("hold-if:30000:{},put:out/s.txt:1", flag.display())
             ),
+            task("side", "put:out/made.txt:fixed,append:x:side/side.txt"),
         )
         .replace(run_fixture::FX, &repo.fixture.to_string_lossy());
         repo.write("codebase.toml", &contract)?;
@@ -595,5 +596,134 @@ fn a_collection_is_not_kept_waiting_by_a_verify_and_a_store_emptied_meanwhile_is
         .collect();
     assert!(files.is_empty(), "verify refilled the store: {files:?}");
     assert!(rig.left_in_tmp().is_empty());
+    Ok(())
+}
+
+/// Commits everything of the repository of `rig`.
+fn commit_all(rig: &Rig, message: &str) -> Test {
+    for args in [
+        vec!["add", "-A"],
+        vec![
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@example.invalid",
+            "commit",
+            "-q",
+            "-m",
+            message,
+        ],
+    ] {
+        let done = Command::new("git")
+            .args(&args)
+            .current_dir(&rig.repo.dir)
+            .output()?;
+        if !done.status.success() {
+            return Err(String::from_utf8_lossy(&done.stderr).into_owned().into());
+        }
+    }
+    Ok(())
+}
+
+/// MIS-0058 J1 (NB-0107 N1): a committed link `packages/a/side -> <repo>/shared`, absolute and
+/// inside the repository, and a task that appends to `side/side.txt`. The re-run in the copy
+/// writes through the link of the copy, which points at `shared` of the copy, never at the
+/// user's: the working tree (links and modes included) is byte for byte what it was.
+#[cfg(unix)]
+#[test]
+fn an_absolute_link_inside_the_repository_points_into_the_copy_and_the_tree_is_unchanged() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("abs-inside")?;
+    rig.repo.write("shared/side.txt", "start\n")?;
+    std::os::unix::fs::symlink(
+        rig.repo.dir.join("shared"),
+        rig.repo.dir.join("packages/a/side"),
+    )?;
+    commit_all(&rig, "a link to shared")?;
+    rig.go("packages/a#side")?;
+    let shared = fs::read_to_string(rig.repo.dir.join("shared/side.txt"))?;
+    assert_eq!(
+        shared, "start\nx\n",
+        "the run itself writes through its link"
+    );
+    let tree = digest_tree(&rig.repo.root)?;
+    let said = rig.verify(&["packages/a#side"])?;
+    assert_eq!(code(&said), 0, "{}{}", out(&said), err(&said));
+    assert!(
+        out(&said)
+            .lines()
+            .any(|l| l.starts_with("reproducible") && l.contains("packages/a#side")),
+        "{}",
+        out(&said)
+    );
+    assert_eq!(
+        fs::read_to_string(rig.repo.dir.join("shared/side.txt"))?,
+        shared,
+        "verify wrote into the working tree through the link"
+    );
+    assert_eq!(digest_tree(&rig.repo.root)?, tree);
+    assert!(rig.left_in_tmp().is_empty(), "{:?}", rig.left_in_tmp());
+    Ok(())
+}
+
+/// MIS-0058 J1: a link whose target leaves the repository, written absolute or relative, is
+/// never followed by a re-run: the task is not verifiable (CBK-0612, the link named), it is not
+/// re-run, and nothing outside the repository or inside it changes.
+#[cfg(unix)]
+#[test]
+fn a_link_that_leaves_the_repository_makes_the_task_not_verifiable_and_it_is_not_re_run() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    for (label, absolute) in [("abs-outside", true), ("rel-outside", false)] {
+        let rig = Rig::new(label)?;
+        let outside = rig.repo.root.join("outside-shared");
+        fs::create_dir_all(&outside)?;
+        fs::write(outside.join("side.txt"), "start\n")?;
+        let target = if absolute {
+            outside.clone()
+        } else {
+            PathBuf::from("../../../outside-shared")
+        };
+        std::os::unix::fs::symlink(&target, rig.repo.dir.join("packages/a/side"))?;
+        commit_all(&rig, "a link out of the repository")?;
+        rig.go("packages/a#side")?;
+        let written = fs::read_to_string(outside.join("side.txt"))?;
+        assert_eq!(
+            written, "start\nx\n",
+            "{label}: the run writes through its link"
+        );
+        let tree = digest_tree(&rig.repo.root)?;
+        let said = rig.verify(&["packages/a#side"])?;
+        let text = out(&said);
+        assert_eq!(code(&said), 0, "{label}: {text}{}", err(&said));
+        let line = text
+            .lines()
+            .find(|l| l.contains("packages/a#side"))
+            .unwrap_or_default();
+        assert!(line.starts_with("not re-run"), "{label}: {text}");
+        assert!(line.contains("CBK-0612"), "{label}: {text}");
+        assert!(line.contains("packages/a/side"), "{label}: {text}");
+        assert!(line.contains("outside the repository"), "{label}: {text}");
+        assert!(
+            text.contains("0 reproducible, 0 not reproducible, 1 not re-run"),
+            "{label}: {text}"
+        );
+        assert_eq!(
+            fs::read_to_string(outside.join("side.txt"))?,
+            written,
+            "{label}: verify re-ran the task against the outside path"
+        );
+        assert_eq!(digest_tree(&rig.repo.root)?, tree, "{label}");
+        assert!(
+            rig.left_in_tmp().is_empty(),
+            "{label}: {:?}",
+            rig.left_in_tmp()
+        );
+    }
     Ok(())
 }

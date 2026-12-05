@@ -2,7 +2,7 @@
 id = "MIS-0058"
 title = "Cache and corpus leftovers: `cache verify` never writes into the working tree, a blind soak week is not clean, the corpus job cannot rewrite its report, the J3 checks close their last bypasses"
 initiative = "INI-0004"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0056", "MIS-0057"]
 decided = ["DEC-0064", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0039", "DEC-0052"]
 touches = ["crates/codebase/src/cache/", "crates/codebase/tests/", "tests/fixtures/cache/", "tests/expect/cache/", "docs/cache.md", "docs/corpus.md", "xtask/src/corpus/", "xtask/tests/", "tests/fixtures/corpus/", ".github/workflows/corpus.yml", "work/notebook/", "work/runs/MIS-0058/"]
@@ -66,3 +66,4 @@ NB-0107, NB-0108, NB-0109; `work/runs/MIS-0056/review.md`, `work/runs/MIS-0057/r
 ## Log
 
 - 2026-12-05, orchestrator: contract written under the owner's delegation (owner in chat, 2026-12-05: "continue en autonomie et termine"), from NB-0107 and NB-0109. `ready`.
+- 2026-12-05, coder: started on `claude/project-thread-dao92l` from `40adf0c`. No spike. `running`.
