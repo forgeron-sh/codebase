@@ -33,16 +33,16 @@ pub use resolve::{
 pub use schema::{
     Agents, CacheSettings, CapabilityChoice, Ci, Classify, Codeowners, CommitMsg, Contract,
     Delegate, Deps, DepsRule, Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions,
-    FileContains, FileMatches, HookEvent, HookStep, Hooks, Kind, LicenceDependencies,
+    FileContains, FileMatches, HookEntry, HookEvent, HookSpec, HookStep, HookTable, Hooks, StagedVariant, FIXES, SCOPES, Kind, LicenceDependencies,
     LicenceOverride, Licences, Network, OnMissing, OneOrMany, PathCheck, Policy, PolicyTools,
     Prefer, Project, ProjectCapability, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar,
     Severity, StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
-    hook_on_missing, hook_steps,
+    hook_entries, hook_on_missing, hook_steps,
 };
 pub use validate::ExtraChecks;
 pub use workflow::{
     BUILTIN_PREFIX, BUILTINS, MAX_AXES, MAX_INSTANCES, MAX_VALUES, Step, WorkflowProblem,
-    axis_values, builtins_shown, valid_axis_name, valid_axis_value, valid_step_id,
+    HookProblem, axis_values, builtins_shown, hook_problems, valid_axis_name, valid_axis_value, valid_step_id,
     workflow_problems,
 };
 

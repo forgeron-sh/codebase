@@ -97,42 +97,44 @@ fn the_events_have_names() {
 }
 
 #[test]
-fn an_entry_that_is_no_built_in_step_is_an_error_naming_it() -> Test {
+fn an_entry_that_names_nothing_is_an_error_naming_it() -> Test {
+    // MIS-0094: an entry of the list form is a task or a workflow; one that names neither is
+    // the workflow family's CBK-0539, at the entry.
     let source =
         "schema = 1\n\n[hooks]\npre-commit = [\"codebase:check\", \"codebase check --staged\"]\n";
     let diagnostics = refused(source)?;
     let found = diagnostics
         .iter()
-        .find(|d| d.code == codes::HOOK_STEP)
-        .ok_or_else(|| format!("no {}: {diagnostics:?}", codes::HOOK_STEP))?;
-    assert_eq!(codes::HOOK_STEP, "CBK-0116");
+        .find(|d| d.code == codes::WORKFLOW)
+        .ok_or_else(|| format!("no {}: {diagnostics:?}", codes::WORKFLOW))?;
+    assert_eq!(codes::WORKFLOW, "CBK-0539");
     assert!(found.what.contains("codebase check --staged"), "{found:?}");
     assert!(found.what.contains("pre-commit"), "{found:?}");
     assert!(
-        found.why.contains("MIS-0094") || found.fix.contains("MIS-0094"),
-        "says that other steps arrive with workflow steps: {found:?}"
+        found.why.contains("never a new command"),
+        "says a step is a reference: {found:?}"
     );
-    assert!(found.fix.contains("codebase:check"), "{found:?}");
     assert_eq!(
         found.location.as_ref().map(|l| l.line),
         Some(4),
         "{found:?}"
     );
     assert_eq!(diagnostics.len(), 1, "{diagnostics:?}");
+    Ok(())
+}
 
-    for entry in [
-        "lint",
-        "codebase:fmt",
-        "",
-        "codebase commit-msg",
-        "Codebase:check",
-    ] {
+#[test]
+fn a_codebase_entry_that_is_no_built_in_step_is_cbk_0116() -> Test {
+    assert_eq!(codes::HOOK_STEP, "CBK-0116");
+    for entry in ["codebase:fmt", "", "codebase:"] {
         let source = format!("schema = 1\n\n[hooks]\ncommit-msg = [\"{entry}\"]\n");
         let diagnostics = refused(&source)?;
-        assert!(
-            diagnostics.iter().any(|d| d.code == codes::HOOK_STEP),
-            "{entry:?}: {diagnostics:?}"
-        );
+        let found = diagnostics
+            .iter()
+            .find(|d| d.code == codes::HOOK_STEP)
+            .ok_or_else(|| format!("{entry:?}: {diagnostics:?}"))?;
+        assert_eq!(found.location.as_ref().map(|l| l.line), Some(4), "{found:?}");
+        assert!(found.fix.contains("codebase:check"), "{found:?}");
     }
     Ok(())
 }
@@ -209,8 +211,8 @@ fn the_fixtures_use_the_built_in_form() -> Test {
         let text = fs::read_to_string(&path)?;
         let parsed = parse(&text).map_err(|d| format!("{name}: {d:?}"))?;
         let hooks = parsed.hooks.as_ref().ok_or("no hooks")?;
-        for entry in hooks.pre_commit.iter().chain(&hooks.commit_msg) {
-            assert!(entry.starts_with("codebase:"), "{name}: {entry}");
+        for entry in hooks.pre_commit.steps().iter().chain(&hooks.commit_msg.steps()) {
+            assert!(entry.id().starts_with("codebase:"), "{name}: {}", entry.id());
         }
         assert!(!hooks.commit_msg.is_empty(), "{name}");
     }
