@@ -3,7 +3,7 @@ description: Installs the pinned release of codebase with its SHA-256, restores 
 inputs:
   version:
     description: A release tag of forgeron-sh/codebase. The default is bumped by hand at each release.
-    default: v0.1.0
+    default: v0.2.0
   sha256:
     description: The expected SHA-256 of the asset, checked instead of the one the release publishes. Optional.
     default: ""
