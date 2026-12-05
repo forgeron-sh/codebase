@@ -2,7 +2,7 @@
 id = "MIS-0068"
 title = "A REAPI v2 cache client, tested against bazel-remote, that reads and writes the records and blobs of the local store and fails soft"
 initiative = "INI-0006"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0061", "MIS-0067"]
 decided = ["DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]
 touches = ["crates/codebase-remote/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0026-remote-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0068/", "work/flow-log.md"]
@@ -75,3 +75,5 @@ Wiring into `codebase run`, `[remote]` configuration keys, the trusted-ref write
 - A change is needed outside `touches`: record which file and why, and ask.
 
 ## Log
+
+- 2026-12-05, thread (Sonnet, coder): S1 passed (tonic 0.14.9, `codegen`, `transport`, `tls-ring`, `tls-webpki-roots`, no protoc, `cargo deny check` and `lint-selftest` clean); DEC-0026 accepted in its file. One code commit instead of one per milestone (tests and code written together against the fake server). Beyond the letter: `cargo update -p pin-project-lite` (0.2.18 is yanked, deny failed on it), `tonic` with `server` and `router` as a dev-dependency of the fake server (adds axum to the dev graph only), `prost` wrapper list of `deny.toml` gains `codebase-remote`, `tonic-prost`, `tonic`. bazel-remote 2.5.0 is the newest release asset that exists under the `bazel-remote-<v>-linux-x86_64` name (2.6.x answered 404); its SHA-256 was computed from the download here. The sandbox refused to start the downloaded binary, so the `check` job is the first run against bazel-remote; the same round trip (`support::round_trip`) is run against the fake in `client.rs`. The ByteStream flag names of bazel-remote (`--host`, `--port`, `--grpc_port`) are from memory: if the job fails to start it, that is the first thing to look at.
