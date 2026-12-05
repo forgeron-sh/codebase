@@ -623,3 +623,128 @@ fn checks_github_posts_one_check_run_per_string_step() -> Test {
     assert!(!err(&output).contains(CANARY));
     Ok(())
 }
+
+/// Waits for `child` at most `within`; kills it past that.
+fn wait_within(
+    mut child: std::process::Child,
+    within: std::time::Duration,
+) -> Result<(Output, std::time::Duration), Box<dyn Error>> {
+    let started = std::time::Instant::now();
+    loop {
+        if child.try_wait()?.is_some() {
+            return Ok((child.wait_with_output()?, started.elapsed()));
+        }
+        if started.elapsed() > within {
+            child.kill().ok();
+            let output = child.wait_with_output()?;
+            return Err(format!(
+                "still posting after {within:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            )
+            .into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// MIS-0060 J4 (NB-0102 N2): a server that accepts and never answers holds the posting until
+/// its total deadline (lowered here through `CODEBASE_TEST_CHECKS_DEADLINE_MS`), then the rest
+/// is not posted, one warning with its code says how many were, and the exit code is the run's.
+#[test]
+fn a_server_that_never_answers_stops_at_the_total_deadline() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port();
+    // Every connection is accepted and kept open, never answered.
+    std::thread::spawn(move || {
+        let mut held = Vec::new();
+        for stream in listener.incoming().flatten() {
+            held.push(stream);
+        }
+    });
+    let repo = repo("gh-silent", &fx("out:build"), &fx("out:test"))?;
+    let mut command = repo.command(&["run", "ci", "--jobs", "1", "--checks", "github"], &[]);
+    for name in GITHUB_VARIABLES {
+        command.env_remove(name);
+    }
+    command
+        .env("GITHUB_TOKEN", CANARY)
+        .env("GITHUB_REPOSITORY", "octo/demo")
+        .env("GITHUB_SHA", SHA)
+        .env("GITHUB_EVENT_NAME", "push")
+        .env("GITHUB_API_URL", API)
+        .env("CODEBASE_TEST_LOOPBACK", port.to_string())
+        .env("CODEBASE_TEST_CHECKS_DEADLINE_MS", "1500");
+    let (output, elapsed) = wait_within(command.spawn()?, std::time::Duration::from_secs(40))?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
+    let stderr = err(&output);
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("codebase: warning["))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(warnings[0].contains("warning[CBK-0551]"), "{stderr}");
+    assert!(warnings[0].contains("deadline"), "{stderr}");
+    assert!(warnings[0].contains("0 of 3 check runs posted"), "{stderr}");
+    assert_no_canary(&[&output], &[])?;
+    Ok(())
+}
+
+/// MIS-0060 J4 (NB-0102 N2): a Ctrl-C while the check runs are posted stops the posting
+/// between two requests: the rest is not posted, one warning says how many were, and the exit
+/// code is the run's.
+#[cfg(unix)]
+#[test]
+fn an_interrupt_during_the_posting_stops_it() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let server = Server::start(|index, _| {
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        Reply::new(
+            201,
+            &format!(r#"{{"id": {}, "status": "completed"}}"#, 100 + index),
+        )
+    })?;
+    let repo = RunRepo::new("gh-interrupt", &many(10), &["a"])?;
+    let mut command = repo.command(&["run", "wide", "--checks", "github"], &[]);
+    for name in GITHUB_VARIABLES {
+        command.env_remove(name);
+    }
+    command.env_remove("CODEBASE_TEST_LOOPBACK");
+    for (key, value) in env(&server) {
+        command.env(key, value);
+    }
+    let child = command.spawn()?;
+    let pid = child.id();
+    let started = std::time::Instant::now();
+    while server.requests().is_empty() {
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "no request"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    let pid = i32::try_from(pid)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or("no pid")?;
+    rustix::process::kill_process(pid, rustix::process::Signal::INT)?;
+    let (output, _) = wait_within(child, std::time::Duration::from_secs(30))?;
+    let stderr = err(&output);
+    assert_eq!(code(&output), 0, "{stderr}");
+    let posted = server.requests().len();
+    assert!(posted < 10, "{posted} of 10 posted after the interrupt");
+    let warnings: Vec<&str> = stderr
+        .lines()
+        .filter(|line| line.starts_with("codebase: warning["))
+        .collect();
+    assert_eq!(warnings.len(), 1, "{stderr}");
+    assert!(warnings[0].contains("warning[CBK-0551]"), "{stderr}");
+    assert!(warnings[0].contains("interrupted"), "{stderr}");
+    assert!(warnings[0].contains("of 10 check runs posted"), "{stderr}");
+    Ok(())
+}

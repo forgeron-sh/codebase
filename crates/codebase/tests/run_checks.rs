@@ -518,3 +518,67 @@ fn a_file_without_a_final_newline_does_not_get_the_heading_glued_to_its_last_lin
     assert!(fs::read_to_string(&other)?.starts_with("# earlier\n### ci\n"));
     Ok(())
 }
+
+/// MIS-0060 J4 (NB-0102 N10): a file whose last-byte read meets its end is written without a
+/// warning.
+#[cfg(unix)]
+#[test]
+fn report_md_to_dev_null_prints_no_warning() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = repo("checks-md-null", &fx("out:build"), &fx("out:test"))?;
+    let output = repo.run(
+        &["run", "ci", "--jobs", "1", "--report-md", "/dev/null"],
+        &[],
+    )?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(!err(&output).contains("warning"), "{}", err(&output));
+    Ok(())
+}
+
+/// MIS-0060 J4 (NB-0102 N11): a file that may be written and not read gets the table; the
+/// last-byte read is a separate open whose failure is ignored.
+#[cfg(unix)]
+#[test]
+fn report_md_to_a_write_only_file_gets_the_table() -> Test {
+    use std::os::unix::fs::PermissionsExt;
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = repo("checks-md-wo", &fx("out:build"), &fx("out:test"))?;
+    let file = repo.dir.join("write-only.md");
+    fs::write(&file, "")?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o200))?;
+    let output = repo.run(
+        &["run", "ci", "--jobs", "1", "--report-md", &file.to_string_lossy()],
+        &[],
+    )?;
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(!err(&output).contains("warning"), "{}", err(&output));
+    assert_eq!(masked(&fs::read_to_string(&file)?)?, golden("step-summary.md")?);
+    Ok(())
+}
+
+/// MIS-0060 J4 (NB-0102 N6): a limit below the size of the heading still writes the heading
+/// and the row that says how many checks are not shown, never an empty file.
+#[test]
+fn a_limit_below_the_heading_writes_the_heading_and_the_not_shown_row() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = repo("checks-md-tiny", &fx("out:build"), &fx("out:test"))?;
+    let file = repo.dir.join("tiny.md");
+    let path = file.to_string_lossy().into_owned();
+    let output = repo.run(
+        &["run", "ci", "--report-md", &path],
+        &[("CODEBASE_TEST_REPORT_MD_LIMIT", "10")],
+    )?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let text = fs::read_to_string(&file)?;
+    assert!(text.starts_with("### ci\n"), "{text:?}");
+    assert!(text.contains("| --- |"), "{text:?}");
+    assert!(text.contains("3 more checks not shown"), "{text:?}");
+    Ok(())
+}
