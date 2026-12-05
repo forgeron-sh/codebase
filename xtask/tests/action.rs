@@ -317,7 +317,7 @@ fn problems(text: &str) -> Vec<String> {
 
     // The inputs and their defaults.
     let defaults = [
-        ("version", "v0.1.0"),
+        ("version", "v0.2.0"),
         ("sha256", ""),
         ("cache", "true"),
         ("run", ""),

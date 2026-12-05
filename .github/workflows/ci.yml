@@ -366,7 +366,7 @@ jobs:
           set -euo pipefail
           command -v codebase
           codebase --version
-          [ "$SETUP_VERSION" = v0.1.0 ] || { echo "the action installed $SETUP_VERSION"; exit 1; }
+          [ "$SETUP_VERSION" = v0.2.0 ] || { echo "the action installed $SETUP_VERSION"; exit 1; }
           [ "$SETUP_HOME" = "$HOME/.codebase" ] || { echo "the home is $SETUP_HOME"; exit 1; }
           [ "$CODEBASE_HOME" = "$SETUP_HOME" ] || { echo "CODEBASE_HOME is $CODEBASE_HOME"; exit 1; }
           [ -n "$SETUP_KEY" ] || { echo "the action gave no cache key"; exit 1; }

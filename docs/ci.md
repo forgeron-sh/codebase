@@ -111,7 +111,7 @@ Pin it by the commit of its tag, as every action of this repository is. The tag 
 
 | Input | Default | What it is |
 | --- | --- | --- |
-| `version` | `v0.1.0` | A release tag of forgeron-sh/codebase. The default is bumped by hand at each release. |
+| `version` | `v0.2.0` | A release tag of forgeron-sh/codebase. The default is bumped by hand at each release. |
 | `sha256` | empty | The expected SHA-256 of the asset. When given, it is checked against the file instead of the hash the release publishes (the `.sha256` file is then not downloaded). 64 lower-case hexadecimal digits. |
 | `cache` | `true` | Restore the task cache, and save it as below. With `false` nothing is restored or saved and `--no-cache` is not added: the repository and the machine decide that (DEC-0066, `docs/cache.md`). |
 | `run` | empty | The targets of one `codebase run`, for example `check`; a target never starts with a dash. Empty runs nothing. |
