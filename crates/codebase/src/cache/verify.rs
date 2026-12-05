@@ -870,6 +870,18 @@ mod tests {
             in_copy(&base.join("alias/shared/new"), &root, &copy),
             copy.join("shared/new")
         );
+        // A file and a directory that exist, through the alias: the same path in the copy, with
+        // no trailing separator (a `file/` cannot be opened). Compared as strings, since paths
+        // compare equal with or without it.
+        fs::write(root.join("shared/file.txt"), "x")?;
+        assert_eq!(
+            in_copy(&base.join("alias/shared/file.txt"), &root, &copy).as_os_str(),
+            copy.join("shared/file.txt").as_os_str()
+        );
+        assert_eq!(
+            in_copy(&base.join("alias/shared"), &root, &copy).as_os_str(),
+            copy.join("shared").as_os_str()
+        );
         assert_eq!(
             in_copy(&base.join("elsewhere"), &root, &copy),
             base.join("elsewhere")

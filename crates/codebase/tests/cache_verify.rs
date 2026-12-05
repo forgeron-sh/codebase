@@ -727,3 +727,83 @@ fn a_link_that_leaves_the_repository_makes_the_task_not_verifiable_and_it_is_not
     }
     Ok(())
 }
+
+/// MIS-0058 fix round 1 (review B1): an absolute link written through another spelling of the
+/// repository root (`<base>/alias -> <repo>`, as `/var` for `/private/var` on macOS), to a file
+/// and to a directory that exist. In the copy the link points at the same file or directory of
+/// the copy, with no trailing separator: the task is reproducible, `--fix` removes nothing, and
+/// the working tree is byte for byte what it was.
+#[cfg(unix)]
+#[test]
+fn an_absolute_link_through_an_alias_of_the_root_to_a_file_or_a_directory_is_reproducible() -> Test
+{
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    for (label, file) in [("alias-file", true), ("alias-dir", false)] {
+        let rig = Rig::new(label)?;
+        // The task reads its link before it appends: a link the copy broke fails the re-run
+        // (the append of the fixture is silent on an error).
+        let contract = fs::read_to_string(rig.repo.dir.join("codebase.toml"))?.replace(
+            "append:x:side/side.txt",
+            "require:side/side.txt,append:x:side/side.txt",
+        );
+        rig.repo.write("codebase.toml", &contract)?;
+        let alias = rig.repo.root.join("alias");
+        std::os::unix::fs::symlink(&rig.repo.dir, &alias)?;
+        let written = if file {
+            rig.repo.write("logs/side.txt", "start\n")?;
+            fs::create_dir_all(rig.repo.dir.join("packages/a/side"))?;
+            std::os::unix::fs::symlink(
+                alias.join("logs/side.txt"),
+                rig.repo.dir.join("packages/a/side/side.txt"),
+            )?;
+            rig.repo.dir.join("logs/side.txt")
+        } else {
+            rig.repo.write("shared/side.txt", "start\n")?;
+            std::os::unix::fs::symlink(alias.join("shared"), rig.repo.dir.join("packages/a/side"))?;
+            rig.repo.dir.join("shared/side.txt")
+        };
+        commit_all(&rig, "a link through an alias of the root")?;
+        rig.go("packages/a#side")?;
+        let shared = fs::read_to_string(&written)?;
+        assert_eq!(
+            shared, "start\nx\n",
+            "{label}: the run writes through its link"
+        );
+        let key = rig.key("packages/a#side")?;
+        assert!(rig.record_file(&key).exists(), "{label}");
+        let tree = digest_tree(&rig.repo.root)?;
+        let before = rig.listing();
+        for args in [vec!["packages/a#side"], vec!["--fix", "packages/a#side"]] {
+            let said = rig.verify(&args)?;
+            let text = out(&said);
+            assert_eq!(code(&said), 0, "{label} {args:?}: {text}{}", err(&said));
+            assert!(
+                text.lines()
+                    .any(|l| l.starts_with("reproducible") && l.contains("packages/a#side")),
+                "{label} {args:?}: {text}"
+            );
+            assert!(!text.contains("CBK-0611"), "{label} {args:?}: {text}");
+            assert!(
+                !text.contains("removed the record"),
+                "{label} {args:?}: {text}"
+            );
+            assert!(rig.record_file(&key).exists(), "{label} {args:?}");
+            assert_eq!(rig.listing(), before, "{label} {args:?}");
+            assert_eq!(
+                fs::read_to_string(&written)?,
+                shared,
+                "{label} {args:?}: verify wrote into the working tree"
+            );
+            assert_eq!(digest_tree(&rig.repo.root)?, tree, "{label} {args:?}");
+            assert!(
+                rig.left_in_tmp().is_empty(),
+                "{label} {args:?}: {:?}",
+                rig.left_in_tmp()
+            );
+        }
+    }
+    Ok(())
+}
