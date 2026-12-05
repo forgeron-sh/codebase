@@ -76,8 +76,10 @@ fn the_codes_of_the_services_are_described_once_in_docs_run() -> Result<(), Box<
     }
     assert!(!docs.contains("CBK-0528"), "CBK-0528 is removed");
     assert!(
-        !docs.contains("refused (CBK"),
-        "no refusal of persistent tasks"
+        !docs
+            .lines()
+            .any(|line| line.contains("persistent") && line.contains("refuse")),
+        "a persistent task is no longer refused"
     );
     Ok(())
 }

@@ -406,6 +406,8 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     let mut ends = processes.take_ends().into_iter();
     let mut tests = processes.take_tests().into_iter();
+    // The builtin steps first, as the tasks of the document.
+    let ready_ms = processes.take_ready_ms();
     let (cache_results, cache_lines) = match processes.take_cache() {
         Some((results, lines)) => (Some(results), lines),
         None => (None, Vec::new()),
@@ -482,6 +484,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         if let Some(results) = &cache_results {
             document.set_cache(results);
         }
+        document.set_ready_ms(&ready_ms);
         if let Some(posted) = &posted {
             document.set_step_posted(posted);
         }

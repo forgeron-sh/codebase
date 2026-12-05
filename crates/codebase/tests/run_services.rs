@@ -55,10 +55,8 @@ fn a_dependant_starts_after_the_ready_line_and_the_service_stops_at_the_end() ->
         return Ok(());
     }
     // The service logs `svc` just before it prints the line `listening`; the test logs `test`.
-    let contract = format!(
-        "schema = 1\n\n[tasks.dev]\nfor = \"*\"\npersistent = true\nscript = \"sleep 1; echo svc >> ../../order.log; printf 'listening\\\\n'; echo $$ > dev.pid; exec sleep 60\"\nready_when = {{ log = \"listening\", timeout = \"30s\" }}\n\n[tasks.test]\nfor = \"*\"\nscript = \"echo test >> ../../order.log\"\nneeds = [\"dev\"]\n"
-    );
-    let repo = RunRepo::new("svc-order", &contract, &["a"])?;
+    let contract = "schema = 1\n\n[tasks.dev]\nfor = \"*\"\npersistent = true\nscript = \"sleep 1; echo svc >> ../../order.log; printf 'listening\\\\n'; echo $$ > dev.pid; exec sleep 60\"\nready_when = { log = \"listening\", timeout = \"30s\" }\n\n[tasks.test]\nfor = \"*\"\nscript = \"echo test >> ../../order.log\"\nneeds = [\"dev\"]\n";
+    let repo = RunRepo::new("svc-order", contract, &["a"])?;
     let files = pid_files(&repo, &["a"], &["dev"]);
     let mut guard = Guard::new(files.clone());
     guard.spawn(&mut repo.command(&["run", "test", "--no-cache"], &[]))?;

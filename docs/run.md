@@ -176,7 +176,7 @@ With `--json <file>`, the run is also written to `<file>` as a `codebase-run/1` 
 The document has:
 
 - `schema` (`codebase-run/1`), `targets` as they were given, `exit_code`, `interrupted`, and `totals`, the totals of the summary (`tasks`, `ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`);
-- `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`), `attempts` (0 for a skipped task, and for a task restored from the cache: `ok` with 0 attempts and `cache.status` `hit`, so a reader that takes the first attempt of an `ok` task must look at `cache` first), `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below). A task blocked by a step has `skipped` `{"reason": "blocked_by_step", "step": "<step id>"}`.
+- `tasks`, one entry per line of the summary, in its order (the built-in steps first, with no `project`): `id`, `project`, `task`, `state` (`ok`, `flaky`, `failed`, `timed_out`, `skipped`, `interrupted`, `stopped`), `attempts` (0 for a skipped task, and for a task restored from the cache: `ok` with 0 attempts and `cache.status` `hit`, so a reader that takes the first attempt of an `ok` task must look at `cache` first), `ends` (for each attempt, its number and how it ended: `{"kind": "ok"}`, `{"kind": "exit", "code": n}`, `{"kind": "signal", "signal": n}`, `{"kind": "failed", "detail": "..."}`, `{"kind": "timed_out"}`, `{"kind": "stopped"}`, `{"kind": "not_started", "reason": "..."}`), `skipped` for a task that did not start (`{"reason": "blocked", "by": "<task>"}`, `{"reason": "after_failure", "by": "<task>"}`, `{"reason": "after_interrupt"}`), `duration_ms`, `ready_ms` (only for a service that became ready: the time from its start to ready), `waited_ms` and `waiting_for` when it waited for a slot of its class, and `tests` only when the task has `reports` (below). A task blocked by a step has `skipped` `{"reason": "blocked_by_step", "step": "<step id>"}`.
 - `steps`, only when a workflow of the targets has a step written as a table, or a step with `needs`: one entry per step of those workflows, in the order of the plan: `workflow`, `id`, `gate`, `state` (`success`, `failure`, `timed_out`, `cancelled`, `skipped`), `flaky` when a task of it passed on a retry, for a skipped step `reason` (`blocked` with `by` and `by_kind` `step` or `task`, `after_failure`, `not_affected`, `when`, `platform`), `tasks` (their ids), and `duration_ms` from the first start of a task of it to the last end, absent for a gate and for a step none of whose tasks started. Each step also has `conclusion` (its state again, under the name GitHub gives it: `success`, `failure`, `timed_out`, `cancelled`, `skipped`) and `title`, the phrase of its line of the report without the mark (`successful in 1.2s`, `failing: build failure`); both are absent from a document written before MIS-0052. `posted` (`true` or `false`) is there only when `--checks github` was given: whether a check run that reports the step was posted (`docs/ci.md`).
 
 - `diagnostics`, only for a task an engine made that said something (MIS-0098): the diagnostics its output was read into, each a `codebase-diagnostic/1` document (`docs/diagnostics.md`). A run with none writes exactly what it wrote before; a cache hit has the same list as the run that stored the task, read from the replayed log.
@@ -223,16 +223,56 @@ The task cache is on by default (DEC-0066). `--no-cache` turns it off for the ru
 
 A task whose key is stored is asked for before the scheduler looks at slots: it does not start a process, takes no `--jobs` slot and no slot of a resource class, and ends `ok` with 0 attempts. The summary shows `cached` where it shows the time of a run, and the run JSON has `cache` on every task (`status`, `key`, `reason`; `docs/cache.md`). Its outputs are restored and each of its two logs is replayed byte for byte as the first run printed it, with the task's prefix and the same escaping; the interleaving of standard output and standard error is not kept (all of one stream, then all of the other). A task that is not a hit starts from a clean tree: the paths its `outputs` cover are deleted before it runs (`docs/cache.md`). A task that is not a hit runs, and is stored when it succeeds on its first attempt and nothing of `docs/cache.md` ("What is never cached") applies. `--observe` runs every task for real: the cache is off for it, and the run says so once. `--summarize` (with the cache) adds one line after the summary for each task that missed or was not stored, saying why, and the run JSON has the same text as `cache.miss` (`docs/cache.md`); without the cache it is a usage error. At its end a run with the cache on writes its counters for `codebase cache stats`, saves the digests of the files it read when they changed (the stat cache, `docs/cache.md`), and, when the store is over its limit and nobody else holds it, collects it (`docs/cache.md`); neither counts in the duration of a task.
 
+## Long-running tasks
+
+A task with `persistent = true` is a service (DEC-0080): a dev server, a database, anything that does not end by itself. `codebase run api#dev` starts it, `codebase run web#e2e` starts the services `web#e2e` needs, waits until each is ready, runs the task, and stops them. A service is started like any task (strict environment, the PATH of `codebase exec`, its own process group, its output printed with the prefix `<project>#<task> | `), started once, never retried, and takes the `--jobs` slots of its `resources.cpus` (1 by default) for as long as it runs.
+
+**Readiness.** `ready_when` is a table with `port`, `log`, `http` and `timeout` (`docs/plan.md`). Codebase asks the probes about every 100 ms, from a thread of its own that never makes the scheduler wait; a probe attempt is bounded (a second to connect, a second to answer). When several probes are given, all must hold; one that has held stays held.
+
+- `port`: a TCP connection to the port succeeds on `127.0.0.1` or on `::1`.
+- `log`: the text is a literal substring of a whole line the task printed, on standard output or error, tested on the line as the task wrote it (before it is escaped for the terminal, with a CR before the end of the line dropped). A line split across two reads is one line.
+- `http`: a `GET` of the `http://` URL, written by hand as HTTP/1.0 over `std::net`, answers with a status below 400. Only the status line is read and no redirect is followed (a 302 is ready). No TLS.
+- With no `ready_when`, a service is ready as soon as its process has started, and no task may need it (CBK-0682).
+
+The tasks that need a service start when it is ready. When it is, one line goes to standard error: `codebase: <id>: ready (<what held>) after <duration>`, for example `codebase: packages/api#dev: ready (port 3000, log "listening") after 1.2s`; the run JSON records the time as `ready_ms`. A service that is not ready within `ready_when.timeout` is stopped with the usual termination request and kill, ends `timed out` (`codebase: <id>: not ready after <timeout>`, CBK-0685), and the tasks that need it are skipped.
+
+**Lifetime.** A service that a target of the run selects directly (`codebase run api#dev`, `codebase run '*#dev'`, a workflow step that targets it) is held: the run lasts until Ctrl-C or a failure, even when nothing needs it. A service that is only reached through `needs` is stopped when every task that needs it has ended or been skipped: one line says `codebase: <id>: stopped (nothing needs it any more)`, its state is `stopped` and it counts as passed (in `totals.ok`; the totals have no count of their own). Several services run together and print with their prefixes. A held service and an independent task that is exclusive (`interactive`, MIS-0123) wait for each other until Ctrl-C by design.
+
+A service that ends by itself, with any exit code, has failed (CBK-0686), and a failure stops the other services as it stops the other tasks (`--continue` lets them run on). Ctrl-C, SIGTERM and SIGHUP ask every service to stop (`SIGINT` to its group), then kill it after `--kill-grace`; the run exits 130 even when it was only services, and no process is left, children of the service included. A run is ended too when every task has ended: a held service never ends by itself, so a run with a held service ends by Ctrl-C or a failure. A service that cannot be started (a program not on the PATH, CBK-0533) fails as any task does.
+
+**Cache.** A persistent task is never cached, and neither is a task that needs one (its result depends on a running service that its key does not see): both are `uncacheable`, neither reads nor writes the store, and the other tasks of the run are cached as usual (`docs/cache.md`). `--observe` runs the services for real.
+
+**Slots.** A task that needs services must be able to get its own slots beside theirs: if the slots of the services it needs plus its own are more than `--jobs`, the plan is refused before anything starts (CBK-0687).
+
+An example `codebase.toml`:
+
+```toml
+schema = 1
+
+[tasks.dev]
+for = "packages/api"
+persistent = true
+script = "exec node server.js"
+ready_when = { port = 3000, log = "listening", timeout = "30s" }
+
+[tasks.e2e]
+for = "packages/web"
+run = "playwright test"
+needs = ["packages/api#dev"]
+```
+
+`codebase run packages/api#dev` runs the server until Ctrl-C; `codebase run e2e` starts it, waits for port 3000 to accept connections and for the line `listening`, runs the tests, stops the server and exits with the status of the tests.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
 | --- | --- |
-| `persistent = true` | read and checked by the plan (`docs/plan.md`, CBK-0680 to CBK-0684); `run` refuses it (CBK-0528) until MIS-0122 lands |
+| `persistent = true` | acted on: the task is a service ("Long-running tasks", below); checked by the plan (`docs/plan.md`, CBK-0680 to CBK-0684) |
 | `cache`, `inputs`, `outputs` | read by the local cache, which is on by default (`docs/cache.md`): `cache = false` keeps a task out of it; with the cache off they change nothing |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
-| `ready_when` | a table, read and checked by the plan (`docs/plan.md`); not enforced: `run` refuses the persistent task it belongs to (CBK-0528) until MIS-0122 lands |
+| `ready_when` | acted on: the probes that say when a service is ready ("Long-running tasks", below) |
 | `interactive` | read and checked by the plan (`docs/plan.md`); not enforced yet: the task runs as any other until MIS-0123 lands |
 | `reports` | read after each attempt into the run JSON ("Reports", above); the state of a task and the exit code never depend on them |
 
@@ -273,10 +313,9 @@ The built-in steps of a workflow come first, then the tasks. The state (`ok`, `f
 
 ## Error codes
 
-Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0535`, in `codebase_run::codes`.
+Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0535` (one number of that range, once used for a task `run` could not start, was retired in MIS-0122 and is not reused), and `CBK-0685` to `CBK-0687` for services, in `codebase_run::codes`.
 
 - CBK-0527: `mode = "loose"` in `[env]` or in a task's `env`: `codebase run` runs tasks with a strict environment only, since the waiver that must justify a loose one is not enforced yet. List the variables in `pass`.
-- CBK-0528: a task is `persistent = true`, which `codebase run` does not run yet. Start it yourself, or remove `persistent`.
 - CBK-0529: the `run` or the `script` of a task holds a `{{ ... }}` template, which is not evaluated. Write the value in the command.
 - CBK-0530: a `run` that the shell-less parser refuses: shell syntax (a pipe, a redirection, `$`, a glob...), a quote left open, an empty command. Use `script` for a shell script.
 - CBK-0531: an environment file of `env.files` does not exist, cannot be read, is not valid UTF-8, or is not a relative path inside the repository. Create the file, or remove it from `files`.
@@ -284,6 +323,12 @@ Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are 
 - CBK-0533: the program of a task is not on the task's PATH; the message names that PATH. Add the tool to `[toolchain.tools]` and run `codebase setup`, or install the command on the machine.
 - CBK-0534: the program of a task was found and could not be started (not a program of this system, no permission). The task has failed.
 - CBK-0535: the `run` or the `script` of a task holds a NUL character, which no command line can hold; nothing is started. Remove it.
+
+The long-running tasks (MIS-0122, DEC-0080) have the codes `CBK-0685` to `CBK-0687`; `CBK-0688` and `CBK-0689` are kept for this range.
+
+- CBK-0685: a service was not ready within `ready_when.timeout` (`60s` when it says none). The line `codebase: <id>: not ready after <timeout>` says so, the service is stopped and has timed out, and the tasks that need it are skipped. Check what the service printed, that it listens where `ready_when` says (`port`, `http`) or prints the text of `log`, or give `timeout` more time.
+- CBK-0686: a service ended by itself while the run went on. A persistent task runs until the run stops it, so one that ends has failed, whatever its exit code, and it fails the run (and stops the other services unless `--continue`). Read what it printed; if the task is meant to end, remove `persistent = true`.
+- CBK-0687: a task needs services and could never get a slot: the slots of the services it needs (`resources.cpus`, 1 each) plus its own are more than `--jobs`, and the services keep their slots until the task has ended. A plan error found before anything starts, exit 1. Raise `--jobs`, or lower the `resources.cpus` of the tasks.
 
 The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565`: CBK-0560 is a code of the contract (`codebase_contract::codes::REPORTS`), the others are in `codebase_run::codes` and are warnings that change neither the state of a task nor the exit code.
 
@@ -298,7 +343,7 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 
 ## Limits
 
-- The cache is on by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
+- The cache is on by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting; services are run as "Long-running tasks" says (no `interactive`, no `restart_on_change`, no watch mode, no probe by command or file, no TLS). Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
 - Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan: it has no live block, no final block and no `steps` in the run JSON, and is reported as checks by `--report-md` and `--checks github` only.

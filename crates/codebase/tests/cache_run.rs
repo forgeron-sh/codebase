@@ -2346,3 +2346,66 @@ fn a_pattern_that_names_node_modules_walks_it() -> Test {
     assert_eq!(fs::read_to_string(&made)?, "hello\n");
     Ok(())
 }
+
+/// MIS-0122 P4: a service and a task that needs one are `uncacheable`, with their own reasons,
+/// and never stored; an ordinary task beside them is cached as before.
+#[cfg(unix)]
+#[test]
+fn a_service_and_a_task_that_needs_one_are_never_stored_but_the_others_are() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.dev]\nfor = \"*\"\ninputs = [\"package.json\"]\npersistent = true\nscript = \"printf 'up\\\\n'; exec sleep 60\"\nready_when = { log = \"up\", timeout = \"30s\" }\n\n[tasks.test]\nfor = \"*\"\ninputs = [\"package.json\"]\nneeds = [\"dev\"]\nscript = \"echo t >> ../../count-test\"\n\n[tasks.plain]\nfor = \"*\"\ninputs = [\"package.json\"]\nscript = \"echo p >> ../../count-plain\"\n";
+    let repo = RunRepo::new("svc-cache", contract, &["a"])?;
+    let json = repo.root.join("run.json");
+    let json_arg = json.to_string_lossy().into_owned();
+    let lines =
+        |name: &str| fs::read_to_string(repo.dir.join(name)).map_or(0, |t| t.lines().count());
+    for round in 1..=2 {
+        let output = repo.run(
+            &[
+                "run",
+                "test",
+                "plain",
+                "--cache",
+                "--json",
+                &json_arg,
+                "--kill-grace",
+                "1s",
+            ],
+            &[],
+        )?;
+        assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
+        let doc: Value = serde_json::from_str(&fs::read_to_string(&json)?)?;
+        let cache = |id: &str| -> Value {
+            doc["tasks"]
+                .as_array()
+                .and_then(|tasks| tasks.iter().find(|t| t["id"] == id))
+                .map_or(Value::Null, |t| t["cache"].clone())
+        };
+        assert_eq!(cache("packages/a#dev")["status"], "uncacheable");
+        assert!(
+            cache("packages/a#dev")["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("persistent task is never cached")),
+            "{doc}"
+        );
+        assert_eq!(cache("packages/a#test")["status"], "uncacheable");
+        assert!(
+            cache("packages/a#test")["reason"]
+                .as_str()
+                .is_some_and(|r| r.contains("needs a persistent task")),
+            "{doc}"
+        );
+        assert_eq!(
+            cache("packages/a#plain")["status"],
+            if round == 1 { "miss" } else { "hit" },
+            "{doc}"
+        );
+        // The dependant ran for real each time; the plain task only the first.
+        assert_eq!(lines("count-test"), round);
+        assert_eq!(lines("count-plain"), 1);
+    }
+    Ok(())
+}
