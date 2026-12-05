@@ -1,7 +1,9 @@
 //! The texts of a run: durations, environment files, the escaping of a task's output and the
 //! summary.
 
-use crate::types::{AttemptEnd, Millis, Outcome, Skip, State, StepReport, StepState};
+use crate::types::{
+    AttemptEnd, Blocker, Millis, Outcome, Skip, State, StepReport, StepSkip, StepState,
+};
 
 /// A duration as the contract writes it, digits and a unit (`500ms`, `30s`, `5m`, `1h`), in
 /// milliseconds; `None` for anything else or a value too large.
@@ -134,6 +136,21 @@ fn step_how(state: StepState) -> &'static str {
     }
 }
 
+/// The step at the root of the blocks behind the step at `start`: the first one on the chain that
+/// is not itself skipped because of another step. It is `start` when nothing is behind it.
+fn root_step(steps: &[StepReport], start: usize) -> usize {
+    let mut current = start;
+    // A step needs earlier steps only, so the chain is shorter than the steps; the bound keeps
+    // a malformed plan from looping.
+    for _ in 0..steps.len() {
+        match steps.get(current).map(|step| step.state) {
+            Some(StepState::Skipped(StepSkip::Blocked(Blocker::Step(next)))) => current = next,
+            _ => break,
+        }
+    }
+    current
+}
+
 /// [`summary`] of a run with steps (DEC-0057): the same lines, and a task that never started
 /// because a step it waits for does not count as passed says so (`needs step fmt, which
 /// failed`), the one change of the text. The steps get no line of their own here.
@@ -187,9 +204,12 @@ pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) ->
                 format!("needs {}, which {how}", id(by))
             }
             State::Skipped(Skip::BlockedByStep { step }) => {
-                let (name, how) = steps.get(step).map_or(("?".to_owned(), "failed"), |s| {
-                    (escape_output(&s.id), step_how(s.state))
-                });
+                // A step skipped because of another one is not the cause: the failure behind it is.
+                let (name, how) = steps
+                    .get(root_step(steps, step))
+                    .map_or(("?".to_owned(), "failed"), |s| {
+                        (escape_output(&s.id), step_how(s.state))
+                    });
                 format!("needs step {name}, which {how}")
             }
             State::Skipped(Skip::AfterFailure { by }) => {
@@ -232,6 +252,40 @@ pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn step(id: &str, state: StepState) -> StepReport {
+        StepReport {
+            workflow: "w".to_owned(),
+            id: id.to_owned(),
+            gate: false,
+            tasks: Vec::new(),
+            state,
+            flaky: false,
+            duration: None,
+        }
+    }
+
+    #[test]
+    fn a_step_blocked_through_skipped_steps_names_the_failure_behind_it() {
+        let blocked = |by: usize| StepState::Skipped(StepSkip::Blocked(Blocker::Step(by)));
+        let steps = [
+            step("fmt", StepState::Failure),
+            step("lint", blocked(0)),
+            step("test", blocked(1)),
+            step(
+                "task-blocked",
+                StepState::Skipped(StepSkip::Blocked(Blocker::Task(0))),
+            ),
+        ];
+        assert_eq!(root_step(&steps, 2), 0);
+        assert_eq!(root_step(&steps, 1), 0);
+        assert_eq!(root_step(&steps, 0), 0);
+        // A step skipped for another reason is its own root.
+        assert_eq!(root_step(&steps, 3), 3);
+        // A malformed chain that loops ends.
+        let looped = [step("a", blocked(1)), step("b", blocked(0))];
+        assert!(root_step(&looped, 0) < 2);
+    }
 
     #[test]
     fn durations_are_digits_and_a_unit() {

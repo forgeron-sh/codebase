@@ -211,6 +211,8 @@ So the hashing of a warm no-op is inside the budget of DEC-0021 and DEC-0060 (10
 
 A cold run (no stat cache, a store with nothing) costs what it did: this repository 8.3 s before and 8.2 s after, the generated one 112 s before (five runs, 107 to 116 s) and 117 s after (six runs, 113 to 121 s, a mean 4 % over, inside the spread of the old runs); it starts 2,000 processes and lists the files again after each, which is most of it. The generated repository is made by a script of `work/runs/MIS-0067/report.md`.
 
+The cache can be shared between machines through a REAPI server such as bazel-remote: the client exists and is tested (`docs/remote-cache.md`), `codebase run` does not use it yet.
+
 ## The encoding
 
 `codebase-cache`, module `key`, writes the preimage and takes its SHA-256; nothing in it reads a file or the environment.

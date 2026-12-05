@@ -176,6 +176,40 @@ jobs:
             echo "$PWD/gitleaks-bin" >> "$GITHUB_PATH"
           fi
 
+      # The REAPI client is proven against a real bazel-remote (MIS-0069, DEC-0026). The release
+      # asset is pinned by its SHA-256 (computed from the asset of the tag when it was chosen, as
+      # the project publishes no checksum file), started on the loopback with an empty directory,
+      # and the tests of `crates/codebase-remote/tests/bazel_remote.rs` run against it. Linux only.
+      - name: Start bazel-remote
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=2.5.0
+          sha=0e3ccc67bced00bc783ee395160092c107a4699e06586a68dcd53fcfa7d8063e
+          cd "$RUNNER_TEMP"
+          curl --silent --show-error --fail --location --output bazel-remote \
+            "https://github.com/buchgr/bazel-remote/releases/download/v${version}/bazel-remote-${version}-linux-x86_64"
+          echo "${sha}  bazel-remote" > bazel-remote.sha256
+          sha256sum --check bazel-remote.sha256
+          chmod +x bazel-remote
+          mkdir bazel-remote-data
+          nohup ./bazel-remote --dir "$PWD/bazel-remote-data" --max_size 1 \
+            --host 127.0.0.1 --port 18080 --grpc_port 19092 > bazel-remote.log 2>&1 &
+          for _ in $(seq 1 60); do
+            if (exec 3<>/dev/tcp/127.0.0.1/19092) 2>/dev/null; then exit 0; fi
+            sleep 0.5
+          done
+          cat bazel-remote.log
+          echo "bazel-remote did not start"
+          exit 1
+
+      - name: Test the REAPI client against bazel-remote
+        if: runner.os == 'Linux'
+        run: cargo test -p codebase-remote --test bazel_remote --locked -- --include-ignored
+        env:
+          CODEBASE_BAZEL_REMOTE: "127.0.0.1:19092"
+
       - name: Format
         run: cargo fmt --check
 
@@ -381,3 +415,54 @@ jobs:
             echo "no check run named check / fan-a on $HEAD_SHA: the report was not posted"
             exit 1
           fi
+
+  # MIS-0068: the action as another repository uses it, `uses: forgeron-sh/codebase@<commit of
+  # v0.2.0>`, fetched from GitHub like any third party action, not the working tree (`action`
+  # above uses `./`). It proves that a release of the action installs and runs from outside this
+  # repository. The commit is the one of the tag, as every action here is pinned by a commit;
+  # bump both when a new release is cut. No report: the check runs of `action` and
+  # `checks-report` already name `check / fan-a`, and this job only reads the contents.
+  action-remote:
+    name: action-remote
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.mode != 'reduced' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Make the fixture a repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/checks-report"
+          rm -rf "$dir"
+          cp -r tests/fixtures/run/checks-report "$dir"
+          cd "$dir"
+          git init -q -b main
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m fixture
+
+      - name: Install codebase and run the workflow with the released action
+        id: setup
+        uses: forgeron-sh/codebase@2de981a5ccf0ed7edd678151e63d454492f00f09 # v0.2.0
+        with:
+          version: v0.2.0
+          run: check
+          report: "false"
+          working-directory: ${{ runner.temp }}/checks-report
+
+      - name: Check the install
+        shell: bash
+        env:
+          SETUP_VERSION: ${{ steps.setup.outputs.version }}
+          SETUP_HOME: ${{ steps.setup.outputs.home }}
+        run: |
+          set -euo pipefail
+          command -v codebase
+          codebase --version
+          [ "$SETUP_VERSION" = v0.2.0 ] || { echo "the action installed $SETUP_VERSION"; exit 1; }
+          [ "$SETUP_HOME" = "$HOME/.codebase" ] || { echo "the home is $SETUP_HOME"; exit 1; }
+          [ "$CODEBASE_HOME" = "$SETUP_HOME" ] || { echo "CODEBASE_HOME is $CODEBASE_HOME"; exit 1; }

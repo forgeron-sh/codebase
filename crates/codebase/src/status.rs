@@ -9,17 +9,17 @@
 //! exists but cannot be loaded is `conformance.status = "error"`, so that a fleet can list the
 //! repository as broken.
 //!
-//! The conformance is the evaluation of `codebase check` itself, run as a child process of
-//! this binary with the same date: the same rules, waivers and clock, and a failure that
-//! becomes the one-line reason of the report instead of a diagnostic on standard error. The
-//! strict mode and the delegate rules are not run.
+//! The conformance is the evaluation of `codebase check` itself, run in this process with the
+//! same date: the same rules, waivers and clock, and a failure that becomes the one-line reason
+//! of the report instead of a diagnostic on standard error (what the check says is kept, not
+//! printed). The strict mode and the delegate rules are not run.
 
 use std::env;
 use std::fs;
 use std::path::Path;
 use std::process::{Command, ExitCode};
 
-use codebase_contract::{Contract, Date, Diagnostic, ToolchainEntry};
+use codebase_contract::{Contract, Date, Diagnostic, Severity as ModelSeverity, ToolchainEntry};
 use codebase_model::CONTRACT_FILE;
 use codebase_status::{
     Behind, Ci, CodebaseInfo, Conformance, ENVIRONMENT, FindingInput, Forge, LayerEntry,
@@ -29,13 +29,14 @@ use codebase_status::{
 };
 use codebase_template::{Lock, LockedLayer};
 use codebase_vcs::{GitSource, head_commit};
-use serde_json::Value;
 
-use crate::check::{clock, load_contract_with_fragments};
+use crate::check::{
+    Format, Options as CheckOptions, clock, evaluate, load_contract_with_fragments,
+};
 use crate::check_update::Latest;
 use crate::layers::Failure;
 use crate::scaffold::LOCK_FILE;
-use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model};
+use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, captured, fail, load_model};
 
 /// The schema number of the contract the report says it reads.
 const CONTRACT_SCHEMA: u32 = 1;
@@ -115,9 +116,14 @@ enum Checked {
     Failed(String),
 }
 
-/// The first line of the first diagnostic of `codebase check` on standard error: its `what`.
-fn what_of(stderr: &str) -> String {
-    let first = stderr.lines().next().unwrap_or("").trim();
+/// The first line of the first diagnostic that `codebase check` says: its `what`.
+fn what_of(lines: &[String]) -> String {
+    let first = lines
+        .iter()
+        .flat_map(|line| line.lines())
+        .next()
+        .unwrap_or("")
+        .trim();
     let what = match (first.find("]: "), first.starts_with("error[")) {
         (Some(at), true) => first.get(at + 3..).unwrap_or(first),
         _ => first,
@@ -129,64 +135,51 @@ fn what_of(stderr: &str) -> String {
     }
 }
 
-fn severity(text: &str) -> Severity {
-    match text {
-        "error" => Severity::Error,
-        "warning" => Severity::Warning,
-        _ => Severity::Info,
+fn severity(value: ModelSeverity) -> Severity {
+    match value {
+        ModelSeverity::Error => Severity::Error,
+        ModelSeverity::Warning => Severity::Warning,
+        ModelSeverity::Info => Severity::Info,
     }
 }
 
-/// `codebase check --format json` over this repository, as this binary runs it.
+/// The evaluation of `codebase check` over this repository, in this process: the same function
+/// as the command, with what it would say on standard error kept for the reason of a failure.
 fn check(today: Date) -> Checked {
-    let program = match env::current_exe() {
-        Ok(program) => program,
-        Err(error) => return Checked::Failed(format!("cannot find this program: {error}")),
+    let options = CheckOptions {
+        strict: false,
+        staged: false,
+        format: Format::Json,
+        delegates: false,
+        today: Some(today),
     };
-    let output = Command::new(program)
-        .args(["check", "--format", "json", "--today", &today.to_string()])
-        .stdin(std::process::Stdio::null())
-        .output();
-    let output = match output {
-        Ok(output) => output,
-        Err(error) => return Checked::Failed(format!("cannot run `codebase check`: {error}")),
+    let (evaluated, said) = captured(|| evaluate(&options));
+    let evaluation = match evaluated {
+        Ok(evaluation) => evaluation,
+        Err(_) => return Checked::Failed(what_of(&said)),
     };
-    // 0 conform, 1 non-conform: a report on standard output. Anything else is a failure.
-    if !matches!(output.status.code(), Some(0 | 1)) {
-        return Checked::Failed(what_of(&String::from_utf8_lossy(&output.stderr)));
-    }
-    let Ok(document) = serde_json::from_slice::<Value>(&output.stdout) else {
-        return Checked::Failed("`codebase check` printed no report".to_owned());
+    let count = |wanted: ModelSeverity| {
+        evaluation
+            .findings
+            .iter()
+            .filter(|finding| finding.severity == wanted)
+            .count()
     };
-    let number = |key: &str| {
-        document
-            .get("summary")
-            .and_then(|summary| summary.get(key))
-            .and_then(Value::as_u64)
-            .and_then(|value| usize::try_from(value).ok())
-            .unwrap_or(0)
-    };
-    let text =
-        |finding: &Value, key: &str| finding.get(key).and_then(Value::as_str).map(str::to_owned);
-    let findings = document
-        .get("findings")
-        .and_then(Value::as_array)
-        .map(|list| {
-            list.iter()
-                .map(|finding| FindingInput {
-                    rule: text(finding, "rule").unwrap_or_default(),
-                    severity: severity(&text(finding, "severity").unwrap_or_default()),
-                    project: text(finding, "project"),
-                    path: text(finding, "path"),
-                    message: text(finding, "message").unwrap_or_default(),
-                })
-                .collect()
+    let findings = evaluation
+        .findings
+        .iter()
+        .map(|finding| FindingInput {
+            rule: finding.rule.clone(),
+            severity: severity(finding.severity),
+            project: finding.project.clone(),
+            path: finding.path.clone(),
+            message: finding.message.clone(),
         })
-        .unwrap_or_default();
+        .collect();
     Checked::Evaluated {
-        errors: number("errors"),
-        warnings: number("warnings"),
-        rules: number("rules"),
+        errors: count(ModelSeverity::Error),
+        warnings: count(ModelSeverity::Warning),
+        rules: evaluation.rules,
         findings,
     }
 }
