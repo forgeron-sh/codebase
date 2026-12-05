@@ -2,12 +2,12 @@
 id = "MIS-0045"
 title = "A contract any machine can replay: layers from a versioned source, and a generated CI that installs `codebase`"
 initiative = "INI-0011"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0030", "DEC-0046"]
-touches = ["crates/codebase/src/scaffold.rs", "crates/codebase/src/main.rs", "crates/codebase/tests/", "layers/base/", "docs/", "xtask/", "examples/", "tests/", "work/notebook/"]
+touches = [".github/workflows/release.yml", "codebase.lock", "crates/codebase/src/scaffold.rs", "crates/codebase/src/main.rs", "crates/codebase/tests/", "layers/base/", "docs/", "xtask/", "examples/", "tests/", "work/notebook/"]
 risk = "T2"
-needs_owner = ["where the `codebase` binary is distributed from (a release of forgeron-sh/codebase, with a tag the layers are read at)"]
+needs_owner = []
 +++
 
 ## Objective
@@ -40,3 +40,9 @@ macOS and Windows binaries, a package manager (`brew`, `cargo binstall`), auto-u
 ## Log
 
 - 2026-12-03 created from the hand test of `demo-rust`.
+- 2026-12-04, owner (decision card in chat): the `codebase` binary is distributed as a GitHub release of forgeron-sh/codebase, a Linux binary and its SHA-256, at a tag the layers are read at; the generated CI installs the pinned version from it and verifies the checksum. `needs_owner` cleared.
+- 2026-12-04, orchestrator: `.github/workflows/release.yml` added to `touches` (Objective 3 asks for the workflow that builds on a tag). The tag push stays the owner's act: when a check needs a published release, the coder stops and asks for it through the orchestrator.
+- 2026-12-04, coder: J1 done (2222267: a `path:` source is recorded relative to the repository, `new` prints the "not replayable" line, `update` keeps it relative; a `gh:` source replays on a fresh clone). J2 in progress (7984155: base 1.3.0, the install step and the question `codebase_install`; its own checks pass). **Blocked**: changing `layers/base/` changes the tree hash the repository's own `codebase.lock` pins for `path:layers/base` (and its version, 1.2.0 to 1.3.0), so `codebase check` at the root fails (CBK-0411, test `dogfood::check_at_the_repository_root_exits_zero`, CI step "Codebase checks itself") until `codebase lock` rewrites that file. `codebase.lock` (root) is not in `touches`. Needed from the owner: add `codebase.lock` to `touches` (only `codebase lock` writes it: the `base` entry's `version` and `tree`). Nothing else outside `touches` is needed so far.
+- 2026-12-04, owner (decision card in chat): `codebase.lock` (repository root) added to `touches`, as for MIS-0048 and MIS-0053 (a change of `layers/base/` moves the tree the root lock pins; only the `base` entry, written by `codebase lock`). Status back to `running`.
+- 2026-12-04, coder: J2 finished (aac614f the root lock by `codebase lock`, base entry only; 90cc8c9 the tests that follow the tree name base 1.3.0, the update from a release tag, the golden of a `gh:` policy, the `shop-v2` fixture moved to 1.4.0; 6257799 `cargo xtask shop`). J3 done (d92158f tests, 692b482 `release.yml` and `docs/release.md`). One J1 test fixed after its commit (the `path:` policy beside the repository; NB-0110 N3). actionlint 1.7.7 clean on `release.yml` and the generated `check.yml`. CI `ci` 47449445594 green on 952c316. Report `work/runs/MIS-0045/report.md`, leftovers NB-0110. Acceptance 1 on the real GitHub and the runner half of acceptance 2 need the owner's first release tag: post-merge steps in the report. Status `review`.
+- 2026-12-05, orchestrator: review round 2 `valid` (951dd84); B1 of round 1 fixed. Gate: fmt and workspace clippy clean locally, `ci` run 47453358377 green on 60b5d05 (1958 tests). Non-blocking findings in NB-0111. Status stays `review` until the post-merge steps of the report pass: the owner pushes the first `v<X.Y.Z>` tag, `release` is green with the asset and its `.sha256`, and a scratch repository from `gh:forgeron-sh/codebase@v<X.Y.Z>` installs that tag and passes `codebase check --strict`; then `done`.

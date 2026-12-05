@@ -1,11 +1,18 @@
 # Changelog of the layer base
 
-## 1.3.0
+## 1.4.0
 
 - The check job of the CI has a time limit: the new question `ci_timeout` (default 15 minutes), and the workflow runs on `ubuntu-24.04`.
 - New file `.github/dependabot.yml`, kept up to date by the owner of the repository.
 - The root `package.json` gets the script `check`, which runs `codebase check --strict`.
 - `.gitignore` ignores `.idea/`.
+
+## 1.3.0
+
+- The generated `.github/workflows/check.yml` installs `codebase` before `codebase check --strict`, from a step named by the new question `codebase_install` (not asked, default `release`), instead of a comment asking the reader to do it.
+- `release`: the step downloads the Linux binary `codebase-x86_64-unknown-linux-musl` of the release of forgeron-sh/codebase at the tag the layers are read at (the first source of `extends` written `gh:forgeron-sh/codebase//layers/<layer>@<tag>`), and its `.sha256`, over https only, checks the SHA-256, then puts the binary on the `PATH` (`docs/release.md`). When no layer is read from such a source (a `path:` or `git:` policy), no version can be pinned: the step fails and says what to answer.
+- `none`: no step (the runner already has `codebase`). Any other answer, one line, is the command of the step.
+- `codebase update` from 1.2.0 updates the managed `check.yml` (the version follows the tag of the layers); a local change to it is merged, or conflicts as `docs/update.md` says. No migration.
 
 ## 1.2.0
 

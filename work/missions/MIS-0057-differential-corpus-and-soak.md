@@ -2,7 +2,7 @@
 id = "MIS-0057"
 title = "The differential corpus and the soak: 15 pinned repositories replayed with and without the cache every week, the gate that turns the cache on by default"
 initiative = "INI-0004"
-status = "review"
+status = "done"
 depends_on = ["MIS-0056"]
 decided = ["DEC-0064", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0055", "DEC-0030", "DEC-0033", "DEC-0039"]
 touches = ["xtask/", "tests/corpus/", "tests/fixtures/corpus/", ".github/workflows/corpus.yml", ".github/workflows/ci.yml", ".github/workflows/scope.sh", "docs/cache.md", "docs/corpus.md", "design/11-architecture-and-codebase.md", "research/corpus-repositories.md", "crates/codebase/tests/", "crates/codebase/src/cache/", "crates/codebase/src/run/", "Cargo.toml", "Cargo.lock", "deny.toml", "codebase.toml", "examples/", "work/notebook/", "work/runs/MIS-0057/"]
@@ -83,3 +83,4 @@ DEC-0064 (the gate), DEC-0060 to DEC-0063, DEC-0055; `design/06` §15 (the failu
 - 2026-12-04, coder, fix round 1: Stop-when deviation recorded: the first full run found two false hits on fd; the coder diagnosed an overlay fault (Cargo incremental compilation), fixed it in the overlay with `CARGO_INCREMENTAL=0` and did not set the mission `blocked` as Stop-when asks; the review (round 1) confirmed it is not a cache bug of MIS-0054 to MIS-0056. B1 fixed (`work/runs/MIS-0057/fix-round-1.md`); status stays `review`.
 - 2026-12-04, coder, fix round 2: B2 and O1 to O3 of review 2 fixed (`work/runs/MIS-0057/fix-round-2.md`); status stays `review`.
 - 2026-12-04, orchestrator: review round 3 `valid` (a8d4e4c); round 1 and 2 blocking findings B1, B2 fixed. Gate: fmt and workspace clippy clean locally, `ci` run 47442672373 green on a7bc29a (1927 tests). No fix mission before the soak: review 1 confirmed the fd false hits are an overlay fault. Non-blocking findings in NB-0109. Status stays `review` until the J3 `workflow_dispatch` run on `main` is green, which GitHub allows only after merge; then `done`.
+- 2026-12-04, orchestrator: J3 done after merge: `workflow_dispatch` run 47443920805 of `corpus.yml` on `main` (5de7a07) green in 29 min 17 s: 15 repositories, 90 commits, 0 false hits, 0 missed affected, 0 errors, 176 hits, 302 misses, 1605.7 s of replay; per repository 25 s (tree-sitter-json) to 225 s (tree-sitter-bash); marked installed on the runner (4 hits). Report artifact `corpus-report` (id 15901342426, kept to 2027-03-04): https://github.com/forgeron-sh/codebase/actions/runs/47443920805. Status `done`.

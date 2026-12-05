@@ -15,7 +15,7 @@ codebase add crate pricing
 
 then appends the contract of the shop (`xtask/shop/shop/contract.toml`) and copies what only the owner of a shop writes (`xtask/shop/shop/overlay/`: the documentation, the manifests with their dependencies, the small TypeScript and Rust sources). `cargo xtask shop --check` generates again in a temporary directory and fails when the committed tree differs, so the examples cannot drift from the layers: change a layer, run `cargo xtask shop`, commit the diff.
 
-`codebase new` records a `path:` layer source as an absolute path. The script rewrites it to `path:../../layers/<name>` (and the hash of `codebase.toml` in `.codebase/answers.toml`), so the committed example holds no path of the machine that generated it. For the same reason `codebase check` must run inside `examples/shop` with this repository around it: the layers are the ones of the tree.
+`codebase new` records a `path:` layer source relative to the repository it makes (MIS-0045), here a temporary directory, so the path leads from there to this tree. The script rewrites it to `path:../../layers/<name>` (and the hash of `codebase.toml` in `.codebase/answers.toml`), so the committed example holds no path of the machine that generated it. For the same reason `codebase check` must run inside `examples/shop` with this repository around it: the layers are the ones of the tree.
 
 ## The contract of the shop
 

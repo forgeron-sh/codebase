@@ -2,7 +2,10 @@
 //! base 1.0.0 (before MIS-0044) updates to it. MIS-0053 released 1.2.0 (`check.yml` runs the
 //! workflow `check` as checks when the layer `rust` is there): the tests that follow the tree
 //! name its version, and the last tests update from 1.1.0 (`tests/fixtures/update/base-1.1.0/`
-//! holds the `layer.toml` and the workflow template of 1.1.0).
+//! holds the `layer.toml` and the workflow template of 1.1.0). MIS-0045 released 1.3.0
+//! (`check.yml` installs `codebase` first, from the question `codebase_install`): the tests that
+//! follow the tree now name 1.3.0, and the last test updates a repository read from
+//! `gh:forgeron-sh/codebase@v1.2.0` (`tests/fixtures/update/base-1.2.0/`) to `@v1.3.0`.
 //! `tests/fixtures/update/base-1.0.0/` holds the
 //! `layer.toml` and `files/` of `layers/base` at daa7b16^, the last commit with base 1.0.0;
 //! its rules and migrations are those of the tree, which MIS-0044 did not change.
@@ -22,7 +25,7 @@ use support::update::{TODAY, stage_all};
 use support::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
 
 /// The tag of the release of the tree, whatever version its `layer.toml` says.
-const RELEASE: &str = "v1.2.0";
+const RELEASE: &str = "v1.3.0";
 
 fn copy_dir(from: &Path, to: &Path) -> Test {
     fs::create_dir_all(to)?;
@@ -121,17 +124,19 @@ const SEEDED: [(&str, bool); 5] = [
 ];
 
 #[test]
-fn the_tree_releases_base_1_2_0_with_a_changelog() -> Test {
-    assert_eq!(tree_version()?, "1.2.0");
+fn the_tree_releases_base_1_3_0_with_a_changelog() -> Test {
+    assert_eq!(tree_version()?, "1.3.0");
     let changelog = fs::read_to_string(repo_root().join("layers/base/CHANGELOG.md"))?;
     assert!(
         changelog.starts_with("# Changelog of the layer base\n"),
         "{changelog}"
     );
+    assert!(changelog.contains("\n## 1.3.0\n"), "{changelog}");
     assert!(changelog.contains("\n## 1.2.0\n"), "{changelog}");
     assert!(changelog.contains("\n## 1.1.0\n"), "{changelog}");
     assert!(changelog.contains("\n## 1.0.0\n"), "{changelog}");
     assert!(changelog.contains("checks: write"), "{changelog}");
+    assert!(changelog.contains("`codebase_install`"), "{changelog}");
     assert!(
         changelog.contains("`owner`"),
         "the changelog says what happens to owner"
@@ -140,7 +145,7 @@ fn the_tree_releases_base_1_2_0_with_a_changelog() -> Test {
 }
 
 #[test]
-fn new_prints_base_1_2_0() -> Test {
+fn new_prints_base_1_3_0() -> Test {
     let scratch = Scratch::new("base-release-new")?;
     let policy = format!("path:{}", repo_root().to_string_lossy());
     let output = codebase(
@@ -159,7 +164,7 @@ fn new_prints_base_1_2_0() -> Test {
     )?;
     assert_eq!(code(&output), 0, "new: {}", err(&output));
     let printed = format!("{}{}", out(&output), err(&output));
-    assert!(printed.contains("base@1.2.0"), "{printed}");
+    assert!(printed.contains("base@1.3.0"), "{printed}");
     Ok(())
 }
 
@@ -239,10 +244,10 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
     let logo = fs::read_to_string(dir.join("docs/assets/logo.svg"))?;
     assert!(logo.contains("<svg"), "{logo}");
     assert!(
-        listing.contains("created   docs/assets/logo.svg (new in base 1.2.0)"),
+        listing.contains("created   docs/assets/logo.svg (new in base 1.3.0)"),
         "{listing}"
     );
-    assert!(listing.contains("base 1.0.0 → 1.2.0"), "{listing}");
+    assert!(listing.contains("base 1.0.0 → 1.3.0"), "{listing}");
 
     // The answers get the new questions, with their defaults, and keep `owner`.
     let after = answers(&dir)?;
@@ -260,7 +265,7 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
         Some("@your-org/maintainers")
     );
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
-    assert!(lock.contains("version = \"1.2.0\""), "{lock}");
+    assert!(lock.contains("version = \"1.3.0\""), "{lock}");
 
     // The update is finished: nothing is pending, and nothing else is newer.
     let output = codebase(&dir, &["check-update"])?;
@@ -397,8 +402,11 @@ fn update_base(dir: &Path) -> Result<std::process::Output, Box<dyn Error>> {
     )
 }
 
+/// Without the layer `rust`, 1.2.0 left `check.yml` as 1.1.0 wrote it; 1.3.0 replaces the
+/// comment above `codebase check --strict` with the step `Install codebase`, and changes nothing
+/// else. The policy is a `git:` source, which pins no release: the step is the one that fails.
 #[test]
-fn update_from_base_1_1_0_without_rust_leaves_check_yml_as_it_was() -> Test {
+fn update_from_base_1_1_0_without_rust_adds_only_the_install_step() -> Test {
     let scratch = Scratch::new("base-1-2-update-plain")?;
     let dir = simple_at_1_1_0(&scratch)?;
     let workflow = dir.join(".github/workflows/check.yml");
@@ -406,13 +414,39 @@ fn update_from_base_1_1_0_without_rust_leaves_check_yml_as_it_was() -> Test {
     let output = update_base(&dir)?;
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
-    assert!(listing.contains("base 1.1.0 → 1.2.0"), "{listing}");
-    let after = fs::read_to_string(&workflow)?;
-    assert_eq!(
-        after.as_bytes(),
-        before.as_slice(),
-        "no rust layer, no new step"
+    assert!(listing.contains("base 1.1.0 → 1.3.0"), "{listing}");
+    assert!(
+        listing.contains("updated   .github/workflows/check.yml (no local changes)"),
+        "{listing}"
     );
+    let after = fs::read_to_string(&workflow)?;
+    let golden = fs::read_to_string(repo_root().join("tests/golden/ci/check-without-rust.yml"))?;
+    assert_eq!(after.replace("\r\n", "\n"), golden.replace("\r\n", "\n"));
+    // Line by line: the old comment is gone, the step is new, the rest is as 1.1.0 wrote it.
+    let before = String::from_utf8(before)?;
+    let old_comment = [
+        "      # `codebase` must be on the PATH of the runner: install it from the source your",
+        "      # organisation distributes it from, then this step runs the contract.",
+    ];
+    let kept_before: Vec<&str> = before
+        .lines()
+        .filter(|line| !old_comment.contains(line))
+        .collect();
+    let step_start = after
+        .lines()
+        .position(|line| line.starts_with("      # No layer is read from a release tag"))
+        .ok_or("no install step")?;
+    let step_end = after
+        .lines()
+        .position(|line| line == "      - run: codebase check --strict")
+        .ok_or("no check")?;
+    let kept_after: Vec<&str> = after
+        .lines()
+        .enumerate()
+        .filter(|(index, _)| *index < step_start || *index >= step_end)
+        .map(|(_, line)| line)
+        .collect();
+    assert_eq!(kept_after, kept_before, "only the install step changed");
     assert!(!after.contains("codebase run") && !after.contains("checks: write"));
     let output = codebase(&dir, &["check-update"])?;
     assert_eq!(code(&output), 0, "{}\n{}", out(&output), err(&output));
@@ -459,9 +493,141 @@ fn a_local_change_of_the_managed_workflow_is_merged_with_the_new_one() -> Test {
     let after = fs::read_to_string(&path)?;
     assert!(after.starts_with("# our runner policy\n"), "{after}");
     assert!(after.contains("checks: write"), "{after}");
+    assert!(after.contains("- name: Install codebase"), "{after}");
     assert!(
         after.contains("codebase run check --report-md \"$GITHUB_STEP_SUMMARY\" --checks github"),
         "{after}"
+    );
+    Ok(())
+}
+
+// ----- from base 1.2.0, read from a release tag (MIS-0045) -----
+
+/// A directory that stands for `https://github.com/`: `forgeron-sh/codebase.git` has the tag
+/// `v1.2.0` (the tree with the `layer.toml` and the workflow template of base 1.2.0, no
+/// changelog) and [`RELEASE`] (the tree).
+fn github_from_1_2_0(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    let github = scratch.0.join("github");
+    let repo = github.join("forgeron-sh/codebase.git");
+    fs::create_dir_all(&repo)?;
+    git(&repo, &["init", "-q"])?;
+    for tag in ["v1.2.0", RELEASE] {
+        for dir in ["layers", "shapes"] {
+            if repo.join(dir).exists() {
+                fs::remove_dir_all(repo.join(dir))?;
+            }
+            copy_dir(&repo_root().join(dir), &repo.join(dir))?;
+        }
+        if tag == "v1.2.0" {
+            let base = repo.join("layers/base");
+            copy_dir(&repo_root().join("tests/fixtures/update/base-1.2.0"), &base)?;
+            fs::remove_file(base.join("CHANGELOG.md"))?;
+        }
+        stage_all(&repo)?;
+        git(&repo, &["commit", "-q", "-m", &format!("release {tag}")])?;
+        git(&repo, &["tag", tag])?;
+    }
+    Ok(github)
+}
+
+/// `codebase` with `https://github.com/` read from the directory `github`.
+fn codebase_gh(
+    dir: &Path,
+    github: &Path,
+    args: &[&str],
+) -> Result<std::process::Output, Box<dyn Error>> {
+    let base = github.to_string_lossy().replace('\\', "/");
+    Ok(std::process::Command::new(env!("CARGO_BIN_EXE_codebase"))
+        .args(args)
+        .current_dir(dir)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_COUNT", "1")
+        .env(
+            "GIT_CONFIG_KEY_0",
+            format!("url.{}/.insteadOf", base.trim_end_matches('/')),
+        )
+        .env("GIT_CONFIG_VALUE_0", "https://github.com/")
+        .stdin(std::process::Stdio::null())
+        .output()?)
+}
+
+/// The version that the install step pins follows the tag the layers are read at: a repository
+/// made at `@v1.2.0` (no step) gets the step of [`RELEASE`] when `base` is updated to it.
+#[test]
+fn update_from_base_1_2_0_of_a_release_tag_installs_the_new_tag() -> Test {
+    let scratch = Scratch::new("base-1-3-update-gh")?;
+    let github = github_from_1_2_0(&scratch)?;
+    let work = scratch.0.join("work");
+    fs::create_dir_all(&work)?;
+    let output = codebase_gh(
+        &work,
+        &github,
+        &[
+            "new",
+            "demo",
+            "--shape",
+            "rust-workspace",
+            "--policy",
+            "gh:forgeron-sh/codebase@v1.2.0",
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    assert_eq!(code(&output), 0, "new: {}\n{}", out(&output), err(&output));
+    let made = format!("{}{}", out(&output), err(&output));
+    assert!(made.contains("base@1.2.0"), "{made}");
+    let dir = work.join("demo");
+    init_repository(&dir)?;
+    let workflow = dir.join(".github/workflows/check.yml");
+    let before = fs::read_to_string(&workflow)?;
+    assert!(!before.contains("Install codebase"), "{before}");
+    assert!(
+        before.contains("must be on the PATH of the runner"),
+        "{before}"
+    );
+    assert!(answer(&answers(&dir)?, "codebase_install").is_none());
+
+    let output = codebase_gh(
+        &dir,
+        &github,
+        &[
+            "update",
+            "--to",
+            &format!("base@{RELEASE}"),
+            "--defaults",
+            "--today",
+            TODAY,
+        ],
+    )?;
+    let listing = out(&output);
+    assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
+    assert!(listing.contains("base 1.2.0 → 1.3.0"), "{listing}");
+    assert!(
+        listing.contains("updated   .github/workflows/check.yml (no local changes)"),
+        "{listing}"
+    );
+    // The file is the one `new` writes at the release tag, with that tag pinned.
+    let after = fs::read_to_string(&workflow)?.replace("\r\n", "\n");
+    let golden = fs::read_to_string(repo_root().join("tests/golden/ci/check-from-release.yml"))?
+        .replace("\r\n", "\n")
+        .replace(
+            "CODEBASE_VERSION: \"v9.9.9\"",
+            &format!("CODEBASE_VERSION: \"{RELEASE}\""),
+        );
+    assert_eq!(after, golden);
+    assert!(
+        after.contains(&format!("CODEBASE_VERSION: \"{RELEASE}\"")),
+        "{after}"
+    );
+    assert_eq!(
+        answer(&answers(&dir)?, "codebase_install").as_deref(),
+        Some("release")
+    );
+    let contract = fs::read_to_string(dir.join("codebase.toml"))?;
+    assert!(
+        contract.contains(&format!("gh:forgeron-sh/codebase//layers/base@{RELEASE}")),
+        "{contract}"
     );
     Ok(())
 }

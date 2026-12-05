@@ -10,6 +10,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4.2.2
-      # `codebase` must be on the PATH of the runner: install it from the source your
-      # organisation distributes it from, then this step runs the contract.
+      # No layer is read from a release tag of forgeron-sh/codebase, so no version of
+      # `codebase` is pinned: this step fails until the layers are, or until the answer
+      # `codebase_install` (.codebase/answers.toml) is the command that installs it.
+      - name: Install codebase
+        run: |
+          echo "::error::codebase_install is release, but no layer is read from gh:forgeron-sh/codebase@<tag>: no version of codebase is pinned. Read the layers from a release tag, or answer codebase_install with the command that installs codebase."
+          exit 1
       - run: codebase check --strict

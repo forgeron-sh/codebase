@@ -7,10 +7,11 @@
 //! produce. `--check` generates again in a temporary directory and fails when the committed
 //! tree differs, which also proves that generation is deterministic end to end.
 //!
-//! One thing is not what `codebase new` writes: it records a `path:` source as an absolute
-//! path, which would put the path of this machine in the example. The script rewrites it to
-//! the relative source the committed example needs (`path:../../layers/base`), and the hash
-//! of `codebase.toml` that `.codebase/answers.toml` records with it.
+//! One thing is not what `codebase new` writes: it records a `path:` source relative to the
+//! repository it makes (MIS-0045), and that repository is generated in a temporary directory,
+//! so the path leads from there to this tree. The script rewrites it to the relative source the
+//! committed example needs (`path:../../layers/base`), and the hash of `codebase.toml` that
+//! `.codebase/answers.toml` records with it.
 
 use std::collections::BTreeMap;
 use std::error::Error;
@@ -158,15 +159,23 @@ fn copy_overlay(from: &Path, to: &Path) -> Result<()> {
     Ok(())
 }
 
-/// Replaces the absolute `path:` sources `codebase new` wrote with the relative ones, in the
-/// contract and in the lock, and keeps the hash of the contract in the answers file true.
-fn relative_sources(dir: &Path, policy: &str) -> Result<()> {
-    let absolute = format!("path:{policy}/layers/");
+/// The `path:` sources `codebase new` wrote lead from the temporary directory to the layers of
+/// this tree (`path:<from the scratch to the tree>/layers/base`): replaces them with the source
+/// of the committed example, in the contract and in the lock, and keeps the hash of the
+/// contract in the answers file true.
+fn relative_sources(dir: &Path) -> Result<()> {
+    let lock = fs::read_to_string(dir.join("codebase.lock"))?;
+    let written = lock
+        .lines()
+        .find_map(|line| line.strip_prefix("source = \"path:"))
+        .and_then(|path| path.find("layers/").and_then(|end| path.get(..end)))
+        .ok_or("codebase.lock has no `path:` source of the layers")?;
+    let written = format!("path:{written}layers/");
     let relative = "path:../../layers/";
     for file in ["codebase.toml", "codebase.lock"] {
         let path = dir.join(file);
         let text = fs::read_to_string(&path)?;
-        fs::write(&path, text.replace(&absolute, relative))?;
+        fs::write(&path, text.replace(&written, relative))?;
     }
     let contract = fs::read(dir.join("codebase.toml"))?;
     let answers_path = dir.join(".codebase/answers.toml");
@@ -218,7 +227,7 @@ fn generate(example: &Example, root: &Path, binary: &Path, scratch: &Path) -> Re
     for (kind, name) in example.adds {
         run(binary, &dir, &["add", kind, name])?;
     }
-    relative_sources(&dir, &policy)?;
+    relative_sources(&dir)?;
 
     let contract = dir.join("codebase.toml");
     let text = fs::read_to_string(&contract)?;
