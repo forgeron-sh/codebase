@@ -2,7 +2,7 @@
 id = "MIS-0070"
 title = "`codebase run` reads and writes a remote REAPI cache behind the local one, writes only from a trusted ref, and never fails because of it"
 initiative = "INI-0006"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0069", "MIS-0061", "MIS-0067"]
 decided = ["DEC-0026", "DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]
 touches = ["crates/codebase-remote/", "crates/codebase-broker/", "crates/codebase-cache/", "crates/codebase/", "Cargo.toml", "Cargo.lock", "deny.toml", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "docs/resources.md", "docs/cli.md", "docs/ci.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0027-who-writes-the-shared-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0070/", "work/flow-log.md"]
@@ -41,7 +41,7 @@ The remote record may be anything: a corrupt blob, a record whose preimage is no
 
 After a task's record was stored locally (`put_record` succeeded) and the write policy allows it: upload the Action parts (`action_for_key`: the key blob, the directories, the command, the action), `find_missing` over every blob the record names, upload the missing ones (`upload_blobs` for the small, `upload_stream` from the local blob for the large), then `update_action_result` last. A record whose upload failed halfway is never published (the result is written last). A task that hit (locally or remotely) uploads nothing. The write policy is true when all of these hold: `write = "trusted"`, the capabilities of the server say the action cache can be updated, and the ref of the run is in `trusted_refs`. The ref of the run is, when `GITHUB_ACTIONS=true`: `GITHUB_REF`, and none when `GITHUB_EVENT_NAME` starts with `pull_request`; otherwise the full name of the branch `HEAD` is on (`git symbolic-ref -q HEAD`; none when detached or not a repository). No ref is not trusted. The policy is computed once, when the run starts, and is said once (`codebase: remote cache: reading and writing` or `reading only (ref ...)`; an untrusted ref is named, with no other detail).
 
-DEC-0027 (who writes the shared cache) is accepted by this mission for the client side only: trusted refs decide who writes; server-enforced authorization (OIDC claims, per-PR namespaces) is the later server of `design/08` section 3.1, and until then the server credentials (a read-only user for everyone, a read-write one given to the trusted workflow only) are what enforces it; the client policy keeps an honest run from writing. This is written in the decision's file and in `docs/remote-cache.md`.
+DEC-0027 (who writes the shared cache) is followed by this mission for the client side only, as its recommendation says (the mission could not edit the decision's file: the owner accepts it, for the client side only): trusted refs decide who writes; server-enforced authorization (OIDC claims, per-PR namespaces) is the later server of `design/08` section 3.1, and until then the server credentials (a read-only user for everyone, a read-write one given to the trusted workflow only) are what enforces it; the client policy keeps an honest run from writing. This is written in the decision's file and in `docs/remote-cache.md`.
 
 ### C4. Soft failure
 
@@ -68,7 +68,7 @@ Pushing records that exist only locally ("seed the remote from my store"), a `ca
 
 ## Spikes
 
-None. DEC-0027 is accepted by this mission under C3 (the recommendation is unchanged for the client; the server half stays future work and is said so).
+None. DEC-0027 stays `proposed` in its file; the client follows its recommendation (C3) and the owner is asked to accept it for the client side.
 
 ## Milestones and acceptance checks
 
@@ -87,3 +87,5 @@ None. DEC-0027 is accepted by this mission under C3 (the recommendation is uncha
 - A change is needed outside `touches` (the JSON schema of a task's cache result, for example): record which file and why, and ask.
 
 ## Log
+
+- 2026-12-05, thread (Sonnet, coder): R0 to R4 done, report in `work/runs/MIS-0070/report.md`. NB-0121 N1 fixed first (deadline for the whole transfer). `remote_run` passes against bazel-remote 2.5.0 here (the sandbox started it). Beyond the letter: `Store::blob_file` and `ActionParts::blobs` in `codebase-cache` (its path was added to `touches` in the contract commit, before any code). DEC-0027 could not be accepted by the mission (auto mode refused the edit of the decision file): it stays `proposed`, the client follows its recommendation, and the acceptance is asked of the owner.
