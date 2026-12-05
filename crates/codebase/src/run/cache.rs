@@ -8,7 +8,9 @@
 //!
 //! 1. the key is computed when the task is ready, from the files of the repository as they are
 //!    then (`gather`); the files are listed again whenever a task has ended since the last list,
-//!    since a task may have written files other tasks read;
+//!    since a task may have written files other tasks read, except after a hit that left the
+//!    listing as git would give it (MIS-0067), and the digest of a file is read from the stat
+//!    cache while its stat is the same (`docs/cache.md`);
 //! 2. a record of the key that passes every check ([`restore::plan`]) is restored: the paths the
 //!    outputs cover are deleted, the recorded ones are written, the logs are replayed, and the
 //!    task ends `ok` with no attempt;

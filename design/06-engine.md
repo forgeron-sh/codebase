@@ -192,7 +192,9 @@ max_concurrent = 1                  # across ALL codebase processes on the machi
 
 ## 12. Daemon or no daemon
 
-No daemon in v1 (DEC-0021). The costs a daemon removes (re-reading the git index, re-parsing manifests, re-hashing unchanged files) are handled by a **persistent stat cache**: `(path, size, mtime_ns, ctime_ns, inode) → digest` in `$CODEBASE_HOME/meta`, per worktree, the same technique git's index uses. A daemon adds lifecycle bugs (stale state after branch switch, version skew, Windows services), and turbo, Nx and moon have each spent effort on theirs (from background knowledge, **unverified** in detail). Revisit when a warm no-op `run` on a 2,000-project repo exceeds 1 s with the stat cache.
+No daemon in v1 (DEC-0021). The costs a daemon removes (re-reading the git index, re-parsing manifests, re-hashing unchanged files) are handled by a **persistent stat cache**: `(path, size, mtime_ns, ctime_ns, inode) → digest` in `$CODEBASE_HOME/meta`, per worktree, the same technique git's index uses. A daemon adds lifecycle bugs (stale state after branch switch, version skew, Windows services), and turbo, Nx and moon have each spent effort on theirs (from background knowledge, **unverified** in detail). Revisit when the keys of a warm no-op `run` on a 2,000-project repo exceed 1 s with the stat cache.
+
+Built (MIS-0067, `docs/cache.md` "The stat cache and the listing"): the stat cache is `$CODEBASE_HOME/meta/stat/<sha256 of the root>`, trusted only for a file whose size, times, inode and device are the recorded ones and that was stable for 2 s before it was hashed (git's racy-clean rule), and the listing of the files is kept across a hit that left it as `git ls-files` would give it. Measured on a generated repository of 10,002 files and 2,000 tasks: a warm no-op run 99.7 s before, 4.0 s after, of which keys 146 ms (3.6 %); on this repository 6.4 s before, 0.47 s after, keys 10 %. The revisit rule is stated on the keys, which a daemon would remove, and not on the whole run, whose rest is the scheduler and the output of 2,000 tasks; the keys are at 0.15 s, so the daemon stays out.
 
 ## 13. Watch mode and persistent tasks
 

@@ -2,7 +2,7 @@
 id = "MIS-0067"
 title = "A warm run does not list and hash the files of the repository again: a persistent stat cache of file digests and a listing kept across hits, with no false hit"
 initiative = "INI-0004"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0061"]
 decided = ["DEC-0021", "DEC-0060", "DEC-0061", "DEC-0063", "DEC-0066", "DEC-0065"]
 touches = ["crates/codebase-cache/", "crates/codebase/src/run/", "crates/codebase/src/cache/", "crates/codebase/tests/", "docs/cache.md", "docs/run.md", "design/06-engine.md", "work/initiatives/INI-0004-local-cache-behind-a-gate.md", "work/notebook/", "work/runs/MIS-0067/", "work/flow-log.md"]
@@ -78,3 +78,5 @@ None.
 - A change is needed outside `touches` (for example in `codebase-vcs` to list faster): record which file and why, and ask.
 
 ## Log
+
+- 2026-12-05, coder (Sonnet): no spike. S1 `codebase-cache::stat` (tests commit `894cb8f` first, then the module); S2 and S3 in one code commit (the stat cache in `DiskTree`, the kept listing after a hit, tests `crates/codebase/tests/stat_cache.rs` first); S4 measured and documented. One change beyond the letter of C1 to C3, inside `touches`: the layout of a listing (projects, owned files, lockfiles) is made once for a listing (`cache/gather.rs`, `Layout`), since after the stat cache and the kept listing the keys were still 37 % of a warm run on this repository (65 % of the instructions were `Setup::new` walking every file for each key). Warm run on this repository 6.4 s to 0.47 s (keys 10 %), on a generated repository of 10,002 files and 2,000 tasks 99.7 s to 4.0 s (keys 3.6 %); cold run within 4 % (inside the spread). `cargo xtask corpus --check-manifests` passes. The corpus dispatch (C3, last item) is run by the orchestrator after the push. Report: `work/runs/MIS-0067/report.md`; notebook: NB-0116.

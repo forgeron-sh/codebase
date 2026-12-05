@@ -47,7 +47,7 @@ Opt-in cache: about 4 to 6 weeks (estimate), three missions. Corpus and harness:
 | MIS-0058 | `cache verify` never writes through an absolute link, the blind weeks are not counted, the corpus replays as its own user | MIS-0057 | T2, done |
 | MIS-0061 | the cache on by default, `--no-cache`, machine and repository opt-out (DEC-0066) | MIS-0058 | T2, done |
 
-The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` records), DEC-0060 to DEC-0064. Pruning of lockfile entries (`design/06` §4.1), the persistent stat cache (`design/06` §12), `cache_failures`, reflinks and the turbo and moon differential (`design/06` §15, test 4) are not in these missions: each comes with a measurement or a corpus case that asks for it.
+The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` records), DEC-0060 to DEC-0064. Pruning of lockfile entries (`design/06` §4.1), `cache_failures`, reflinks and the turbo and moon differential (`design/06` §15, test 4) are not in these missions: each comes with a measurement or a corpus case that asks for it.
 
 ## Log
 
@@ -58,3 +58,4 @@ The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` rec
 - 2026-12-05: MIS-0058 done (PR 63): `cache verify` never writes through an absolute link, a blind week is not counted, the corpus replays as its own user. Next: the mission that turns the cache on by default (DEC-0066), once the `mdx .#format` blindness is understood (NB-0112 N2).
 - 2026-12-05: MIS-0061 (PR 65) turns the cache on by default (DEC-0066) and fixes the blind `mdx .#format` of the corpus (NB-0112 N2): the overlay ran `prettier --check` beside tests that write into the tree.
 - 2026-12-05, status `done`: every mission of the table is done and exit criteria 1 to 3 are met; criterion 4 (eight weeks of soak) is superseded by DEC-0066 and met by MIS-0061. The weekly corpus keeps running: a false hit on it is a release blocker fixed by the next mission (`design/12` §6). What is left of the cache is other initiatives: the persistent stat cache (NB-0106) and the remote cache (INI-0006).
+- 2026-12-05, MIS-0067: the persistent stat cache of `design/06` §12 is built (it is no longer out of this initiative): a warm no-op run keeps the digests of the files across runs and the listing across hits, with the keys of the code before. On a generated repository of 10,002 files and 2,000 tasks the warm run goes from 99.7 s to 4.0 s (keys 3.6 %), on this repository from 6.4 s to 0.47 s (keys 10 %), inside the 10 % budget of DEC-0021 and DEC-0060 (NB-0106 V5 and NB-0107 N6 fixed).
