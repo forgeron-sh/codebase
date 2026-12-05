@@ -18,7 +18,7 @@ use codebase_report::{
 use codebase_rules::{Evaluation, Failure, Host, Input, evaluate_with, exit_code};
 
 use crate::extends::Fragment;
-use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model};
+use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT, fail, load_model, say};
 
 const EXIT_INTERNAL: u8 = 3;
 
@@ -111,7 +111,7 @@ pub(crate) fn contract_of(text: &str, now: Date) -> Result<Contract, Vec<Diagnos
 
 pub(crate) fn clock(today: Option<Date>) -> Result<Date, ExitCode> {
     today.or_else(system_today).ok_or_else(|| {
-        eprintln!("error: the system clock cannot be read; pass `--today YYYY-MM-DD`");
+        say("error: the system clock cannot be read; pass `--today YYYY-MM-DD`");
         ExitCode::from(EXIT_ENVIRONMENT)
     })
 }
@@ -155,9 +155,9 @@ fn run_rules(
         match std::env::current_dir() {
             Ok(root) => Some(Host::from_process(&root)),
             Err(error) => {
-                eprintln!(
+                say(&format!(
                     "error: cannot find the current directory to run the delegate rules in: {error}"
-                );
+                ));
                 return Err(ExitCode::from(EXIT_ENVIRONMENT));
             }
         }
@@ -174,13 +174,13 @@ fn run_rules(
             program,
             install,
         }) => {
-            eprintln!("error: rule `{rule}` needs `{program}`, which is not on the PATH");
-            eprintln!("   = fix: {install}");
+            say(&format!("error: rule `{rule}` needs `{program}`, which is not on the PATH"));
+            say(&format!("   = fix: {install}"));
             Err(ExitCode::from(EXIT_ENVIRONMENT))
         }
         Err(failure @ Failure::Source { .. }) => {
-            eprintln!("internal error: {failure}");
-            eprintln!("this is a bug in codebase, not in the repository: please report it");
+            say(&format!("internal error: {failure}"));
+            say("this is a bug in codebase, not in the repository: please report it");
             Err(ExitCode::from(EXIT_INTERNAL))
         }
     }
