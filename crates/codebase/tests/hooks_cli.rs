@@ -241,9 +241,9 @@ fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
     let output = codebase_in(&only_check.0, &["hook", "run", "commit-msg", "MSG"])?;
     assert_eq!(code(&output), Some(0), "{}", out(&output));
     // The same with the explicit default of each event.
-    let repo = repo_with_hooks_default()?;
-    write(&repo.0, "MSG", "added a thing\n")?;
-    let output = codebase_in(&repo.0, &["hook", "run", "commit-msg", "MSG"])?;
+    let defaults = repo_with_hooks_default()?;
+    write(&defaults.0, "MSG", "added a thing\n")?;
+    let output = codebase_in(&defaults.0, &["hook", "run", "commit-msg", "MSG"])?;
     assert_eq!(code(&output), Some(1), "{}", out(&output));
     // Two steps: the first failing step gives the exit code, both run.
     let both = repo("\n[hooks]\npre-commit = [\"codebase:check\", \"codebase:check\"]\n")?;
