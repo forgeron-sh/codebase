@@ -709,3 +709,244 @@ fn a_line_break_other_than_a_line_feed_fails() {
         fails_with(&text, "a line break or control character");
     }
 }
+
+// MIS-0058 C3 (NB-0109 N8, N9): a block scalar as the value of `uses:` or `permissions:`, and
+// keys whose case differs from the spelling of the workflow syntax, passed the checks.
+
+#[test]
+fn a_block_scalar_as_the_value_of_uses_or_permissions_fails() {
+    for opener in [">-", "|", "|-", ">2", "|+"] {
+        let step = with_lines(&format!(
+            "      - name: Check out\n        uses: {opener}\n          actions/checkout@v4\n"
+        ));
+        fails_with(&step, "a block scalar as the value of `uses`");
+        let text = committed();
+        let bound = "    timeout-minutes: 360\n";
+        assert!(text.contains(bound));
+        let job = text.replacen(
+            bound,
+            &format!("{bound}    permissions: {opener}\n      write-all\n"),
+            1,
+        );
+        fails_with(&job, "a block scalar as the value of `permissions`");
+        let top = text.replacen(
+            "permissions:\n  contents: read\n",
+            &format!("permissions: {opener}\n  write-all\n"),
+            1,
+        );
+        assert_ne!(top, text);
+        fails_with(&top, "a block scalar as the value of `permissions`");
+    }
+}
+
+#[test]
+fn a_key_spelled_with_another_case_fails() {
+    let needle = "is spelled with another case";
+    fails_with(&with_step("- Uses: actions/checkout@v4"), needle);
+    fails_with(&with_step("- USES: actions/checkout@v4"), needle);
+    let text = committed();
+    let bound = "    timeout-minutes: 360\n";
+    assert!(text.contains(bound));
+    for key in ["Permissions", "PERMISSIONS", "permissionS"] {
+        let job = text.replacen(bound, &format!("{bound}    {key}: write-all\n"), 1);
+        fails_with(&job, needle);
+    }
+    let top = text.replacen(
+        "permissions:\n  contents: read\n",
+        "Permissions:\n  Contents: write\n",
+        1,
+    );
+    assert_ne!(top, text);
+    fails_with(&top, needle);
+    // The names of variables are the job's own, in any case.
+    assert!(problems(&with_env("SOME_NAME: value")).is_empty());
+}
+
+/// The jobs of a workflow: each name with the lines of its body.
+fn job_bodies(text: &str) -> Vec<(String, Vec<&str>)> {
+    let mut jobs: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if quiet(line) {
+            if let Some(last) = jobs.last_mut().filter(|_| inside) {
+                last.1.push(line);
+            }
+            continue;
+        }
+        match indent(line) {
+            0 => inside = without_comment(line).trim_end() == "jobs:",
+            2 if inside => jobs.push((
+                without_comment(line)
+                    .trim()
+                    .trim_end_matches(':')
+                    .to_owned(),
+                Vec::new(),
+            )),
+            _ if inside => {
+                if let Some(last) = jobs.last_mut() {
+                    last.1.push(line);
+                }
+            }
+            _ => {}
+        }
+    }
+    jobs
+}
+
+/// MIS-0058 C3 (NB-0109 N5): the corpus is replayed in one job, which writes its report outside
+/// the checkout and seals it with its SHA-256 in a step output; a second job, which runs no
+/// code of the corpus, checks the seal and the schema and keeps the report.
+#[test]
+fn the_report_is_sealed_by_the_replay_job_and_kept_by_a_job_that_replays_nothing() {
+    let text = committed();
+    let jobs = job_bodies(&text);
+    let names: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
+    assert_eq!(names, ["replay", "report"], "{jobs:#?}");
+    let body = |name: &str| -> String {
+        jobs.iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, lines)| lines.join("\n"))
+            .unwrap_or_default()
+    };
+    let replay = body("replay");
+    let report = body("report");
+    assert!(
+        replay.contains("xtask corpus --report \"$RUNNER_TEMP/"),
+        "{replay}"
+    );
+    assert!(
+        replay.contains("sha256: ${{ steps.seal.outputs.sha256 }}"),
+        "{replay}"
+    );
+    assert!(!replay.contains("name: corpus-report\n"), "{replay}");
+    assert!(report.contains("needs: replay"), "{report}");
+    assert!(report.contains("sha256sum --check --strict"), "{report}");
+    assert!(report.contains("xtask corpus --check-report"), "{report}");
+    assert!(report.contains("name: corpus-report\n"), "{report}");
+    assert!(report.contains("retention-days: 90"), "{report}");
+    assert!(report.contains("counts="), "{report}");
+    assert!(report.contains("GITHUB_STEP_SUMMARY"), "{report}");
+    for forbidden in [
+        "xtask corpus --report",
+        "codebase run",
+        "CODEBASE_BIN",
+        "setup-node",
+    ] {
+        assert!(!report.contains(forbidden), "{forbidden}: {report}");
+    }
+    for (name, lines) in &jobs {
+        let has = |wanted: &str| lines.iter().any(|l| l.trim() == wanted);
+        assert!(has("runs-on: ubuntu-24.04"), "{name}");
+        assert!(has("permissions:") && has("contents: read"), "{name}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.trim_start().starts_with("timeout-minutes: ")),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn a_layout_where_the_corpus_could_rewrite_its_report_fails() {
+    let text = committed();
+    let edit = |from: &str, to: &str| -> String {
+        assert!(text.contains(from), "{from}");
+        text.replacen(from, to, 1)
+    };
+    // The report job does not wait for the replay, or checks no seal or no schema.
+    fails_with(&edit("    needs: replay\n", ""), "the report job");
+    fails_with(
+        &edit("sha256sum --check --strict", "sha256sum"),
+        "the report job",
+    );
+    fails_with(
+        &edit("xtask corpus --check-report", "xtask corpus --schema"),
+        "the report job",
+    );
+    // The report job replays.
+    fails_with(
+        &edit(
+            "xtask corpus --check-report",
+            "xtask corpus --report \"$RUNNER_TEMP/x.json\" && target/release/xtask corpus --check-report",
+        ),
+        "the report job",
+    );
+    // The report is written in the checkout, or the replay job keeps it itself.
+    fails_with(
+        &edit(
+            "--report \"$RUNNER_TEMP/corpus-out/corpus.json\"",
+            "--report corpus.json",
+        ),
+        "outside the checkout",
+    );
+    fails_with(
+        &edit("name: corpus-report-unchecked\n", "name: corpus-report\n"),
+        "the replay job",
+    );
+    // A third job, or the report job with no bound, no runner or no permissions of its own.
+    let mut third = text.clone();
+    third.push_str("\n  other:\n    runs-on: ubuntu-24.04\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    steps:\n      - run: echo hi\n");
+    fails_with(&third, "the jobs are");
+    fails_with(&edit("    timeout-minutes: 30\n", ""), "job `report`");
+    let unpermitted = {
+        let (head, tail) = text.split_at(text.find("\n  report:\n").unwrap_or(0));
+        format!(
+            "{head}{}",
+            tail.replacen("    permissions:\n      contents: read\n", "", 1)
+        )
+    };
+    assert_ne!(unpermitted, text);
+    fails_with(&unpermitted, "job `report`");
+}
+
+/// The report job is held to every rule of the replay job.
+#[test]
+fn the_report_job_is_held_to_the_same_rules() {
+    let text = committed();
+    let at = text.find("\n  report:\n").unwrap_or(0);
+    let (head, tail) = text.split_at(at);
+    let edit = |from: &str, to: &str| -> String {
+        assert!(tail.contains(from), "{from}");
+        format!("{head}{}", tail.replacen(from, to, 1))
+    };
+    fails_with(
+        &edit(
+            "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+            "actions/download-artifact@v4",
+        ),
+        "is not pinned by a 40-hex commit",
+    );
+    fails_with(
+        &edit("      contents: read\n", "      contents: write\n"),
+        "are not exactly `contents: read`",
+    );
+    fails_with(
+        &edit(
+            "    permissions:\n      contents: read\n",
+            "    Permissions: write-all\n",
+        ),
+        "is spelled with another case",
+    );
+    fails_with(
+        &edit(
+            "    permissions:\n      contents: read\n",
+            "    permissions: >-\n      write-all\n",
+        ),
+        "a block scalar as the value of `permissions`",
+    );
+    fails_with(
+        &edit(
+            "          SEALED: ",
+            &format!(
+                "          T: ${{{{ {}.T }}}}\n          SEALED: ",
+                "secrets"
+            ),
+        ),
+        "names the `secrets` context",
+    );
+    fails_with(
+        &edit("persist-credentials: false", "persist-credentials: true"),
+        "keeps its credential",
+    );
+}
