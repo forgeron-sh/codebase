@@ -464,10 +464,17 @@ impl Checker<'_, '_, '_> {
         if let Some(extra) = self.extra {
             problems.extend(extra(self.contract));
         }
+        // A `codebase:` target that is no built-in depends on the text alone (MIS-0060).
+        let per_text = if partial {
+            crate::workflow::unknown_builtins(self.contract)
+        } else {
+            Vec::new()
+        };
         for problem in problems {
             if partial
                 && [codes::WORKFLOW, codes::STEP_UNKNOWN_NEED, codes::STEP_CYCLE]
                     .contains(&problem.code)
+                && !per_text.contains(&problem)
             {
                 continue;
             }

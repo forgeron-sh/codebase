@@ -1,0 +1,13 @@
+packages/a#fmt |
+packages/a#fmt | running 1 test
+packages/a#fmt | fmt
+packages/a#lint |
+packages/a#lint | running 1 test
+packages/a#lint | lint
+packages/a#test |
+packages/a#test | running 1 test
+packages/a#test | test
+ok          packages/a#fmt  1 attempt  <d>
+failed      packages/a#lint  1 attempt: exit 3  <d>
+ok          packages/a#test  1 attempt  <d>
+3 tasks: 2 ok, 0 flaky, 1 failed, 0 timed out, 0 skipped, 0 interrupted

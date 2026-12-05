@@ -6,10 +6,31 @@
 //! Nothing of any task's output is in a body: the bodies are made by `codebase_report::steps`
 //! from the model of the run only.
 
-use codebase_github::{Posting, Token, codes};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use codebase_github::{Limits, Posting, Token, codes};
 use codebase_report::steps::{Instance, check_runs};
 
 use crate::annotate::{Missing, client, commit, missing};
+
+/// How long the whole posting may take (MIS-0060, `docs/ci.md`): past it, the check runs not
+/// posted yet are not.
+const CHECKS_DEADLINE: Duration = Duration::from_secs(60);
+
+/// The deadline of the posting; a debug build reads `CODEBASE_TEST_CHECKS_DEADLINE_MS`, so that
+/// a short one can be tested.
+fn checks_deadline() -> Duration {
+    #[cfg(debug_assertions)]
+    if let Some(millis) = std::env::var("CODEBASE_TEST_CHECKS_DEADLINE_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return Duration::from_millis(millis);
+    }
+    CHECKS_DEADLINE
+}
 
 /// What became of the posting: for each instance whether a check run that reports it was
 /// posted, and the lines to say on standard error.
@@ -34,8 +55,29 @@ fn inputs() -> Result<(codebase_github::Client, String, String), Missing> {
     Ok((client(token)?, repository, commit))
 }
 
-/// Posts the check runs of `instances`, the instances of a finished run.
-pub(super) fn post(instances: &[Instance]) -> Posted {
+/// Posts the check runs of `instances`, the instances of a finished run. The run's
+/// `interrupted` flag is looked at between two requests and while a retry waits, and the whole
+/// posting has a deadline: past either, the rest is not posted and one warning says how many
+/// were (MIS-0060).
+pub(super) fn post(instances: &[Instance], interrupted: &Arc<AtomicBool>) -> Posted {
+    let deadline = checks_deadline();
+    let started = Instant::now();
+    let limits = Limits {
+        until: Some(started.checked_add(deadline).unwrap_or(started)),
+        stop: Some(Arc::clone(interrupted)),
+    };
+    let stopped = || {
+        if interrupted.load(Ordering::Relaxed) {
+            Some("the run was interrupted while they were posted".to_owned())
+        } else if limits.stopped().is_some() {
+            Some(format!(
+                "the posting passed its deadline of {} s",
+                deadline.as_secs_f64()
+            ))
+        } else {
+            None
+        }
+    };
     let mut posted = vec![false; instances.len()];
     let total = check_runs(instances, "").len();
     let (client, repository, commit) = match inputs() {
@@ -53,9 +95,17 @@ pub(super) fn post(instances: &[Instance]) -> Posted {
             };
         }
     };
+    let client = client.with_limits(limits.clone());
     let bodies = check_runs(instances, &commit);
     let mut sent = 0_usize;
+    let partial = |sent: usize, reason: &str, posted: Vec<bool>| Posted {
+        instances: posted,
+        lines: vec![warning(codes::CHECKS_PARTIAL, reason, sent, bodies.len())],
+    };
     for body in &bodies {
+        if let Some(reason) = stopped() {
+            return partial(sent, &reason, posted);
+        }
         match client.post_completed_check_run(&repository, &body.body) {
             Posting::Posted { .. } => {
                 sent += 1;
@@ -66,6 +116,9 @@ pub(super) fn post(instances: &[Instance]) -> Posted {
                 }
             }
             Posting::Fallback(fallback) => {
+                if let Some(reason) = stopped() {
+                    return partial(sent, &reason, posted);
+                }
                 let code = if sent > 0 {
                     codes::CHECKS_PARTIAL
                 } else {
@@ -87,9 +140,9 @@ pub(super) fn post(instances: &[Instance]) -> Posted {
     }
 }
 
-/// The line said when `--checks github` is given and no target of the run is a workflow with
-/// steps.
+/// The line said when `--checks github` is given and no target of the run is a workflow (a
+/// workflow of strings is posted too since MIS-0060).
 pub(super) fn nothing() -> String {
-    "codebase: --checks github posts nothing: no target of the run is a workflow with steps; see docs/ci.md\n"
+    "codebase: --checks github posts nothing: no target of the run is a workflow; see docs/ci.md\n"
         .to_owned()
 }

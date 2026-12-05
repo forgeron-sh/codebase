@@ -608,7 +608,13 @@ pub fn plan_affected_with(
         affected: &affected,
         builtins: !change.changed.is_empty(),
     };
-    let mut plan = graph::plan(head, resolve::tasks(head), targets, Some(&keep), values)?;
+    let mut plan = graph::plan(
+        head,
+        resolve::tasks(head),
+        targets,
+        Some(&keep),
+        (values, codebase_rules::when::PLAN_DEADLINE),
+    )?;
     let position: HashMap<String, usize> = plan
         .tasks
         .iter()

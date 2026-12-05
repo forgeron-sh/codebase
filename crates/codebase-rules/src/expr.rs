@@ -84,8 +84,214 @@ impl Expr {
     }
 }
 
+/// The longest expression, in bytes, that is parsed: a level-2 rule and a `when` alike
+/// (MIS-0060). Longer is a contract error before the parser sees it.
+pub const MAX_EXPR_BYTES: usize = 8192;
+
+/// The deepest nesting of an expression that is parsed (MIS-0060). The depth of a place of
+/// the text is the number of brackets open there (parentheses, brackets, braces) plus the
+/// weight of the current term of each: a term weighs one for each link of a chain of field
+/// reads, calls and indexes (`a.map(...).map(...)` counts one per call), one for each
+/// arithmetic or comparison operator, and, for each bracket closed in it, one plus the
+/// heaviest term that bracket held; `&&`, `||`, `?`, `:` and `,` start a new term. The parser
+/// and the evaluator recurse at most once per level, so this bounds their stack. Counting what
+/// a closed bracket held also bounds what one term can build: a string or a list doubled by
+/// `+` at each call of a chain of `map` grows at most about 7,000 times its first size (a
+/// chain of 9 such calls at the bound, 34 would ask for 16 GiB), which one evaluation's deadline
+/// cannot stop since it does not interrupt one allocation.
+pub const MAX_EXPR_DEPTH: usize = 32;
+
+/// An open bracket (the first for the whole text): the weight of its current term, and the
+/// heaviest term it held.
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    term: usize,
+    peak: usize,
+}
+
+/// The open brackets of the text read so far.
+struct Frames(Vec<Frame>);
+
+impl Frames {
+    /// The current term weighs `by` more.
+    fn add(&mut self, by: usize) {
+        if let Some(frame) = self.0.last_mut() {
+            frame.term = frame.term.saturating_add(by);
+            frame.peak = frame.peak.max(frame.term);
+        }
+    }
+
+    /// A new term starts.
+    fn reset(&mut self) {
+        if let Some(frame) = self.0.last_mut() {
+            frame.term = 0;
+        }
+    }
+
+    fn open(&mut self) {
+        self.0.push(Frame::default());
+    }
+
+    /// The bracket closes: the term around it weighs one more and what it held.
+    fn close(&mut self) {
+        if self.0.len() > 1
+            && let Some(closed) = self.0.pop()
+        {
+            self.add(closed.peak.saturating_add(1));
+        }
+    }
+
+    fn depth(&self) -> usize {
+        self.0.len().saturating_sub(1) + self.0.iter().map(|frame| frame.term).sum::<usize>()
+    }
+}
+
+/// Whether `text` is within [`MAX_EXPR_BYTES`] and [`MAX_EXPR_DEPTH`], read without the parser:
+/// the strings (quoted, triple-quoted, raw) and `//` comments are skipped. The error names the
+/// bound and its value; a depth error starts with the `line:column` where the bound is passed.
+///
+/// # Errors
+///
+/// The text is longer than [`MAX_EXPR_BYTES`], or nests deeper than [`MAX_EXPR_DEPTH`].
+pub fn bounded(text: &str) -> Result<(), String> {
+    if text.len() > MAX_EXPR_BYTES {
+        return Err(format!(
+            "the expression is {} bytes long, over the bound of {MAX_EXPR_BYTES} bytes of an expression",
+            text.len()
+        ));
+    }
+    let bytes = text.as_bytes();
+    let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let mut frames = Frames(vec![Frame::default()]);
+    // Whether the last thing read ends an operand, so that `[` is an index and not a list, and
+    // `-` or `!` a binary operator and not a unary one.
+    let mut operand = false;
+    let mut index = 0;
+    while let Some(&byte) = bytes.get(index) {
+        let next = bytes.get(index + 1).copied();
+        let mut step = 1;
+        match byte {
+            b'\'' | b'"' => {
+                step = string_end(bytes, index).saturating_sub(index);
+                operand = true;
+            }
+            b'/' if next == Some(b'/') => {
+                step = bytes
+                    .get(index..)
+                    .unwrap_or_default()
+                    .iter()
+                    .position(|b| *b == b'\n')
+                    .unwrap_or(bytes.len() - index);
+            }
+            b'(' | b'[' | b'{' => {
+                if byte == b'[' && operand {
+                    frames.add(1);
+                }
+                frames.open();
+                operand = false;
+            }
+            b')' | b']' | b'}' => {
+                frames.close();
+                operand = true;
+            }
+            b'.' if !next.is_some_and(|b| b.is_ascii_digit()) => {
+                frames.add(1);
+                operand = false;
+            }
+            b',' | b'?' | b':' => {
+                frames.reset();
+                operand = false;
+            }
+            b'&' | b'|' if next == Some(byte) => {
+                frames.reset();
+                operand = false;
+                step = 2;
+            }
+            b'+' | b'*' | b'/' | b'%' | b'<' | b'>' | b'=' | b'!' | b'-' => {
+                // After an operand, a binary operator; before one, `!` and `-` are unary.
+                if operand {
+                    frames.add(1);
+                }
+                operand = false;
+                if matches!(byte, b'!' | b'<' | b'>' | b'=') && next == Some(b'=') {
+                    step = 2;
+                }
+            }
+            b if ident(b) => {
+                let end = bytes
+                    .get(index..)
+                    .unwrap_or_default()
+                    .iter()
+                    .position(|b| !ident(*b))
+                    .map_or(bytes.len(), |p| index + p);
+                step = end.saturating_sub(index).max(1);
+                if text.get(index..end) == Some("in") && operand {
+                    frames.add(1);
+                    operand = false;
+                } else if !matches!(bytes.get(end), Some(b'\'' | b'"')) {
+                    // A name or a number; a string's prefix (`r`, `b`) is read with it.
+                    operand = true;
+                }
+            }
+            _ => {}
+        }
+        if frames.depth() > MAX_EXPR_DEPTH {
+            let before = text.get(..index).unwrap_or_default();
+            let line = before.matches('\n').count() + 1;
+            let column = before
+                .rsplit('\n')
+                .next()
+                .map_or(0, |last| last.chars().count())
+                + 1;
+            return Err(format!(
+                "{line}:{column}: the expression nests more than {MAX_EXPR_DEPTH} levels deep (brackets, chained calls and operators), over the bound of the depth of an expression"
+            ));
+        }
+        index += step.max(1);
+    }
+    Ok(())
+}
+
+/// The index just after the string that starts at `start` (a quote): a prefix `r`, `R`, `rb`
+/// or `br` (any case) right before it makes it raw, three quotes make it triple-quoted.
+fn string_end(bytes: &[u8], start: usize) -> usize {
+    let Some(&quote) = bytes.get(start) else {
+        return bytes.len();
+    };
+    let ident = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    let before = bytes.get(..start).unwrap_or_default();
+    let prefix_start = before.iter().rposition(|b| !ident(b)).map_or(0, |p| p + 1);
+    let prefix: Vec<u8> = before
+        .get(prefix_start..)
+        .unwrap_or_default()
+        .iter()
+        .map(u8::to_ascii_lowercase)
+        .collect();
+    let raw = matches!(prefix.as_slice(), b"r" | b"rb" | b"br");
+    let triple = bytes.get(start + 1) == Some(&quote) && bytes.get(start + 2) == Some(&quote);
+    let mut at = start + if triple { 3 } else { 1 };
+    loop {
+        match bytes.get(at) {
+            None => return bytes.len(),
+            Some(b'\\') if !raw => at += 2,
+            Some(&b) if b == quote => {
+                if !triple {
+                    return at + 1;
+                }
+                if bytes.get(at + 1) == Some(&quote) && bytes.get(at + 2) == Some(&quote) {
+                    return at + 3;
+                }
+                at += 1;
+            }
+            Some(_) => at += 1,
+        }
+    }
+}
+
 /// Compiles an expression. The error says where the syntax is wrong, as `line:column: what`.
+/// A text past [`MAX_EXPR_BYTES`] or [`MAX_EXPR_DEPTH`] is refused before it is parsed.
 pub(crate) fn compile(text: &str) -> Result<Expr, String> {
+    bounded(text)?;
     match Program::compile(text) {
         Ok(program) => Ok(Expr {
             program,

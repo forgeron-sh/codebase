@@ -1,8 +1,8 @@
 //! MIS-0053 J2: a repository made from the layers `rust` 1.2.0 and `base` 1.1.0 updates to the
 //! tree's `rust` 1.3.0 (the workflow `check` is a graph with a gate, `clippy` and `test` lose
-//! `outputs`) and the tree's `base`, 1.3.0 since MIS-0045 (`check.yml` has the permission
-//! `checks: write` and the step that runs the workflow as checks, from 1.2.0, and the step that
-//! installs `codebase`, from 1.3.0).
+//! `outputs`) and the tree's `base`, 1.4.0 since MIS-0059 (`check.yml` has the permission
+//! `checks: write` and the step that runs the workflow as checks, from 1.2.0, the step that
+//! installs `codebase`, from 1.3.0, and the checkout pinned by its commit, from 1.4.0).
 //!
 //! The policy repository is built by the test: its `v1.2.0` is the layers of the tree with the
 //! files of `tests/fixtures/update/rust-1.2.0/` and `base-1.1.0/` laid over them (their
@@ -148,10 +148,10 @@ fn conform(dir: &Path) -> Test {
 }
 
 #[test]
-fn the_tree_releases_rust_1_3_0_and_base_1_3_0_with_their_changelogs() -> Test {
+fn the_tree_releases_rust_1_3_0_and_base_1_4_0_with_their_changelogs() -> Test {
     for (layer, version, says) in [
         ("rust", "1.3.0", "outputs"),
-        ("base", "1.3.0", "`codebase_install`"),
+        ("base", "1.4.0", "`codebase_install`"),
     ] {
         let manifest: toml::Table =
             fs::read_to_string(repo_root().join("layers").join(layer).join("layer.toml"))?
@@ -199,7 +199,7 @@ fn a_repository_of_rust_1_2_0_and_base_1_1_0_updates_cleanly_to_the_graph() -> T
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
     assert!(
-        listing.contains("base 1.1.0 → 1.3.0") && listing.contains("rust 1.2.0 → 1.3.0"),
+        listing.contains("base 1.1.0 → 1.4.0") && listing.contains("rust 1.2.0 → 1.3.0"),
         "{listing}"
     );
     assert!(
@@ -224,8 +224,13 @@ fn a_repository_of_rust_1_2_0_and_base_1_1_0_updates_cleanly_to_the_graph() -> T
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
     assert_eq!(
         lock.matches("version = \"1.3.0\"").count(),
-        2,
-        "rust 1.3.0 and base 1.3.0: {lock}"
+        1,
+        "rust 1.3.0: {lock}"
+    );
+    assert_eq!(
+        lock.matches("version = \"1.4.0\"").count(),
+        1,
+        "base 1.4.0: {lock}"
     );
     assert!(!lock.contains("version = \"1.2.0\""), "{lock}");
 

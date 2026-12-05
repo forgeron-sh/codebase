@@ -51,3 +51,4 @@ Nested workflows, conditions on another step's outcome, `continue-on-error`, out
 
 - 2026-12-04, orchestrator: created under the owner's delegation, with DEC-0056 to DEC-0059 accepted and MIS-0050 to MIS-0053 written; MIS-0050 `ready`.
 - 2026-12-05, orchestrator: MIS-0050 to MIS-0053 done; exit criteria 1 to 3 met by those missions, 4 by their byte-identity checks on strings workflows. Set `done`. Leftovers in NB-0099, NB-0101 to NB-0103.
+- 2026-12-05, orchestrator: MIS-0060 written at the owner's request to clear the open workflow notes (NB-0051 to NB-0057 where open, NB-0099 to NB-0103); the initiative stays `done`, its exit criteria are unchanged.

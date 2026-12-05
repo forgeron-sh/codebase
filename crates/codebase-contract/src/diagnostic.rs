@@ -79,6 +79,9 @@ pub mod codes {
     pub const MATRIX_GATE: &str = "CBK-0577";
     /// A `when` that is not a CEL expression.
     pub const WHEN_SYNTAX: &str = "CBK-0578";
+    /// A `matrix` on a step whose targets include a built-in step (`codebase:check`), which is
+    /// planned once for the whole run (MIS-0060).
+    pub const MATRIX_BUILTIN: &str = "CBK-0554";
     /// A `when` that reads a name of `env` that `[env]` does not declare, or indexes `env`
     /// with anything but a literal string.
     pub const WHEN_ENV: &str = "CBK-0579";
