@@ -96,7 +96,7 @@ fn write(dir: &Path, path: &str, content: &str) -> Test {
 /// A contract with the Conventional Commits rule and a rule that refuses a `.env` file.
 fn contract(hooks: &str) -> String {
     format!(
-        "schema = 1\n\n[[rule]]\nid = \"commit-msg\"\ncommit_msg = {{}}\n\n[[rule]]\nid = \"no-env-files\"\nfor = \"*\"\nseverity = \"error\"\nmessage = \"An environment file must not be committed.\"\nfix = \"Remove the file.\"\nforbids = [\".env\"]\n{hooks}"
+        "schema = 1\n\n[kinds.app]\npaths = [\"apps/*\"]\n\n[[rule]]\nid = \"commit-msg\"\ncommit_msg = {{}}\n\n[[rule]]\nid = \"no-env-files\"\nfor = \"kind:app\"\nseverity = \"error\"\nmessage = \"An environment file must not be committed.\"\nfix = \"Remove the file.\"\nforbids = [\".env\"]\n{hooks}"
     )
 }
 
@@ -106,6 +106,11 @@ fn repo(hooks: &str) -> Result<Scratch, Box<dyn Error>> {
     git(&scratch.0, &["init", "-q"])?;
     write(&scratch.0, "codebase.toml", &contract(hooks))?;
     write(&scratch.0, "README.md", "# repo\n")?;
+    write(
+        &scratch.0,
+        "apps/web/package.json",
+        "{ \"name\": \"web\", \"version\": \"1.0.0\" }\n",
+    )?;
     git(&scratch.0, &["add", "-A"])?;
     git(&scratch.0, &["commit", "-q", "-m", "chore: fixture"])?;
     Ok(scratch)
@@ -197,21 +202,21 @@ fn hook_run_pre_commit_is_check_staged() -> Test {
     assert_same(&by_hook, &by_hand);
     assert_eq!(code(&by_hook), Some(0), "{}", out(&by_hook));
     // A conform file, staged.
-    write(&repo.0, "docs/a.md", "# a\n")?;
-    git(&repo.0, &["add", "docs/a.md"])?;
+    write(&repo.0, "apps/web/a.md", "# a\n")?;
+    git(&repo.0, &["add", "apps/web/a.md"])?;
     let by_hook = codebase_in(&repo.0, &["hook", "run", "pre-commit"])?;
     let by_hand = codebase_in(&repo.0, &["check", "--staged"])?;
     assert_same(&by_hook, &by_hand);
     assert_eq!(code(&by_hook), Some(0), "{}", out(&by_hook));
     // A `.env`, staged.
-    write(&repo.0, ".env", "A=1\n")?;
-    git(&repo.0, &["add", ".env"])?;
+    write(&repo.0, "apps/web/.env", "A=1\n")?;
+    git(&repo.0, &["add", "apps/web/.env"])?;
     let by_hook = codebase_in(&repo.0, &["hook", "run", "pre-commit"])?;
     let by_hand = codebase_in(&repo.0, &["check", "--staged"])?;
     assert_same(&by_hook, &by_hand);
     assert_eq!(code(&by_hook), Some(1), "{}", out(&by_hook));
     assert!(out(&by_hook).contains("no-env-files"), "{}", out(&by_hook));
-    assert!(out(&by_hook).contains(".env"), "{}", out(&by_hook));
+    assert!(out(&by_hook).contains("apps/web/.env"), "{}", out(&by_hook));
     Ok(())
 }
 
@@ -247,8 +252,8 @@ fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
     assert_eq!(code(&output), Some(1), "{}", out(&output));
     // Two steps: the first failing step gives the exit code, both run.
     let both = repo("\n[hooks]\npre-commit = [\"codebase:check\", \"codebase:check\"]\n")?;
-    write(&both.0, ".env", "A=1\n")?;
-    git(&both.0, &["add", ".env"])?;
+    write(&both.0, "apps/web/.env", "A=1\n")?;
+    git(&both.0, &["add", "apps/web/.env"])?;
     let output = codebase_in(&both.0, &["hook", "run", "pre-commit"])?;
     assert_eq!(code(&output), Some(1), "{}", out(&output));
     assert_eq!(

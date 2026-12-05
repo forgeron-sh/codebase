@@ -59,7 +59,7 @@ pub(crate) fn system_today() -> Option<Date> {
 
 /// Reads and validates `codebase.toml`. An expired waiver is not a problem of the contract
 /// here: it is a finding of the run, so the contract is parsed again without the date.
-fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
+pub(crate) fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
     load_contract_with_fragments(now).map(|(contract, text, _)| (contract, text))
 }
 
