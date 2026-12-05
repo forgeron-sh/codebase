@@ -470,3 +470,26 @@ fn an_unreachable_source_leaves_its_fields_absent_and_the_exit_at_0() -> Test {
     assert!(message.contains("`base`"), "{message}");
     Ok(())
 }
+
+// ------------------------------------------------------------------------ S4: the docs
+
+/// Each code is described once in `docs/status.md`, and is the one the command prints.
+#[test]
+fn the_codes_are_described_once_in_the_docs() -> Test {
+    let docs = fs::read_to_string(repo_root().join("docs/status.md"))?;
+    for code in [codebase_status::NOT_ENROLLED, codebase_status::ENVIRONMENT] {
+        let described = docs
+            .lines()
+            .filter(|line| line.starts_with(&format!("- {code}: ")))
+            .count();
+        assert_eq!(described, 1, "{code} is described {described} times");
+    }
+    assert_eq!(codebase_status::NOT_ENROLLED, "CBK-0707");
+    assert_eq!(codebase_status::ENVIRONMENT, "CBK-0708");
+    let cli = fs::read_to_string(repo_root().join("docs/cli.md"))?;
+    assert!(
+        cli.contains("## `codebase status"),
+        "docs/cli.md has no section"
+    );
+    Ok(())
+}

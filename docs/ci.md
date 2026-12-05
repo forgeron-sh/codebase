@@ -125,3 +125,7 @@ GitHub code scanning only uses the key `primaryLocationLineHash` (F6), which it 
 The code CBK-0552 is that of `--report-md` (`docs/run.md`); CBK-0553 and CBK-0555 to CBK-0559 are kept for this reporting; CBK-0554 is a code of the contract (`docs/plan.md`, MIS-0060).
 
 A failure of `--checks github` is a warning with one of these four codes and never changes the exit code of `codebase run`.
+
+## Publishing `codebase status --json`
+
+A job on the default branch can upload the status report of the repository as an artifact, `codebase-status.json`: the recipe is in `docs/status.md`. It is not part of the workflow the layers generate.
