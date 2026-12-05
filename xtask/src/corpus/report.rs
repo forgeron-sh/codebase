@@ -1,4 +1,9 @@
 //! The report of `cargo xtask corpus`: `codebase-corpus/1` JSON and a text summary (MIS-0057 C2).
+//!
+//! MIS-0058 C2 added, compatibly (every new field is optional, so a report written before still
+//! validates): what each commit left out of its comparisons (`excluded`), the tasks it could not
+//! see at all (`blind`) and its `result`, the late measure of reproducibility (source `late`),
+//! and whether the run counts as a clean week of the soak (`soak`).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -22,6 +27,19 @@ pub(crate) struct Report {
     pub findings: Vec<Finding>,
     /// Counts over the whole run.
     pub totals: Totals,
+    /// Whether this run counts as a clean week of the soak (DEC-0064), and why not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub soak: Option<Soak>,
+}
+
+/// Whether a run counts toward the soak.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Soak {
+    /// No finding, no error, no blind commit and no late non-reproducible output.
+    pub counts: bool,
+    /// Why it does not count, one line each; empty when it does.
+    pub reasons: Vec<String>,
 }
 
 /// One repository of the corpus.
@@ -88,6 +106,40 @@ pub(crate) struct Commit {
     pub differ_without_hit: Vec<String>,
     /// Tasks that are in one run and not in the other.
     pub tasks_differ: Vec<String>,
+    /// The output paths of this commit left out of its comparisons, as non-reproducible.
+    #[serde(default)]
+    pub excluded: Vec<Excluded>,
+    /// Tasks nothing of which was compared at this commit: every output path they have is
+    /// excluded, or their exit status is (it differed between the two runs at `start`).
+    #[serde(default)]
+    pub blind: Vec<String>,
+    /// What this commit says of the soak; absent in a report written before MIS-0058.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub result: Option<CommitResult>,
+}
+
+/// An output path of one commit left out of its comparisons.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Excluded {
+    pub task: String,
+    pub path: String,
+    pub source: Source,
+}
+
+/// The result of one commit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CommitResult {
+    /// Compared, and no finding.
+    Clean,
+    /// A false hit or a missed affected at this commit.
+    Finding,
+    /// No finding, but a task was not compared at all (`blind`): the week does not count.
+    Blind,
+    /// The rerun without the cache at the last commit wrote an output differently: the week
+    /// does not count.
+    NonReproducibleLate,
 }
 
 /// An output file left out of the comparisons.
@@ -97,16 +149,24 @@ pub(crate) struct NonReproducible {
     pub task: String,
     pub path: String,
     pub source: Source,
+    /// The commit where it was seen, for `late`; absent for the others (all of the replay).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
 }
 
 /// Why a file is not compared.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
+)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Source {
     /// `non_reproducible` of `corpus.toml` covers it.
     Declared,
     /// Two runs without the cache at `start` wrote different bytes.
     Measured,
+    /// The run without the cache at the last commit and its rerun wrote different bytes (or
+    /// ended differently). Reported, not excluded: the week does not count.
+    Late,
 }
 
 /// A false hit or a missed affected.
@@ -153,6 +213,12 @@ pub(crate) struct Totals {
     pub hits: u64,
     pub misses: u64,
     pub duration_ms: u64,
+    /// Commits with a `blind` task.
+    #[serde(default)]
+    pub blind: usize,
+    /// Outputs the rerun at the last commit found not reproducible.
+    #[serde(default)]
+    pub non_reproducible_late: usize,
 }
 
 /// The JSON schema of the report, generated from the types.
@@ -198,13 +264,32 @@ pub(crate) fn text(report: &Report) -> String {
             let source = match file.source {
                 Source::Declared => "declared",
                 Source::Measured => "measured",
+                Source::Late => "non-reproducible-late",
             };
+            let at = file
+                .commit
+                .as_deref()
+                .map(|commit| format!(" at {}", commit.get(..12).unwrap_or(commit)))
+                .unwrap_or_default();
             put(
                 &mut out,
-                format!("  not reproducible ({source}): {} {}", file.task, file.path),
+                format!(
+                    "  not reproducible ({source}): {} {}{at}",
+                    file.task, file.path
+                ),
             );
         }
         for commit in &repository.commits {
+            if !commit.blind.is_empty() {
+                put(
+                    &mut out,
+                    format!(
+                        "  {}: blind, nothing compared (the week does not count): {}",
+                        commit.commit.get(..12).unwrap_or(&commit.commit),
+                        commit.blind.join(", ")
+                    ),
+                );
+            }
             if !commit.differ_without_hit.is_empty() {
                 put(
                     &mut out,
@@ -273,5 +358,60 @@ pub(crate) fn text(report: &Report) -> String {
             seconds(totals.duration_ms)
         ),
     );
+    match &report.soak {
+        Some(soak) if soak.counts => put(&mut out, "soak: week counted".to_owned()),
+        Some(soak) => put(
+            &mut out,
+            format!("soak: week not counted: {}", soak.reasons.join("; ")),
+        ),
+        None => {}
+    }
     out
+}
+
+/// Whether a report counts toward the soak, and why not.
+pub(crate) fn soak(report: &Report) -> Soak {
+    let mut reasons = Vec::new();
+    let totals = &report.totals;
+    if totals.false_hits > 0 {
+        reasons.push(format!("{} false hits", totals.false_hits));
+    }
+    if totals.missed_affected > 0 {
+        reasons.push(format!("{} missed affected", totals.missed_affected));
+    }
+    if totals.errors > 0 {
+        reasons.push(format!(
+            "{} repositories could not be replayed",
+            totals.errors
+        ));
+    }
+    for repository in &report.repositories {
+        for commit in &repository.commits {
+            if !commit.blind.is_empty() {
+                reasons.push(format!(
+                    "blind: {} {} {}",
+                    repository.name,
+                    commit.commit.get(..12).unwrap_or(&commit.commit),
+                    commit.blind.join(", ")
+                ));
+            }
+        }
+        for file in &repository.non_reproducible {
+            if file.source == Source::Late {
+                reasons.push(format!(
+                    "non-reproducible-late: {} {} {} {}",
+                    repository.name,
+                    file.commit
+                        .as_deref()
+                        .map_or("", |c| c.get(..12).unwrap_or(c)),
+                    file.task,
+                    file.path
+                ));
+            }
+        }
+    }
+    Soak {
+        counts: reasons.is_empty(),
+        reasons,
+    }
 }
