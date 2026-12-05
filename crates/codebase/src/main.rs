@@ -156,6 +156,44 @@ fn command() -> Command {
                 ),
         )
         .subcommand(
+            Command::new("hooks")
+                .about("Install the git hooks of the repository: one dispatcher per hook")
+                .subcommand_required(true)
+                .subcommand(
+                    Command::new("install")
+                        .about("Write the commit-msg and pre-commit dispatchers where git runs hooks from")
+                        .arg(
+                            Arg::new("mode")
+                                .long("mode")
+                                .value_name("MODE")
+                                .value_parser(["refuse", "chain"])
+                                .default_value("refuse")
+                                .conflicts_with("force")
+                                .help("Over a hook that is not Codebase's: refuse, or chain (keep it as <name>.codebase-previous and run it after Codebase's steps)"),
+                        )
+                        .arg(
+                            Arg::new("force")
+                                .long("force")
+                                .action(ArgAction::SetTrue)
+                                .help("Replace a hook that is not Codebase's, keeping it as <name>.codebase-backup"),
+                        ),
+                )
+                .subcommand(
+                    Command::new("uninstall")
+                        .about("Remove the dispatchers and put back the hooks install moved aside"),
+                )
+                .subcommand(
+                    Command::new("status")
+                        .about("Per hook: who owns it, its version, and whether it is stale")
+                        .arg(
+                            Arg::new("json")
+                                .long("json")
+                                .action(ArgAction::SetTrue)
+                                .help("The same, as JSON"),
+                        ),
+                ),
+        )
+        .subcommand(
             Command::new("new")
                 .about("Create a repository from the layers of a shape")
                 .arg(Arg::new("dir").value_name("DIR").required(true))
@@ -870,6 +908,22 @@ fn main() -> ExitCode {
                     .map(|values| values.cloned().collect::<Vec<_>>())
                     .unwrap_or_default(),
             ),
+            Some(_) | None => ExitCode::from(2),
+        },
+        Some(("hooks", hooks_matches)) => match hooks_matches.subcommand() {
+            Some(("install", install_matches)) => hooks::install(&hooks::InstallOptions {
+                mode: if install_matches
+                    .get_one::<String>("mode")
+                    .is_some_and(|mode| mode == "chain")
+                {
+                    hooks::Mode::Chain
+                } else {
+                    hooks::Mode::Refuse
+                },
+                force: install_matches.get_flag("force"),
+            }),
+            Some(("uninstall", _)) => hooks::uninstall(),
+            Some(("status", status_matches)) => hooks::status(status_matches.get_flag("json")),
             Some(_) | None => ExitCode::from(2),
         },
         Some(("new", new_matches)) => scaffold::new(&scaffold::NewOptions {
