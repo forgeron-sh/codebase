@@ -15,3 +15,5 @@ Non-blocking findings of the coder of MIS-0060 (`work/runs/MIS-0060/report.md`).
 - N5. The write-only `--report-md` test passes on the old code too when the tests run as root (the session did); its "fails before" was not observed.
 - N6. In a run with both graph and string workflows, the checks and the Markdown rows of string steps come after those of graph steps, not in the order of the contract.
 - N7. The J2 total-deadline test (`crates/codebase-plan/tests/when_total.rs`, `plan_with_deadline`) and the J5 docs test were committed with their code, since they name API that did not exist before.
+- N8 (review). The depth rule does not count chained `!` or `-`: safe with today's parser, a parser change could break it.
+- N9 (review). A right-nested ternary gets the parser's error before the depth bound's, with a less clear message.
