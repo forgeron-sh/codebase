@@ -102,7 +102,7 @@ fn a_matrix_over_codebase_check_is_cbk_0554() -> Test {
         assert_eq!(code(&output), 2, "{args:?}: {}", err(&output));
         assert!(err(&output).contains("error[CBK-0554]"), "{args:?}: {}", err(&output));
         assert!(
-            err(&output).contains("--> codebase.toml:15:"),
+            err(&output).contains("--> codebase.toml:11:"),
             "{args:?}: {}",
             err(&output)
         );
@@ -165,5 +165,18 @@ fn codebase_check_is_no_target_of_the_command_line() -> Test {
     let output = codebase(&repo.0, &["run", "codebase:check"])?;
     assert_eq!(code(&output), 1, "{}", err(&output));
     assert!(err(&output).contains("CBK-0522"), "{}", err(&output));
+    Ok(())
+}
+
+#[test]
+fn cbk_0554_is_a_code_of_the_contract_described_once_in_docs_plan() -> Test {
+    assert_eq!(codebase_model::contract::codes::MATRIX_BUILTIN, "CBK-0554");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let docs = fs::read_to_string(root.join("docs/plan.md"))?;
+    let described = docs
+        .lines()
+        .filter(|line| line.starts_with("CBK-0554: "))
+        .count();
+    assert_eq!(described, 1);
     Ok(())
 }

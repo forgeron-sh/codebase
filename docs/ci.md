@@ -122,6 +122,6 @@ GitHub code scanning only uses the key `primaryLocationLineHash` (F6), which it 
 - CBK-0550: the GitHub API could not be used for a check run of `--checks github` after the one retry the case allows (a connection failure, a `5xx`, a rate limit, a redirect, another status, an answer without an id). Fix: run the step again; the message quotes what the API said.
 - CBK-0551: `--checks github` posted some of the check runs of the run and not the others (the line says how many were posted of how many, none included): the API failed for one of them after others were posted, or the run was interrupted while they were posted, or the posting passed its deadline of 60 s. Fix: run the step again.
 
-The code CBK-0552 is that of `--report-md` (`docs/run.md`); CBK-0553 to CBK-0559 are kept for this reporting.
+The code CBK-0552 is that of `--report-md` (`docs/run.md`); CBK-0553 and CBK-0555 to CBK-0559 are kept for this reporting; CBK-0554 is a code of the contract (`docs/plan.md`, MIS-0060).
 
 A failure of `--checks github` is a warning with one of these four codes and never changes the exit code of `codebase run`.

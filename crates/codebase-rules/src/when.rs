@@ -361,8 +361,27 @@ impl When {
                 format!("the expression gave a {}, not a bool", other.type_of()),
                 None,
             )),
-            Err(error) => Err(failure(&self.expr, &error)),
+            Err(error) => Err(self.failure(&error, values)),
         }
+    }
+
+    /// The error of an evaluation; a key of `env` that is declared but not set says how to
+    /// test it (MIS-0060).
+    fn failure(&self, error: &ExecutionError, values: &WhenValues) -> WhenError {
+        let mut found = failure(&self.expr, error);
+        if let ExecutionError::NoSuchKey(key) = error
+            && !values.env.contains_key(key.as_str())
+            && self
+                .env_reads()
+                .iter()
+                .any(|(name, _)| name.as_deref() == Some(key.as_str()))
+        {
+            found.what = format!(
+                "{}: `env.{key}` is declared but not set: use has(env.{key})",
+                found.what
+            );
+        }
+        found
     }
 }
 

@@ -46,6 +46,23 @@ impl Eval<'_> {
     }
 }
 
+/// The ids of either libc that `--platform` accepts (MIS-0060).
+const ALIASES: [&str; 2] = ["linux-x64", "linux-arm64"];
+
+/// Whether the `platform` value of an instance is the run's platform `run`: the same id, or
+/// the same system and architecture when one of the two is an alias of either libc
+/// (`linux-x64` is `linux-x64-gnu` and `linux-x64-musl`), as `--platform` reads it.
+fn same_platform(value: &str, run: &str) -> bool {
+    let base = |id: &str| {
+        id.strip_suffix("-gnu")
+            .or_else(|| id.strip_suffix("-musl"))
+            .unwrap_or(id)
+            .to_owned()
+    };
+    value == run
+        || ((ALIASES.contains(&value) || ALIASES.contains(&run)) && base(value) == base(run))
+}
+
 /// The name of the instance of the task `name` with the literal axes `literal`.
 fn instance_name(name: &str, literal: &BTreeMap<String, String>) -> String {
     let axes: Vec<String> = literal.iter().map(|(a, v)| format!("{a}={v}")).collect();
@@ -232,7 +249,7 @@ pub(super) fn expand(
         node.when.clone_from(&table.when);
         let mut reason = values
             .get("platform")
-            .filter(|platform| **platform != eval.values.platform_id)
+            .filter(|platform| !same_platform(platform, &eval.values.platform_id))
             .map(|_| SkipReason::Platform);
         if let Some(when) = &compiled {
             let instance = WhenInstance {
