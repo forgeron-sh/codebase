@@ -345,8 +345,9 @@ impl Reader<'_> {
                 }
                 let found = parse_string(value).filter(|text| {
                     ["grpc://", "grpcs://"].iter().any(|scheme| {
-                        text.strip_prefix(scheme)
-                            .is_some_and(|rest| rest.contains(':') && !rest.contains(['/', '?']))
+                        text.strip_prefix(scheme).is_some_and(|rest| {
+                            rest.contains(':') && !rest.contains(['/', '?', '@', '#'])
+                        })
                     })
                 });
                 let Some(text) = found else {

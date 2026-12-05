@@ -328,6 +328,24 @@ pub struct ActionParts {
     pub action_digest: Digest,
 }
 
+impl ActionParts {
+    /// Every blob of the action with its bytes: what a remote CAS holds for the action digest
+    /// (the key file, the two directories, the command, the action itself).
+    #[must_use]
+    pub fn blobs(&self) -> Vec<(Digest, Vec<u8>)> {
+        vec![
+            (Digest::of(&self.key_blob), self.key_blob.clone()),
+            (
+                digest_of(&self.key_directory),
+                self.key_directory.encode_to_vec(),
+            ),
+            (digest_of(&self.input_root), self.input_root.encode_to_vec()),
+            (digest_of(&self.command), self.command.encode_to_vec()),
+            (self.action_digest.clone(), self.action.encode_to_vec()),
+        ]
+    }
+}
+
 /// The digest of a message: the SHA-256 of its encoding.
 #[must_use]
 pub fn digest_of<M: Message>(message: &M) -> Digest {

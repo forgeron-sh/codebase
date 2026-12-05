@@ -5,7 +5,7 @@ initiative = "INI-0006"
 status = "ready"
 depends_on = ["MIS-0069", "MIS-0061", "MIS-0067"]
 decided = ["DEC-0026", "DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]
-touches = ["crates/codebase-remote/", "crates/codebase-broker/", "crates/codebase/", "Cargo.toml", "Cargo.lock", "deny.toml", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "docs/resources.md", "docs/cli.md", "docs/ci.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0027-who-writes-the-shared-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0070/", "work/flow-log.md"]
+touches = ["crates/codebase-remote/", "crates/codebase-broker/", "crates/codebase-cache/", "crates/codebase/", "Cargo.toml", "Cargo.lock", "deny.toml", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "docs/resources.md", "docs/cli.md", "docs/ci.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0027-who-writes-the-shared-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0070/", "work/flow-log.md"]
 risk = "T2"
 needs_owner = []
 +++
@@ -64,7 +64,7 @@ Pushing records that exist only locally ("seed the remote from my store"), a `ca
 
 ## Context
 
-`design/08-remote-cache-and-ci.md` sections 2 and 3, `docs/remote-cache.md`, `crates/codebase-remote/src/lib.rs`, `crates/codebase/src/run/cache.rs` (`restore`, `store_if_pending`), `crates/codebase/src/run/mod.rs` (`cache_for`), `crates/codebase-broker/src/config.rs`, `crates/codebase-cache/src/store.rs` (`find`, `put_record`, `blobs_named`), `record::action_for_key`, `crates/codebase-vcs/src/worktree.rs` (`head_branch`), MIS-0069 and its Log, NB-0121, DEC-0027.
+`design/08-remote-cache-and-ci.md` sections 2 and 3, `docs/remote-cache.md`, `crates/codebase-remote/src/lib.rs`, `crates/codebase/src/run/cache.rs` (`restore`, `store_if_pending`), `crates/codebase/src/run/mod.rs` (`cache_for`), `crates/codebase-broker/src/config.rs`, `crates/codebase-cache/src/store.rs` (`find`, `put_record`, `blobs_named`; gains `blob_file`, the path of a blob the store holds), `record::action_for_key`, `crates/codebase-vcs/src/worktree.rs` (`head_branch`), MIS-0069 and its Log, NB-0121, DEC-0027.
 
 ## Spikes
 

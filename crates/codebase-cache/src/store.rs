@@ -566,6 +566,15 @@ impl Store {
         }
     }
 
+    /// The file that holds the blob `digest` when the store has it (`None` for something that
+    /// is no digest, or a blob the store lacks): read-only use, for a transfer to a remote
+    /// cache (MIS-0070).
+    #[must_use]
+    pub fn blob_file(&self, digest: &Digest) -> Option<PathBuf> {
+        let path = self.blob_path(digest).ok()?;
+        self.has_blob(digest).then_some(path)
+    }
+
     fn blob_path(&self, digest: &Digest) -> Result<PathBuf, String> {
         if !is_hex_digest(&digest.hash) || digest.size_bytes < 0 {
             return Err(format!(
