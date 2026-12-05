@@ -50,5 +50,6 @@ A plugin ABI for adapters (INI-0008), the editor and AI surfaces (INI-0016), the
 
 ## Log
 
+- 2026-12-05, MIS-0092 coder: the crate `codebase-diagnostic` (diagnostic type, schema `codebase-diagnostic-1.json`, five parsers, `docs/diagnostics.md`) is built and set `review`; fixtures captured from the real pinned tools; NB-0123.
 - 2026-12-05, design thread: DEC-0071 to DEC-0073 accepted by the owner's delegation; MIS-0092 and MIS-0093 written `ready`. TypeScript engines set by the benchmark.
 - 2026-12-05, design thread: created as `planned` with `design/19` and DEC-0071 to DEC-0074 `proposed`, at the owner's request.

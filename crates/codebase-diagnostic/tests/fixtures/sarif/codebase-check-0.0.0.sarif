@@ -1,0 +1,54 @@
+{
+  "$schema": "https://docs.oasis-open.org/sarif/sarif/v2.1.0/errata01/os/schemas/sarif-schema-2.1.0.json",
+  "runs": [
+    {
+      "automationDetails": {
+        "id": "codebase/check/"
+      },
+      "results": [
+        {
+          "level": "note",
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "codebase.toml",
+                  "uriBaseId": "%SRCROOT%"
+                }
+              }
+            }
+          ],
+          "message": {
+            "text": "rule `no-secrets` is a delegate rule, which this version does not evaluate"
+          },
+          "partialFingerprints": {
+            "codebaseFinding/v1": "b27925ec6198a57267bd2bb4e6f48234485f35a982da5a26eadf2b73dc39b7fc"
+          },
+          "properties": {
+            "code": "CBK-0340",
+            "fix": "none yet: level 2 and delegate rules come with a later version of codebase",
+            "why": "only level-1 rules are evaluated here; this one is not part of the result"
+          },
+          "ruleId": "no-secrets",
+          "ruleIndex": 0
+        }
+      ],
+      "tool": {
+        "driver": {
+          "informationUri": "https://docs.codebase.invalid/",
+          "name": "codebase",
+          "rules": [
+            {
+              "helpUri": "https://docs.codebase.invalid/r/no-secrets",
+              "id": "no-secrets",
+              "shortDescription": {
+                "text": "only level-1 rules are evaluated here; this one is not part of the result"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "version": "2.1.0"
+}

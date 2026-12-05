@@ -1,0 +1,53 @@
+[
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "oxlint",
+    "engine_version": "1.96.0",
+    "rule": "eslint(no-unused-vars)",
+    "severity": "warning",
+    "path": "src/a.js",
+    "range": {
+      "line": 1,
+      "column": 8,
+      "end_line": 1,
+      "end_column": 10
+    },
+    "message": "Identifier 'fs' is imported but never used.",
+    "docs": "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-unused-vars.html"
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "oxlint",
+    "engine_version": "1.96.0",
+    "rule": "eslint(no-unused-vars)",
+    "severity": "warning",
+    "path": "src/a.js",
+    "range": {
+      "line": 2,
+      "column": 5,
+      "end_line": 2,
+      "end_column": 11
+    },
+    "message": "Variable 'unused' is declared but never used. Unused variables should start with a '_'.",
+    "docs": "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-unused-vars.html"
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "oxlint",
+    "engine_version": "1.96.0",
+    "rule": "eslint(no-debugger)",
+    "severity": "warning",
+    "path": "src/a.js",
+    "range": {
+      "line": 4,
+      "column": 20,
+      "end_line": 4,
+      "end_column": 29
+    },
+    "message": "`debugger` statement is not allowed",
+    "docs": "https://oxc.rs/docs/guide/usage/linter/rules/eslint/no-debugger.html"
+  }
+]

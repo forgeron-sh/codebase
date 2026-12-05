@@ -1,0 +1,60 @@
+[
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "format",
+    "engine": "rustfmt",
+    "engine_version": "1.8.0",
+    "rule": "rustfmt",
+    "severity": "error",
+    "path": "src/fmt.rs",
+    "range": {
+      "line": 1,
+      "column": 1,
+      "end_line": 3,
+      "end_column": 1
+    },
+    "message": "formatting differs here: 2 line(s) removed, 2 line(s) added",
+    "detail": "-pub fn  add(a:i32,b:i32)->i32{\n-    a+b\n+pub fn add(a: i32, b: i32) -> i32 {\n+    a + b\n }\n \n pub fn keep(a: i32) -> i32 {",
+    "edits": [
+      {
+        "path": "src/fmt.rs",
+        "range": {
+          "line": 1,
+          "column": 1,
+          "end_line": 3,
+          "end_column": 1
+        },
+        "new_text": "pub fn add(a: i32, b: i32) -> i32 {\n    a + b\n"
+      }
+    ]
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "format",
+    "engine": "rustfmt",
+    "engine_version": "1.8.0",
+    "rule": "rustfmt",
+    "severity": "error",
+    "path": "src/fmt.rs",
+    "range": {
+      "line": 9,
+      "column": 1,
+      "end_line": 10,
+      "end_column": 1
+    },
+    "message": "formatting differs here: 1 line(s) removed, 1 line(s) added",
+    "detail": "     a\n }\n \n-pub fn neg(a:i32)->i32 {\n+pub fn neg(a: i32) -> i32 {\n     -a\n }\n ",
+    "edits": [
+      {
+        "path": "src/fmt.rs",
+        "range": {
+          "line": 9,
+          "column": 1,
+          "end_line": 10,
+          "end_column": 1
+        },
+        "new_text": "pub fn neg(a: i32) -> i32 {\n"
+      }
+    ]
+  }
+]

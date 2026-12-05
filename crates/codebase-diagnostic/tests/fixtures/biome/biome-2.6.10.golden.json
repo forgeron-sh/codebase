@@ -1,0 +1,99 @@
+[
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "biome",
+    "engine_version": "2.6.10",
+    "rule": "lint/style/useNodejsImportProtocol",
+    "severity": "info",
+    "path": "src/a.js",
+    "range": {
+      "line": 1,
+      "column": 16,
+      "end_line": 1,
+      "end_column": 20
+    },
+    "message": "A Node.js builtin module should be imported with the node: protocol."
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "biome",
+    "engine_version": "2.6.10",
+    "rule": "lint/correctness/noUnusedImports",
+    "severity": "warning",
+    "path": "src/a.js",
+    "range": {
+      "line": 1,
+      "column": 8,
+      "end_line": 1,
+      "end_column": 10
+    },
+    "message": "This import is unused."
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "biome",
+    "engine_version": "2.6.10",
+    "rule": "lint/correctness/noUnusedVariables",
+    "severity": "warning",
+    "path": "src/a.js",
+    "range": {
+      "line": 2,
+      "column": 5,
+      "end_line": 2,
+      "end_column": 11
+    },
+    "message": "This variable unused is unused."
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "biome",
+    "engine_version": "2.6.10",
+    "rule": "lint/suspicious/noExplicitAny",
+    "severity": "warning",
+    "path": "src/b.ts",
+    "range": {
+      "line": 1,
+      "column": 17,
+      "end_line": 1,
+      "end_column": 20
+    },
+    "message": "Unexpected any. Specify a different type."
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "biome",
+    "engine_version": "2.6.10",
+    "rule": "lint/style/useConst",
+    "severity": "warning",
+    "path": "src/b.ts",
+    "range": {
+      "line": 2,
+      "column": 1,
+      "end_line": 2,
+      "end_column": 4
+    },
+    "message": "This let declares a variable that is only assigned once.",
+    "fix_text": "Safe fix: Use const instead."
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "biome",
+    "engine_version": "2.6.10",
+    "rule": "lint/suspicious/noDebugger",
+    "severity": "error",
+    "path": "src/a.js",
+    "range": {
+      "line": 4,
+      "column": 20,
+      "end_line": 4,
+      "end_column": 29
+    },
+    "message": "This is an unexpected use of the debugger statement."
+  }
+]
