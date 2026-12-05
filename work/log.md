@@ -1,5 +1,7 @@
 # Flow log
 
+Lines written after 2026-12-05, the day this repository moved to Nanofactory, follow `.nanofactory/METHOD.md` section 8, in the table at the end of this file; the rows before it are the former flow log, kept as they were.
+
 One row per mission run with `work/FLOW.md`. Minutes are from the coder's launch to the merge. "Blocking" counts the blocking findings the reviews found.
 
 MIS-0000 to MIS-0012 ran before the flow (one agent, no independent review) and have no row.
@@ -69,3 +71,8 @@ From 2026-12-05 (DEC-0065) there are no lanes: the "Lane" column of new rows say
 | MIS-0091 | none (DEC-0065) | 1 coder + 1 reviewer (Sonnet) | about 90 (code), session time; review about 2; owner widened `touches` for `codebase.toml` | 0 | 0 | `max_size` and `forbids_content` primitives, three base rules and base 1.5.0; `check --strict` of the repository needed `codebase.toml` overrides (fixtures), shop-v2 fixture moved to base 1.6.0; NB-0125 |
 | MIS-0093 | none (DEC-0065) | 1 coder (Sonnet); review not yet run | about 150 (code), session time; review not yet run | not yet reviewed | 0 | capability and engine files of a layer, `[capabilities.*]`, `requires_capabilities`, waivers, five-level resolution, `codebase capabilities [--json]` (`codebase-capabilities/1`), name check in `extends::load_full` for every command; CBK-0650 to CBK-0655; NB-0124 |
 | MIS-0090 | none (DEC-0065) | 1 coder (Sonnet) in two runs (blocked on a contract defect, then restarted after the owner widened `touches`), 1 reviewer not yet run | about 100 (code, both runs), session time; review not yet run | not yet reviewed | 0 | `codebase hook run`, `codebase hooks install\|uninstall\|status`, one POSIX `sh` dispatcher per event, `[hooks]` as built-in steps (CBK-0116) and `on_missing`; empty hook 56 ms median here (S1); fixtures moved to the built-in form; leftovers note NB-0126 (NB-0123 taken three times by parallel threads) |
+
+## Nanofactory
+
+| Mission | Date | Minutes | Review | Blocking | Cause | Note |
+| --- | --- | --- | --- | --- | --- | --- |
