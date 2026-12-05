@@ -2,7 +2,7 @@
 id = "INI-0006"
 title = "Remote cache and CI"
 justified_by = ["DEC-0026", "DEC-0027", "DEC-0025"]
-status = "planned"
+status = "active"
 +++
 
 ## Outcome
@@ -19,4 +19,8 @@ INI-0004: the cache is on by default.
 
 ## Missions
 
-None yet.
+- MIS-0068: the REAPI client, tested against bazel-remote.
+- MIS-0069 (to write when MIS-0068 is done): wire it into `codebase run` behind `[remote]` configuration, writes only from a trusted ref.
+
+## Log
+
