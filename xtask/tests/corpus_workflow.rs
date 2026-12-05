@@ -562,12 +562,13 @@ fn layout_problems(text: &str) -> Vec<String> {
     };
     let replay = body("replay");
     let report = body("report");
-    if !replay.contains("xtask corpus --report \"$RUNNER_TEMP/") {
+    if !replay.contains("xtask corpus --report /home/corpus/") {
         out.push(
-            "the replay job does not write the report outside the checkout (`--report \"$RUNNER_TEMP/...\"`)"
+            "the replay job does not write the report outside the checkout, in the corpus user's home (`--report /home/corpus/...`)"
                 .to_owned(),
         );
     }
+    out.extend(isolation_problems(text, &jobs));
     if !replay.contains("      sha256: ${{ steps.seal.outputs.sha256 }}\n") {
         out.push("the replay job does not output the seal of the report".to_owned());
     }
@@ -598,6 +599,156 @@ fn layout_problems(text: &str) -> Vec<String> {
         if report.contains(forbidden) {
             out.push(format!(
                 "the report job runs the corpus or its tools (`{forbidden}`)"
+            ));
+        }
+    }
+    if report.matches("xtask corpus").count()
+        != report.matches("xtask corpus --check-report").count()
+    {
+        out.push(
+            "the report job runs the corpus or its tools (`xtask corpus` other than `--check-report`)"
+                .to_owned(),
+        );
+    }
+    if report.matches("echo \"counts=true\"").count() != 1
+        || report.matches("echo \"counts=false\"").count() != 1
+    {
+        out.push(
+            "the report job says whether the week counts whatever the report says (one `counts=true` and one `counts=false`)"
+                .to_owned(),
+        );
+    }
+    out
+}
+
+/// The steps of a job: the code of each (its lines without comments), in order.
+fn steps_of(lines: &[&str]) -> Vec<String> {
+    let mut steps: Vec<String> = Vec::new();
+    for line in lines {
+        if quiet(line) {
+            continue;
+        }
+        let code = without_comment(line);
+        if indent(code) == 6 && code.trim_start().starts_with("- ") {
+            steps.push(String::new());
+        }
+        if let Some(step) = steps.last_mut() {
+            step.push_str(code);
+            step.push('\n');
+        }
+    }
+    steps
+}
+
+/// The `if:` conditions a step or a job of this workflow may have: each of them can be true. A
+/// step or a job that never runs (`if: false`) passes every other line check.
+const CONDITIONS: &[&str] = &[
+    "${{ always() }}",
+    "${{ always() && steps.seal.outputs.sha256 != '' }}",
+    "${{ always() && needs.replay.outputs.sha256 != '' }}",
+];
+
+/// How the harness is started in the replay step: as the corpus user, with an empty
+/// environment (no `GITHUB_*` file-command variable reaches it).
+const CORPUS_USER: &str = "sudo -u corpus -H /usr/bin/env -i";
+
+/// MIS-0058 fix round 1 (review B2): the corpus runs as the user `corpus`, with no sudo and no
+/// group but its own, never as the runner, which writes the file commands of the later steps.
+/// A step before the replay proves it cannot use sudo nor write those files or their directory;
+/// a step after it ends every process of that user before the seal; the seal is taken by the
+/// runner from its own copy. No step can ignore a failure or be switched off.
+fn isolation_problems(text: &str, jobs: &[(String, Vec<&str>)]) -> Vec<String> {
+    let mut out = Vec::new();
+    let code: String = text
+        .lines()
+        .filter(|l| !quiet(l))
+        .map(|l| format!("{}\n", without_comment(l)))
+        .collect();
+    for ignored in ["|| true", "||true", "|| :", "||:", "set +e"] {
+        if code.contains(ignored) {
+            out.push(format!("a command that cannot fail (`{ignored}`)"));
+        }
+    }
+    for line in code.lines() {
+        let content = line.trim_start().trim_start_matches("- ");
+        let Some((key, value)) = key_value(content) else {
+            continue;
+        };
+        if key == "continue-on-error" {
+            out.push(format!("a step or a job with `continue-on-error: {value}`"));
+        }
+        if key == "if" && !CONDITIONS.contains(&value) {
+            out.push(format!(
+                "an `if:` other than those of the layout (`{value}`): a step or a job that may never run"
+            ));
+        }
+    }
+    if code.matches("xtask corpus --report").count() != 1 {
+        out.push("the corpus is replayed more than once, or never".to_owned());
+    }
+    let Some((_, lines)) = jobs.iter().find(|(name, _)| name == "replay") else {
+        return out;
+    };
+    let steps = steps_of(lines);
+    let replay = steps
+        .iter()
+        .position(|s| s.contains("xtask corpus --report"));
+    let isolated = replay
+        .and_then(|at| steps.get(at))
+        .and_then(|step| Some((step.find(CORPUS_USER)?, step.find("xtask corpus --report")?)))
+        .is_some_and(|(user, harness)| user < harness);
+    if !isolated {
+        out.push(format!(
+            "the replay is not run as the corpus user (`{CORPUS_USER} ... xtask corpus --report`)"
+        ));
+    }
+    let replay = replay.unwrap_or(usize::MAX);
+    let proof = steps.iter().position(|s| {
+        [
+            "as_corpus sudo -n true",
+            "id -nG corpus",
+            "commands=\"$(dirname \"$GITHUB_ENV\")\"",
+            "\"$GITHUB_ENV\" \"$GITHUB_PATH\"",
+            "for dir in \"$commands\"",
+            CORPUS_USER,
+        ]
+        .iter()
+        .all(|wanted| s.contains(wanted))
+    });
+    if proof.is_none_or(|at| at >= replay) {
+        out.push(
+            "the replay job has no step, before the replay, with the proof that the corpus user cannot reach the runner (no sudo, no group, the file commands closed)"
+                .to_owned(),
+        );
+    }
+    let seal = steps.iter().position(|s| s.contains("        id: seal\n"));
+    let kill = steps
+        .iter()
+        .position(|s| s.contains("sudo pkill -KILL -u corpus") && s.contains("pgrep -u corpus"));
+    if !matches!((kill, seal), (Some(kill), Some(seal)) if replay < kill && kill < seal) {
+        out.push(
+            "the replay job does not end the corpus user's processes (`sudo pkill -KILL -u corpus`, checked with `pgrep`) between the replay and the seal"
+                .to_owned(),
+        );
+    }
+    let sealed = seal.and_then(|at| steps.get(at)).is_some_and(|step| {
+        step.contains("report=\"$RUNNER_TEMP/corpus-sealed/corpus.json\"")
+            && !step.contains("sudo")
+            && !step.contains("/home/corpus")
+    });
+    if !sealed {
+        out.push(
+            "the seal is not taken by the runner from its own copy (`$RUNNER_TEMP/corpus-sealed/`)"
+                .to_owned(),
+        );
+    }
+    for given in [
+        "sudoers", "usermod", "gpasswd", "adduser", "--groups", " -G ",
+    ] {
+        if lines.iter().any(|l| without_comment(l).contains(given)) {
+            out.push(format!(
+                "the replay job gives the corpus user sudo or a group (`{}`)",
+                given.trim()
             ));
         }
     }
@@ -982,7 +1133,7 @@ fn the_report_is_sealed_by_the_replay_job_and_kept_by_a_job_that_replays_nothing
     let replay = body("replay");
     let report = body("report");
     assert!(
-        replay.contains("xtask corpus --report \"$RUNNER_TEMP/"),
+        replay.contains("xtask corpus --report /home/corpus/out/corpus.json"),
         "{replay}"
     );
     assert!(
@@ -1046,7 +1197,7 @@ fn a_layout_where_the_corpus_could_rewrite_its_report_fails() {
     // The report is written in the checkout, or the replay job keeps it itself.
     fails_with(
         &edit(
-            "--report \"$RUNNER_TEMP/corpus-out/corpus.json\"",
+            "--report /home/corpus/out/corpus.json",
             "--report corpus.json",
         ),
         "outside the checkout",
@@ -1129,7 +1280,7 @@ fn the_report_job_is_held_to_the_same_rules() {
 // report. And the review's cheap bypasses of the layout check: `|| true`, `continue-on-error`,
 // `if: false`, and `xtask corpus` run in the report job for anything but checking the report.
 
-/// How the replay step starts the harness: as the corpus user, with an empty environment.
+/// How the replay step starts the harness, as the committed file writes it.
 const AS_CORPUS: &str = "sudo -u corpus -H /usr/bin/env -i \\\n            HOME=/home/corpus";
 
 /// Where `needle` is in the committed file, asserting it is there.
