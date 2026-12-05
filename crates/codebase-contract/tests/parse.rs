@@ -319,6 +319,56 @@ const TABLE: &[Expect] = &[
         ..expect("task-run-and-script", "CBK-0114", Via::Parse, 5)
     },
     Expect {
+        what: &["`ready_when`", "port", "log", "http"],
+        ..expect("ready-when-no-probe", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`ready_when`", "port", "log", "http"],
+        ..expect("ready-when-empty-table", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`0`", "ready_when.port", "1 to 65535"],
+        ..expect("ready-when-port-zero", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`65536`", "ready_when.port"],
+        ..expect("ready-when-port-too-big", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when.log", "empty"],
+        ..expect("ready-when-empty-log", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["https://localhost:3000", "ready_when.http"],
+        fix: &["http://"],
+        ..expect("ready-when-https", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when.http", "user"],
+        ..expect("ready-when-userinfo", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when.http", "host"],
+        ..expect("ready-when-no-host", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`2h`", "ready_when.timeout", "1h"],
+        ..expect("ready-when-timeout-too-long", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`soon`", "ready_when.timeout"],
+        ..expect("ready-when-bad-timeout", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["unknown key `probe`", "ready_when"],
+        ..expect("ready-when-unknown-key", "CBK-0102", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`ready_when`", "table"],
+        fix: &["port", "log", "http"],
+        ..expect("ready-when-string-form", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
         column: Some(8),
         what: &["^24.0.0", "node"],
         ..expect("toolchain-range", "CBK-0115", Via::Parse, 4)
