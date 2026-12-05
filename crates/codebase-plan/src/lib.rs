@@ -29,8 +29,9 @@ pub use checks::when_problems;
 pub use codebase_rules::when::WhenValues;
 pub use graph::string_steps;
 pub use types::{
-    Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, PlanStep, Reason, ReasonKind,
-    SCHEMA, SkipReason, Task, WhenInputs, WorkflowStep, json_schema,
+    Affected, Builtin, Command, CycleStep, Edge, EngineInfo, EngineSpec, EngineTask, Error, Origin,
+    Plan, PlanStep, Reason, ReasonKind, SCHEMA, SkipReason, Task, WhenInputs, WorkflowStep,
+    json_schema,
 };
 
 /// One text the contract was merged from.
@@ -52,6 +53,9 @@ pub struct Repository<'a> {
     /// the repository's own contract last.
     pub sources: &'a [Source<'a>],
     pub workspace: &'a Workspace,
+    /// The tasks the engines of the required capabilities make (MIS-0098), as the binary reads
+    /// them from the layers; empty when there are none.
+    pub engines: &'a [EngineSpec],
 }
 
 /// The resolved task of every project, sorted by project then name, each with its `needs`

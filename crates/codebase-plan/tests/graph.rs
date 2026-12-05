@@ -89,6 +89,7 @@ impl Fixture {
             contract: &self.contract,
             sources: &sources,
             workspace: &self.workspace,
+            engines: &[],
         };
         plan(&repository, targets)
     }
@@ -211,6 +212,7 @@ fn a_task_that_needs_itself_is_refused() -> Test {
         contract: &fixture.contract,
         sources: &sources,
         workspace: &fixture.workspace,
+        engines: &[],
     };
     let errors = resolve(&repository).err().unwrap_or_default();
     assert_eq!(codes_of(&errors), [codes::CYCLE]);

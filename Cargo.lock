@@ -325,6 +325,7 @@ dependencies = [
  "codebase-broker",
  "codebase-cache",
  "codebase-contract",
+ "codebase-diagnostic",
  "codebase-ecosystems",
  "codebase-fetch",
  "codebase-github",

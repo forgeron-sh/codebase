@@ -136,6 +136,63 @@ pub struct Task {
     /// without `--affected`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub affected_by: Vec<Reason>,
+    /// For a task an engine produced (MIS-0098): which engine, and the digests the key holds;
+    /// absent for every task a `[tasks]` table wrote.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<EngineInfo>,
+}
+
+/// The engine behind a task: what the key of the task holds besides its command (`docs/cache.md`,
+/// component `engine`) and what the run needs to read its output (`docs/run.md`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct EngineInfo {
+    /// The capability the task is named after.
+    pub capability: String,
+    pub engine: String,
+    /// `check`.
+    pub mode: String,
+    /// The entry of the toolchain the engine runs with.
+    pub tool: String,
+    /// The parser of the output, as the adapter names it; absent when the exit code is the
+    /// verdict.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parse: Option<String>,
+    /// The options of the parser, as the adapter writes them.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parse_options: BTreeMap<String, String>,
+    /// SHA-256 of the engine file as the merge of the layers left it, 64 lower-case hex digits.
+    #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
+    pub file_digest: String,
+    /// SHA-256 of the canonical JSON of the settings of the capability for the project; of
+    /// nothing at all when it has none.
+    #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
+    pub settings_digest: String,
+}
+
+/// What the binary reads of the capabilities and engines for the plan to turn into a task
+/// (MIS-0098): the plan itself reads no layer.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineSpec {
+    pub project: String,
+    pub capability: String,
+    /// The task, or why it could not be made (CBK-0660, CBK-0662, CBK-0663). Neither is used
+    /// when the contract has a task of the same name for the project.
+    pub outcome: Result<EngineTask, Error>,
+}
+
+/// A task an engine makes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineTask {
+    /// The command line, `{project}` and `{files}` already filled.
+    pub run: String,
+    /// The `selects` of the engine, relative to the project.
+    pub inputs: Vec<String>,
+    /// The variables the task passes from the environment.
+    pub pass: Vec<String>,
+    /// The engine file: where the task is defined.
+    pub origin: Origin,
+    pub info: EngineInfo,
 }
 
 /// What makes a task affected by a change (`docs/plan.md`, "Affected tasks"). The order is

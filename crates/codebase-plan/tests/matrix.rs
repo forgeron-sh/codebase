@@ -67,6 +67,7 @@ fn planned_text(text: &str, values: &WhenValues, targets: &[&str]) -> Planned {
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     Ok(plan_with(&repository, targets, values))
 }
@@ -112,6 +113,7 @@ fn literal_axes_make_task_instances_and_a_shared_need_is_planned_once() -> Test 
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     let plan = plan(&repository, &["ci"]).map_err(|e| format!("{e:?}"))?;
     assert_eq!(

@@ -120,13 +120,15 @@ fn a_task_by_name_and_by_id_both_plan() -> Test {
 fn a_plan_without_engine_tasks_is_what_it_was() -> Test {
     // The same repository, once with the requirement (but a table for staged files only, so no
     // task) and once with no requirement at all: the same plan, byte for byte.
-    let with = "[kinds.k]\npaths = [\"packages/*\"]\nrequires_capabilities = [\"format\"]\n\n\
-        [kinds.k.capabilities.format]\nengine = \"fmt-staged\"\n\n\
-        [tasks.hello]\nfor = \"kind:k\"\nrun = \"echo hello\"\n";
-    let without = "[kinds.k]\npaths = [\"packages/*\"]\n\n\
-        [tasks.hello]\nfor = \"kind:k\"\nrun = \"echo hello\"\n";
-    let one = repository(&["a", "b"], &[], with)?;
-    let two = repository(&["a", "b"], &[], without)?;
+    // The tasks are written first, so that the lines of the contract are the same.
+    let hello = "[tasks.hello]\nfor = \"kind:k\"\nrun = \"echo hello\"\n\n";
+    let with = format!(
+        "{hello}[kinds.k]\npaths = [\"packages/*\"]\nrequires_capabilities = [\"format\"]\n\n\
+         [kinds.k.capabilities.format]\nengine = \"fmt-staged\"\n"
+    );
+    let without = format!("{hello}[kinds.k]\npaths = [\"packages/*\"]\n");
+    let one = repository(&["a", "b"], &[], &with)?;
+    let two = repository(&["a", "b"], &[], &without)?;
     let first = codebase(&one.0, &["plan", "hello", "--format", "json"])?;
     let second = codebase(&two.0, &["plan", "hello", "--format", "json"])?;
     assert_eq!(code(&first), 0, "{}", err(&first));
