@@ -19,6 +19,7 @@ pub use checks::{
 };
 
 pub mod steps;
+mod width;
 
 mod sarif;
 pub use sarif::{

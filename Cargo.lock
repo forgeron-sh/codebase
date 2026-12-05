@@ -269,6 +269,7 @@ dependencies = [
  "codebase-report",
  "codebase-rules",
  "codebase-run",
+ "codebase-status",
  "codebase-store",
  "codebase-template",
  "codebase-tools",
@@ -407,6 +408,16 @@ dependencies = [
 
 [[package]]
 name = "codebase-run"
+version = "0.0.0"
+dependencies = [
+ "jsonschema",
+ "schemars",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "codebase-status"
 version = "0.0.0"
 dependencies = [
  "jsonschema",

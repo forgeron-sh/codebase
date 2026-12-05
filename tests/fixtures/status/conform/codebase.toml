@@ -1,0 +1,18 @@
+schema = 1
+
+[toolchain]
+node = "22.1.0"
+
+[kinds.app]
+paths = ["apps/*"]
+
+[[rule]]
+id = "apps-have-readme"
+for = "kind:app"
+requires = ["README.md"]
+
+[[rule]]
+id = "apps-have-licence"
+for = "kind:app"
+severity = "warning"
+requires = ["LICENSE"]

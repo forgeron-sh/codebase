@@ -9,6 +9,7 @@ members = [
     "crates/codebase-template",
     "crates/codebase-update",
     "crates/codebase-report",
+    "crates/codebase-status",
     "crates/codebase-tools",
     "crates/codebase-fetch",
     "crates/codebase-store",
@@ -67,6 +68,7 @@ codebase-rules = { path = "crates/codebase-rules" }
 codebase-template = { path = "crates/codebase-template" }
 codebase-update = { path = "crates/codebase-update" }
 codebase-report = { path = "crates/codebase-report" }
+codebase-status = { path = "crates/codebase-status" }
 codebase-tools = { path = "crates/codebase-tools" }
 codebase-fetch = { path = "crates/codebase-fetch" }
 codebase-store = { path = "crates/codebase-store" }

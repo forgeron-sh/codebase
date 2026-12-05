@@ -1,0 +1,29 @@
+{
+  "schema": "codebase-status/1",
+  "repo": {
+    "forge": "unknown",
+    "commit": "<COMMIT>",
+    "at": "2026-01-01T00:00:00Z"
+  },
+  "codebase": {
+    "version": "<VERSION>",
+    "schema": 1
+  },
+  "layers": [],
+  "conformance": {
+    "status": "error",
+    "errors": 0,
+    "warnings": 0,
+    "rules_evaluated": 0,
+    "error": "unknown key `kindz` at the top level; did you mean `kinds`?"
+  },
+  "findings": [],
+  "waivers": [],
+  "toolchains": [],
+  "projects": {
+    "count": 0,
+    "by_kind": {},
+    "by_language": {}
+  },
+  "ci": {}
+}

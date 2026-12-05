@@ -1,0 +1,33 @@
+{
+  "schema": "codebase-status/1",
+  "repo": {
+    "forge": "github",
+    "owner": "acme",
+    "name": "widgets",
+    "id": "1234567",
+    "default_branch": "main",
+    "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+    "at": "2026-01-01T00:00:00Z"
+  },
+  "codebase": {
+    "version": "0.0.0",
+    "schema": 1
+  },
+  "layers": [],
+  "conformance": {
+    "status": "error",
+    "errors": 0,
+    "warnings": 0,
+    "rules_evaluated": 0,
+    "error": "unknown key `kindz` in codebase.toml"
+  },
+  "findings": [],
+  "waivers": [],
+  "toolchains": [],
+  "projects": {
+    "count": 0,
+    "by_kind": {},
+    "by_language": {}
+  },
+  "ci": {}
+}

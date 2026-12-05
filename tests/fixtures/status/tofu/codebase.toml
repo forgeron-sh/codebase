@@ -1,0 +1,8 @@
+schema = 1
+
+[toolchain]
+platforms = ["darwin-arm64", "darwin-x64", "linux-x64-gnu", "windows-x64"]
+
+[toolchain.tools]
+acme-fmt = "2.0.1"
+acme-scan = "1.4.2"

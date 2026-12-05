@@ -25,6 +25,7 @@ codebase/
     codebase-sandbox/        Linux Landlock helper, observe tracer (Linux), write-diff (all)
     codebase-remote/         REAPI client (tonic), auth (OIDC, tokens)
     codebase-report/         findings → text, JSON, SARIF, GitHub annotations; status JSON; a workflow run as checks (steps)
+    codebase-status/         the status report of one repository, codebase-status/1: model, JSON, JSON Schema, text (pure)
     codebase-mcp/            MCP server over the model and rules
     codebase-lsp/            language server (tier 2)
     codebase/                the binary: CLI (clap), config, composition root. Nothing depends on it.

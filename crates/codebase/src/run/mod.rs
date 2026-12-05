@@ -126,11 +126,18 @@ fn live_style(plain: bool) -> Option<LiveStyle> {
         .and_then(|columns| columns.trim().parse::<usize>().ok())
         .filter(|columns| *columns > 0)
         .unwrap_or(80);
+    // The rows, as the columns: `LINES`, else a fixed 24 (MIS-0065).
+    let rows = std::env::var("LINES")
+        .ok()
+        .and_then(|lines| lines.trim().parse::<usize>().ok())
+        .filter(|lines| *lines > 0)
+        .unwrap_or(24);
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty());
     let forced =
         std::env::var("CLICOLOR_FORCE").is_ok_and(|value| !value.is_empty() && value != "0");
     Some(LiveStyle {
         width,
+        rows,
         colour: forced || !set("NO_COLOR"),
     })
 }
@@ -369,19 +376,32 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         .take_tracker()
         .map(|tracker| tracker.instances())
         .unwrap_or_default();
-    // What `--report-md` and `--checks github` report: the steps of the plan, then those of the
-    // workflows of strings.
+    // What `--report-md` and `--checks github` report: the steps of the plan and those of the
+    // workflows of strings, in the order of the plan's targets (MIS-0065), not the graph steps
+    // first.
     let mut reported = instances.clone();
     reported.extend(steps::string_instances(&string_reports, &outcome, &ids));
-    let posted = if options.checks && reported.is_empty() {
+    let order = in_the_order_of_the_targets(&reported, &plan.targets);
+    let ordered: Vec<_> = order
+        .iter()
+        .filter_map(|at| reported.get(*at).cloned())
+        .collect();
+    let posted = if options.checks && ordered.is_empty() {
         processes.say_line(checks::nothing());
         None
     } else if options.checks {
-        let posted = checks::post(&reported, &posting_stop);
+        let posted = checks::post(&ordered, &posting_stop);
         for line in posted.lines {
             processes.say_line(line);
         }
-        Some(posted.instances)
+        // Back to the order of the plan's steps, which the run JSON follows.
+        let mut flags = vec![false; reported.len()];
+        for (slot, at) in order.iter().enumerate() {
+            if let (Some(flag), Some(sent)) = (flags.get_mut(*at), posted.instances.get(slot)) {
+                *flag = *sent;
+            }
+        }
+        Some(flags)
     } else {
         None
     };
@@ -401,9 +421,9 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         write_json(&mut processes, file, &document);
     }
     if let Some(file) = &options.report_md
-        && !reported.is_empty()
+        && !ordered.is_empty()
     {
-        append_markdown(&mut processes, file, &reported);
+        append_markdown(&mut processes, file, &ordered);
     }
     let mut text = summary_steps(&ids, &step_reports, &outcome);
     if options.summarize
@@ -432,6 +452,23 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // reads, a Ctrl-C, SIGTERM or SIGHUP ends Codebase at once with the run's own code.
     processes.finish(output::Stream::Out, text);
     Ok(ExitCode::from(outcome.exit_code()))
+}
+
+/// The positions of `instances` in the order of the workflows among the plan's `targets`, each
+/// workflow's own order kept (a workflow that is no target, which cannot happen, goes last).
+fn in_the_order_of_the_targets(
+    instances: &[codebase_report::steps::Instance],
+    targets: &[String],
+) -> Vec<usize> {
+    let rank = |workflow: &str| {
+        targets
+            .iter()
+            .position(|target| target == workflow)
+            .unwrap_or(usize::MAX)
+    };
+    let mut order: Vec<usize> = (0..instances.len()).collect();
+    order.sort_by_key(|at| instances.get(*at).map_or(usize::MAX, |i| rank(&i.workflow)));
+    order
 }
 
 /// The local task cache of the run (MIS-0055), and the lines to say about it first: `None` when

@@ -1,3 +1,9 @@
++++
+id = "NB-0106"
+title = "MIS-0056 leftovers and the proposal of V5"
+status = "open"
++++
+
 # NB-0106: MIS-0056 leftovers and the proposal of V5
 
 Non-blocking findings of MIS-0056 (`--summarize`, `cache stats`, `cache gc`, `cache verify`, the cost of hashing).

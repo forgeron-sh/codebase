@@ -310,3 +310,74 @@ jobs:
             echo "the check runs were not posted on a pull request of this repository: see the warning above (CBK-0548 to CBK-0551)"
             exit 1
           fi
+
+  # MIS-0062: the composite action of this repository (`action.yml`, `docs/ci.md`, "The Action"),
+  # used as a repository would use it, at its default release (not the binary built from the
+  # commit: that is `checks-report`). It installs the release with its SHA-256, sets
+  # `CODEBASE_HOME`, restores the task cache and runs `check` on the fixture of `checks-report`
+  # made a repository of its own, with the report in the step summary and the check runs on the
+  # commit. The last step fails when the install or the report is wrong. Same rule as the other
+  # jobs: skipped when `scope` says `reduced`. The job may write checks and read the contents,
+  # nothing wider; the action gives the token to the one step that runs.
+  action:
+    name: action
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.mode != 'reduced' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Make the fixture a repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir="$RUNNER_TEMP/checks-report"
+          rm -rf "$dir"
+          cp -r tests/fixtures/run/checks-report "$dir"
+          cd "$dir"
+          git init -q -b main
+          git add -A
+          git -c user.name=ci -c user.email=ci@example.invalid commit -q -m fixture
+
+      - name: Install codebase and run the workflow with the action
+        id: setup
+        uses: ./
+        with:
+          run: check
+          working-directory: ${{ runner.temp }}/checks-report
+
+      # The install: the binary is on the PATH and the home is the one the action says. The
+      # report: the check runs of the workflow are on the commit (a pull request from a fork has
+      # a read-only token, and falls back as expected).
+      - name: Check the install and the report
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SETUP_VERSION: ${{ steps.setup.outputs.version }}
+          SETUP_HOME: ${{ steps.setup.outputs.home }}
+          SETUP_KEY: ${{ steps.setup.outputs.cache-key }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          CAN_POST: ${{ github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          set -euo pipefail
+          command -v codebase
+          codebase --version
+          [ "$SETUP_VERSION" = v0.2.0 ] || { echo "the action installed $SETUP_VERSION"; exit 1; }
+          [ "$SETUP_HOME" = "$HOME/.codebase" ] || { echo "the home is $SETUP_HOME"; exit 1; }
+          [ "$CODEBASE_HOME" = "$SETUP_HOME" ] || { echo "CODEBASE_HOME is $CODEBASE_HOME"; exit 1; }
+          [ -n "$SETUP_KEY" ] || { echo "the action gave no cache key"; exit 1; }
+          if [ "$CAN_POST" = true ]; then
+            for attempt in 1 2 3 4 5; do
+              names="$(gh api "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" --jq '.check_runs[].name')"
+              if printf '%s\n' "$names" | grep -Fxq 'check / fan-a'; then
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "no check run named check / fan-a on $HEAD_SHA: the report was not posted"
+            exit 1
+          fi

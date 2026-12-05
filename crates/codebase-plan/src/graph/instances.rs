@@ -281,7 +281,7 @@ pub(super) fn expand(
                         error.code,
                         format!(
                             "{subject}: `when` cannot be used for the instance `{label}`: {}",
-                            error.describe()
+                            crate::types::as_written(&error.describe())
                         ),
                         "`when` is evaluated once for each instance before any task starts, and must give a bool: an expression that cannot is a problem of the contract, not a false",
                         "correct the expression: the names it may use are `env` (declared names only), `ci`, `git`, `platform`, `workflow`, `matrix` and `affected`",

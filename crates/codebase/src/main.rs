@@ -18,6 +18,7 @@ mod rules_test;
 mod run;
 mod scaffold;
 mod setup;
+mod status;
 mod tool_add;
 mod tool_check;
 mod tool_common;
@@ -293,6 +294,24 @@ fn command() -> Command {
                         .action(ArgAction::SetTrue)
                         .help("Print the answer as JSON (schema codebase-check-update/1)"),
                 ),
+        )
+        .subcommand(
+            Command::new("status")
+                .about("Describe this repository: where it is, its layers, whether it conforms, its waivers, toolchains and projects; change nothing")
+                .after_help("Exit codes: 0 the report was written, whatever its conformance; 2 codebase.toml is missing (CBK-0707); 4 git is missing or this is no git repository (CBK-0708). A contract or lock that is invalid is reported as conformance.status = \"error\", not as an exit code.")
+                .arg(
+                    Arg::new("json")
+                        .long("json")
+                        .action(ArgAction::SetTrue)
+                        .help("Print the report as JSON (schema codebase-status/1)"),
+                )
+                .arg(
+                    Arg::new("latest")
+                        .long("latest")
+                        .action(ArgAction::SetTrue)
+                        .help("Also ask the sources of the layers for their latest version (network for git sources)"),
+                )
+                .arg(today_arg()),
         )
         .subcommand(
             Command::new("lock")
@@ -886,6 +905,11 @@ fn main() -> ExitCode {
             today: update_matches.get_one::<Date>("today").copied(),
         }),
         Some(("check-update", check_matches)) => check_update::run(check_matches.get_flag("json")),
+        Some(("status", status_matches)) => status::run(&status::Options {
+            json: status_matches.get_flag("json"),
+            latest: status_matches.get_flag("latest"),
+            today: status_matches.get_one::<Date>("today").copied(),
+        }),
         Some(("lock", _)) => extends::lock(),
         Some(("setup", setup_matches)) => setup::run(&setup::Options {
             frozen: setup_matches.get_flag("frozen"),

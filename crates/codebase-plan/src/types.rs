@@ -45,6 +45,17 @@ pub(crate) fn escape(text: &str) -> String {
     out
 }
 
+/// The text of an engine's message with a newline, a carriage return and a tab written `\n`,
+/// `\r` and `\t`, as the author of the expression wrote them: the message of a regex error
+/// has several lines, and [`escape`] would print each newline as `\u{a}` (NB-0101 N4). The
+/// other control characters are left for [`escape`].
+#[must_use]
+pub(crate) fn as_written(text: &str) -> String {
+    text.replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t")
+}
+
 impl fmt::Display for Origin {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}:{}", escape(&self.file), self.line)?;

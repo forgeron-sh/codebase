@@ -537,12 +537,40 @@ fn report_md_to_dev_null_prints_no_warning() -> Test {
     Ok(())
 }
 
+/// Whether this process is root: the owner of a file it creates is uid 0.
+#[cfg(unix)]
+fn is_root(dir: &std::path::Path) -> Result<bool, Box<dyn Error>> {
+    use std::os::unix::fs::MetadataExt;
+    let probe = dir.join("whoami");
+    fs::write(&probe, "")?;
+    let uid = fs::metadata(&probe)?.uid();
+    fs::remove_file(&probe)?;
+    Ok(uid == 0)
+}
+
+/// `path` and everything under it given to `uid` and `gid`, links not followed.
+#[cfg(unix)]
+fn give_to(path: &std::path::Path, uid: u32, gid: u32) -> Test {
+    std::os::unix::fs::lchown(path, Some(uid), Some(gid))?;
+    if fs::symlink_metadata(path)?.is_dir() {
+        for entry in fs::read_dir(path)? {
+            give_to(&entry?.path(), uid, gid)?;
+        }
+    }
+    Ok(())
+}
+
 /// MIS-0060 J4 (NB-0102 N11): a file that may be written and not read gets the table; the
-/// last-byte read is a separate open whose failure is ignored.
+/// last-byte read is a separate open whose failure is ignored. MIS-0065 K4 (NB-0114 N5): root
+/// reads a file of mode 0200 all the same, so when the tests run as root the run is made by an
+/// unprivileged user (`nobody`, 65534) that owns the repository and the file: there the mode
+/// 0200 is really write-only, and the code that opens the file for reading too fails.
 #[cfg(unix)]
 #[test]
 fn report_md_to_a_write_only_file_gets_the_table() -> Test {
     use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::process::CommandExt;
+    const NOBODY: u32 = 65_534;
     if !has_git() {
         return Ok(());
     }
@@ -550,19 +578,23 @@ fn report_md_to_a_write_only_file_gets_the_table() -> Test {
     let file = repo.dir.join("write-only.md");
     fs::write(&file, "")?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o200))?;
-    let output = repo.run(
-        &[
-            "run",
-            "ci",
-            "--jobs",
-            "1",
-            "--report-md",
-            &file.to_string_lossy(),
-        ],
-        &[],
-    )?;
+    let root = is_root(&repo.dir)?;
+    let args = [
+        "run",
+        "ci",
+        "--jobs",
+        "1",
+        "--report-md",
+        &file.to_string_lossy(),
+    ];
+    let mut command = repo.command(&args, &[]);
+    if root {
+        give_to(&repo.root, NOBODY, NOBODY)?;
+        command.uid(NOBODY).gid(NOBODY);
+    }
+    let output = command.output()?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
-    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(code(&output), 0, "root: {root}: {}", err(&output));
     assert!(!err(&output).contains("warning"), "{}", err(&output));
     assert_eq!(
         masked(&fs::read_to_string(&file)?)?,
@@ -590,5 +622,111 @@ fn a_limit_below_the_heading_writes_the_heading_and_the_not_shown_row() -> Test 
     assert!(text.starts_with("### ci\n"), "{text:?}");
     assert!(text.contains("| --- |"), "{text:?}");
     assert!(text.contains("3 more checks not shown"), "{text:?}");
+    Ok(())
+}
+
+/// MIS-0065 K2 (NB-0101 N3): a step skipped because a step failed, through one or several
+/// skipped steps, names the failure behind it: in the final block, the transition line and the
+/// Markdown. The run JSON is not changed: its `skipped` already carries `by` for the step that
+/// blocked it.
+#[test]
+fn a_step_behind_skipped_steps_names_the_failed_step() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = format!(
+        "schema = 1\n\n[tasks.fmt]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.lint]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.test]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.chain]\nsteps = [\n  {{ id = \"fmt\", targets = [\"fmt\"] }},\n  {{ id = \"lint\", targets = [\"lint\"], needs = [\"fmt\"] }},\n  {{ id = \"test\", targets = [\"test\"], needs = [\"lint\"] }},\n]\n",
+        fx("exit:3"),
+        fx("out:lint"),
+        fx("out:test"),
+    );
+    let repo = RunRepo::new("checks-chain", &contract, &["a"])?;
+    let file = repo.dir.join("chain.md");
+    let path = file.to_string_lossy().into_owned();
+    let output = repo.run(
+        &[
+            "run",
+            "chain",
+            "--no-cache",
+            "--jobs",
+            "1",
+            "--report-md",
+            &path,
+        ],
+        &[],
+    )?;
+    let (stdout, stderr) = (masked(&out(&output))?, masked(&err(&output))?);
+    assert_eq!(code(&output), 1, "{stdout}{stderr}");
+    let block = after_summary(&stdout)?;
+    assert!(
+        block.contains("- chain / lint  skipped: blocked by fmt\n"),
+        "{block}"
+    );
+    assert!(
+        block.contains("- chain / test  skipped: blocked by lint (fmt failure)\n"),
+        "{block}"
+    );
+    assert!(
+        stderr.contains("codebase: chain / test: skipped: blocked by lint (fmt failure)\n"),
+        "{stderr}"
+    );
+    let markdown = fs::read_to_string(&file)?;
+    assert!(
+        markdown.contains("| - | test | skipped |  | blocked by lint (fmt failure) |"),
+        "{markdown}"
+    );
+    Ok(())
+}
+
+/// MIS-0065 K3 (NB-0102 N4): the live block never has more lines than the rows of the terminal
+/// minus one (`LINES`, 24 when unknown): the lines of what is not done come first, a last line
+/// says how many more, and the final block still lists every instance.
+#[test]
+fn a_live_block_never_has_more_lines_than_the_rows_minus_one() -> Test {
+    if !cfg!(unix) || !has_git() {
+        eprintln!("skipped: live mode is Unix only, or git is not available");
+        return Ok(());
+    }
+    let repo = repo(
+        "checks-rows",
+        &fx("sleep:400,out:build"),
+        &fx("sleep:200,out:test"),
+    )?;
+    let output = repo.run(
+        &["run", "ci", "--jobs", "4", "--no-cache"],
+        &[
+            ("CODEBASE_TEST_TERMINAL", "1"),
+            ("TERM", "xterm"),
+            ("COLUMNS", "100"),
+            ("LINES", "3"),
+            ("NO_COLOR", "1"),
+        ],
+    )?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 0, "{stdout}{}", err(&output));
+    let summary = Regex::new(r"ok {2,}packages/")?
+        .find(&stdout)
+        .ok_or("no summary line")?
+        .start();
+    let live_part = stdout.get(..summary).ok_or("bad cut")?;
+    // Three instances, two rows: two lines, the last of them `... n more`.
+    let runs = Regex::new(r"(?:\x1b\[1A\x1b\[2K)+")?;
+    for run in runs.find_iter(live_part) {
+        let erased = run.as_str().matches(ERASE).count();
+        assert!(erased <= 2, "{erased} lines erased at once");
+    }
+    let drawn: Vec<&str> = live_part
+        .lines()
+        .map(|line| line.trim_start_matches(ERASE))
+        .filter(|line| line.starts_with("... ") && line.ends_with(" more"))
+        .collect();
+    assert!(!drawn.is_empty(), "no `... n more` line:\n{live_part:?}");
+    for line in live_part.lines() {
+        let line = line.replace(ERASE, "");
+        if is_check_line(&line) {
+            continue;
+        }
+    }
+    assert_eq!(masked(after_summary(&stdout)?)?, FINAL_BLOCK);
     Ok(())
 }
