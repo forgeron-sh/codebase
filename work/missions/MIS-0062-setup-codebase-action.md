@@ -2,7 +2,7 @@
 id = "MIS-0062"
 title = "A GitHub Action `forgeron-sh/codebase` installs the pinned release with its SHA-256, restores the task cache, saves it on the default branch only, and runs a workflow as checks"
 initiative = "INI-0006"
-status = "review"
+status = "done"
 depends_on = ["MIS-0045", "MIS-0059", "MIS-0061"]
 decided = ["DEC-0066", "DEC-0061", "DEC-0059", "DEC-0065", "DEC-0030"]
 touches = ["action.yml", ".github/workflows/ci.yml", "xtask/tests/", "docs/ci.md", "docs/release.md", "docs/cache.md", "design/08-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0062/", "work/flow-log.md"]
@@ -56,3 +56,4 @@ macOS, Windows and arm64 binaries; signature or attestation of the release; a mo
 
 - 2026-12-05, thread: contract written (lint passed) at the request of the owner, who asked for "une action GitHub setup-codebase". The action lives in this repository (`uses: forgeron-sh/codebase@<tag>`), no new repository. Post-merge step for the owner: the action exists at a tag only once a tag is pushed from a commit that holds `action.yml` (the cloud cannot push tags): `git tag v0.2.0 <merge sha> && git push origin v0.2.0` (the release workflow then builds the binary, and the default `version` can be bumped).
 - 2026-12-05, coder: A1 to A4 done, status `review`. `cargo test -p xtask --test action` (23 tests) passes; the job `action` and the cache save run in the gate only. Commit pins confirmed with `git ls-remote`: `actions/cache` v4.2.0 `1bd1e32a3bdc45362d1e726936510720a7c30a57`, `actions/checkout` v4.2.2 `11bd71901bbe5b1630ceea73d27597364c9af683`. Report: `work/runs/MIS-0062/report.md`.
+- 2026-12-05, reviewer (Sonnet): `valid`, no blocking finding, `ci` run 47529144183 green (2046 tests); notebook NB-0115 N6 to N8. `done`, merged with PR 67. Post-merge, owner: push a tag from the merge commit so that `uses: forgeron-sh/codebase@<tag>` resolves.
