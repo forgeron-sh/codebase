@@ -1,11 +1,11 @@
 +++
-id = "MIS-0062"
+id = "MIS-0064"
 title = "Plan, `when` and report leftovers: the CEL parser has a known stack, a blocked step names the failure behind it, the check report is escaped and its live block is bounded"
 initiative = "INI-0012"
 status = "review"
 depends_on = []
 decided = ["DEC-0049", "DEC-0057", "DEC-0058", "DEC-0059", "DEC-0065"]
-touches = ["crates/codebase-rules/src/", "crates/codebase-rules/tests/", "crates/codebase-plan/src/", "crates/codebase-plan/tests/", "crates/codebase-report/", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "tests/expect/", "docs/plan.md", "docs/run.md", "docs/ci.md", "docs/cli.md", "Cargo.lock", "work/notebook/", "work/runs/MIS-0062/"]
+touches = ["crates/codebase-rules/src/", "crates/codebase-rules/tests/", "crates/codebase-plan/src/", "crates/codebase-plan/tests/", "crates/codebase-report/", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "tests/expect/", "docs/plan.md", "docs/run.md", "docs/ci.md", "docs/cli.md", "Cargo.lock", "work/notebook/", "work/runs/MIS-0064/"]
 risk = "T1"
 needs_owner = []
 +++
@@ -79,4 +79,4 @@ None.
 ## Log
 
 - 2026-12-05, Ely asked to close the plan, `when` and report leftovers (NB-0101 N1 to N3 and NB-0102 N2 were already fixed by MIS-0060, the open points are those above).
-- 2026-12-05, coder: K1 to K4 done on `claude/project-thread-w4u2qw` (8061ece, 87e85ea, 801561d; tests a0d35b4, 418c21a), status `review`. Report in `work/runs/MIS-0062/report.md`, leftovers in NB-0115.
+- 2026-12-05, coder: K1 to K4 done on `claude/project-thread-w4u2qw` (8061ece, 87e85ea, 801561d; tests a0d35b4, 418c21a), status `review`. Report in `work/runs/MIS-0064/report.md`, leftovers in NB-0118.

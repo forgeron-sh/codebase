@@ -170,7 +170,7 @@ fn a_task_selected_by_two_strings_belongs_to_both_checks() -> Test {
     Ok(())
 }
 
-/// MIS-0062 K2 (NB-0114 N6): in a run of graph and string workflows, the rows of the Markdown
+/// MIS-0064 K2 (NB-0114 N6): in a run of graph and string workflows, the rows of the Markdown
 /// and the check runs follow the order of the plan's targets, not the graph steps first.
 #[test]
 fn a_mixed_run_lists_its_workflows_in_the_order_of_the_targets() -> Test {

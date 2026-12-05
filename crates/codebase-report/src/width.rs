@@ -1,4 +1,4 @@
-//! How many columns of a terminal a character takes (MIS-0062, NB-0102 N1): the live block is cut
+//! How many columns of a terminal a character takes (MIS-0064, NB-0102 N1): the live block is cut
 //! by columns, not by characters, so that a wide character in a workflow name or a task id never
 //! makes a line wrap, which would leave stale lines when the block is redrawn.
 //!

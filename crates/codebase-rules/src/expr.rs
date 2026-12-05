@@ -325,7 +325,7 @@ fn string_end(bytes: &[u8], start: usize) -> usize {
     }
 }
 
-/// The stack, in bytes, of the thread that parses an expression (MIS-0062, NB-0114 N3). The
+/// The stack, in bytes, of the thread that parses an expression (MIS-0064, NB-0114 N3). The
 /// parser of the `cel` crate recurses once or more per level, and in a debug build about 12
 /// nested parentheses overflow the 2 MiB of a test thread: a text at the bounds of
 /// [`bounded`] (8192 bytes, 32 levels) needs between 4 and 8 MiB in a debug build (measured, so

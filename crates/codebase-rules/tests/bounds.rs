@@ -249,7 +249,7 @@ fn brackets_in_strings_and_comments_are_not_counted() {
     }
 }
 
-// MIS-0062 K1 (NB-0114 N3, N8, N9): the parse runs on a thread with a known stack, every prefix
+// MIS-0064 K1 (NB-0114 N3, N8, N9): the parse runs on a thread with a known stack, every prefix
 // operator and every level of a ternary counts.
 
 /// `text` padded with trailing spaces to exactly the byte bound.
