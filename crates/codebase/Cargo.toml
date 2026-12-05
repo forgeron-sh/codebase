@@ -23,6 +23,7 @@ codebase-template.workspace = true
 codebase-tools.workspace = true
 codebase-update.workspace = true
 codebase-report.workspace = true
+codebase-status.workspace = true
 codebase-plan.workspace = true
 codebase-cache.workspace = true
 codebase-run.workspace = true

@@ -116,3 +116,7 @@ An expression of a level-2 rule (`expr`) longer than 8192 bytes or nested more t
 ## Tests
 
 The tests of these commands (`crates/codebase/tests/tool_cli.rs`, `setup.rs`, `frozen_ci.rs`) serve the releases API, the artifacts and the checksum files from a loopback server. A debug build of `codebase` reads `CODEBASE_TEST_LOOPBACK=<port>` and sends every `https://<host>/<path>` request, after the URL has passed the checks of an `https://` one, to `http://127.0.0.1:<port>/<host>/<path>`; a release build does not read it, and those tests pass there without running.
+
+## `codebase status [--json] [--latest] [--today <date>]`
+
+The status report of the repository of the current directory, `codebase-status/1`: who and where it is, its layers, whether it conforms, its waivers, its toolchains and its projects. It reads, never writes, and needs no network unless `--latest` asks the sources of the layers for their latest version (the logic of `codebase check-update`). Exit 0 whenever the report is written, whatever its conformance; 2 when `codebase.toml` is missing (CBK-0707); 4 when `git` is missing or this is no git repository (CBK-0708). A contract or a lock that is invalid is reported as `conformance.status = "error"`, not as an exit code. The fields, the codes and a CI recipe that uploads the report as an artifact: `docs/status.md`.

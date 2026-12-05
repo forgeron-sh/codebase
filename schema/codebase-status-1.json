@@ -1,0 +1,423 @@
+{
+  "$id": "https://docs.codebase.invalid/schema/codebase-status-1.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase status, schema 1",
+  "description": "What `codebase status --json` prints: `codebase-status/1`.",
+  "type": "object",
+  "properties": {
+    "ci": {
+      "$ref": "#/$defs/Ci"
+    },
+    "codebase": {
+      "$ref": "#/$defs/CodebaseInfo"
+    },
+    "conformance": {
+      "$ref": "#/$defs/Conformance"
+    },
+    "findings": {
+      "description": "By rule, severity and project.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/FindingCount"
+      }
+    },
+    "layers": {
+      "description": "One entry per layer of `codebase.lock`, in its order.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/LayerEntry"
+      }
+    },
+    "projects": {
+      "$ref": "#/$defs/Projects"
+    },
+    "repo": {
+      "$ref": "#/$defs/Repo"
+    },
+    "schema": {
+      "description": "Always `codebase-status/1`.",
+      "type": "string",
+      "const": "codebase-status/1"
+    },
+    "toolchains": {
+      "description": "By name.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ToolchainEntry"
+      }
+    },
+    "waivers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/WaiverEntry"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "repo",
+    "codebase",
+    "layers",
+    "conformance",
+    "findings",
+    "waivers",
+    "toolchains",
+    "projects",
+    "ci"
+  ],
+  "$defs": {
+    "Behind": {
+      "description": "How far behind its latest version a layer is, with `--latest`.",
+      "type": "object",
+      "properties": {
+        "major": {
+          "description": "A breaking update is available.",
+          "type": "boolean"
+        },
+        "minor": {
+          "description": "A minor or patch update (or a changed tree with the same version) is available.",
+          "type": "boolean"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "minor",
+        "major"
+      ]
+    },
+    "Ci": {
+      "description": "Where the report was made, when it was made by a CI run.",
+      "type": "object",
+      "properties": {
+        "run_url": {
+          "description": "Only when `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY` and `GITHUB_RUN_ID` are all set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CodebaseInfo": {
+      "description": "The binary that wrote the report.",
+      "type": "object",
+      "properties": {
+        "schema": {
+          "description": "The schema number of the contract (`codebase.toml`) it reads.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "version": {
+          "description": "The version of the binary.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "version",
+        "schema"
+      ]
+    },
+    "Conformance": {
+      "description": "The result of `codebase check` (without the strict mode and the delegate rules).",
+      "type": "object",
+      "properties": {
+        "error": {
+          "description": "For `status = \"error\"`: why, as one line.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "errors": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "rules_evaluated": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "warnings": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "errors",
+        "warnings",
+        "rules_evaluated"
+      ]
+    },
+    "FindingCount": {
+      "description": "How many findings one rule has, by severity and project: never their messages.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "type": "string"
+        },
+        "severity": {
+          "$ref": "#/$defs/Severity"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "severity",
+        "count"
+      ]
+    },
+    "Forge": {
+      "description": "The forge a repository is on.",
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "github"
+          ]
+        },
+        {
+          "description": "The origin is no GitHub remote, or there is none.",
+          "type": "string",
+          "const": "unknown"
+        }
+      ]
+    },
+    "LayerEntry": {
+      "description": "One layer of `codebase.lock`.",
+      "type": "object",
+      "properties": {
+        "behind": {
+          "description": "Only with `--latest`, and when the layer could be reached.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Behind"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commit": {
+          "description": "The commit of the tag; git sources only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "latest": {
+          "description": "The latest version of the layer; only with `--latest`, and when it could be reached.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source": {
+          "description": "The source as the lock records it.",
+          "type": "string"
+        },
+        "tree": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "source",
+        "version",
+        "tree"
+      ]
+    },
+    "Projects": {
+      "description": "The projects of the workspace model, counted.",
+      "type": "object",
+      "properties": {
+        "by_kind": {
+          "description": "By kind, keys sorted; a project with no kind counts under `none`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "by_language": {
+          "description": "By language, keys sorted; a project with no language counts under `none`.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "integer",
+            "format": "uint",
+            "minimum": 0
+          }
+        },
+        "count": {
+          "type": "integer",
+          "format": "uint",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "count",
+        "by_kind",
+        "by_language"
+      ]
+    },
+    "Repo": {
+      "description": "Who and where the repository is.",
+      "type": "object",
+      "properties": {
+        "at": {
+          "description": "The committer date of that commit, UTC, RFC 3339 (never the clock of the run).",
+          "type": "string"
+        },
+        "commit": {
+          "description": "The full id of `HEAD`.",
+          "type": "string"
+        },
+        "default_branch": {
+          "description": "From `refs/remotes/origin/HEAD`, when it exists.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "forge": {
+          "$ref": "#/$defs/Forge"
+        },
+        "id": {
+          "description": "`GITHUB_REPOSITORY_ID`, when set.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "description": "From `GITHUB_REPOSITORY`, else from the `origin` remote; absent when neither tells.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "forge",
+        "commit",
+        "at"
+      ]
+    },
+    "Severity": {
+      "description": "The severity of a finding.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info"
+      ]
+    },
+    "Status": {
+      "description": "Whether the repository conforms to its contract.",
+      "oneOf": [
+        {
+          "description": "No error finding (warnings are allowed).",
+          "type": "string",
+          "const": "conform"
+        },
+        {
+          "description": "At least one error finding.",
+          "type": "string",
+          "const": "nonconform"
+        },
+        {
+          "description": "The contract or the lock cannot be loaded.",
+          "type": "string",
+          "const": "error"
+        }
+      ]
+    },
+    "ToolchainEntry": {
+      "description": "A pinned toolchain or tool.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tofu": {
+          "description": "A lock entry of this tool is trusted on first use.",
+          "type": "boolean"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "version",
+        "tofu"
+      ]
+    },
+    "WaiverEntry": {
+      "description": "A waiver of the merged contract; its reason is not published.",
+      "type": "object",
+      "properties": {
+        "expired": {
+          "description": "Present, and true, only when the waiver has expired.",
+          "type": "boolean"
+        },
+        "expires": {
+          "description": "`YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "project": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "rule": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "rule",
+        "expires",
+        "owner"
+      ]
+    }
+  }
+}

@@ -1,0 +1,14 @@
+repository: - (unknown)
+commit: 9fceb02d0ae5 at 2026-02-03T04:05:06Z
+codebase: 0.0.0, contract schema 1
+conformance: nonconform, 3 errors, 0 warnings, 12 rules evaluated
+layers (0)
+findings (2):
+  error licence packages/a x2
+  error licence packages/b x1
+waivers (1):
+  deps-direction packages/a expires 2026-03-01, owner @alice
+toolchains (2):
+  node 22.1.0
+  shellcheck 0.10.0 (trusted on first use)
+projects: 3; kinds: none 1, package 2; languages: typescript 3

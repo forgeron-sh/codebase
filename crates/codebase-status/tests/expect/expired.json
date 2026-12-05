@@ -1,0 +1,64 @@
+{
+  "schema": "codebase-status/1",
+  "repo": {
+    "forge": "unknown",
+    "commit": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+    "at": "2026-02-03T04:05:06Z"
+  },
+  "codebase": {
+    "version": "0.0.0",
+    "schema": 1
+  },
+  "layers": [],
+  "conformance": {
+    "status": "nonconform",
+    "errors": 3,
+    "warnings": 0,
+    "rules_evaluated": 12
+  },
+  "findings": [
+    {
+      "rule": "licence",
+      "severity": "error",
+      "project": "packages/a",
+      "count": 2
+    },
+    {
+      "rule": "licence",
+      "severity": "error",
+      "project": "packages/b",
+      "count": 1
+    }
+  ],
+  "waivers": [
+    {
+      "rule": "deps-direction",
+      "expires": "2025-12-31",
+      "owner": "@alice",
+      "expired": true
+    }
+  ],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": "22.1.0",
+      "tofu": false
+    },
+    {
+      "name": "shellcheck",
+      "version": "0.10.0",
+      "tofu": true
+    }
+  ],
+  "projects": {
+    "count": 3,
+    "by_kind": {
+      "none": 1,
+      "package": 2
+    },
+    "by_language": {
+      "typescript": 3
+    }
+  },
+  "ci": {}
+}

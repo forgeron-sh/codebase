@@ -1,0 +1,64 @@
+{
+  "schema": "codebase-status/1",
+  "repo": {
+    "forge": "unknown",
+    "commit": "<COMMIT>",
+    "at": "2026-01-01T00:00:00Z"
+  },
+  "codebase": {
+    "version": "<VERSION>",
+    "schema": 1
+  },
+  "layers": [],
+  "conformance": {
+    "status": "nonconform",
+    "errors": 3,
+    "warnings": 0,
+    "rules_evaluated": 3
+  },
+  "findings": [
+    {
+      "rule": "apps-have-readme",
+      "severity": "error",
+      "project": "apps/web",
+      "count": 1
+    },
+    {
+      "rule": "no-canary-file",
+      "severity": "error",
+      "project": "apps/web",
+      "count": 1
+    },
+    {
+      "rule": "waiver-expired",
+      "severity": "error",
+      "count": 1
+    }
+  ],
+  "waivers": [
+    {
+      "rule": "apps-have-licence",
+      "project": "apps/web",
+      "expires": "2026-12-15",
+      "owner": "@alice"
+    },
+    {
+      "rule": "no-canary-file",
+      "project": "apps/web",
+      "expires": "2026-11-22",
+      "owner": "@bob",
+      "expired": true
+    }
+  ],
+  "toolchains": [],
+  "projects": {
+    "count": 1,
+    "by_kind": {
+      "app": 1
+    },
+    "by_language": {
+      "javascript": 1
+    }
+  },
+  "ci": {}
+}
