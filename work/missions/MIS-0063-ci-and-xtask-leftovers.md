@@ -2,7 +2,7 @@
 id = "MIS-0063"
 title = "CI and xtask leftovers: scope counts every job, the corpus and release checkers close their known bypasses, NB-0100 decided"
 initiative = "INI-0010"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0065", "DEC-0066"]
 touches = [".github/workflows/scope.sh", ".github/workflows/ci.yml", ".github/workflows/corpus.yml", ".github/workflows/release.yml", "xtask/src/", "xtask/tests/", "docs/ci.md", "docs/corpus.md", "docs/release.md", "work/notebook/", "work/runs/MIS-0063/"]
