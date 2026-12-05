@@ -12,9 +12,11 @@
 mod run_fixture;
 
 use std::fs;
+use std::os::unix::process::CommandExt;
 use std::process::Stdio;
+use std::time::Duration;
 
-use run_fixture::{RunRepo, Test, code, err, fx, has_git, out};
+use run_fixture::{Guard, RunRepo, Test, code, err, fx, has_git, out};
 use serde_json::Value;
 
 /// The fixture tool's own test: it does nothing unless this binary runs as a fixture task.
@@ -184,5 +186,159 @@ fn nothing_runs_beside_it_and_the_tasks_that_need_it_start_after_it() -> Test {
     // The task it needs ran before it.
     assert!(enter >= 2, "the shell started before `pre` ended: {log}");
     assert_eq!(stderr.matches(LINE).count(), 1, "{stderr}");
+    Ok(())
+}
+
+const START: Duration = Duration::from_secs(30);
+const EXIT: Duration = Duration::from_secs(60);
+
+/// `SIGINT` to the whole process group of the run, as a terminal sends a Ctrl-C to its
+/// foreground group. The run was started as the leader of its own group, so the test is not in
+/// it.
+fn ctrl_c(run: u32) -> Test {
+    let pid = i32::try_from(run)
+        .ok()
+        .and_then(rustix::process::Pid::from_raw)
+        .ok_or("no pid")?;
+    rustix::process::kill_process_group(pid, rustix::process::Signal::INT)?;
+    Ok(())
+}
+
+/// The run, in a group of its own, with the task's pid file watched.
+fn start(
+    repo: &RunRepo,
+    args: &[&str],
+    pid_file: &std::path::Path,
+) -> Result<(Guard, u32), Box<dyn std::error::Error>> {
+    let mut guard = Guard::new(vec![pid_file.to_path_buf()]);
+    let mut command = repo.command(args, &[]);
+    command.process_group(0);
+    guard.spawn(&mut command)?;
+    let task = run_fixture::pid_in(pid_file, START).ok_or("the task did not start")?;
+    // The line before it starts is written before the process: give the run a moment to be
+    // in its wait loop.
+    std::thread::sleep(Duration::from_millis(500));
+    Ok((guard, task))
+}
+
+#[test]
+fn ctrl_c_ends_an_interactive_task_that_does_not_catch_it() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\nscript = \"echo $$ > shell.pid; exec sleep 60\"\n";
+    let repo = RunRepo::new("ia-int", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "shell.pid");
+    let (mut guard, task) = start(&repo, &["run", "shell", "--no-cache"], &pid_file)?;
+    ctrl_c(guard.pid().ok_or("no pid")?)?;
+    let output = guard.finish(EXIT)?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    assert_eq!(code(&output), 130, "{stdout}{stderr}");
+    assert!(stdout.contains("interrupted packages/a#shell"), "{stdout}");
+    assert!(
+        run_fixture::gone(task, Duration::from_secs(10)),
+        "{task} remains"
+    );
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn ctrl_c_ends_an_interactive_task_that_catches_it_and_it_gets_the_signal_once() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    // The task logs each SIGINT it gets and cleans up for a moment; SIGTERM is logged apart.
+    let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\nscript = \"trap 'echo int >> ../../sigs.log; sleep 0.5; exit 7' INT; trap 'echo term >> ../../sigs.log' TERM; echo $$ > shell.pid; while :; do sleep 0.1; done\"\n";
+    let repo = RunRepo::new("ia-catch", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "shell.pid");
+    let (mut guard, task) = start(&repo, &["run", "shell", "--no-cache"], &pid_file)?;
+    ctrl_c(guard.pid().ok_or("no pid")?)?;
+    let output = guard.finish(EXIT)?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    assert_eq!(code(&output), 130, "{stdout}{stderr}");
+    assert!(
+        run_fixture::gone(task, Duration::from_secs(10)),
+        "{task} remains"
+    );
+    let log = fs::read_to_string(repo.dir.join("sigs.log")).unwrap_or_default();
+    assert_eq!(
+        log.lines().filter(|l| *l == "int").count(),
+        1,
+        "the task got SIGINT more than once (the run signalled it again): {log}"
+    );
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn a_task_that_ignores_both_signals_is_killed_by_its_pid_after_the_grace() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.shell]\nfor = \"*\"\ninteractive = true\nscript = \"trap '' INT TERM; echo $$ > shell.pid; while :; do sleep 0.1; done\"\n";
+    let repo = RunRepo::new("ia-kill", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "shell.pid");
+    let (mut guard, task) = start(
+        &repo,
+        &["run", "shell", "--no-cache", "--kill-grace", "500ms"],
+        &pid_file,
+    )?;
+    ctrl_c(guard.pid().ok_or("no pid")?)?;
+    let output = guard.finish(EXIT)?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    assert_eq!(code(&output), 130, "{stdout}{stderr}");
+    assert!(
+        stderr.contains("packages/a#shell: killing") || stderr.contains("still running"),
+        "{stderr}"
+    );
+    assert!(
+        run_fixture::gone(task, Duration::from_secs(10)),
+        "{task} remains"
+    );
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn an_interactive_and_persistent_task_ends_the_run_when_it_ends() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    // Held by its name, and it ends by itself (the user quit it): the run ends, passed.
+    let contract = "schema = 1\n\n[tasks.dev]\nfor = \"*\"\ninteractive = true\npersistent = true\nscript = \"echo $$ > dev.pid; sleep 1; echo quit\"\n";
+    let repo = RunRepo::new("ia-held-ends", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "dev.pid");
+    let mut guard = Guard::new(vec![pid_file.clone()]);
+    guard.spawn(&mut repo.command(&["run", "dev", "--no-cache"], &[]))?;
+    let output = guard.finish(EXIT)?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    assert_eq!(code(&output), 0, "{stdout}{stderr}");
+    assert!(stdout.starts_with("quit\n"), "{stdout:?}");
+    assert!(!stderr.contains("CBK-0686"), "{stderr}");
+    assert!(stdout.contains("ok          packages/a#dev"), "{stdout}");
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
+    Ok(())
+}
+
+#[test]
+fn an_interactive_and_persistent_task_runs_until_ctrl_c() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.dev]\nfor = \"*\"\ninteractive = true\npersistent = true\nscript = \"echo $$ > dev.pid; exec sleep 60\"\n";
+    let repo = RunRepo::new("ia-held-int", contract, &["a"])?;
+    let pid_file = repo.project_file("a", "dev.pid");
+    let (mut guard, task) = start(&repo, &["run", "dev", "--no-cache"], &pid_file)?;
+    std::thread::sleep(Duration::from_millis(1000));
+    assert!(guard.running(), "the run ended while the task ran");
+    ctrl_c(guard.pid().ok_or("no pid")?)?;
+    let output = guard.finish(EXIT)?;
+    assert_eq!(code(&output), 130, "{}{}", out(&output), err(&output));
+    assert!(
+        run_fixture::gone(task, Duration::from_secs(10)),
+        "{task} remains"
+    );
+    assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())
 }
