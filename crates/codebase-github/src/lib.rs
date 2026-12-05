@@ -432,11 +432,11 @@ impl Client {
     /// Waits `wait` before a retry; with a stop flag, in slices, so that the flag is seen.
     /// False when the requests must stop instead.
     fn pause(&self, wait: Duration) -> bool {
-        if self
-            .limits
-            .until
-            .is_some_and(|until| Instant::now().checked_add(wait).is_none_or(|end| end >= until))
-        {
+        if self.limits.until.is_some_and(|until| {
+            Instant::now()
+                .checked_add(wait)
+                .is_none_or(|end| end >= until)
+        }) {
             return false;
         }
         if self.limits.stop.is_none() {

@@ -142,8 +142,7 @@ impl Frames {
     }
 
     fn depth(&self) -> usize {
-        self.0.len().saturating_sub(1)
-            + self.0.iter().map(|frame| frame.term).sum::<usize>()
+        self.0.len().saturating_sub(1) + self.0.iter().map(|frame| frame.term).sum::<usize>()
     }
 }
 

@@ -324,7 +324,9 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let (outcome, step_reports, string_reports) =
         match run_steps(&tasks, &steps, &scheduling, &mut processes) {
             Ok(mut stepped) => {
-                let strings = stepped.steps.split_off(graph_steps.min(stepped.steps.len()));
+                let strings = stepped
+                    .steps
+                    .split_off(graph_steps.min(stepped.steps.len()));
                 (stepped.outcome, stepped.steps, strings)
             }
             Err(error) => {

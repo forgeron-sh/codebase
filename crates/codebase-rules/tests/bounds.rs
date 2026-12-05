@@ -53,9 +53,7 @@ fn hostile() -> Vec<(&'static str, String, &'static str)> {
 
 /// The diagnostics of a contract with one level-2 rule whose expression is `expr`.
 fn rule_errors(expr: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
-    let text = format!(
-        "schema = 1\n\n[[rule]]\nid = \"probe\"\nexpr = '''{expr}'''\n"
-    );
+    let text = format!("schema = 1\n\n[[rule]]\nid = \"probe\"\nexpr = '''{expr}'''\n");
     let parsed = parse(&text).map_err(|d| format!("{d:?}"))?;
     let workspace = Workspace {
         schema: SCHEMA.to_owned(),
@@ -136,7 +134,10 @@ fn the_chained_map_at_the_depth_bound_ends_within_the_deadline() -> Test {
         .last()
         .ok_or("no chain is within the bound")?;
     assert_eq!(calls, 9);
-    assert!(compile(&chained_maps(calls + 1)).is_err(), "one more call passes the bound");
+    assert!(
+        compile(&chained_maps(calls + 1)).is_err(),
+        "one more call passes the bound"
+    );
     let at_bound = chained_maps(calls);
     let (result, elapsed) = on_a_main_thread_stack(move || {
         let started = Instant::now();

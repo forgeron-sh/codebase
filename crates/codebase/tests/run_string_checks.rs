@@ -86,8 +86,14 @@ fn without_the_flags_the_output_and_the_json_are_those_of_before() -> Test {
     args.extend(["--json", json_arg.as_str()]);
     let output = run(&repo, &args, &[])?;
     assert_eq!(code(&output), 1, "{}", err(&output));
-    assert_eq!(masked(&out(&output), &repo)?, golden("strings-check.stdout.txt")?);
-    assert_eq!(masked(&err(&output), &repo)?, golden("strings-check.stderr.txt")?);
+    assert_eq!(
+        masked(&out(&output), &repo)?,
+        golden("strings-check.stdout.txt")?
+    );
+    assert_eq!(
+        masked(&err(&output), &repo)?,
+        golden("strings-check.stderr.txt")?
+    );
     let document = fs::read_to_string(&json)?;
     assert_eq!(masked(&document, &repo)?, golden("strings-check.json")?);
     let value: Value = serde_json::from_str(&document)?;
@@ -135,15 +141,29 @@ fn a_task_selected_by_two_strings_belongs_to_both_checks() -> Test {
     let path = file.to_string_lossy().into_owned();
     let output = run(
         &repo,
-        &["run", "check", "--jobs", "1", "--continue", "--report-md", &path],
+        &[
+            "run",
+            "check",
+            "--jobs",
+            "1",
+            "--continue",
+            "--report-md",
+            &path,
+        ],
         &[],
     )?;
     assert_eq!(code(&output), 1, "{}", err(&output));
     let text = fs::read_to_string(&file)?;
-    let rows: Vec<&str> = text.lines().filter(|l| l.starts_with("| ✓ ") || l.starts_with("| ✗ ")).collect();
+    let rows: Vec<&str> = text
+        .lines()
+        .filter(|l| l.starts_with("| ✓ ") || l.starts_with("| ✗ "))
+        .collect();
     assert_eq!(rows.len(), 3, "{text}");
     assert!(rows[0].starts_with("| ✗ | lint | failure |"), "{text}");
-    assert!(rows[1].starts_with("| ✗ | packages/a#lint | failure |"), "{text}");
+    assert!(
+        rows[1].starts_with("| ✗ | packages/a#lint | failure |"),
+        "{text}"
+    );
     assert!(rows[2].starts_with("| ✓ | fmt | success |"), "{text}");
     Ok(())
 }

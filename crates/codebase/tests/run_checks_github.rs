@@ -588,7 +588,15 @@ fn checks_github_posts_one_check_run_per_string_step() -> Test {
     let server = accepting()?;
     let output = run(
         &repo,
-        &["run", "check", "--jobs", "1", "--continue", "--checks", "github"],
+        &[
+            "run",
+            "check",
+            "--jobs",
+            "1",
+            "--continue",
+            "--checks",
+            "github",
+        ],
         &env(&server),
     )?;
     assert_eq!(code(&output), 1, "{}", err(&output));
@@ -616,9 +624,16 @@ fn checks_github_posts_one_check_run_per_string_step() -> Test {
     );
     for request in server.requests() {
         assert_eq!(request.path, PATH);
-        assert!(!request.raw.contains(OUTPUT_CANARY), "a task's output was posted");
+        assert!(
+            !request.raw.contains(OUTPUT_CANARY),
+            "a task's output was posted"
+        );
     }
-    assert!(err(&output).contains("3 check runs posted"), "{}", err(&output));
+    assert!(
+        err(&output).contains("3 check runs posted"),
+        "{}",
+        err(&output)
+    );
     assert!(!err(&output).contains("posts nothing"), "{}", err(&output));
     assert!(!err(&output).contains(CANARY));
     Ok(())

@@ -196,7 +196,10 @@ fn matrix(name: &str, index: usize, table: &StepTable, out: &mut Vec<WorkflowPro
     {
         problem(
             codes::MATRIX_BUILTIN,
-            format!("{at} has a `matrix` and the built-in step {}", builtins_shown()),
+            format!(
+                "{at} has a `matrix` and the built-in step {}",
+                builtins_shown()
+            ),
             "a built-in step is planned once for the whole run, so a matrix over it would expand nothing",
             "move the built-in step to a step of its own without a `matrix`".to_owned(),
         );

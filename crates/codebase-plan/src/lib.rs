@@ -26,8 +26,8 @@ pub use affected::{
     project_dependencies, reached_projects,
 };
 pub use checks::when_problems;
-pub use graph::string_steps;
 pub use codebase_rules::when::WhenValues;
+pub use graph::string_steps;
 pub use types::{
     Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, PlanStep, Reason, ReasonKind,
     SCHEMA, SkipReason, Task, WhenInputs, WorkflowStep, json_schema,
@@ -89,7 +89,12 @@ pub fn plan_with(
     targets: &[&str],
     values: &WhenValues,
 ) -> Result<Plan, Vec<Error>> {
-    plan_with_deadline(repository, targets, values, codebase_rules::when::PLAN_DEADLINE)
+    plan_with_deadline(
+        repository,
+        targets,
+        values,
+        codebase_rules::when::PLAN_DEADLINE,
+    )
 }
 
 /// [`plan_with`] whose `when` evaluations may take `total` together instead of

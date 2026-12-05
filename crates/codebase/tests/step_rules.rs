@@ -67,14 +67,21 @@ fn a_platform_alias_matches_the_run_of_its_system_and_architecture() -> Test {
             "{platform}: {text}"
         );
         assert!(
-            text.contains(&format!("step check/t ({skipped})  0 tasks  skipped: platform\n")),
+            text.contains(&format!(
+                "step check/t ({skipped})  0 tasks  skipped: platform\n"
+            )),
             "{platform}: {text}"
         );
     }
     // Another system skips both.
     let output = plan(&repo.0, "darwin-arm64")?;
     assert_eq!(code(&output), 0, "{}", err(&output));
-    assert_eq!(out(&output).matches("skipped: platform").count(), 2, "{}", out(&output));
+    assert_eq!(
+        out(&output).matches("skipped: platform").count(),
+        2,
+        "{}",
+        out(&output)
+    );
     // On a Linux x64 runner, the machine's own platform runs the alias's instance.
     if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
         let output = codebase(&repo.0, &["plan", "check"])?;
@@ -100,7 +107,11 @@ fn a_matrix_over_codebase_check_is_cbk_0554() -> Test {
     for args in [vec!["check"], vec!["plan", "check"], vec!["run", "check"]] {
         let output = codebase(&repo.0, &args)?;
         assert_eq!(code(&output), 2, "{args:?}: {}", err(&output));
-        assert!(err(&output).contains("error[CBK-0554]"), "{args:?}: {}", err(&output));
+        assert!(
+            err(&output).contains("error[CBK-0554]"),
+            "{args:?}: {}",
+            err(&output)
+        );
         assert!(
             err(&output).contains("--> codebase.toml:11:"),
             "{args:?}: {}",
@@ -141,12 +152,17 @@ fn an_unset_declared_name_of_env_says_how_to_test_it() -> Test {
 #[test]
 fn check_contract_on_a_text_with_extends_reports_a_step_that_is_no_built_in() -> Test {
     let scratch = Scratch::new("extends-builtin")?;
-    let contract = "schema = 1\nextends = [\"path:layer\"]\n\n[workflows.ci]\nsteps = [\"codebase:x\"]\n";
+    let contract =
+        "schema = 1\nextends = [\"path:layer\"]\n\n[workflows.ci]\nsteps = [\"codebase:x\"]\n";
     fs::write(scratch.0.join("codebase.toml"), contract)?;
     let output = codebase(&scratch.0, &["check", "--contract", "codebase.toml"])?;
     assert_eq!(code(&output), 2, "{}{}", out(&output), err(&output));
     assert!(err(&output).contains("error[CBK-0539]"), "{}", err(&output));
-    assert!(err(&output).contains("is no built-in step"), "{}", err(&output));
+    assert!(
+        err(&output).contains("is no built-in step"),
+        "{}",
+        err(&output)
+    );
     // The rules that need the whole workflow are still left to the merged contract: a step
     // that names a task no text here declares is not reported.
     let partial = "schema = 1\nextends = [\"path:layer\"]\n\n[workflows.ci]\nsteps = [\"build\"]\n";
@@ -161,7 +177,10 @@ fn codebase_check_is_no_target_of_the_command_line() -> Test {
     if !has_git() {
         return Ok(());
     }
-    let repo = repository("builtin-cli", &format!("{HEAD}[workflows.check]\nsteps = [\"codebase:check\", \"test\"]\n"))?;
+    let repo = repository(
+        "builtin-cli",
+        &format!("{HEAD}[workflows.check]\nsteps = [\"codebase:check\", \"test\"]\n"),
+    )?;
     let output = codebase(&repo.0, &["run", "codebase:check"])?;
     assert_eq!(code(&output), 1, "{}", err(&output));
     assert!(err(&output).contains("CBK-0522"), "{}", err(&output));

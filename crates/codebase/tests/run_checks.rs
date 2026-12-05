@@ -551,13 +551,23 @@ fn report_md_to_a_write_only_file_gets_the_table() -> Test {
     fs::write(&file, "")?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o200))?;
     let output = repo.run(
-        &["run", "ci", "--jobs", "1", "--report-md", &file.to_string_lossy()],
+        &[
+            "run",
+            "ci",
+            "--jobs",
+            "1",
+            "--report-md",
+            &file.to_string_lossy(),
+        ],
         &[],
     )?;
     fs::set_permissions(&file, fs::Permissions::from_mode(0o600))?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     assert!(!err(&output).contains("warning"), "{}", err(&output));
-    assert_eq!(masked(&fs::read_to_string(&file)?)?, golden("step-summary.md")?);
+    assert_eq!(
+        masked(&fs::read_to_string(&file)?)?,
+        golden("step-summary.md")?
+    );
     Ok(())
 }
 
