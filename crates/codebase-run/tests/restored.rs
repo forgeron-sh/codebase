@@ -109,6 +109,7 @@ fn tasks(specs: &[(&str, &[usize])]) -> Vec<Task> {
                 cpus: 1,
                 retries: 0,
                 timeout: None,
+                ..Task::default()
             }
         })
         .collect()
@@ -143,6 +144,7 @@ fn at_of_finished(outcome: &Outcome, task: usize) -> Option<Millis> {
         | Event::Retry { .. }
         | Event::Terminate { .. }
         | Event::Kill { .. }
+        | Event::Ready { .. }
         | Event::Interrupt { .. }
         | Event::Finished { .. }
         | Event::StepFinished { .. } => None,

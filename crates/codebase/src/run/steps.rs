@@ -190,6 +190,7 @@ impl Tracker {
             Event::Retry { .. }
             | Event::Terminate { .. }
             | Event::Kill { .. }
+            | Event::Ready { .. }
             | Event::Interrupt { .. } => {}
         }
         lines
@@ -198,7 +199,7 @@ impl Tracker {
     fn task_line(&self, task: usize) -> TaskLine {
         let record = self.tasks.get(task).cloned().unwrap_or_default();
         let state = match record.state {
-            Some(State::Ok) | None => TaskEnd::Ok,
+            Some(State::Ok | State::Stopped) | None => TaskEnd::Ok,
             Some(State::Flaky) => TaskEnd::Flaky,
             Some(State::Failed) => TaskEnd::Failed,
             Some(State::TimedOut) => TaskEnd::TimedOut,
@@ -323,7 +324,7 @@ fn end_of(
 fn line_of_report(task: usize, outcome: &Outcome, ids: &[String]) -> TaskLine {
     let report = outcome.reports.get(task);
     let state = match report.map(|r| r.state) {
-        Some(State::Ok) | None => TaskEnd::Ok,
+        Some(State::Ok | State::Stopped) | None => TaskEnd::Ok,
         Some(State::Flaky) => TaskEnd::Flaky,
         Some(State::Failed) => TaskEnd::Failed,
         Some(State::TimedOut) => TaskEnd::TimedOut,

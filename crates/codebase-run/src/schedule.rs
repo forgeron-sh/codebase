@@ -363,7 +363,7 @@ impl<E: Executor> Scheduler<'_, E> {
                         && self
                             .reports
                             .get(*need)
-                            .is_some_and(|r| matches!(r.state, State::Ok | State::Flaky))
+                            .is_some_and(|r| r.state.passed())
                 })
             })
     }
@@ -755,7 +755,7 @@ impl<E: Executor> Scheduler<'_, E> {
     fn ended(&mut self, running: Running<E::Handle>, exit: Exit) {
         let task = running.task;
         let end = match (running.stop, exit) {
-            (Some(Stop::Interrupt | Stop::FailFast), _) => AttemptEnd::Stopped,
+            (Some(Stop::Interrupt | Stop::FailFast | Stop::Done), _) => AttemptEnd::Stopped,
             (Some(Stop::Timeout), _) => AttemptEnd::TimedOut,
             (None, Exit::Success) => AttemptEnd::Succeeded,
             (None, Exit::Failure(text)) => AttemptEnd::Failed(text),
@@ -807,7 +807,10 @@ impl<E: Executor> Scheduler<'_, E> {
         if let Some(report) = self.reports.get_mut(task) {
             report.state = state;
             report.duration = start.map_or(0, |start| at.saturating_sub(start));
-            if matches!(state, State::Ok | State::Interrupted | State::Skipped(_)) {
+            if matches!(
+                state,
+                State::Ok | State::Stopped | State::Interrupted | State::Skipped(_)
+            ) {
                 report.failure = None;
             }
         }
@@ -880,7 +883,7 @@ impl<E: Executor> Scheduler<'_, E> {
         if self.steps.is_empty() {
             return;
         }
-        let passed = matches!(state, State::Ok | State::Flaky);
+        let passed = state.passed();
         let dead = matches!(
             state,
             State::Failed
@@ -1048,6 +1051,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 }
                 State::Ok
                 | State::Flaky
+                | State::Stopped
                 | State::Interrupted
                 | State::Skipped(Skip::AfterFailure { .. } | Skip::AfterInterrupt) => None,
             }
@@ -1140,6 +1144,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 | State::Failed
                 | State::TimedOut
                 | State::Interrupted
+                | State::Stopped
                 | State::Skipped(_) => None,
             });
             let by_task = states.iter().find_map(|s| match s {
@@ -1149,6 +1154,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 | State::Failed
                 | State::TimedOut
                 | State::Interrupted
+                | State::Stopped
                 | State::Skipped(_) => None,
             });
             let skip = by_step

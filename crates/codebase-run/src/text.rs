@@ -105,6 +105,7 @@ fn state_name(state: State) -> &'static str {
         State::TimedOut => "timed out",
         State::Skipped(_) => "skipped",
         State::Interrupted => "interrupted",
+        State::Stopped => "stopped",
     }
 }
 
@@ -161,7 +162,7 @@ pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) ->
     let mut counts = [0_usize; 6];
     for (index, report) in outcome.reports.iter().enumerate() {
         let slot = match report.state {
-            State::Ok => 0,
+            State::Ok | State::Stopped => 0,
             State::Flaky => 1,
             State::Failed => 2,
             State::TimedOut => 3,
@@ -187,7 +188,9 @@ pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) ->
         let detail = match report.state {
             // No attempt and ok: the result was restored from the cache, not run.
             State::Ok if report.attempts == 0 => "cached".to_owned(),
-            State::Ok | State::TimedOut | State::Interrupted => attempts(report.attempts),
+            State::Ok | State::Stopped | State::TimedOut | State::Interrupted => {
+                attempts(report.attempts)
+            }
             State::Flaky => {
                 format!(
                     "{}, attempt {}: {cause}",
@@ -221,7 +224,12 @@ pub fn summary_steps(ids: &[String], steps: &[StepReport], outcome: &Outcome) ->
         let detail = match (&report.waiting_for, report.state) {
             (
                 Some(class),
-                State::Ok | State::Flaky | State::Failed | State::TimedOut | State::Interrupted,
+                State::Ok
+                | State::Stopped
+                | State::Flaky
+                | State::Failed
+                | State::TimedOut
+                | State::Interrupted,
             ) => {
                 format!(
                     "{detail}, waited {} for slot {class}",

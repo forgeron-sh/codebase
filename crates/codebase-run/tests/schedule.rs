@@ -169,7 +169,7 @@ impl Executor for Fake {
         if let Some(proc) = self.procs.get_mut(handle) {
             let ignored = match why {
                 Stop::Interrupt => proc.attempt.ignore_int,
-                Stop::Timeout | Stop::FailFast => proc.attempt.ignore_term,
+                Stop::Timeout | Stop::FailFast | Stop::Done => proc.attempt.ignore_term,
             };
             if !ignored {
                 proc.end = now;
@@ -237,6 +237,7 @@ fn graph(spec: &[(&str, &[&str])]) -> Vec<Task> {
                 cpus: 1,
                 retries: 0,
                 timeout: None,
+                ..Task::default()
             }
         })
         .collect()
@@ -268,6 +269,7 @@ fn started(tasks: &[Task], outcome: &Outcome) -> Vec<String> {
             | Event::Retry { .. }
             | Event::Terminate { .. }
             | Event::Kill { .. }
+            | Event::Ready { .. }
             | Event::Interrupt { .. }
             | Event::Finished { .. }
             | Event::StepFinished { .. } => None,
@@ -393,6 +395,7 @@ fn a_task_needing_more_cpus_than_jobs_runs_alone() -> Test {
             | Event::Retry { .. }
             | Event::Terminate { .. }
             | Event::Kill { .. }
+            | Event::Ready { .. }
             | Event::Interrupt { .. }
             | Event::Finished { .. }
             | Event::StepFinished { .. } => None,
@@ -633,6 +636,7 @@ fn a_timeout_asks_for_termination_then_kills_after_the_grace() -> Test {
                 | Event::Retry { task: t, .. }
                 | Event::Terminate { task: t, .. }
                 | Event::Kill { task: t, .. }
+                | Event::Ready { task: t, .. }
                 | Event::Finished { task: t, .. } => *t == task,
                 Event::Interrupt { .. } | Event::StepFinished { .. } => false,
             })
@@ -850,6 +854,7 @@ fn ctrl_c_stops_the_retries_of_a_task_that_cannot_start_and_they_are_spaced() ->
             | Event::Retry { .. }
             | Event::Terminate { .. }
             | Event::Kill { .. }
+            | Event::Ready { .. }
             | Event::Interrupt { .. }
             | Event::Finished { .. }
             | Event::StepFinished { .. } => None,
@@ -888,6 +893,7 @@ fn a_retry_is_announced_only_when_it_runs() -> Test {
             Event::Started { .. }
             | Event::Terminate { .. }
             | Event::Kill { .. }
+            | Event::Ready { .. }
             | Event::Interrupt { .. }
             | Event::Finished { .. }
             | Event::StepFinished { .. } => {}

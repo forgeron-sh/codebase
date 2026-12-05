@@ -605,7 +605,7 @@ fn signal_group(proc: &Proc, stop: Option<Stop>) {
     }
     let signal = match stop {
         Some(Stop::Interrupt) => Signal::INT,
-        Some(Stop::Timeout | Stop::FailFast) => Signal::TERM,
+        Some(Stop::Timeout | Stop::FailFast | Stop::Done) => Signal::TERM,
         None => Signal::KILL,
     };
     kill_process_group(Pid::from_child(&proc.child), signal).ok();
@@ -958,6 +958,7 @@ impl Executor for Processes<'_> {
                         "{id}: terminating: another task failed (--fail-fast)"
                     )),
                     Stop::Interrupt => None,
+                    Stop::Done => Some(format!("{id}: terminating: nothing needs it any more")),
                 }
             }
             // A process that already exited, whose output was still open, is not said to be
@@ -971,12 +972,14 @@ impl Executor for Processes<'_> {
                 let id = self.id(*task);
                 match self.last_stop.get(*task).copied().flatten() {
                     Some(Stop::Interrupt) | None => Some(format!("{id}: killing")),
-                    Some(Stop::Timeout | Stop::FailFast) => Some(format!(
+                    Some(Stop::Timeout | Stop::FailFast | Stop::Done) => Some(format!(
                         "{id}: still running {} after the termination request: killing",
                         grace_text(self.kill_grace)
                     )),
                 }
             }
+            // A service is not run by the binary yet (MIS-0122).
+            Event::Ready { .. } => None,
             Event::Interrupt { count, .. } => Some(if *count == 1 {
                 "interrupted: stopping the running tasks; Ctrl-C again kills them".to_owned()
             } else {

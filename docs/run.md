@@ -252,7 +252,7 @@ timed out   packages/a#slow  1 attempt  0.2s
 5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted
 ```
 
-The built-in steps of a workflow come first, then the tasks. The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
+The built-in steps of a workflow come first, then the tasks. The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`, `stopped`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
 
 ## Exit codes
 

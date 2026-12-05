@@ -162,6 +162,7 @@ fn tasks(count: usize, needs: &[(usize, usize)]) -> Vec<Task> {
             cpus: 1,
             retries: 0,
             timeout: None,
+            ..Task::default()
         })
         .collect()
 }
@@ -623,6 +624,7 @@ fn expected_step(states: &[State]) -> (StepState, bool) {
                 | State::Failed
                 | State::TimedOut
                 | State::Interrupted
+                | State::Stopped
                 | State::Skipped(_) => None,
             })
             .or_else(|| {
@@ -633,6 +635,7 @@ fn expected_step(states: &[State]) -> (StepState, bool) {
                     | State::Failed
                     | State::TimedOut
                     | State::Interrupted
+                | State::Stopped
                     | State::Skipped(_) => None,
                 })
             });
@@ -685,7 +688,7 @@ fn check(case: &Case, outcome: &StepOutcome, mode: OnFailure, jobs: u32) -> Resu
         match report.state {
             State::Skipped(Skip::Blocked { by }) => {
                 let blocker = outcome.outcome.reports.get(by).map(|r| r.state);
-                if matches!(blocker, Some(State::Ok | State::Flaky)) {
+                if matches!(blocker, Some(State::Ok | State::Flaky | State::Stopped)) {
                     return Err(format!("task {task} blocked by task {by}, which passed"));
                 }
             }
@@ -704,7 +707,12 @@ fn check(case: &Case, outcome: &StepOutcome, mode: OnFailure, jobs: u32) -> Resu
                     return Err(format!("task {task} is {state:?}, wanted {wanted:?}"));
                 }
             }
-            State::Ok | State::Flaky | State::Failed | State::TimedOut | State::Interrupted => {}
+            State::Ok
+            | State::Flaky
+            | State::Failed
+            | State::TimedOut
+            | State::Interrupted
+            | State::Stopped => {}
         }
         if started && matches!(report.state, State::Skipped(_)) {
             return Err(format!("task {task} started and is skipped"));
@@ -799,6 +807,7 @@ fn check_events(steps: &[Step], outcome: &StepOutcome) -> Result<(), String> {
                 | Event::Retry { .. }
                 | Event::Terminate { .. }
                 | Event::Kill { .. }
+                | Event::Ready { .. }
                 | Event::Interrupt { .. }
                 | Event::Finished { .. }
                 | Event::StepFinished { .. } => None,
