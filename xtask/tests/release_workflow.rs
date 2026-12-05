@@ -4,14 +4,16 @@
 //! It runs on a pushed tag `v*` only; the top-level permissions are `contents: read`; there are
 //! two jobs: `build` (`contents: read`, the checkout keeps no credential, `cargo build --locked`
 //! for `x86_64-unknown-linux-musl`) and `publish` (`contents: write`, the only job that can
-//! write, which checks nothing out and runs no cargo); the token of the run appears once, as
-//! `GH_TOKEN` of the publish step, and no secret anywhere; every action is pinned by a 40-hex
+//! write, which checks nothing out, uses no action but `actions/download-artifact`, and runs no
+//! code that is not the runner's: no `git`, `cargo`, interpreter or path of the tree); the
+//! token of the run appears once, as `GH_TOKEN` of the publish step, and no secret anywhere; every action is pinned by a 40-hex
 //! commit; every job is bounded by a timeout; the asset is the one the install step of the
 //! layer `base` downloads (`codebase-x86_64-unknown-linux-musl` and its `.sha256`).
 //!
 //! No YAML dependency: the file must be in a small block-style subset (unquoted keys, no flow
 //! collection, anchor, alias, tag, merge key, folded scalar or tab), which the reader below
-//! turns into `path = value` leaves; anything outside that subset is a problem. Each rule is
+//! turns into `path = value` leaves (a literal block scalar, `|` with or without its indicators,
+//! is read by YAML's indentation rule); anything outside that subset is a problem. Each rule is
 //! shown failing on an edited copy of the committed file.
 
 use std::fs;
@@ -65,6 +67,34 @@ fn value_problems(value: &str) -> Vec<String> {
     out
 }
 
+/// A literal block scalar being read: its leaf, the column of its key, and the indent of its
+/// content once known (from the indentation indicator, or from its first line that is not
+/// empty).
+struct Scalar {
+    leaf: Leaf,
+    key_indent: usize,
+    content: Option<usize>,
+}
+
+/// The header of a literal block scalar: `|`, then at most one chomping indicator (`-` or `+`)
+/// and at most one indentation indicator (`1` to `9`), in either order. `Some` with the
+/// indentation indicator, if any; `None` for any other value.
+fn block_header(value: &str) -> Option<Option<usize>> {
+    let rest = value.strip_prefix('|')?;
+    let mut chomping = false;
+    let mut indentation = None;
+    for c in rest.chars() {
+        match c {
+            '-' | '+' if !chomping => chomping = true,
+            '1'..='9' if indentation.is_none() => {
+                indentation = c.to_digit(10).and_then(|d| usize::try_from(d).ok());
+            }
+            _ => return None,
+        }
+    }
+    Some(indentation)
+}
+
 /// Reads the workflow into leaves, and the problems of every line outside the subset.
 fn read(text: &str) -> (Vec<Leaf>, Vec<String>) {
     let mut leaves = Vec::new();
@@ -75,19 +105,34 @@ fn read(text: &str) -> (Vec<Leaf>, Vec<String>) {
     // (indent of the key, segment), and the next index of each sequence by its path.
     let mut stack: Vec<(usize, String)> = Vec::new();
     let mut counters: std::collections::BTreeMap<String, usize> = Default::default();
-    // The block scalar being read: its leaf and the indent of its key.
-    let mut scalar: Option<(Leaf, usize)> = None;
+    // The block scalar being read.
+    let mut scalar: Option<Scalar> = None;
     for (number, line) in text.lines().enumerate() {
         let number = number + 1;
         let indent = spaces(line);
-        if let Some((leaf, key_indent)) = scalar.as_mut() {
-            if line.trim().is_empty() || indent > *key_indent {
-                leaf.value.push_str(line.trim_start());
-                leaf.value.push('\n');
+        if let Some(block) = scalar.as_mut() {
+            // YAML's rule: the content is indented by the indicator from the key's column, or,
+            // with no indicator, as its first line that is not empty, which is deeper than the
+            // key; empty lines belong to it, and the first line less indented ends it.
+            if line.trim().is_empty() {
+                block.leaf.value.push('\n');
                 continue;
             }
-            if let Some((leaf, _)) = scalar.take() {
-                leaves.push(leaf);
+            let content = *block
+                .content
+                .get_or_insert(indent.max(block.key_indent + 1));
+            if indent >= content {
+                block.leaf.value.push_str(line.trim_start());
+                block.leaf.value.push('\n');
+                continue;
+            }
+            if indent > block.key_indent {
+                problems.push(format!(
+                    "line {number}: a line of a block scalar less indented than its content"
+                ));
+            }
+            if let Some(block) = scalar.take() {
+                leaves.push(block.leaf);
             }
         }
         let trimmed = line.trim();
@@ -160,14 +205,15 @@ fn read(text: &str) -> (Vec<Leaf>, Vec<String>) {
                 value: String::new(),
             });
             stack.push((key_indent, key.to_owned()));
-        } else if value == "|" {
-            scalar = Some((
-                Leaf {
+        } else if let Some(indicator) = block_header(value) {
+            scalar = Some(Scalar {
+                leaf: Leaf {
                     path,
                     value: String::new(),
                 },
                 key_indent,
-            ));
+                content: indicator.map(|m| key_indent + m),
+            });
         } else {
             problems.extend(
                 value_problems(value)
@@ -180,8 +226,8 @@ fn read(text: &str) -> (Vec<Leaf>, Vec<String>) {
             });
         }
     }
-    if let Some((leaf, _)) = scalar.take() {
-        leaves.push(leaf);
+    if let Some(block) = scalar.take() {
+        leaves.push(block.leaf);
     }
     (leaves, problems)
 }
@@ -271,6 +317,33 @@ fn token_mentions(leaves: &[Leaf]) -> Vec<String> {
         }
     }
     out
+}
+
+/// Why a script of `publish` may run code that is not the runner's (the repository's, or one
+/// it downloads): a program that fetches or interprets code, a path run as a command
+/// (`./script`), or `gh` for anything but `gh release create`. `None` for a script that does
+/// none of these.
+fn foreign_code(script: &str) -> Option<String> {
+    const DENIED: [&str; 18] = [
+        "git", "cargo", "make", "sh", "bash", "zsh", "dash", "python", "python3", "node", "npm",
+        "npx", "curl", "wget", "source", "eval", "exec", "docker",
+    ];
+    let words: Vec<&str> = script
+        .split(|c: char| !(key_char(c) || c == '.' || c == '/'))
+        .filter(|word| !word.is_empty())
+        .collect();
+    for (at, word) in words.iter().enumerate() {
+        if DENIED.contains(word) {
+            return Some(format!("`{word}`"));
+        }
+        if word.starts_with("./") || word.starts_with("../") {
+            return Some(format!("the path `{word}`"));
+        }
+        if *word == "gh" && words.get(at + 1..at + 3) != Some(&["release", "create"][..]) {
+            return Some("`gh` for something else than `gh release create`".to_owned());
+        }
+    }
+    None
 }
 
 /// Every problem of the text of a release workflow.
@@ -374,6 +447,20 @@ fn problems(text: &str) -> Vec<String> {
     for (path, value) in under(&leaves, "jobs.publish") {
         if value.contains("actions/checkout") || value.contains("cargo ") {
             out.push(format!("`publish` checks out or runs cargo: {path}"));
+        }
+        if path.rsplit('.').next() == Some("uses")
+            && !value.starts_with("actions/download-artifact@")
+        {
+            out.push(format!(
+                "`publish` uses an action other than `actions/download-artifact`: {path}"
+            ));
+        }
+        if path.rsplit('.').next() == Some("run")
+            && let Some(why) = foreign_code(value)
+        {
+            out.push(format!(
+                "`publish` runs code it did not get from the runner: {path} ({why})"
+            ));
         }
     }
     let checkouts: Vec<&str> = under(&leaves, "jobs.build.steps")
