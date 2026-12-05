@@ -2,7 +2,7 @@
 id = "MIS-0064"
 title = "Plan, `when` and report leftovers: the CEL parser has a known stack, a blocked step names the failure behind it, the check report is escaped and its live block is bounded"
 initiative = "INI-0012"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0049", "DEC-0057", "DEC-0058", "DEC-0059", "DEC-0065"]
 touches = ["crates/codebase-rules/src/", "crates/codebase-rules/tests/", "crates/codebase-plan/src/", "crates/codebase-plan/tests/", "crates/codebase-report/", "crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "tests/expect/", "docs/plan.md", "docs/run.md", "docs/ci.md", "docs/cli.md", "Cargo.lock", "work/notebook/", "work/runs/MIS-0064/"]
