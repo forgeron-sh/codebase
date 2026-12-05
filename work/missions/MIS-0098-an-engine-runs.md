@@ -2,7 +2,7 @@
 id = "MIS-0098"
 title = "An engine runs: a required capability becomes a task of the graph, keyed by its engine and settings, its output normalised and reported, with rustfmt as the first engine of `format`"
 initiative = "INI-0015"
-status = "ready"
+status = "running"
 depends_on = ["MIS-0092", "MIS-0093"]
 decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0060", "DEC-0016", "DEC-0065", "DEC-0066"]
 touches = ["Cargo.toml", "Cargo.lock", "codebase.toml", "codebase.lock", "crates/codebase/", "crates/codebase-plan/", "crates/codebase-cache/", "crates/codebase-run/", "crates/codebase-diagnostic/", "crates/codebase-contract/", "crates/codebase-store/", "layers/base/", "layers/rust/", "xtask/", "examples/", "schema/", "tests/", "docs/capabilities.md", "docs/diagnostics.md", "docs/plan.md", "docs/run.md", "docs/cache.md", "docs/cli.md", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0098/", "work/flow-log.md"]
@@ -60,3 +60,9 @@ S1, first, recorded in the Log with the real commands and outputs, with rustfmt 
 - A contract that works today (the goldens of `tests/golden/` and `examples/`) changes except for the layers' versions and the new files: record it, stop.
 
 ## Log
+
+- 2026-12-05, coder, spike S1 (rustfmt 1.8.0-stable, rust-toolchain.toml channel 1.93.0, a scratch workspace of two crates `a` and `b`, `a` depending on `b` by path, both unformatted):
+  - (a) `cargo fmt --check -- --color never`, run from `a/` with no `-p` and no `--manifest-path` (the `cargo fmt` default is the package of the current directory, and its path dependencies only with `--all`), prints the diff of `a/src/lib.rs` only, exit 1; the unformatted `b` is not reported. `cargo fmt --check --manifest-path Cargo.toml` gives the same. So one invocation checks one package and needs no `cargo metadata`: the existing script's dance was only to name the package for `-p`, which the current directory already does. Passes.
+  - (b) the output is `Diff in /tmp/s1/ws/a/src/lib.rs:1:` then ` `, `-` and `+` lines: the form `unified-diff` reads, with an absolute path that `root` makes relative (parsed in K3 against the real tool).
+  - (c) exit 0 on a clean crate, 1 on a diff, as `rustfmt --check` and `cargo fmt --check` document.
+  - One finding the contract did not foresee: the PATH of a task holds no `cargo` (`docs/run.md`, "PATH": the tools' directories, then `/usr/bin` and `/bin`), so a bare `cargo fmt` is CBK-0533 before it starts, which is why the existing `fmt` task is a `script` that looks for rustup's directory. Not a stop: the invocation exists, only its lookup of `cargo` is left. Decision (in room the mission leaves): the `run` of `[format.check]` is `sh -c '<look for rustup's cargo, then exec cargo fmt --check -- --color never>'` (`sh` is in `/usr/bin`), and a task made from an engine whose `tool` is the `rust` entry passes `CARGO_HOME` and `RUSTUP_HOME` as the existing task does. No change to the PATH of `exec` or of the run.
