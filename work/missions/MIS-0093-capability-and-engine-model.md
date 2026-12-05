@@ -1,11 +1,11 @@
 +++
-id = "MIS-0079"
+id = "MIS-0093"
 title = "The contract and the layers can declare capabilities, requirements and engine adapters as data, resolved per project and listed by `codebase capabilities`, with nothing run"
 initiative = "INI-0015"
 status = "ready"
 depends_on = []
 decided = ["DEC-0071", "DEC-0072", "DEC-0016", "DEC-0017", "DEC-0019", "DEC-0065"]
-touches = ["crates/codebase-contract/", "crates/codebase-template/", "crates/codebase/src/capabilities.rs", "crates/codebase/src/main.rs", "crates/codebase/src/layers.rs", "crates/codebase/src/extends.rs", "crates/codebase/tests/", "schema/", "docs/capabilities.md", "docs/cli.md", "tests/", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0079/", "work/flow-log.md"]
+touches = ["crates/codebase-contract/", "crates/codebase-template/", "crates/codebase/src/capabilities.rs", "crates/codebase/src/main.rs", "crates/codebase/src/layers.rs", "crates/codebase/src/extends.rs", "crates/codebase/tests/", "schema/", "docs/capabilities.md", "docs/cli.md", "tests/", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0093/", "work/flow-log.md"]
 risk = "T1"
 needs_owner = []
 +++
@@ -16,7 +16,7 @@ A layer can carry `capabilities/<name>.toml` (what a capability is) and `engines
 
 ## Why
 
-DEC-0071 and DEC-0072 (accepted 2026-12-05) make capabilities and engines data in layers. The runner (MIS-0080), the missing-capability rule (MIS-0081) and the engines (MIS-0080, MIS-0082, MIS-0083) all read this model, so it comes first, and it needs no engine to exist: the tests use fixture layers. It runs in parallel with MIS-0078 (the diagnostic type), which it does not use.
+DEC-0071 and DEC-0072 (accepted 2026-12-05) make capabilities and engines data in layers. The runner (MIS-0098), the missing-capability rule (MIS-0099) and the engines (MIS-0098, MIS-0100, MIS-0101) all read this model, so it comes first, and it needs no engine to exist: the tests use fixture layers. It runs in parallel with MIS-0092 (the diagnostic type), which it does not use.
 
 ## Constraints
 
@@ -25,11 +25,11 @@ DEC-0071 and DEC-0072 (accepted 2026-12-05) make capabilities and engines data i
 - Merging follows DEC-0016: later layers override earlier ones by key, a locked table cannot be overridden (CBK-0121 as for rules). Resolution order for a project's engine for a capability: the project's own table, its kind, the repository, the layers in `extends` order, then the capability's `recommended_engine`. The result also says which level decided, for `codebase capabilities`.
 - `codebase capabilities [--project <id>] [--json]`: one line per required capability per project (`project  capability  engine  decided by  status`) where `status` is `ok`, `no engine`, `waived until <date>` or `engine does not provide it`; `--json` is `codebase-capabilities/1` with a committed schema. Exit 0 always for a resolvable contract, 2 when the contract is invalid. It reads the model and the contract; it does not need the tools installed and prints nothing about whether they are.
 - New codes continue the contract's error family and are listed once in `docs/capabilities.md`; the schema `schema/codebase-1.json` and the two new file schemas (`codebase-capability-1.json`, `codebase-engine-1.json`) are generated and kept in step by tests.
-- Fixture layers under `tests/` only (a `fixture-caps` layer with two capabilities and two engines for one of them); the official layers get no capability here (MIS-0081). Library rules of `AGENTS.md`; no new dependency.
+- Fixture layers under `tests/` only (a `fixture-caps` layer with two capabilities and two engines for one of them); the official layers get no capability here (MIS-0099). Library rules of `AGENTS.md`; no new dependency.
 
 ## Out of scope
 
-The `capability-missing` rule (MIS-0081), running an engine, rendering config, the diagnostic type (MIS-0078), cache keys, installing tools, official capability and engine files, a list of engines per capability, hooks.
+The `capability-missing` rule (MIS-0099), running an engine, rendering config, the diagnostic type (MIS-0092), cache keys, installing tools, official capability and engine files, a list of engines per capability, hooks.
 
 ## Context
 

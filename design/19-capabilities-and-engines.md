@@ -186,7 +186,7 @@ Capabilities and engines come **before** the hooks, because the hooks, the secre
 3. **INI-0014 dependency health**: `licence` and `audit` are capabilities (DEC-0070 absorbed).
 4. **INI-0016 editors and agents**: MCP, compat mode, then the LSP spike.
 
-The first missions are the model and the diagnostic type (MIS-0079 and MIS-0078, in parallel), with the hook dispatcher (MIS-0068) and the hygiene rules (MIS-0071) running beside them: neither depends on the model (Q-C5).
+The first missions are the model and the diagnostic type (MIS-0093 and MIS-0092, in parallel), with the hook dispatcher (MIS-0090) and the hygiene rules (MIS-0091) running beside them: neither depends on the model (Q-C5).
 
 ## 11. Open questions for the owner (answered 2026-12-05 by the owner's delegation, the recommended option of each)
 
@@ -215,7 +215,7 @@ Shallow clones (depth 1) of `vitejs/vite` and `vuejs/core` at their default bran
 
 Reading it: oxlint is about 4.5 times faster than Biome and 55 to 85 times faster than ESLint; oxfmt is about 1.3 to 1.5 times faster than Biome and 30 to 45 times faster than Prettier. The gap to Biome is small in absolute terms (0.1 to 0.25 s), and process start is most of oxfmt's time (its own timer says 44 ms for 743 files). Against ESLint and Prettier the gap is an order of magnitude and decides the matter for a hook.
 
-What these numbers do not say: the rule sets differ (oxlint enables 111 of its 886 rules by default, mostly the `correctness` group; Biome its recommended set; typescript-eslint its recommended set), so finding counts are not comparable and are not given; type-aware linting (oxlint's type-aware mode, `typescript-eslint` with type information) and `tsc` were not measured; rule coverage against a project's real ESLint config was not measured, and a repository that depends on ESLint plugins will not move. A mission that adds the engines must measure coverage on the corpus before the default is `recommended` (MIS-0083).
+What these numbers do not say: the rule sets differ (oxlint enables 111 of its 886 rules by default, mostly the `correctness` group; Biome its recommended set; typescript-eslint its recommended set), so finding counts are not comparable and are not given; type-aware linting (oxlint's type-aware mode, `typescript-eslint` with type information) and `tsc` were not measured; rule coverage against a project's real ESLint config was not measured, and a repository that depends on ESLint plugins will not move. A mission that adds the engines must measure coverage on the corpus before the default is `recommended` (MIS-0101).
 
 **Formatter compatibility.** 462 files and 165,403 lines of `vue-core/packages`, first formatted with Prettier 3.10.2 (no config), then re-formatted by each tool with an equivalent configuration (width 80, semicolons, double quotes, trailing commas `all`, 2 spaces): oxfmt changes 24 files (217 lines), Biome 46 files (773 lines). That is 0.13 % and 0.47 % of the lines. Without an equivalent configuration oxfmt's defaults differ from Prettier's (370 of 462 files changed), so a swap needs the settings of `[capabilities.format]` to be mapped carefully, which is the point of the adapter.
 

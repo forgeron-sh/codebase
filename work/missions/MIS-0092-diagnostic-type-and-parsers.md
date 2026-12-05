@@ -1,11 +1,11 @@
 +++
-id = "MIS-0078"
+id = "MIS-0092"
 title = "A pure crate `codebase-diagnostic` holds the diagnostic of an engine, with parsers for SARIF, cargo JSON, regex lines, JSON by path and unified diffs, tested on real tool output"
 initiative = "INI-0015"
 status = "ready"
 depends_on = []
 decided = ["DEC-0071", "DEC-0073", "DEC-0039", "DEC-0065", "DEC-0009"]
-touches = ["Cargo.toml", "Cargo.lock", "deny.toml", "codebase.toml", "crates/codebase-diagnostic/", "schema/", "docs/diagnostics.md", "design/11-architecture-and-codebase.md", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0078/", "work/flow-log.md"]
+touches = ["Cargo.toml", "Cargo.lock", "deny.toml", "codebase.toml", "crates/codebase-diagnostic/", "schema/", "docs/diagnostics.md", "design/11-architecture-and-codebase.md", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0092/", "work/flow-log.md"]
 risk = "T1"
 needs_owner = []
 +++
@@ -16,7 +16,7 @@ A new crate, `codebase-diagnostic`, defines `Diagnostic`, the one shape every en
 
 ## Why
 
-The engine model of INI-0015 needs a place where "what a tool said" becomes "what Codebase reports" before anything runs a tool, and the parsers are the part most likely to rot, so they are written first, against output captured from the real pinned tools, in a crate that other missions (the model, the runner, the LSP and MCP surfaces) can depend on without pulling in the runner. It has no dependency on any other mission and runs in parallel with MIS-0079.
+The engine model of INI-0015 needs a place where "what a tool said" becomes "what Codebase reports" before anything runs a tool, and the parsers are the part most likely to rot, so they are written first, against output captured from the real pinned tools, in a crate that other missions (the model, the runner, the LSP and MCP surfaces) can depend on without pulling in the runner. It has no dependency on any other mission and runs in parallel with MIS-0093.
 
 ## Constraints
 
@@ -30,7 +30,7 @@ The engine model of INI-0015 needs a place where "what a tool said" becomes "wha
 
 ## Out of scope
 
-Running any tool, the model of capabilities and engines (MIS-0079), the runner (MIS-0080), a change of `codebase-findings/1` or of any report format, editor and MCP surfaces, parsers beyond the five (JUnit has its own crate).
+Running any tool, the model of capabilities and engines (MIS-0093), the runner (MIS-0098), a change of `codebase-findings/1` or of any report format, editor and MCP surfaces, parsers beyond the five (JUnit has its own crate).
 
 ## Context
 

@@ -19,6 +19,6 @@ Rules, delegates and (soon) engines each report differently, and the existing `F
 
 ## Consequences
 
-The new type lives in a pure crate (`codebase-diagnostic`, MIS-0078); every golden of existing findings stays byte for byte. Revisit if the normalised ids mislead.
+The new type lives in a pure crate (`codebase-diagnostic`, MIS-0092); every golden of existing findings stays byte for byte. Revisit if the normalised ids mislead.
 
 Accepted 2026-12-05 with the recommended option of its open questions (`design/17`, `design/18`, `design/19`), by the owner's explicit delegation in the project chat (2026-12-05, 16:10 to 16:15 UTC). The owner may reopen it.

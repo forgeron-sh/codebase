@@ -15,7 +15,7 @@ The owner expects most work to go through AI, with a compatibility mode for the 
 
 1. Order: the CLI with `--json` and the hooks (they exist), then MCP (DEC-0034, read-mostly, edits returned, never applied by the server), then `codebase editor setup` (stable binary paths under `.codebase/bin/` into the machine-wide store, compat configs under `.codebase/compat/`, only user-level or git-ignored editor settings), then an LSP proxy.
 2. The LSP proxy relays the servers of engines that have one, publishes the normalised diagnostics of command-line engines run on the buffer, and routes formatting and code actions. It does not provide language intelligence (completion, definitions, rename), which stays with the editor's own servers.
-3. The proxy is built only if a spike (MIS-0087) measures acceptable latency on a real repository for two engines.
+3. The proxy is built only if a spike (MIS-0109) measures acceptable latency on a real repository for two engines.
 
 ## Consequences
 

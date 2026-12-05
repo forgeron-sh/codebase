@@ -48,8 +48,8 @@ Value: what the owner's repositories and the first external users gain (H, M, L)
 
 Ordering principle: first the model that everything else is an instance of (F0), then what touches every commit (daily value, and where a slow or wrong tool is dropped), then what a repository gets wrong silently (secrets, dependencies), then what is periodic (releases, forge settings). The first version of this order (2026-12-05 morning) put the hooks first; the owner's proposal of capabilities and engines, made the same day, changed it, because hooks, secrets and dependency checks are all capabilities with engines.
 
-1. **F0 capabilities and engines** (INI-0015, [19](19-capabilities-and-engines.md)), with the fast engines chosen by benchmark (19 section 12). The hook dispatcher (MIS-0068) and the hygiene rules (MIS-0071) have no dependency on it and run in parallel from the start.
-2. **F1 hooks, F3 hygiene, F8 conventions** (INI-0013, [17](17-git-hooks-and-secrets.md)). Hook steps are capabilities from MIS-0069.
+1. **F0 capabilities and engines** (INI-0015, [19](19-capabilities-and-engines.md)), with the fast engines chosen by benchmark (19 section 12). The hook dispatcher (MIS-0090) and the hygiene rules (MIS-0091) have no dependency on it and run in parallel from the start.
+2. **F1 hooks, F3 hygiene, F8 conventions** (INI-0013, [17](17-git-hooks-and-secrets.md)). Hook steps are capabilities from MIS-0094.
 3. **F2 secrets** (INI-0013): the `secrets` capability, gitleaks first.
 4. **F4 dependency health** (INI-0014, [18](18-dependency-health.md)): `licence` and `audit` are capabilities.
 5. **Editors and agents** (INI-0016): MCP, editor compatibility mode, then a measured spike on an LSP proxy.

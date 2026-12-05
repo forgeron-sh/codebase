@@ -1,11 +1,11 @@
 +++
-id = "MIS-0071"
+id = "MIS-0091"
 title = "The base layer forbids large files, conflict markers and private keys, through two new level 1 primitives, `max_size` and `forbids_content`"
 initiative = "INI-0013"
 status = "ready"
 depends_on = []
 decided = ["DEC-0009", "DEC-0017", "DEC-0039", "DEC-0065", "DEC-0067"]
-touches = ["crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-rules/", "crates/codebase/tests/", "schema/codebase-1.json", "layers/base/", "codebase.lock", "examples/", "tests/expect/", "docs/rules.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0071/", "work/flow-log.md"]
+touches = ["crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-rules/", "crates/codebase/tests/", "schema/codebase-1.json", "layers/base/", "codebase.lock", "examples/", "tests/expect/", "docs/rules.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0091/", "work/flow-log.md"]
 risk = "T1"
 needs_owner = []
 +++
@@ -16,7 +16,7 @@ needs_owner = []
 
 ## Why
 
-`design/17` section 8: the checks of the `pre-commit-hooks` repository are mostly checks of the model, and are what replaces that tool in a hook. Two need a primitive the L1 rules lack: a size, and a pattern that may match anywhere in a file (`file_matches` is anchored from the first to the last character). This mission is independent of the dispatcher (MIS-0068) and of the engine model (INI-0015): it adds rules to `check`, which hooks and CI already run. The rest of section 8 (case collisions, escaping symlinks, executable bit, `protect-branch`, `signed-off`) is a later mission.
+`design/17` section 8: the checks of the `pre-commit-hooks` repository are mostly checks of the model, and are what replaces that tool in a hook. Two need a primitive the L1 rules lack: a size, and a pattern that may match anywhere in a file (`file_matches` is anchored from the first to the last character). This mission is independent of the dispatcher (MIS-0090) and of the engine model (INI-0015): it adds rules to `check`, which hooks and CI already run. The rest of section 8 (case collisions, escaping symlinks, executable bit, `protect-branch`, `signed-off`) is a later mission.
 
 ## Constraints
 
@@ -28,7 +28,7 @@ needs_owner = []
 
 ## Out of scope
 
-Case-insensitive collisions, symlinks that leave the repository, the executable bit, `protect-branch`, `signed-off`, an autofix, a size per kind, secret scanning (MIS-0072), reading the git history.
+Case-insensitive collisions, symlinks that leave the repository, the executable bit, `protect-branch`, `signed-off`, an autofix, a size per kind, secret scanning (MIS-0096), reading the git history.
 
 ## Context
 

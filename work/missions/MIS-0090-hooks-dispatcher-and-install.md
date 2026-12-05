@@ -1,11 +1,11 @@
 +++
-id = "MIS-0068"
+id = "MIS-0090"
 title = "`codebase hooks install` puts one dispatcher in the git hooks directory, coexists with other hook managers, and `commit-msg` and `pre-commit` run Codebase's own checks"
 initiative = "INI-0013"
 status = "ready"
 depends_on = []
 decided = ["DEC-0067", "DEC-0068", "DEC-0065", "DEC-0039", "DEC-0046"]
-touches = ["crates/codebase/src/hooks.rs", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/tests/", "crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-vcs/src/", "schema/codebase-1.json", "docs/hooks.md", "docs/cli.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0068/", "work/flow-log.md"]
+touches = ["crates/codebase/src/hooks.rs", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/tests/", "crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-vcs/src/", "schema/codebase-1.json", "docs/hooks.md", "docs/cli.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0090/", "work/flow-log.md"]
 risk = "T2"
 needs_owner = []
 +++
@@ -16,14 +16,14 @@ needs_owner = []
 
 ## Why
 
-DEC-0067 and DEC-0068 (accepted 2026-12-05) make a git hook a workflow with a dispatcher in front. The dispatcher, the install and the coexistence are the part with no dependency on the rest of INI-0013 and the part that writes inside `.git/` (T2). `check --staged` and `commit-msg` exist (MIS-0003) and are what the hooks run first; the table form of `[hooks]` with workflow steps is MIS-0069. Nothing in the repository or the layers reads `[hooks]` today.
+DEC-0067 and DEC-0068 (accepted 2026-12-05) make a git hook a workflow with a dispatcher in front. The dispatcher, the install and the coexistence are the part with no dependency on the rest of INI-0013 and the part that writes inside `.git/` (T2). `check --staged` and `commit-msg` exist (MIS-0003) and are what the hooks run first; the table form of `[hooks]` with workflow steps is MIS-0094. Nothing in the repository or the layers reads `[hooks]` today.
 
 ## Constraints
 
 - The hooks directory is the output of `git rev-parse --git-path hooks`, run in the repository root, so `core.hooksPath` and linked worktrees are honoured. Git is run through `codebase-vcs` (DEC-0046).
 - The dispatcher is a short `sh` script. Its first lines are a marker `# codebase-hook v<N>` and the Codebase version that wrote it. It finds `codebase` on `PATH`, then at `$CODEBASE_HOME/bin/codebase` (when that file exists), and runs `codebase hook run <name> "$@"`. If it finds none, it prints one line to standard error and exits 0 (`on_missing = "warn"`, the default) or exits 1 (`"fail"`). The policy is written into the dispatcher at install time from `[hooks] on_missing`; `hooks status` reports a dispatcher whose baked policy or version differs from the contract and the binary as stale.
-- Events in this mission: `commit-msg` and `pre-commit`. `pre-push` is MIS-0070 and is neither installed nor accepted by `hook run` (exit 2, a clear message).
-- `[hooks]` of the contract (the `Hooks` struct of `codebase-contract`, parsed today and read by nothing): each event is a list of **built-in steps**, `codebase:check` (is `check --staged`) and `codebase:commit-msg`. Any other string is a contract error with the next free code of the contract family, naming the entry and saying that other steps arrive with workflow steps (MIS-0069). When an event is absent, its default is the one built-in step that fits it (`pre-commit` runs `codebase:check`, `commit-msg` runs `codebase:commit-msg`). `[hooks] on_missing = "warn" | "fail"` is new. The JSON Schema `schema/codebase-1.json` is regenerated and its test is in step.
+- Events in this mission: `commit-msg` and `pre-commit`. `pre-push` is MIS-0095 and is neither installed nor accepted by `hook run` (exit 2, a clear message).
+- `[hooks]` of the contract (the `Hooks` struct of `codebase-contract`, parsed today and read by nothing): each event is a list of **built-in steps**, `codebase:check` (is `check --staged`) and `codebase:commit-msg`. Any other string is a contract error with the next free code of the contract family, naming the entry and saying that other steps arrive with workflow steps (MIS-0094). When an event is absent, its default is the one built-in step that fits it (`pre-commit` runs `codebase:check`, `commit-msg` runs `codebase:commit-msg`). `[hooks] on_missing = "warn" | "fail"` is new. The JSON Schema `schema/codebase-1.json` is regenerated and its test is in step.
 - Coexistence, with `--mode refuse` the default: a hook file that is not Codebase's (no marker) makes install stop, naming the file, the tool that owns it when one of these is recognised (pre-commit: its generated-by line; lefthook: the `LEFTHOOK` text of its scripts; husky: `core.hooksPath` ending in `.husky/_`) and the three ways out. `--mode chain` renames it to `<name>.codebase-previous` and the dispatcher runs it after Codebase's steps with the same arguments and its exit code counts. `--force` replaces it and keeps a backup `<name>.codebase-backup`. A `core.hooksPath` that another tool set is never rewritten without `--force`, and Codebase never edits `core.hooksPath` itself: it installs where git says the hooks are.
 - `uninstall` removes only files that carry the marker and restores what install moved. Running `install` twice is a no-op; running it on a stale dispatcher refreshes it. `status` prints, per event, who owns the hook file, its version and whether it is stale, and `--json` gives the same.
 - No network, no download, no prompt, never reads standard input. Library rules of `AGENTS.md`; no new dependency.
@@ -31,7 +31,7 @@ DEC-0067 and DEC-0068 (accepted 2026-12-05) make a git hook a workflow with a di
 
 ## Out of scope
 
-Workflow steps in hooks, `scope`, `{files}` and the snapshot of the index (MIS-0069), `pre-push`, `budget`, `hooks stats`, `CODEBASE_SKIP` (MIS-0070), secrets (MIS-0072), `codebase setup` installing the dispatcher (MIS-0073), `post-checkout` and `post-merge`, importers from the other managers.
+Workflow steps in hooks, `scope`, `{files}` and the snapshot of the index (MIS-0094), `pre-push`, `budget`, `hooks stats`, `CODEBASE_SKIP` (MIS-0095), secrets (MIS-0096), `codebase setup` installing the dispatcher (MIS-0097), `post-checkout` and `post-merge`, importers from the other managers.
 
 ## Context
 
@@ -45,7 +45,7 @@ Workflow steps in hooks, `scope`, `{files}` and the snapshot of the index (MIS-0
 
 | Id | Result | Check |
 | --- | --- | --- |
-| S1 | the cost of an empty hook is known | the numbers and the script in `work/runs/MIS-0068/`, the Log and `docs/hooks.md` |
+| S1 | the cost of an empty hook is known | the numbers and the script in `work/runs/MIS-0090/`, the Log and `docs/hooks.md` |
 | J1 | the contract reads `[hooks]` as built-in steps | `cargo nextest run -p codebase-contract` (a list with `codebase:check` passes, an unknown entry is an error with the entry named, `on_missing` values, unknown key refused) and `cargo nextest run -p codebase-contract --test json_schema` for the schema in step |
 | J2 | `codebase hook run <event>` runs the steps | `cargo nextest run -p codebase --test hooks_cli`: `commit-msg FILE` gives the findings and exit code of `codebase commit-msg FILE` on the valid and invalid messages of the MIS-0003 fixtures; `pre-commit` equals `check --staged` on a staged conform file and on a staged `.env` (exit 1, same finding); `pre-push` and an unknown event exit 2; the defaults apply when `[hooks]` is absent |
 | J3 | install, uninstall, status, coexistence | the same test binary, in temporary repositories: placement in a normal repository, in a linked worktree and with `core.hooksPath` set to a plain directory; refuse over a foreign hook (and over hand-made pre-commit, lefthook and husky fixtures, each recognised by name); `--mode chain` runs the previous hook after Codebase's and keeps its failure; `--force` leaves `.codebase-backup`; `uninstall` restores byte for byte; install twice changes nothing; a stale dispatcher is reported and refreshed |

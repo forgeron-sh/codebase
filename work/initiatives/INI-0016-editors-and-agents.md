@@ -11,7 +11,7 @@ An agent asks Codebase for the diagnostics, explanations and fixes of a path ove
 
 ## Entry criteria
 
-INI-0015 done through MIS-0080 (engines and the diagnostic type exist). DEC-0074 accepted by the owner.
+INI-0015 done through MIS-0098 (engines and the diagnostic type exist). DEC-0074 accepted by the owner.
 
 ## Exit criteria
 
@@ -27,9 +27,9 @@ About 3 to 4 weeks (estimate) for the first two; the LSP proxy, if built, is a f
 
 | Mission | What | Depends on | Risk |
 | --- | --- | --- | --- |
-| MIS-0085 | `codebase mcp` | MIS-0080 | T1 |
-| MIS-0086 | `codebase editor setup`, stable binary paths, compat configs | MIS-0080 | T1 |
-| MIS-0087 | LSP proxy spike with a latency budget and a go or no go | MIS-0086 | T0 |
+| MIS-0107 | `codebase mcp` | MIS-0098 | T1 |
+| MIS-0108 | `codebase editor setup`, stable binary paths, compat configs | MIS-0098 | T1 |
+| MIS-0109 | LSP proxy spike with a latency budget and a go or no go | MIS-0108 | T0 |
 
 ## Out of scope
 

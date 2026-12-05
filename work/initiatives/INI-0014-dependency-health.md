@@ -15,7 +15,7 @@ A customer of a tool that downloads toolchains asks for an SBOM and a stated dep
 
 ## Entry criteria
 
-DEC-0070 accepted (2026-12-05). `licence` and `audit` are capabilities (DEC-0071), so it starts after MIS-0080 of INI-0015 (an engine runs).
+DEC-0070 accepted (2026-12-05). `licence` and `audit` are capabilities (DEC-0071), so it starts after MIS-0098 of INI-0015 (an engine runs).
 
 ## Exit criteria
 
@@ -32,10 +32,10 @@ About 4 to 5 weeks (estimate), four missions in a chain.
 
 | Mission | What | Depends on | Risk |
 | --- | --- | --- | --- |
-| MIS-0074 | `[licences.dependencies]`, `licence` capability with cargo-deny and an npm reader as engines, self-test | MIS-0080 | T1 |
-| MIS-0075 | `[audit]`, osv-scanner manifest, `codebase audit`, waivers, `max_age` | MIS-0074 | T1 |
-| MIS-0076 | `codebase sbom`, CycloneDX 1.7, goldens | MIS-0074 | T1 |
-| MIS-0077 | layers and generated CI: scheduled audit, SBOM on release | MIS-0075, MIS-0076 | T1 |
+| MIS-0103 | `[licences.dependencies]`, `licence` capability with cargo-deny and an npm reader as engines, self-test | MIS-0098 | T1 |
+| MIS-0104 | `[audit]`, osv-scanner manifest, `codebase audit`, waivers, `max_age` | MIS-0103 | T1 |
+| MIS-0105 | `codebase sbom`, CycloneDX 1.7, goldens | MIS-0103 | T1 |
+| MIS-0106 | layers and generated CI: scheduled audit, SBOM on release | MIS-0104, MIS-0105 | T1 |
 
 ## Out of scope
 
