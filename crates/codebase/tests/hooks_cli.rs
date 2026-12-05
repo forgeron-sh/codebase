@@ -862,3 +862,152 @@ mod running {
         Ok(())
     }
 }
+// ============================================================ J4: a real commit
+
+#[cfg(unix)]
+mod commit {
+    use super::*;
+
+    fn bin_dir() -> Result<PathBuf, Box<dyn Error>> {
+        Ok(Path::new(env!("CARGO_BIN_EXE_codebase"))
+            .parent()
+            .ok_or("bin dir")?
+            .to_path_buf())
+    }
+
+    /// `git commit` with `codebase` on the PATH (or without it).
+    fn commit(dir: &Path, args: &[&str], with_codebase: bool) -> Result<Output, Box<dyn Error>> {
+        let empty = Scratch::new("empty-path")?;
+        let path = if with_codebase {
+            format!("{}:{}", bin_dir()?.display(), std::env::var("PATH")?)
+        } else {
+            empty.0.to_string_lossy().into_owned()
+        };
+        // Git by its path: the PATH of the child may be empty.
+        let git_path = std::env::var("PATH")?
+            .split(':')
+            .map(|d| Path::new(d).join("git"))
+            .find(|p| p.is_file())
+            .ok_or("git not found")?;
+        let mut command = Command::new(git_path);
+        git_env(&mut command)
+            .args(["-c", "commit.gpgsign=false", "commit", "-q"])
+            .args(args)
+            .current_dir(dir)
+            .env("PATH", path)
+            .env_remove("CODEBASE_HOME");
+        Ok(command.output()?)
+    }
+
+    fn installed_repo(hooks: &str) -> Result<Scratch, Box<dyn Error>> {
+        let repo = make_repo(hooks)?;
+        let output = codebase_in(&repo.0, &["hooks", "install"])?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        Ok(repo)
+    }
+
+    #[test]
+    fn a_conform_commit_goes_through() -> Test {
+        let repo = installed_repo("")?;
+        write(&repo.0, "apps/web/a.md", "# a\n")?;
+        git(&repo.0, &["add", "apps/web/a.md"])?;
+        let output = commit(&repo.0, &["-m", "docs: add a"], true)?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(git(&repo.0, &["log", "--oneline"])?.contains("docs: add a"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_staged_env_file_stops_the_commit_with_the_finding_on_standard_error() -> Test {
+        let repo = installed_repo("")?;
+        write(&repo.0, "apps/web/.env", "A=1\n")?;
+        git(&repo.0, &["add", "apps/web/.env"])?;
+        let output = commit(&repo.0, &["-m", "feat: add env"], true)?;
+        assert_ne!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(err(&output).contains("no-env-files"), "{}", err(&output));
+        assert!(!git(&repo.0, &["log", "--oneline"])?.contains("add env"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_bad_message_stops_the_commit_and_no_verify_skips_the_hooks() -> Test {
+        let repo = installed_repo("")?;
+        write(&repo.0, "apps/web/a.md", "# a\n")?;
+        git(&repo.0, &["add", "apps/web/a.md"])?;
+        let output = commit(&repo.0, &["-m", "added a thing"], true)?;
+        assert_ne!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(err(&output).contains("commit-msg"), "{}", err(&output));
+        let output = commit(&repo.0, &["--no-verify", "-m", "added a thing"], true)?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(git(&repo.0, &["log", "--oneline"])?.contains("added a thing"));
+        Ok(())
+    }
+
+    #[test]
+    fn without_codebase_the_hook_warns_and_passes_by_default() -> Test {
+        let repo = installed_repo("")?;
+        write(&repo.0, "apps/web/a.md", "# a\n")?;
+        git(&repo.0, &["add", "apps/web/a.md"])?;
+        // Not a Conventional Commit, and nobody to say so.
+        let output = commit(&repo.0, &["-m", "added a thing"], false)?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        let text = err(&output);
+        assert!(text.contains("codebase"), "{text}");
+        assert!(
+            text.contains("not found") || text.contains("not on"),
+            "{text}"
+        );
+        assert_eq!(
+            text.lines().filter(|l| l.contains("codebase:")).count(),
+            2,
+            "one line per hook: {text}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn without_codebase_the_hook_fails_under_on_missing_fail() -> Test {
+        let repo = installed_repo("\n[hooks]\non_missing = \"fail\"\n")?;
+        write(&repo.0, "apps/web/a.md", "# a\n")?;
+        git(&repo.0, &["add", "apps/web/a.md"])?;
+        let output = commit(&repo.0, &["-m", "docs: add a"], false)?;
+        assert_ne!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(err(&output).contains("codebase"), "{}", err(&output));
+        assert!(!git(&repo.0, &["log", "--oneline"])?.contains("add a"));
+        Ok(())
+    }
+
+    #[test]
+    fn codebase_home_is_the_second_place_to_look() -> Test {
+        let repo = installed_repo("")?;
+        let home = Scratch::new("home")?;
+        fs::create_dir_all(home.0.join("bin"))?;
+        std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_codebase"), home.0.join("bin/codebase"))?;
+        write(&repo.0, "apps/web/a.md", "# a\n")?;
+        git(&repo.0, &["add", "apps/web/a.md"])?;
+        let empty = Scratch::new("empty-path")?;
+        let git_path = std::env::var("PATH")?
+            .split(':')
+            .map(|d| Path::new(d).join("git"))
+            .find(|p| p.is_file())
+            .ok_or("git not found")?;
+        let mut command = Command::new(git_path);
+        git_env(&mut command)
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "added a thing",
+            ])
+            .current_dir(&repo.0)
+            .env("PATH", &empty.0)
+            .env("CODEBASE_HOME", &home.0);
+        let output = command.output()?;
+        // Found there, so the bad message is refused.
+        assert_ne!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(err(&output).contains("commit-msg"), "{}", err(&output));
+        Ok(())
+    }
+}
