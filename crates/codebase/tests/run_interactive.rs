@@ -376,3 +376,61 @@ fn an_interactive_and_persistent_task_runs_until_ctrl_c() -> Test {
     assert_eq!(guard.remaining(), Vec::<u32>::new());
     Ok(())
 }
+
+fn doc(name: &str) -> Result<String, Box<dyn std::error::Error>> {
+    Ok(fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs")
+            .join(name),
+    )?)
+}
+
+/// The code of this mission is described once in `docs/run.md`, in the range CBK-0690 to
+/// CBK-0694, and the three documents say that `interactive` is acted on.
+#[test]
+fn the_docs_describe_the_code_and_say_interactive_is_acted_on() -> Test {
+    let run = doc("run.md")?;
+    let described = run
+        .lines()
+        .filter(|line| line.starts_with("- CBK-0690: "))
+        .count();
+    assert_eq!(described, 1, "CBK-0690 is described {described} times");
+    for code in ["CBK-0691", "CBK-0692", "CBK-0693", "CBK-0694"] {
+        assert!(!run.contains(code), "{code} is not used");
+    }
+    assert!(run.contains("### Interactive tasks"), "no section");
+    let section = run
+        .split("### Interactive tasks")
+        .nth(1)
+        .unwrap_or_default();
+    for needed in [
+        "terminal",
+        "exit 130",
+        "foreground",
+        "never cached",
+        "pseudo-terminal",
+    ] {
+        assert!(
+            section.contains(needed),
+            "docs/run.md does not say `{needed}`"
+        );
+    }
+    assert!(
+        !run.contains("no `interactive`"),
+        "docs/run.md still lists `interactive` as not run"
+    );
+    let cache = doc("cache.md")?;
+    assert!(
+        cache
+            .lines()
+            .any(|l| l.contains("interactive = true") && l.contains("uncacheable")),
+        "docs/cache.md has no row for an interactive task"
+    );
+    let plan = doc("plan.md")?;
+    assert!(
+        !plan.contains("`interactive` is carried and checked, not acted on yet"),
+        "docs/plan.md says interactive is not acted on"
+    );
+    assert!(plan.contains("`interactive`") && plan.contains("CBK-0690"));
+    Ok(())
+}
