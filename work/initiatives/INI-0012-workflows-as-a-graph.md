@@ -2,7 +2,7 @@
 id = "INI-0012"
 title = "Workflows as a graph: steps with `needs`, `matrix` and `when`, reported like the checks of a pull request"
 justified_by = ["DEC-0056", "DEC-0057", "DEC-0058", "DEC-0059"]
-status = "proposed"
+status = "done"
 +++
 
 ## Outcome
@@ -50,3 +50,4 @@ Nested workflows, conditions on another step's outcome, `continue-on-error`, out
 ## Log
 
 - 2026-12-04, orchestrator: created under the owner's delegation, with DEC-0056 to DEC-0059 accepted and MIS-0050 to MIS-0053 written; MIS-0050 `ready`.
+- 2026-12-05, orchestrator: MIS-0050 to MIS-0053 done; exit criteria 1 to 3 met by those missions, 4 by their byte-identity checks on strings workflows. Set `done`. Leftovers in NB-0099, NB-0101 to NB-0103.
