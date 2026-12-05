@@ -1,0 +1,38 @@
+schema = 1
+
+[kinds.app]
+paths = ["apps/*"]
+
+[[rule]]
+id = "apps-have-readme"
+for = "kind:app"
+message = "CANARY-MESSAGE: the app has no README"
+requires = ["README.md"]
+
+[[rule]]
+id = "no-canary-file"
+for = "kind:app"
+forbids = ["CANARY-FILE.txt"]
+
+[[rule]]
+id = "apps-have-licence"
+for = "kind:app"
+requires = ["LICENSE"]
+
+# Active: switches the rule off for its project.
+[[waiver]]
+rule = "apps-have-licence"
+project = "apps/web"
+reason = "CANARY-REASON"
+created = "2026-11-01"
+expires = "2026-12-15"
+owner = "@alice"
+
+# Expired on the day of the fixture: the rule applies again and the waiver is an error.
+[[waiver]]
+rule = "no-canary-file"
+project = "apps/web"
+reason = "CANARY-REASON"
+created = "2026-10-01"
+expires = "2026-11-22"
+owner = "@bob"

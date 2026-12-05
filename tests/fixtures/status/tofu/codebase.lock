@@ -1,0 +1,63 @@
+version = 1
+
+[[layer]]
+name = "base"
+version = "1.0.0"
+source = "gh:acme/policy//layers/base@v1"
+tag = "v1"
+commit = "5a9c0e"
+tree = "b3f1"
+
+[[tool]]
+name = "acme-fmt"
+version = "2.0.1"
+manifest = "sha256:1111111111111111111111111111111111111111111111111111111111111111"
+
+[tool.platform.darwin-arm64]
+url = "https://downloads.acme.example/fmt/v2.0.1/acme-fmt-darwin-arm64.tar.gz"
+sha256 = "2222222222222222222222222222222222222222222222222222222222222222"
+verified = ["checksums:pgp:acme-release-keys"]
+
+[tool.platform.darwin-x64]
+url = "https://downloads.acme.example/fmt/v2.0.1/acme-fmt-darwin-x64.tar.gz"
+sha256 = "3333333333333333333333333333333333333333333333333333333333333333"
+verified = ["checksums:pgp:acme-release-keys"]
+
+[tool.platform.linux-x64-gnu]
+url = "https://downloads.acme.example/fmt/v2.0.1/acme-fmt-linux-x64-gnu.tar.gz"
+sha256 = "4444444444444444444444444444444444444444444444444444444444444444"
+verified = ["checksums:pgp:acme-release-keys"]
+
+[tool.platform.linux-arm64-gnu]
+url = "https://downloads.acme.example/fmt/v2.0.1/acme-fmt-linux-arm64-gnu.tar.gz"
+sha256 = "5555555555555555555555555555555555555555555555555555555555555555"
+verified = ["checksums:pgp:acme-release-keys"]
+
+[[tool]]
+name = "acme-scan"
+version = "1.4.2"
+manifest = "sha256:6666666666666666666666666666666666666666666666666666666666666666"
+
+[tool.platform.darwin-arm64]
+url = "https://downloads.acme.example/scan/v1.4.2/acme-scan_1.4.2_macos_aarch64.tar.gz"
+sha256 = "7777777777777777777777777777777777777777777777777777777777777777"
+verified = ["attestation:github:acme/acme-scan", "checksums:sha256sum"]
+
+[tool.platform.darwin-x64]
+url = "https://downloads.acme.example/scan/v1.4.2/acme-scan_1.4.2_macos_x86_64.tar.gz"
+sha256 = "8888888888888888888888888888888888888888888888888888888888888888"
+verified = ["attestation:github:acme/acme-scan", "checksums:sha256sum"]
+
+[tool.platform.linux-x64-gnu]
+url = "https://downloads.acme.example/scan/v1.4.2/acme-scan_1.4.2_linux_x86_64.tar.gz"
+sha256 = "9999999999999999999999999999999999999999999999999999999999999999"
+verified = ["tofu"]
+
+[tool.platform.windows-x64]
+url = "https://downloads.acme.example/scan/v1.4.2/acme-scan_1.4.2_windows_x86_64.zip"
+sha256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+verified = ["tofu"]
+
+[files."README.md"]
+ownership = "seeded"
+layers = ["base"]

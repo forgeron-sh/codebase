@@ -1,0 +1,52 @@
+{
+  "schema": "codebase-status/1",
+  "repo": {
+    "forge": "unknown",
+    "commit": "<COMMIT>",
+    "at": "2026-01-01T00:00:00Z"
+  },
+  "codebase": {
+    "version": "<VERSION>",
+    "schema": 1
+  },
+  "layers": [
+    {
+      "source": "gh:acme/policy//layers/base@v1",
+      "version": "1.0.0",
+      "commit": "5a9c0e",
+      "tree": "b3f1"
+    }
+  ],
+  "conformance": {
+    "status": "conform",
+    "errors": 0,
+    "warnings": 0,
+    "rules_evaluated": 2
+  },
+  "findings": [
+    {
+      "rule": "tool-lock",
+      "severity": "info",
+      "count": 2
+    }
+  ],
+  "waivers": [],
+  "toolchains": [
+    {
+      "name": "acme-fmt",
+      "version": "2.0.1",
+      "tofu": false
+    },
+    {
+      "name": "acme-scan",
+      "version": "1.4.2",
+      "tofu": true
+    }
+  ],
+  "projects": {
+    "count": 0,
+    "by_kind": {},
+    "by_language": {}
+  },
+  "ci": {}
+}
