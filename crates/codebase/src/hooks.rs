@@ -15,7 +15,7 @@ use codebase_contract::{
 use codebase_vcs::{GitErrorKind, HooksLocation, hooks_location};
 use serde_json::{Value, json};
 
-use crate::check::{self, Format, Options};
+use crate::check::{self, Format};
 use crate::workspace::{EXIT_ENVIRONMENT, say};
 
 /// Exit status of a hook event that is not served, or a missing argument.
@@ -172,7 +172,7 @@ enum Scope {
 }
 
 #[derive(Clone, Copy)]
-struct Mode {
+struct StepMode {
     scope: Scope,
     restage: bool,
 }
@@ -181,17 +181,17 @@ struct Mode {
 fn graph_steps(
     contract: &codebase_contract::Contract,
     entries: &[StepEntry],
-) -> (Vec<StepEntry>, BTreeMap<String, Mode>) {
+) -> (Vec<StepEntry>, BTreeMap<String, StepMode>) {
     let mut out: Vec<StepEntry> = Vec::new();
     let mut modes = BTreeMap::new();
     // The ids a workflow step stands for, so that a step that needs it needs all of them.
     let mut expanded: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mode_of = |entry: &StepEntry| match entry {
-        StepEntry::Text(_) => Mode {
+        StepEntry::Text(_) => StepMode {
             scope: Scope::Project,
             restage: false,
         },
-        StepEntry::Table(table) => Mode {
+        StepEntry::Table(table) => StepMode {
             scope: match table.scope.as_deref() {
                 Some("staged") => Scope::Staged,
                 Some("all") => Scope::All,
@@ -315,7 +315,7 @@ fn run_stretch(
         strict_index,
         root,
         scratch: Mutex::new(None),
-        state: Mutex::new(State::default()),
+        state: Mutex::new(RunState::default()),
     });
     crate::plan::set_hook(Some(Arc::clone(&hook)));
     let code = crate::run::run(&crate::run::Options {
@@ -357,15 +357,15 @@ pub(crate) struct Hook {
     /// The name of the workflow made of the steps.
     workflow: String,
     pub(crate) staged: Vec<String>,
-    modes: BTreeMap<String, Mode>,
+    modes: BTreeMap<String, StepMode>,
     strict_index: bool,
     root: PathBuf,
     scratch: Mutex<Option<Scratch>>,
-    state: Mutex<State>,
+    state: Mutex<RunState>,
 }
 
 #[derive(Default)]
-struct State {
+struct RunState {
     /// The jobs `fix = "restage"` leaves for after the run.
     fixes: Vec<FixJob>,
     /// The tasks without a `staged` variant, said once.
@@ -535,7 +535,7 @@ impl Hook {
             .collect();
         for step in &steps {
             let base = step.id.split('[').next().unwrap_or(&step.id);
-            let mode = self.modes.get(base).copied().unwrap_or(Mode {
+            let mode = self.modes.get(base).copied().unwrap_or(StepMode {
                 scope: Scope::Project,
                 restage: false,
             });
@@ -639,7 +639,7 @@ impl Hook {
         variant: &codebase_contract::StagedVariant,
         files: &[String],
         step: &codebase_plan::PlanStep,
-        mode: Mode,
+        mode: StepMode,
     ) -> Result<(), ExitCode> {
         let scratch = self.scratch_dir().map_err(Self::environment)?;
         let snapshot = scratch.join("snapshot");

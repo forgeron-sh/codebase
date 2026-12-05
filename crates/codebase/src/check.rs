@@ -197,12 +197,12 @@ fn run_rules(
 pub(crate) fn evaluate(options: &Options) -> Result<Evaluation, ExitCode> {
     let now = clock(options.today)?;
     let (contract, text) = load_contract(now)?;
-    evaluate_with(options, now, &contract, &text)
+    evaluate_loaded(options, now, &contract, &text)
 }
 
 /// [`evaluate`] over a contract that is already loaded: a hook loads it once and hands it down
 /// (MIS-0094, NB-0126 N1).
-pub(crate) fn evaluate_with(
+pub(crate) fn evaluate_loaded(
     options: &Options,
     now: Date,
     contract: &Contract,
@@ -249,7 +249,7 @@ pub(crate) fn run_with(
     contract: &Contract,
     text: &str,
 ) -> ExitCode {
-    match evaluate_with(options, now, contract, text) {
+    match evaluate_loaded(options, now, contract, text) {
         Ok(evaluation) => finish(options, &Ci::default(), &evaluation),
         Err(code) => code,
     }
