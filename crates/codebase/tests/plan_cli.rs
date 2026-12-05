@@ -1056,3 +1056,22 @@ fn a_ready_when_the_contract_refuses_exits_2_and_the_string_form_names_the_table
     assert!(stderr.contains("port"), "{stderr}");
     Ok(())
 }
+
+/// MIS-0120 R4: the docs say that the cache is on by default and document the new fields.
+#[test]
+fn the_docs_say_the_cache_is_on_and_document_the_long_running_fields() -> Test {
+    let run = fs::read_to_string(root().join("docs/run.md"))?;
+    let plan = fs::read_to_string(root().join("docs/plan.md"))?;
+    for (name, doc) in [("docs/run.md", &run), ("docs/plan.md", &plan)] {
+        assert!(!doc.contains("off unless"), "{name} says the cache is off");
+    }
+    assert!(run.contains("on by default (DEC-0066"), "docs/run.md");
+    assert!(plan.contains("`--no-cache` or `[cache] enabled = false`"));
+    for needed in ["`ready_when`", "`interactive`", "`port`", "`log`", "`http`"] {
+        assert!(plan.contains(needed), "docs/plan.md lacks {needed}");
+    }
+    for needed in ["`ready_when`", "`interactive`", "CBK-0528"] {
+        assert!(run.contains(needed), "docs/run.md lacks {needed}");
+    }
+    Ok(())
+}
