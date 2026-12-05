@@ -6,6 +6,11 @@
 //! too-narrow inputs a missed affected (exit 1), the honest fixture a clean report (exit 0) with
 //! its declared non-reproducible file excluded and named; every report validates against the
 //! committed schema. The tasks are `sh` scripts.
+//!
+//! MIS-0058 J2: a fixture whose only output is declared non-reproducible is `blind` at every
+//! commit and the week does not count; a fixture whose output is reproducible at the first commit
+//! and not at the last is `non_reproducible_late` and the week does not count; both exit 0, and
+//! a report without the fields MIS-0058 added still validates (the change is compatible).
 #![cfg(unix)]
 
 use std::fs;
@@ -177,6 +182,8 @@ fn an_undeclared_read_is_a_false_hit() -> Result<()> {
     let hits = findings(&report, "false_hit");
     assert_eq!(hits.len(), 1, "{text}");
     let hit = hits[0];
+    assert_eq!(report["soak"]["counts"], false, "{text}");
+    assert!(text.contains("week not counted"), "{text}");
     assert_eq!(hit["repository"], "undeclared");
     assert_eq!(hit["commit"], ids[1].as_str());
     assert_eq!(hit["task"], ".#build");
@@ -237,7 +244,117 @@ fn the_honest_fixture_gives_a_clean_report() -> Result<()> {
         text.contains("not reproducible (declared): .#build dist/stamp.txt"),
         "{text}"
     );
+    // MIS-0058: every commit says what it left out, none is blind, and the week counts.
+    for commit in commits {
+        assert_eq!(commit["result"], "clean", "{text}");
+        assert!(
+            commit["excluded"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|e| e["task"] == ".#build"
+                    && e["path"] == "dist/stamp.txt"
+                    && e["source"] == "declared"),
+            "{commit}"
+        );
+        assert!(commit["blind"].as_array().unwrap().is_empty(), "{commit}");
+    }
+    assert_eq!(report["soak"]["counts"], true, "{text}");
+    assert!(text.contains("soak: week counted"), "{text}");
+    assert!(!text.contains("week not counted"), "{text}");
     Ok(())
+}
+
+#[test]
+fn a_task_whose_only_output_is_declared_non_reproducible_is_blind_and_the_week_does_not_count()
+-> Result<()> {
+    let (scratch, ids) = corpus_of("blind")?;
+    let (code, report, text) = replay(&scratch)?;
+    assert_eq!(code, 0, "{text}");
+    assert!(report["findings"].as_array().unwrap().is_empty(), "{text}");
+    let repository = &report["repositories"][0];
+    assert!(repository.get("error").is_none(), "{text}");
+    let commits = repository["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), ids.len());
+    // The last commit changes only the README: the build is a hit, and nothing of it is
+    // compared.
+    assert_eq!(commits[2]["hits"], 1, "{text}");
+    for commit in commits {
+        assert_eq!(commit["result"], "blind", "{commit}");
+        assert_eq!(commit["blind"], serde_json::json!([".#build"]), "{commit}");
+        assert_eq!(
+            commit["excluded"],
+            serde_json::json!([{"task": ".#build", "path": "dist/out.txt", "source": "declared"}]),
+            "{commit}"
+        );
+    }
+    assert_eq!(report["totals"]["blind"], 3, "{text}");
+    assert_eq!(report["soak"]["counts"], false, "{text}");
+    let reasons = report["soak"]["reasons"].as_array().unwrap();
+    assert!(
+        reasons
+            .iter()
+            .any(|r| r.as_str().unwrap().contains("blind")
+                && r.as_str().unwrap().contains(".#build")),
+        "{reasons:?}"
+    );
+    assert!(text.contains("week not counted"), "{text}");
+    assert!(text.contains("blind"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn an_output_that_differs_at_the_last_commit_only_is_non_reproducible_late() -> Result<()> {
+    let (scratch, ids) = corpus_of("late")?;
+    let (code, report, text) = replay(&scratch)?;
+    assert_eq!(code, 0, "{text}");
+    assert!(report["findings"].as_array().unwrap().is_empty(), "{text}");
+    let repository = &report["repositories"][0];
+    assert!(repository.get("error").is_none(), "{text}");
+    let commits = repository["commits"].as_array().unwrap();
+    assert_eq!(commits.len(), 2);
+    assert_eq!(commits[0]["result"], "clean", "{text}");
+    assert_eq!(commits[1]["result"], "non_reproducible_late", "{text}");
+    // The first commit measured nothing: the two runs there agree.
+    let named = repository["non_reproducible"].as_array().unwrap();
+    assert!(
+        !named.iter().any(|n| n["source"] == "measured"),
+        "{named:?}"
+    );
+    assert!(
+        named.iter().any(|n| n["task"] == ".#build"
+            && n["path"] == "dist/out.txt"
+            && n["source"] == "late"
+            && n["commit"] == ids[1].as_str()),
+        "{named:?}"
+    );
+    assert_eq!(report["totals"]["non_reproducible_late"], 1, "{text}");
+    assert_eq!(report["soak"]["counts"], false, "{text}");
+    assert!(text.contains("non-reproducible-late"), "{text}");
+    assert!(text.contains("week not counted"), "{text}");
+    Ok(())
+}
+
+/// The fields MIS-0058 added are optional: a report written before it still validates.
+#[test]
+fn a_report_without_the_new_fields_still_validates() -> Result<()> {
+    let (scratch, _) = corpus_of("honest")?;
+    let (_, mut report, _) = replay(&scratch)?;
+    let object = report.as_object_mut().ok_or("not an object")?;
+    object.remove("soak");
+    if let Some(totals) = object.get_mut("totals").and_then(Value::as_object_mut) {
+        assert!(totals.remove("blind").is_some());
+        assert!(totals.remove("non_reproducible_late").is_some());
+    }
+    for repository in report["repositories"].as_array_mut().into_iter().flatten() {
+        for commit in repository["commits"].as_array_mut().into_iter().flatten() {
+            let commit = commit.as_object_mut().ok_or("not an object")?;
+            for field in ["result", "blind", "excluded"] {
+                assert!(commit.remove(field).is_some(), "{field}");
+            }
+        }
+    }
+    validate(&report)
 }
 
 #[test]
