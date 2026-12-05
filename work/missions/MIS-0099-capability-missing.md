@@ -2,7 +2,7 @@
 id = "MIS-0099"
 title = "`codebase check` reports a project whose kind requires a capability that no engine provides, unless it is waived"
 initiative = "INI-0015"
-status = "review"
+status = "done"
 depends_on = ["MIS-0093"]
 decided = ["DEC-0071", "DEC-0072", "DEC-0017", "DEC-0016", "DEC-0065"]
 touches = ["crates/codebase-rules/", "crates/codebase/src/capabilities.rs", "crates/codebase/src/check.rs", "crates/codebase/src/rules_test.rs", "crates/codebase/tests/", "layers/base/", "codebase.lock", "examples/", "tests/expect/", "tests/golden/", "tests/fixtures/capabilities/", "tests/fixtures/update/", "docs/update.md", "docs/capabilities.md", "docs/cli.md", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0099/", "work/flow-log.md"]
@@ -59,3 +59,4 @@ None.
 
 - 2026-12-05, contract lint, by the author of the contract before the first push of code: the version bump of the base layer moves the fixture `shop-v2` and the page `docs/update.md` that quote it, which the first draft of `touches` missed. Both paths added to `touches` (same change as MIS-0091 makes for its own bump; identical lines).
 - 2026-12-05, coder: K1 to K4 done on `claude/project-thread-l3ee81`. Built-in rule `capability-missing` (CBK-0326), selectors applied in `codebase capabilities` and `check`, base layer 1.5.0 with `format`, `lint`, `test`. The `rust` layer and this repository do not require anything yet (MIS-0100). Report in `work/runs/MIS-0099/report.md`. Status `review`.
+- 2026-12-05, thread: review valid (`review.md`, no blocking finding, no fix round). MIS-0091 merged first and took base 1.5.0: this mission is base 1.6.0, `shop-v2` 1.7.0. Leftovers in NB-0127.

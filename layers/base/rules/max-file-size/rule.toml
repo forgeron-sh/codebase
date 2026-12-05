@@ -1,0 +1,11 @@
+schema = 1
+
+# 500 KiB. Lock files and snapshots are generated and may be larger: they are left out.
+[[rule]]
+id = "max-file-size"
+for = "*"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A file over 500 KiB does not belong in the repository: every clone carries it forever."
+fix = "Remove the file from the commit, or keep it outside the repository (git LFS, a release asset, a download in a script)."
+max_size = { bytes = 512000, paths = ["!**/*.lock", "!**/package-lock.json", "!**/pnpm-lock.yaml", "!**/Cargo.lock", "!**/*.snap"] }

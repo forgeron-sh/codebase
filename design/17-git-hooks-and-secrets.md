@@ -135,7 +135,7 @@ The `pre-commit-hooks` repository is mostly checks of the model. Mapping, all L1
 | Check | Rule | New primitive |
 | --- | --- | --- |
 | large added file | `max-file-size` (default 500 KiB, per kind override) | `max_size` |
-| merge conflict markers | `no-conflict-markers` | `forbids_content` over a regex, anchored on a line |
+| merge conflict markers | `no-conflict-markers` | `forbids_content` over a regex, anchored on a line (`(?m)`) |
 | private key | `no-private-key` | `forbids_content` |
 | case-insensitive path collision | `no-case-collisions` | model-level, on the file list |
 | symlink to outside the repository | `no-escaping-symlinks` | model-level |
@@ -144,6 +144,8 @@ The `pre-commit-hooks` repository is mostly checks of the model. Mapping, all L1
 | commit on `main` | `protect-branch` | hook context only (not a content rule) |
 | DCO `Signed-off-by` | `signed-off` | `commit-msg` option |
 | trailing whitespace, end of file | not rules: the formatters do it, and a rule would double their job | none |
+
+Built in MIS-0091 (base 1.5.0): `max-file-size`, `no-conflict-markers` and `no-private-key`, with the primitives `max_size` and `forbids_content` (`docs/rules.md`). The size is a fixed 500 KiB; a per kind override is a rule of the repository's own contract that reuses the id. The other rows are later missions.
 
 ## 9. Trust and bypass
 

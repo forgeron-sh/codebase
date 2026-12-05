@@ -41,6 +41,10 @@ pub const COMMIT_MSG: &str = "CBK-0322";
 pub const CODEOWNERS: &str = "CBK-0323";
 /// A required capability that no engine provides (MIS-0099, `docs/capabilities.md`).
 pub const CAPABILITY_MISSING: &str = "CBK-0326";
+/// A file over the size a `max_size` rule allows.
+pub const MAX_SIZE: &str = "CBK-0324";
+/// A file with a text a `forbids_content` rule forbids.
+pub const FORBIDS_CONTENT: &str = "CBK-0325";
 
 /// A waiver that has expired (an error that names its owner).
 pub const WAIVER_EXPIRED: &str = "CBK-0330";

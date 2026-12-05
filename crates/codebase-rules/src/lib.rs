@@ -7,7 +7,7 @@
 //! every operating system. Printing is the job of `codebase-report`.
 //!
 //! The primitives: `requires`, `forbids`, `require_mention`, `file_contains`, `file_matches`,
-//! `json_path`, `toml_path`, `deps.rule` (`deny`, `allow`, `allow_only`), `versions.exact`,
+//! `max_size`, `forbids_content`, `json_path`, `toml_path`, `deps.rule` (`deny`, `allow`, `allow_only`), `versions.exact`,
 //! `licence` per path, `toolchain.pinned`, `capability-missing` (a required capability with no
 //! engine, from the lines the caller resolved), `commit-msg` and `codeowners.covers`. The levels
 //! above are evaluated here: level 2, CEL expressions (`expr`, see [`EXPR_API`]), and `delegate` rules, which run
@@ -27,6 +27,7 @@ mod index;
 mod licence;
 mod meta;
 mod paths;
+mod scan;
 mod selector;
 pub mod selftest;
 mod toolchain;
@@ -281,6 +282,12 @@ pub fn evaluate_with(input: &Input<'_>, host: Option<&Host>) -> Result<Evaluatio
             Check::Matches { file, pattern } => {
                 content::matches(&ctx, meta, &projects, file, pattern, &mut out)?;
             }
+            Check::MaxSize { bytes, paths } => {
+                scan::max_size(&ctx, meta, &projects, *bytes, paths, &mut out)?;
+            }
+            Check::ForbidsContent { pattern, paths } => {
+                scan::forbids_content(&ctx, meta, &projects, pattern, paths, &mut out)?;
+            }
             Check::Json(spec) => {
                 datapath::run(&ctx, meta, &projects, spec, Format::Json, &mut out)?;
             }
@@ -417,6 +424,8 @@ fn commit_message(
             | Check::Mention { .. }
             | Check::Contains { .. }
             | Check::Matches { .. }
+            | Check::MaxSize { .. }
+            | Check::ForbidsContent { .. }
             | Check::Json(_)
             | Check::Toml(_)
             | Check::Codeowners { .. }

@@ -12,6 +12,7 @@ use crate::codes;
 use crate::commit::CommitConfig;
 use crate::delegate::Spec;
 use crate::meta::Meta;
+use crate::scan::Globs;
 use crate::{Input, Selector};
 
 /// What a rule checks.
@@ -29,6 +30,14 @@ pub(crate) enum Check {
     Matches {
         file: String,
         pattern: Regex,
+    },
+    MaxSize {
+        bytes: u64,
+        paths: Globs,
+    },
+    ForbidsContent {
+        pattern: regex::bytes::Regex,
+        paths: Globs,
     },
     Json(PathSpec),
     Toml(PathSpec),
@@ -125,6 +134,25 @@ impl Builder<'_> {
                     codes::PATTERN,
                     format!("pattern `{text}` of rule `{id}` is not a regular expression: {reason}"),
                     "patterns use the syntax of the Rust `regex` crate and match the whole value",
+                    "fix the expression; write a literal `.` as `\\\\.` in a TOML basic string, or use a TOML literal string with single quotes",
+                    self.locator.location(at),
+                ));
+                None
+            }
+        }
+    }
+
+    /// A regular expression that may match anywhere in a file's bytes.
+    fn unanchored(&mut self, text: &str, id: &str, at: &[Step<'_>]) -> Option<regex::bytes::Regex> {
+        match regex::bytes::Regex::new(text) {
+            Ok(regex) => Some(regex),
+            Err(error) => {
+                let first = error.to_string();
+                let reason = first.lines().last().unwrap_or("invalid").trim().to_owned();
+                self.errors.push(Diagnostic::new(
+                    codes::PATTERN,
+                    format!("regex `{text}` of rule `{id}` is not a regular expression: {reason}"),
+                    "regular expressions use the syntax of the Rust `regex` crate and may match anywhere in a file",
                     "fix the expression; write a literal `.` as `\\\\.` in a TOML basic string, or use a TOML literal string with single quotes",
                     self.locator.location(at),
                 ));
@@ -264,6 +292,19 @@ fn check_of(builder: &mut Builder<'_>, rule: &Rule, at: &[Step<'_>]) -> Option<C
         return Some(Check::Matches {
             file: matches.file.clone(),
             pattern,
+        });
+    }
+    if let Some(size) = &rule.max_size {
+        return Some(Check::MaxSize {
+            bytes: size.bytes,
+            paths: Globs::new(&size.paths),
+        });
+    }
+    if let Some(content) = &rule.forbids_content {
+        let pattern = builder.unanchored(&content.regex, id, &key("forbids_content"))?;
+        return Some(Check::ForbidsContent {
+            pattern,
+            paths: Globs::new(&content.paths),
         });
     }
     if let Some(check) = &rule.json_path {
