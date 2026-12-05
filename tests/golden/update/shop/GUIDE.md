@@ -5,7 +5,7 @@ An update of the layers of this repository stopped on conflicts. Read this guide
 
 ## Goal
 
-Update the layers: `base 1.3.0 → 1.4.0`, `ts 1.0.0 → 2.0.0`, `rust 1.3.0 (unchanged)`.
+Update the layers: `base 1.4.0 → 1.5.0`, `ts 1.0.0 → 2.0.0`, `rust 1.3.0 (unchanged)`.
 
 Keep the intent of the local changes and take the upstream changes that are needed. End with `codebase check` green: `codebase update --continue` runs it.
 
@@ -32,10 +32,10 @@ tsconfig.base.json
 
 #### Why upstream changed
 
-Changelog of the layer `base`, 1.3.0 → 1.4.0:
+Changelog of the layer `base`, 1.4.0 → 1.5.0:
 
 ```markdown
-## 1.4.0
+## 1.5.0
 
 - The check job of the CI has a time limit: the new question `ci_timeout` (default 15 minutes), and the workflow runs on `ubuntu-24.04`.
 - New file `.github/dependabot.yml`, kept up to date by the owner of the repository.
@@ -91,10 +91,10 @@ Changelog of the layer `ts`, 1.0.0 → 2.0.0:
 - `.gitignore` ignores `coverage/`.
 ```
 
-Changelog of the layer `base`, 1.3.0 → 1.4.0:
+Changelog of the layer `base`, 1.4.0 → 1.5.0:
 
 ```markdown
-## 1.4.0
+## 1.5.0
 
 - The check job of the CI has a time limit: the new question `ci_timeout` (default 15 minutes), and the workflow runs on `ubuntu-24.04`.
 - New file `.github/dependabot.yml`, kept up to date by the owner of the repository.

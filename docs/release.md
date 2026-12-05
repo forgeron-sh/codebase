@@ -20,10 +20,10 @@ A release is the owner's act: nothing in this repository pushes a tag or creates
 2. Push the tag: `git tag vX.Y.Z <commit> && git push origin vX.Y.Z`.
 3. `.github/workflows/release.yml` runs on the tag:
    - `build` (permission `contents: read`, the checkout keeps no credential): checks the tag, installs the musl target and `musl-tools`, builds `codebase` for `x86_64-unknown-linux-musl` with `--locked`, checks that the binary is static and runs, runs `codebase check --strict` on the tree with it, writes the asset and its `.sha256` and verifies them with `sha256sum --check`, and uploads both as an artifact.
-   - `publish` (permission `contents: write`, the only job that can write): checks nothing out and runs no code of the repository. It downloads the artifact, checks that it holds exactly the two files and that the checksum line names the asset and matches it, then creates the release of the tag with the two files (`gh release create --verify-tag`, with the token of the run).
+   - `publish` (permission `contents: write`, the only job that can write): checks nothing out and runs no code of the repository. Its scripts run only the commands of an allowlist (`set`, `test`, `[`, `ls`, `wc`, `sha256sum`, `grep`, `cut`, `printf`, `echo`, `gh release create`), under `bash`, and the job sets no environment but the token and the tag: `xtask/tests/release_workflow.rs` refuses any other command, shell or key (MIS-0059). It downloads the artifact, checks that it holds exactly the two files and that the checksum line names the asset and matches it, then creates the release of the tag with the two files (`gh release create --verify-tag`, with the token of the run).
 4. Check the release by hand once (below), then use the tag as the policy of new repositories, and `codebase update --to <layer>@vX.Y.Z` in existing ones.
 
-Every action of the workflow is pinned by its commit. `xtask/tests/release_workflow.rs` holds the workflow to these rules (triggers, permissions, the token, the pins, the asset), and `crates/codebase/tests/ci_install.rs` runs the script that writes the two files and then the install step on what it wrote.
+Every action of the workflow, and the checkout of the generated `check.yml` (base 1.4.0), is pinned by its commit. `xtask/tests/release_workflow.rs` holds the workflow to these rules (triggers, permissions, the token, the pins, the asset), and `crates/codebase/tests/ci_install.rs` runs the script that writes the two files and then the install step on what it wrote.
 
 ## Checking a release by hand
 
@@ -38,7 +38,7 @@ chmod +x codebase-x86_64-unknown-linux-musl && ./codebase-x86_64-unknown-linux-m
 
 The question `codebase_install` of the layer `base` (not asked, recorded in `.codebase/answers.toml`) names the step:
 
-- `release` (the default): the step above. It refuses a version that is not a plain tag, downloads over https only (`--proto '=https' --tlsv1.2`), refuses a checksum file whose first line is not the SHA-256 line of the asset, refuses a binary whose SHA-256 differs, and only then installs it in `$RUNNER_TEMP` and adds it to `$GITHUB_PATH`. It never uses a token. When no layer is read from `gh:forgeron-sh/codebase…@<tag>` (a `path:` or `git:` policy), no version can be pinned: the step fails with an `::error::` that says what to answer.
+- `release` (the default): the step above. It refuses a version that is not a plain tag, downloads over https only (`--proto '=https' --tlsv1.2`), refuses a checksum file that is not one line (empty lines apart) in either spelling of `sha256sum`, `<hex>  <asset>` or `<hex> *<asset>` (`sha256sum -b`), that names the asset, refuses a binary whose SHA-256 differs, and only then installs it in `$RUNNER_TEMP` and adds it to `$GITHUB_PATH`. It never uses a token. When no layer is read from `gh:forgeron-sh/codebase…@<tag>` (a `path:` or `git:` policy), no version can be pinned: the step fails with an `::error::` that says what to answer. When the layers are read at a tag the step cannot download, the `::error::` names the tag and the rule (a letter or a digit, then letters, digits and `. _ + -`).
 - `none`: no step; the runner already has `codebase` on its `PATH`.
 - Any other answer, one line: the command of the step, as the organisation distributes `codebase` (a mirror, an internal package).
 

@@ -1,5 +1,5 @@
-Updating 3 layers: base 1.3.0 → 1.4.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
-created   .github/dependabot.yml (new in base 1.4.0)
+Updating 3 layers: base 1.4.0 → 1.5.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
+created   .github/dependabot.yml (new in base 1.5.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)

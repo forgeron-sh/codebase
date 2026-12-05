@@ -6,6 +6,7 @@ Settled by DEC-0065 (the owner, 2026-12-05), which supersedes DEC-0052. Speed fi
 
 - The coordinator (the project chat) starts one thread per mission and reads its result. It does not run missions itself.
 - In the thread, one `coder` session carries the mission from the contract to the pull request, and stays open until the merge so that a fix resumes it with its context.
+- The `coder` and the `reviewer` run on Sonnet (`claude-sonnet-5-5`), to save tokens (owner, 2026-12-05). A mission whose coder is blocked twice, or whose review finds the same class of defect twice, goes back to the owner, who may name a stronger model for it.
 - One fresh `reviewer` session checks the result. The reviewer is never the coder, never edits code or tests, and writes only `work/runs/MIS-nnnn/review.md`.
 - The thread merges when the verdict is `valid` and the gate is green, then does the mission's bookkeeping (below) and stops.
 

@@ -6,10 +6,16 @@ name: corpus
 # fails on a false hit or a missed affected. The report is kept 90 days. The count of consecutive
 # clean weeks of this workflow on main is the soak of DEC-0064.
 #
-# The job runs third-party code (the builds and tests of the corpus): it reads the contents of
-# this repository and nothing else, no token of any kind is given to a step, the checkout keeps
-# no credential, every action is pinned by its commit, and the repositories are fetched by the
-# commit ids of their corpus.toml only. Its own tests (the fixtures of the harness) run in ci.yml.
+# The job `replay` runs third-party code (the builds and tests of the corpus): it reads the
+# contents of this repository and nothing else, no token of any kind is given to a step, the
+# checkout keeps no credential, every action is pinned by its commit, and the repositories are
+# fetched by the commit ids of their corpus.toml only. The corpus runs as `corpus`, a user made
+# for it with no sudo, which is shown unable to write the runner's file commands before the
+# replay starts; its processes are all ended before the runner copies the report into a
+# directory of its own and seals it with its SHA-256 as a job output (MIS-0058 C3, fix round
+# 1). The job `report` runs nothing of the corpus: it checks the seal and the schema of the
+# report, says whether the week counts toward the soak (a line of the summary, a warning when it
+# does not, the job output `counts`), and keeps the report. Its own tests (the fixtures of the harness) run in ci.yml.
 on:
   schedule:
     - cron: "23 4 * * 1"
@@ -29,13 +35,15 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
-  corpus:
-    name: corpus
+  replay:
+    name: replay
     runs-on: ubuntu-24.04
     # The owner's budget (MIS-0057 Log, 2026-12-04): no limit on runners, 360 minutes a run.
     timeout-minutes: 360
     permissions:
       contents: read
+    outputs:
+      sha256: ${{ steps.seal.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -48,34 +56,173 @@ jobs:
         with:
           node-version: 22.23.5
 
-      - name: Install the Rust of the corpus
-        shell: bash
-        run: |
-          set -euo pipefail
-          rustup toolchain install 1.97.0 --profile minimal --component rustfmt --component clippy
-          rustup default 1.97.0
-          node --version
-          npm --version
-          rustc +1.97.0 --version
-
       # Codebase itself is built with the toolchain of rust-toolchain.toml, from this commit.
       - name: Build codebase and the harness
         run: cargo build --release --locked -p codebase -p xtask
 
-      - name: Replay the corpus
+      # MIS-0058 fix round 1 (review B2): the corpus runs as `corpus`, a user made for it, with no
+      # sudo and no group but its own. It cannot write the runner's files (the file commands of
+      # later steps, the checkout, $RUNNER_TEMP), nor read the environment of the runner's
+      # processes. The harness, the corpus and the codebase binary are copied where it can read
+      # them; Node and the Rust of the corpus are installed in its home, at the same versions.
+      - name: Make the corpus user and its tools
         shell: bash
-        env:
-          CODEBASE_BIN: ${{ github.workspace }}/target/release/codebase
         run: |
           set -euo pipefail
-          target/release/xtask corpus --report "$RUNNER_TEMP/corpus.json" --work "$RUNNER_TEMP/corpus" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+          sudo useradd --create-home --home-dir /home/corpus --shell /bin/bash --user-group corpus
+          echo corpus | sudo tee -a /etc/cron.deny /etc/at.deny > /dev/null
+          sudo install -d -m 0755 /opt/corpus /opt/corpus/bin
+          sudo install -m 0755 target/release/xtask target/release/codebase /opt/corpus/bin/
+          sudo install -m 0755 "$(command -v rustup)" /opt/corpus/rustup-init
+          sudo cp -R tests/corpus /opt/corpus/corpus
+          sudo chmod -R a+rX,go-w /opt/corpus
+          node_root="$(dirname "$(dirname "$(command -v node)")")"
+          sudo cp -R "$node_root" /home/corpus/node
+          sudo chown -R corpus:corpus /home/corpus/node
+          sudo -u corpus -H /usr/bin/env -i HOME=/home/corpus PATH=/usr/bin:/bin RUSTUP_MAX_RETRIES=10 \
+            /opt/corpus/rustup-init -y --no-modify-path --profile minimal \
+            --default-toolchain 1.97.0 --component rustfmt --component clippy
+          sudo -u corpus -H /usr/bin/env -i HOME=/home/corpus \
+            PATH=/home/corpus/.cargo/bin:/home/corpus/node/bin:/usr/bin:/bin \
+            sh -c 'node --version && npm --version && rustc --version && cargo --version'
+
+      # Run before the corpus: the job fails unless the corpus user is shown unable to use sudo,
+      # to belong to another group, to write the runner's file-command files and their directory,
+      # the checkout, $RUNNER_TEMP or the copies of /opt/corpus, or to read the environment of
+      # this step's shell.
+      - name: Prove the corpus user cannot reach the runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          as_corpus() { sudo -u corpus -H /usr/bin/env -i HOME=/home/corpus PATH=/usr/bin:/bin "$@"; }
+          refuse() { echo "the corpus user can $1" >&2; exit 1; }
+          if as_corpus sudo -n true 2> /dev/null; then refuse "use sudo"; fi
+          groups="$(id -nG corpus)"
+          if [ "$groups" != corpus ]; then refuse "act as the groups $groups"; fi
+          for file in "$GITHUB_ENV" "$GITHUB_PATH" "$GITHUB_OUTPUT" "$GITHUB_STATE" "$GITHUB_STEP_SUMMARY"; do
+            if as_corpus sh -c ': >> "$1"' probe "$file" 2> /dev/null; then refuse "write $file"; fi
+          done
+          commands="$(dirname "$GITHUB_ENV")"
+          for dir in "$commands" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" /opt/corpus /opt/corpus/bin /opt/corpus/corpus; do
+            if as_corpus sh -c ': > "$1/corpus-probe"' probe "$dir" 2> /dev/null; then refuse "write in $dir"; fi
+          done
+          if as_corpus cat "/proc/$$/environ" > /dev/null 2>&1; then refuse "read the runner's environment"; fi
+          echo "the corpus user cannot reach the runner: no sudo, groups $groups, file commands in $commands closed"
+
+      - name: Replay the corpus as the corpus user
+        shell: bash
+        env:
+          CODEBASE_BIN: /opt/corpus/bin/codebase
+        run: |
+          set -euo pipefail
+          sudo -u corpus -H /usr/bin/env -i \
+            HOME=/home/corpus \
+            PATH=/home/corpus/.cargo/bin:/home/corpus/node/bin:/usr/local/bin:/usr/bin:/bin \
+            CODEBASE_BIN="$CODEBASE_BIN" CI=true LANG=C.UTF-8 \
+            CARGO_TERM_COLOR=always CARGO_INCREMENTAL=0 CARGO_NET_RETRY=10 RUSTUP_MAX_RETRIES=10 \
+            sh -c 'mkdir -p /home/corpus/out && exec /opt/corpus/bin/xtask corpus --report /home/corpus/out/corpus.json --work /home/corpus/work --corpus /opt/corpus/corpus'
+
+      # Whatever the replay's result: every process of the corpus user is ended (and checked to
+      # be gone), then the report is copied, as the corpus user, into a directory of the runner
+      # it cannot write. Nothing of the corpus runs after this step.
+      - name: End the corpus user's processes and take the report
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6 7 8 9 10; do
+            if ! pgrep -u corpus > /dev/null && ! pgrep -U corpus > /dev/null; then
+              break
+            fi
+            sudo pkill -KILL -u corpus || [ "$?" -eq 1 ]
+            sudo pkill -KILL -U corpus || [ "$?" -eq 1 ]
+            sleep 1
+          done
+          if pgrep -u corpus || pgrep -U corpus; then
+            echo "processes of the corpus user are still running" >&2
+            exit 1
+          fi
+          install -d -m 0700 "$RUNNER_TEMP/corpus-sealed"
+          if sudo -u corpus /usr/bin/env -i /usr/bin/test -f /home/corpus/out/corpus.json; then
+            sudo -u corpus /usr/bin/env -i /usr/bin/timeout 300 /usr/bin/cat /home/corpus/out/corpus.json \
+              > "$RUNNER_TEMP/corpus-sealed/corpus.json"
+            chmod 0400 "$RUNNER_TEMP/corpus-sealed/corpus.json"
+          fi
+
+      # The seal is taken by the runner from its own copy, once nothing of the corpus runs; the
+      # report job refuses a report whose bytes are not these.
+      - name: Seal the report
+        id: seal
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/corpus-sealed/corpus.json"
+          if [ -f "$report" ]; then
+            echo "sha256=$(sha256sum "$report" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Hand the report to the report job
+        if: ${{ always() && steps.seal.outputs.sha256 != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: corpus-report-unchecked
+          path: ${{ runner.temp }}/corpus-sealed/corpus.json
+          retention-days: 1
+          if-no-files-found: error
+
+  report:
+    name: report
+    needs: replay
+    if: ${{ always() && needs.replay.outputs.sha256 != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      counts: ${{ steps.check.outputs.counts }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # The checker is the harness's own types, built from this commit; nothing of the corpus.
+      - name: Build the report checker
+        run: cargo build --release --locked -p xtask
+
+      - name: Fetch the report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: corpus-report-unchecked
+          path: ${{ runner.temp }}/corpus-in
+
+      - name: Check the seal and the schema, and say whether the week counts
+        id: check
+        shell: bash
+        env:
+          SEALED: ${{ needs.replay.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/corpus-in/corpus.json"
+          if ! [[ "$SEALED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "the seal of the replay job is not a SHA-256" >&2
+            exit 1
+          fi
+          echo "$SEALED  $report" | sha256sum --check --strict
+          target/release/xtask corpus --check-report "$report" > "$RUNNER_TEMP/corpus.txt"
+          cat "$RUNNER_TEMP/corpus.txt"
+          cat "$RUNNER_TEMP/corpus.txt" >> "$GITHUB_STEP_SUMMARY"
+          if grep -qx 'soak: week counted' "$RUNNER_TEMP/corpus.txt"; then
+            echo "counts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "counts=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=soak::this run does not count as a clean week of the soak (docs/corpus.md)"
+          fi
 
       - name: Keep the report
-        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: corpus-report
-          path: ${{ runner.temp }}/corpus.json
+          path: ${{ runner.temp }}/corpus-in/corpus.json
           retention-days: 90
-          if-no-files-found: warn
+          if-no-files-found: error
