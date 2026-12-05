@@ -307,7 +307,10 @@ pub enum Event {
         at: Millis,
     },
     /// A service is ready: once, after its `Started`.
-    Ready { task: usize, at: Millis },
+    Ready {
+        task: usize,
+        at: Millis,
+    },
     /// A step has ended, with the report it will have in the outcome (MIS-0052): after the
     /// `Finished` of each of its tasks, and, for a gate or a step with no task, after the end
     /// of the steps it needs. A step that was skipped when the plan was made ends before the
@@ -355,10 +358,7 @@ impl Outcome {
         if self.interrupted {
             return 130;
         }
-        let all_passed = self
-            .reports
-            .iter()
-            .all(|report| report.state.passed());
+        let all_passed = self.reports.iter().all(|report| report.state.passed());
         u8::from(!all_passed)
     }
 }

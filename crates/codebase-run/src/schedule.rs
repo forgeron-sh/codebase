@@ -360,10 +360,7 @@ impl<E: Executor> Scheduler<'_, E> {
             && self.tasks.get(task).is_some_and(|t| {
                 t.needs.iter().all(|need| {
                     self.places.get(*need) == Some(&Place::Done)
-                        && self
-                            .reports
-                            .get(*need)
-                            .is_some_and(|r| r.state.passed())
+                        && self.reports.get(*need).is_some_and(|r| r.state.passed())
                 })
             })
     }

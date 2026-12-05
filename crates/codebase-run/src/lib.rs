@@ -23,6 +23,6 @@ pub use text::{
 };
 pub use types::{
     Admission, AttemptEnd, Blocker, Event, Executor, Exit, Kind, Millis, OnFailure, Options,
-    Outcome, PlanError, Readiness, ReadyAnswer, Report, Skip, State, Step, StepOutcome, StepReport, StepSkip, StepState, Stop, Task,
-    Wake,
+    Outcome, PlanError, Readiness, ReadyAnswer, Report, Skip, State, Step, StepOutcome, StepReport,
+    StepSkip, StepState, Stop, Task, Wake,
 };

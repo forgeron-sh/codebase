@@ -635,7 +635,7 @@ fn expected_step(states: &[State]) -> (StepState, bool) {
                     | State::Failed
                     | State::TimedOut
                     | State::Interrupted
-                | State::Stopped
+                    | State::Stopped
                     | State::Skipped(_) => None,
                 })
             });
