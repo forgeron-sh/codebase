@@ -65,6 +65,10 @@ Four ways, from the narrowest:
 
 When it is on, `codebase run` prints `codebase: the task cache is on (docs/cache.md; --no-cache turns it off)` once on standard error, at the start.
 
+### A remote level
+
+With a `[remote]` table in the machine's `config.toml`, a local miss asks a REAPI cache server before the task runs, and a task that ran and was stored is uploaded from a trusted ref: `docs/remote-cache.md`. What the remote gives goes through the local store and its checks, so a restore never reads the remote directly; `--no-remote` leaves it out for a run, and a run with no `[remote]` table is as it was.
+
 ### On a hosted runner
 
 A hosted runner starts with an empty store, so the cache hits in CI only if the home is kept between jobs. The GitHub Action restores `$CODEBASE_HOME/cache` and saves it on a push to the default branch only, so that a pull request cannot poison it: see "The Action" in `docs/ci.md`.

@@ -296,3 +296,71 @@ fn a_key_before_any_table_is_still_refused() -> Test {
     assert_eq!(error.line, Some(1));
     Ok(())
 }
+
+/// MIS-0070: the `[remote]` table, its defaults and each of its errors.
+#[test]
+fn the_remote_table_has_defaults_and_is_strict() -> Test {
+    use codebase_broker::{DEFAULT_TRUSTED_REF, RemoteWrite};
+    assert_eq!(Config::parse("", "/h/config.toml")?.remote(), None);
+    let config = Config::parse(
+        "[remote]\nendpoint = \"grpcs://cache.example.com:443\"\n",
+        "/h/config.toml",
+    )?;
+    let remote = config.remote().ok_or("no remote")?;
+    assert_eq!(remote.endpoint, "grpcs://cache.example.com:443");
+    assert_eq!(remote.instance, "");
+    assert_eq!(remote.authorization_env, None);
+    assert_eq!(remote.write, RemoteWrite::Trusted);
+    assert_eq!(remote.trusted_refs, vec![DEFAULT_TRUSTED_REF.to_owned()]);
+    let text = "[cache]\nenabled = true\n[remote] # shared\nendpoint = \"grpc://10.0.0.5:9092\"\ninstance = \"main\"\nauthorization_env = \"CODEBASE_REMOTE_AUTH\"\nwrite = \"never\"\ntrusted_refs = [\"refs/heads/main\", \"refs/heads/release\"]\n";
+    let config = Config::parse(text, "/h/config.toml")?;
+    let remote = config.remote().ok_or("no remote")?;
+    assert_eq!(remote.instance, "main");
+    assert_eq!(
+        remote.authorization_env.as_deref(),
+        Some("CODEBASE_REMOTE_AUTH")
+    );
+    assert_eq!(remote.write, RemoteWrite::Never);
+    assert_eq!(remote.trusted_refs.len(), 2);
+    let bad = [
+        ("[remote]\n", "no `endpoint`"),
+        ("[remote]\nendpoint = \"http://a:1\"\n", "remote.endpoint"),
+        ("[remote]\nendpoint = \"grpc://a\"\n", "remote.endpoint"),
+        ("[remote]\nendpoint = \"grpc://a:1/x\"\n", "remote.endpoint"),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\nendpoint = \"grpc://a:1\"\n",
+            "written twice",
+        ),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\n[remote]\n",
+            "written twice",
+        ),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\nwrite = \"always\"\n",
+            "remote.write",
+        ),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\nauthorization_env = \"a b\"\n",
+            "remote.authorization_env",
+        ),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\nauthorization = \"secret\"\n",
+            "not read by this version",
+        ),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\ntrusted_refs = [\"main\"]\n",
+            "remote.trusted_refs",
+        ),
+        (
+            "[remote]\nendpoint = \"grpc://a:1\"\ntrusted_refs = \"refs/heads/main\"\n",
+            "remote.trusted_refs",
+        ),
+    ];
+    for (text, expected) in bad {
+        let error = Config::parse(text, "/h/config.toml").err().ok_or(text)?;
+        assert_eq!(error.code, "CBK-0537", "{text}");
+        let shown = format!("{} {}", error.what, error.key);
+        assert!(shown.contains(expected), "{text}: {shown}");
+    }
+    Ok(())
+}

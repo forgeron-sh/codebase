@@ -210,6 +210,13 @@ jobs:
         env:
           CODEBASE_BAZEL_REMOTE: "127.0.0.1:19092"
 
+      # `codebase run` with a remote cache, against the same bazel-remote (MIS-0070).
+      - name: Test codebase run against bazel-remote
+        if: runner.os == 'Linux'
+        run: cargo test -p codebase --test remote_run --locked -- --include-ignored
+        env:
+          CODEBASE_BAZEL_REMOTE: "127.0.0.1:19092"
+
       - name: Format
         run: cargo fmt --check
 

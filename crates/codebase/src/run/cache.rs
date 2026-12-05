@@ -42,6 +42,7 @@ use codebase_run::document::{CacheResult, CacheStatus};
 use codebase_tools::Platform;
 
 use super::output::Stream;
+use super::remote::Level;
 use crate::cache::capture::{self, Failure};
 use crate::cache::gather::{Gathered, Layout, Setup};
 use crate::cache::outputs::{Limits, TaskOutputs, overlapping};
@@ -150,6 +151,8 @@ pub(super) struct Inputs<'a> {
     pub(super) offset: usize,
     /// The id of each task of the run (built-in steps first), escaped for the terminal.
     pub(super) ids: Vec<String>,
+    /// The remote level behind the local store, when the machine has one (MIS-0070).
+    pub(super) remote: Option<Level>,
 }
 
 /// What was found of the key of a task that may be stored.
@@ -233,6 +236,8 @@ struct On<'a> {
     logs: Vec<Option<Arc<Logs>>>,
     /// For each task of the run that missed, why (`--summarize`, `cache.miss`).
     missed: Vec<Option<String>>,
+    /// The remote level (MIS-0070).
+    remote: Option<Level>,
 }
 
 #[cfg(debug_assertions)]
@@ -459,6 +464,7 @@ impl<'a> Cache<'a> {
                 pending: (0..count).map(|_| None).collect(),
                 logs: (0..count).map(|_| None).collect(),
                 missed: vec![None; count],
+                remote: inputs.remote,
             }),
         })
     }
@@ -506,6 +512,7 @@ impl<'a> Cache<'a> {
             ));
         }
         lines.extend(on.close_stats());
+        lines.extend(on.remote.as_ref().and_then(Level::end_line));
         drop(on);
         // The counters of the run (DEC-0061 7), written before the collection so that they are
         // in the store it looks at; a failure to write them is a warning, never the run's.
@@ -675,7 +682,16 @@ impl<'a> On<'a> {
         let hex = task_key.hex();
         let mut lines = Vec::new();
         let reading = Instant::now();
-        let found = self.store.find(&task_key);
+        let mut found = self.store.find(&task_key);
+        let asked = match (&found, self.remote.as_mut()) {
+            (Found::Miss | Found::Bad(_), Some(remote)) => {
+                remote.pull(&self.store, &task_key, &mut lines)
+            }
+            _ => false,
+        };
+        if asked {
+            found = self.store.find(&task_key);
+        }
         self.spent.reads += reading.elapsed();
         let miss = |mut lines: Vec<String>, this: &mut Self| {
             // Why the key is not the one of the last record of this task here, from the store
@@ -998,16 +1014,20 @@ impl<'a> On<'a> {
         .and_then(|record| {
             self.store
                 .put_record(&pending.key, &record)
-                .map(|()| record_bytes(&record))
+                .map(|()| record)
                 .map_err(|problem| Failure {
                     code: codes::CAPTURE_FAILED,
                     what: problem.what,
                 })
         });
         match stored {
-            Ok(bytes) => {
-                self.stored = self.stored.saturating_add(bytes);
-                (None, self.last(index, &pending.key).into_iter().collect())
+            Ok(record) => {
+                self.stored = self.stored.saturating_add(record_bytes(&record));
+                let mut lines: Vec<String> = self.last(index, &pending.key).into_iter().collect();
+                if let Some(remote) = self.remote.as_mut() {
+                    remote.push(&self.store, &pending.key, &record, &mut lines);
+                }
+                (None, lines)
             }
             Err(failure) => {
                 let why = if failure.code == codes::LIMITS {

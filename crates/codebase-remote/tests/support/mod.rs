@@ -39,6 +39,8 @@ pub struct State {
     pub read_chunk: usize,
     /// Cut the next ByteStream.Read after this many bytes with UNAVAILABLE.
     pub cut_read_after: Option<usize>,
+    /// Send ByteStream.Read data one byte per message, waiting this long before each.
+    pub drip_read: Option<std::time::Duration>,
     pub offsets_read: Vec<i64>,
     pub write_messages: usize,
 }
@@ -139,7 +141,12 @@ impl ServerStreamingService<ReadRequest> for Read {
             .min(bytes.len());
         let mut tail = bytes.split_off(start);
         let cut = state.cut_read_after.take();
-        let chunk = state.read_chunk.max(1);
+        let drip = state.drip_read;
+        let chunk = if drip.is_some() {
+            1
+        } else {
+            state.read_chunk.max(1)
+        };
         let mut items: Vec<Result<ReadResponse, Status>> = Vec::new();
         if let Some(limit) = cut {
             tail.truncate(limit);
@@ -151,6 +158,14 @@ impl ServerStreamingService<ReadRequest> for Read {
         }
         if cut.is_some() {
             items.push(Err(Status::unavailable("cut")));
+        }
+        if let Some(wait) = drip {
+            use tokio_stream::StreamExt;
+            let slow = tokio_stream::iter(items).then(move |item| async move {
+                tokio::time::sleep(wait).await;
+                item
+            });
+            return ready(Ok(Response::new(Box::pin(slow) as Self::ResponseStream)));
         }
         ready(Ok(Response::new(
             Box::pin(tokio_stream::iter(items)) as Self::ResponseStream
