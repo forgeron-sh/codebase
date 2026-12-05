@@ -1,10 +1,10 @@
 +++
-id = "NB-0112"
+id = "NB-0114"
 title = "MIS-0060 leftovers: the revisit of DEC-0049, debug stacks, in-flight requests, the order of string checks"
 status = "open"
 +++
 
-# NB-0112 MIS-0060 leftovers
+# NB-0114 MIS-0060 leftovers
 
 Non-blocking findings of the coder of MIS-0060 (`work/runs/MIS-0060/report.md`).
 

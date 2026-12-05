@@ -29,7 +29,7 @@ At 4d12f1b the Linux job `check (ubuntu-24.04)` (check run 145682106394), `check
 | J3 | `run_string_checks.rs` with the goldens `tests/expect/run/strings-check.*`, and `checks_github_posts_one_check_run_per_string_step`. The goldens are stored output of the old binary. No existing golden changed. | yes |
 | J4 | `run_checks.rs` (`/dev/null`, write-only, low limit), `run_checks_github.rs` (deadline, interrupt). | yes |
 | J5 | `step_rules.rs`: alias, CBK-0554, hint, `extends`, `codebase:check` refused. | yes |
-| J6 | Front matter, marks and `NB-0112` are present. Three `fixed` marks sampled (below). | yes |
+| J6 | Front matter, marks and `NB-0114` are present. Three `fixed` marks sampled (below). | yes |
 
 ## Sampled `fixed` marks
 
@@ -71,6 +71,6 @@ I did not replay on 882d32a. The report's replay is not checked. I only checked 
 
 ## Notebook candidates
 
-1. The depth rule does not count a chain of unary `!` or `-`. It is safe today because the parser flattens them, but a parser change could make it recurse. Add a unary count, or a test with 8000 `!`, to NB-0112.
+1. The depth rule does not count a chain of unary `!` or `-`. It is safe today because the parser flattens them, but a parser change could make it recurse. Add a unary count, or a test with 8000 `!`, to NB-0114.
 2. A right-nested ternary hits the parser's own error before the depth bound, with a less clear message than the bound's.
 3. The report says the write-only test passes on old code because it ran as root. That test guards nothing unless it runs as a non-root user.

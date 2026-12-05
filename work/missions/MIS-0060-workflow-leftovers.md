@@ -52,7 +52,7 @@ The owner asked on 2026-12-05 to clear what remains of the workflow work before 
 
 - For each of NB-0051, NB-0052, NB-0053, NB-0056, NB-0057, NB-0099, NB-0101, NB-0102, NB-0103: each point is marked in the note `fixed (MIS-nnnn)`, `obsolete` (with the reason in a few words) or left as it is when still open. A point is `fixed` only with a test or a line of code named; one checked by hand says so. Notes NB-0099 to NB-0103 get the front matter of `work/notebook/README.md` (`id`, `title`, `status`). A note whose every point is fixed or obsolete gets `status = "fixed"` (or `"obsolete"` when none was fixed); else it stays `open`. Nothing of a note is deleted (README: notes are never deleted, only added to).
 - NB-0100 is a measured proposal, not a list of leftovers: it gets front matter with `status = "open"` and one line saying DEC-0065 kept option A.
-- The mission's own leftovers go to a new note `NB-0112-mis-0060-leftovers.md` (with the sentence for DEC-0049's revisit).
+- The mission's own leftovers go to a new note `NB-0114-mis-0060-leftovers.md` (with the sentence for DEC-0049's revisit).
 
 ### Common
 
@@ -79,7 +79,7 @@ None.
 | J3 | A workflow of strings is published as checks, and only when asked | `crates/codebase/tests/`: a workflow `check = ["fmt", "lint", "test"]` with `lint` failing writes, with `--report-md`, a table of three checks with `failure` on `lint`; `--checks github` against the fake server of `crates/codebase/tests/run_checks_github.rs` posts three check runs with those conclusions; without the flags, stdout, stderr (with the durations masked as the existing tests mask them) and the run JSON equal those of the binary before the change (a stored golden of today's output, so the test does not compare the new binary with itself, NB-0102 N7). All existing goldens unchanged. |
 | J4 | The edges of the two outputs | `--report-md /dev/null` (Unix) prints no warning; a write-only file gets the table; the low limit writes the heading and the "not shown" row; `--checks github` against a fake server that never answers stops at the total deadline (lowered in the test) with one warning and the run's exit code; an interrupt during posting stops it. Fail before for the first three and the deadline. |
 | J5 | The small step rules | Tests: a `platform = ["linux-x64"]` instance runs on a Linux x64 runner (and is skipped elsewhere); a matrix over `codebase:check` is exit 2 with its code; the unset declared `env` message holds the `has(...)` hint; `check --contract` on a text with `extends` and `codebase:x` reports it. |
-| J6 | The notebook says what is left | Each note of K5 has front matter and a status; every point is marked or untouched with reason; the reviewer samples three `fixed` marks and finds the named test or line. `NB-0112` exists. |
+| J6 | The notebook says what is left | Each note of K5 has front matter and a status; every point is marked or untouched with reason; the reviewer samples three `fixed` marks and finds the named test or line. `NB-0114` exists. |
 
 ## Stop when
 
@@ -93,4 +93,4 @@ None.
 - 2026-12-05, orchestrator: contract written for the owner's request of 2026-12-05 (clear the open workflow notes of INI-0012), lint of `work/prompts/contract.md` passed (touches per milestone, commands and test files exist or are created here, every check runs on the branch, no owner input, one crate family of the workflow path, decisions agree). Six milestones, over the lint's "about four": J5 and J6 are small and J6 is notes only, and the owner asked for one mission that clears the notes; if the coder's session runs short, J6 may be left to the bookkeeping of the thread, said in the report. Status `ready`.
 - 2026-12-05, coder: started on `claude/project-thread-gaqdd1` from 882d32a (draft PR #64). No spike. Status `running`.
 - 2026-12-05, coder: J1 to J6 done, report in `work/runs/MIS-0060/report.md`. One new code (CBK-0554); bounds 8192 bytes and depth 32. Status `review`.
-- 2026-12-05, orchestrator: coder (Sonnet) and one fresh reviewer (Sonnet) per DEC-0065; review valid, no blocking finding, no fix round (`work/runs/MIS-0060/review.md`). CI `check` green on 4d12f1b. Status `done`. Leftovers in NB-0112.
+- 2026-12-05, orchestrator: coder (Sonnet) and one fresh reviewer (Sonnet) per DEC-0065; review valid, no blocking finding, no fix round (`work/runs/MIS-0060/review.md`). CI `check` green on 4d12f1b. Status `done`. Leftovers in NB-0114.

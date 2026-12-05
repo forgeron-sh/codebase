@@ -22,7 +22,7 @@ Branch `claude/project-thread-gaqdd1` from 882d32a, PR #64.
   - An unset declared `env.X` gets the `has(env.X)` hint.
   - `check --contract` on a text with `extends` keeps the unknown built-in problems.
   - `docs/cli.md` says `codebase run codebase:check` is refused.
-- **J6.** The ten notes of K5 have TOML front matter and stay `open`. Each point is marked **fixed (MIS-nnnn)** with its test, **obsolete** with a reason, or "Still open". `NB-0112` holds the leftovers and the sentence for DEC-0049's revisit.
+- **J6.** The ten notes of K5 have TOML front matter and stay `open`. Each point is marked **fixed (MIS-nnnn)** with its test, **obsolete** with a reason, or "Still open". `NB-0114` holds the leftovers and the sentence for DEC-0049's revisit.
 
 ## Milestone to check
 
@@ -33,7 +33,7 @@ Branch `claude/project-thread-gaqdd1` from 882d32a, PR #64.
 | J3 | MD table, three check runs, byte identity without flags | `crates/codebase/tests/run_string_checks.rs` (3 + goldens `tests/expect/run/strings-check.*`), `run_checks_github.rs::checks_github_posts_one_check_run_per_string_step` |
 | J4 | /dev/null, write-only, low limit, deadline, interrupt | `run_checks.rs` (3 new), `run_checks_github.rs::a_server_that_never_answers_stops_at_the_total_deadline`, `::an_interrupt_during_the_posting_stops_it` (Unix) |
 | J5 | alias, CBK-0554, `has(...)` hint, `extends`, `codebase:check` refused | `crates/codebase/tests/step_rules.rs` (6) |
-| J6 | front matter, marks, NB-0112 | `work/notebook/` NB-0051 to NB-0103 of K5, `NB-0112-mis-0060-leftovers.md` |
+| J6 | front matter, marks, NB-0114 | `work/notebook/` NB-0051 to NB-0103 of K5, `NB-0114-mis-0060-leftovers.md` |
 
 ## Where the contract left room
 
@@ -48,7 +48,7 @@ Branch `claude/project-thread-gaqdd1` from 882d32a, PR #64.
 This replay ran in a scratch worktree at 882d32a.
 - J1: `bounds.rs` aborts with a stack overflow, and so do both hostile tests of `cel_bounds.rs`. The at-bound test passes there, so it is not a guard.
 - J2: the 256-instance test fails.
-- J4: the `/dev/null`, low-limit, deadline and interrupt tests fail. The write-only test passes there too, because the session ran as root (NB-0112 N5).
+- J4: the `/dev/null`, low-limit, deadline and interrupt tests fail. The write-only test passes there too, because the session ran as root (NB-0114 N5).
 - J5: four tests fail: alias, CBK-0554, hint and extends. `codebase_check_is_no_target_of_the_command_line` pins unchanged behaviour.
 
 ## Tests fixed after their commit
@@ -61,5 +61,5 @@ This replay ran in a scratch worktree at 882d32a.
 ## What I could not do
 
 - I did not see the write-only test fail on the old code, because the session ran as root.
-- The debug-build stack depth on Windows (1 MB main stack) was not measured (NB-0112 N3).
+- The debug-build stack depth on Windows (1 MB main stack) was not measured (NB-0114 N3).
 - I ran targeted tests only (DEC-0065). `cargo fmt --all` and `cargo clippy --workspace --all-targets --locked -- -D warnings` are clean. CI is the gate.
