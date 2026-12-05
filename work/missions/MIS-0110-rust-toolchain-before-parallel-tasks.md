@@ -2,7 +2,7 @@
 id = "MIS-0110"
 title = "The generated `check.yml` installs the toolchain of `rust-toolchain.toml` once, before `codebase run check` runs its tasks in parallel, and `base` is released as 1.6.0"
 initiative = "INI-0011"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0018", "DEC-0065"]
 touches = ["layers/base/", "codebase.lock", "examples/", "tests/golden/ci/", "tests/golden/update/", "tests/fixtures/update/shop-v2/", "crates/codebase/tests/", "docs/update.md", "work/initiatives/INI-0011-a-new-repository-is-usable.md", "work/notebook/", "work/runs/MIS-0110/", "work/flow-log.md"]
@@ -67,3 +67,4 @@ None. rustup's no-argument `toolchain install` (rustup >= 1.28.0) is documented 
 ## Log
 
 - 2026-12-05, orchestrator: contract written from the owner's report (minifactory PR #161) and linted against `work/prompts/contract.md`: touches cover the layer, the lock, examples, goldens, the shop-v2 fixture and the update docs; every check runs on the branch; one crate family, three milestones. Post-merge step (owner): after the next release of Codebase, the first CI run of a fresh `codebase new` Rust repository on a GitHub runner is green; until then the fix is proven by render only.
+- 2026-12-05, coder: J1-J3 done on the branch (commits c9de582, 04a7332, 0c93cc4). Merge of case (b): clean, step once, no listing line. Case (c) (`run: rustup show`): conflict with markers, exit 1, update pending; documented in the changelog and `docs/update.md`. Report in `work/runs/MIS-0110/report.md`.
