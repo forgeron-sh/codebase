@@ -459,3 +459,18 @@ fn a_step_that_waits_for_a_step_with_a_service_starts_after_it_has_stopped() -> 
     assert_eq!(outcome.outcome.exit_code(), 0);
     Ok(())
 }
+
+// Review of MIS-0121 (B1): `--continue` with one slot, a dependant that cannot get the slot the
+// service holds, must end the run: the dependant fails and the service, which nothing needs
+// any more, is stopped.
+
+#[test]
+fn continue_with_one_slot_fails_the_dependant_and_stops_the_service() -> Test {
+    let tasks = [service("api", &[], false, AT_START), task("test", &[0])];
+    let mut fake = Fake::new(&tasks, 1, vec![vec![serving()], vec![pass(10)]]);
+    let outcome = go(&tasks, 1, OnFailure::Continue, &mut fake)?;
+    assert_eq!(state(&outcome, 1), Some(State::Failed));
+    assert_eq!(state(&outcome, 0), Some(State::Stopped));
+    assert_eq!(outcome.exit_code(), 1);
+    Ok(())
+}

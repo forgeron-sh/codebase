@@ -1,6 +1,6 @@
 //! The error codes of the task plan (MIS-0025), `CBK-0517` onwards, and of `--affected`
 //! (MIS-0039), `CBK-0701` onwards, the `07xx` range of `design/10` section 4; and the checks of
-//! long-running tasks (MIS-0120), `CBK-0660` to `CBK-0664`. Every code is
+//! long-running tasks (MIS-0120), `CBK-0680` to `CBK-0684`. Every code is
 //! described once in `docs/plan.md`.
 
 /// A `needs` entry names a task that the project it points at does not have.
@@ -25,15 +25,15 @@ pub const OVERLAPPING_OVERRIDES: &str = "CBK-0525";
 pub const FOR_IN_PROJECT: &str = "CBK-0526";
 
 /// `ready_when` on a task that is not `persistent = true` (MIS-0120, DEC-0080).
-pub const READY_WHEN_NOT_PERSISTENT: &str = "CBK-0660";
+pub const READY_WHEN_NOT_PERSISTENT: &str = "CBK-0680";
 /// A `ready_when` with none of `port`, `log`, `http`, or a value out of range.
-pub const READY_WHEN_INVALID: &str = "CBK-0661";
+pub const READY_WHEN_INVALID: &str = "CBK-0681";
 /// A task that needs a persistent task which has no `ready_when`.
-pub const NEEDS_PERSISTENT_WITHOUT_READY: &str = "CBK-0662";
+pub const NEEDS_PERSISTENT_WITHOUT_READY: &str = "CBK-0682";
 /// A persistent task with `retries` or `timeout`.
-pub const PERSISTENT_WITH_RETRIES_OR_TIMEOUT: &str = "CBK-0663";
+pub const PERSISTENT_WITH_RETRIES_OR_TIMEOUT: &str = "CBK-0683";
 /// An interactive task that needs, directly or not, a persistent task.
-pub const INTERACTIVE_NEEDS_PERSISTENT: &str = "CBK-0664";
+pub const INTERACTIVE_NEEDS_PERSISTENT: &str = "CBK-0684";
 
 /// `--affected` in a shallow clone that lacks the base revision, or the merge base of the base
 /// and `HEAD`.

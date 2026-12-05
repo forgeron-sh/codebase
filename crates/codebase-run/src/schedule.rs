@@ -330,6 +330,7 @@ impl<E: Executor> Scheduler<'_, E> {
             self.stop_queued();
             self.stop_idle_services();
             self.fail_stuck();
+            self.stop_idle_services();
             if self.running.is_empty() && self.pending.is_empty() && self.queued.is_empty() {
                 break;
             }

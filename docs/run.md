@@ -227,7 +227,7 @@ A task whose key is stored is asked for before the scheduler looks at slots: it 
 
 | Field | In this version |
 | --- | --- |
-| `persistent = true` | read and checked by the plan (`docs/plan.md`, CBK-0660 to CBK-0664); `run` refuses it (CBK-0528) until MIS-0122 lands |
+| `persistent = true` | read and checked by the plan (`docs/plan.md`, CBK-0680 to CBK-0684); `run` refuses it (CBK-0528) until MIS-0122 lands |
 | `cache`, `inputs`, `outputs` | read by the local cache, which is on by default (`docs/cache.md`): `cache = false` keeps a task out of it; with the cache off they change nothing |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |

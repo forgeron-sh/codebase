@@ -2,7 +2,7 @@
 id = "MIS-0120"
 title = "A task can declare `ready_when` as a table and `interactive`, the plan checks them, and the docs say the cache is on by default"
 initiative = "INI-0017"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0080", "DEC-0063", "DEC-0066", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase-contract/", "crates/codebase-plan/", "crates/codebase-model/", "crates/codebase/src/cache/key_vs_affected.rs", "crates/codebase/tests/plan_cli.rs", "schema/codebase-1.json", "schema/codebase-plan-1.json", "tests/fixtures/plan/", "tests/fixtures/contract/", "tests/expect/plan/", "docs/plan.md", "docs/run.md", "docs/cache.md", "work/initiatives/INI-0017-long-running-tasks.md", "work/notebook/", "work/runs/MIS-0120/", "work/flow-log.md"]
@@ -57,3 +57,4 @@ None.
 
 ## Log
 - 2026-12-05, coder: R1 to R4 done on branch `mis-0120` (no push, the orchestrator merges). Codes CBK-0660 to CBK-0664 (range free on `main`). `[tasks.<name>]` of two texts is merged by key as `resources` is (DEC-0016); a project override replaces `ready_when` whole. DEC-0080 point 6 (one interactive task per run) left for MIS-0123. Report in `work/runs/MIS-0120/report.md`. Status `review`.
+- 2026-12-05, orchestrator: CBK-0660 to CBK-0669 were taken on `main` by MIS-0098 (engines) while this mission ran; the plan checks are CBK-0680 to CBK-0684. Review: valid (`work/runs/MIS-0120/review.md`). Status `done`.

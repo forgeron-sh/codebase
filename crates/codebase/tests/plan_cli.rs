@@ -325,7 +325,7 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
             .unwrap_or_default()
     };
     // The plan's codes from CBK-0517, the first free code after CBK-0516 (MIS-0023), then
-    // those of the long-running checks from CBK-0660 (MIS-0120), then those of `--affected`
+    // those of the long-running checks from CBK-0680 (MIS-0120), then those of `--affected`
     // from CBK-0701, the first of the `07xx` range of `design/10` section 4 (MIS-0039); each
     // range without a gap.
     let first = codebase_plan::codes::ALL
@@ -342,12 +342,12 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
         Some("CBK-0517"),
         "the first free code after CBK-0516 (MIS-0023)"
     );
-    assert_eq!(second, 5, "CBK-0660 to CBK-0664 (MIS-0120)");
+    assert_eq!(second, 5, "CBK-0680 to CBK-0684 (MIS-0120)");
     for (index, code) in codebase_plan::codes::ALL.iter().enumerate() {
         let expected = if index < first {
             517 + index
         } else if index < first + second {
-            660 + index - first
+            680 + index - first
         } else {
             701 + index - first - second
         };
@@ -1011,10 +1011,10 @@ fn the_long_running_checks_exit_1_with_a_code_the_task_and_the_fix() -> Test {
     assert!(out(&output).is_empty());
     let stderr = err(&output);
     for (code, task) in [
-        ("CBK-0660", "packages/a#plain"),
-        ("CBK-0662", "packages/b#web"),
-        ("CBK-0663", "packages/a#svc"),
-        ("CBK-0664", "packages/b#shell"),
+        ("CBK-0680", "packages/a#plain"),
+        ("CBK-0682", "packages/b#web"),
+        ("CBK-0683", "packages/a#svc"),
+        ("CBK-0684", "packages/b#shell"),
     ] {
         let line = stderr
             .lines()
