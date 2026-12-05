@@ -46,17 +46,24 @@ Printed under "not in the key" for every task: the values of `pass`; the variabl
 
 To make a variable part of the key, declare it in `hashed`, for example `hashed = ["LANG"]` in `[env]` or in the task's `env`. A name in `pass` reaches the task, and a change of its value does not change the key: that is what `pass` means (DEC-0062).
 
-## The local cache: `codebase run --cache`
+## The local cache of `codebase run`
 
-The cache is **off by default and experimental** (DEC-0064). It keeps, on this machine, the result of a task under its key, and when a later run asks for the same key it does not start the task: it puts the recorded outputs back and replays the recorded logs. Two worktrees of one repository, and two repositories with the same task, share it, because the store is the machine's (DEC-0061). It becomes on by default only after the differential corpus has run clean for eight consecutive weeks: `docs/corpus.md` is that corpus (public repositories replayed every week with and without the cache, byte for byte), its findings and how the weeks are counted.
+The cache is **on by default** (DEC-0066, MIS-0061). It keeps, on this machine, the result of a task under its key, and when a later run asks for the same key it does not start the task: it puts the recorded outputs back and replays the recorded logs. Two worktrees of one repository, and two repositories with the same task, share it, because the store is the machine's (DEC-0061). It was shipped off by default and checked by a differential corpus first (`docs/corpus.md`: public repositories replayed with and without the cache, byte for byte); that corpus still runs every week, and a false hit or a missed affected on it is a release blocker (DEC-0066 4).
 
-### Turning it on
+### Turning it off
 
-- `codebase run <target>... --cache` turns it on for the run, `--no-cache` turns it off, and both together are a usage error (exit 2). A flag decides alone: the configuration file is not read for it.
-- With neither flag, `[cache]` in `$CODEBASE_HOME/config.toml` decides: `enabled = true` turns it on. The file is the one `[resources]` is read from (`docs/resources.md`), with one reader. A file that has a `[cache]` table and holds a value this version does not read is CBK-0537, exit 2, as for a class. A file with no `[cache]` table that is not understood is left to the classes: a run that uses no class does not read it, as before.
-- `max_size = "10GiB"` is the limit of the store (digits and a unit, in double quotes: `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, `TiB`; default 10 GiB). It is read by `cache gc`, by the collection at the end of a run and by `cache stats` (below).
-- Nothing in `codebase.toml` or in a layer turns it on, so a repository cannot decide that a machine caches.
-- When it is on, `codebase run` prints `codebase: the task cache is on (experimental, see docs/cache.md)` once on standard error, at the start.
+Four ways, from the narrowest:
+
+- **One task**: `cache = false` on the task in `codebase.toml` (or a layer). The task always runs; its `cache.reason` says `the task says \`cache = false\``.
+- **One run**: `codebase run <target>... --no-cache`. `--cache` turns it on for one run even where the machine configuration turns it off; both together are a usage error (exit 2). A flag decides alone: the configuration file is not read for it.
+- **This machine**: `[cache] enabled = false` in `$CODEBASE_HOME/config.toml` keeps it off for every run without `--cache`. With neither flag and no `enabled` in the file (or no file), it is on. The file is the one `[resources]` is read from (`docs/resources.md`), with one reader. A file that has a `[cache]` table and holds a value this version does not read is CBK-0537, exit 2, as for a class. A file with no `[cache]` table that is not understood is left to the classes: a run that uses no class does not read it, as before.
+- **This repository**: `[cache] enabled = false` in `codebase.toml`, or in a layer it extends, turns it off for every run of the repository, `--cache` included. A run with `--cache` then says once `codebase: the task cache is off: the contract of this repository says \`[cache] enabled = false\` (docs/cache.md)`. A repository can only turn the cache off: `enabled = true` in a contract or a layer is CBK-0613 (exit 2, found by `codebase check` and every command that loads the contract), and no other key is read in that table. So a repository never decides that a machine caches, and a machine whose user turned the cache off stays off whatever the repository says.
+
+`--observe` also runs every task for real, the cache neither read nor written (DEC-0063 5). A home of the store that cannot be found (no `CODEBASE_HOME` and no home directory) leaves the cache off for the run, which says so once on standard error and goes on; a store that cannot be used is CBK-0605, the run goes on without the cache.
+
+`max_size = "10GiB"` in the `[cache]` table of the machine configuration is the limit of the store (digits and a unit, in double quotes: `B`, `KB`, `MB`, `GB`, `TB`, `KiB`, `MiB`, `GiB`, `TiB`; default 10 GiB). It is read by `cache gc`, by the collection at the end of a run and by `cache stats` (below).
+
+When it is on, `codebase run` prints `codebase: the task cache is on (docs/cache.md; --no-cache turns it off)` once on standard error, at the start.
 
 ### The store
 
@@ -120,7 +127,7 @@ The temporary names of a restore (`.codebase-restore-<pid>-<n>`) are never captu
 
 ### Why a task missed: `--summarize`
 
-`codebase run <target>... --cache --summarize` adds, after the summary, one line for each task that missed or was not stored, in plan order, and nothing for a hit:
+`codebase run <target>... --summarize` adds, after the summary, one line for each task that missed or was not stored, in plan order, and nothing for a hit:
 
 ```
 cache  packages/sdk#build  miss: input packages/sdk/src/index.ts changed (9c1e… → 41ab…)
@@ -129,7 +136,7 @@ cache  packages/web#build  miss: hashed variable CI_MODE changed (3f0a… → 77
 cache  packages/web#lint  not cached: the task says `cache = false`
 ```
 
-The line compares the key of the task with the key of the last record of the same task in this worktree (`last/<name>` of the store, whether it was stored or hit there; the record names the preimage of its key, so the two keys are compared component by component, in the order of "What the key holds", from the store alone, without reading old files). The first component that differs is named: for inputs, the first path (in path order) that was added, removed or changed, with the two digests cut to 12 digits; a symbolic link, a variable that is `hashed`, a `pass` name, an environment file, a needed task, a dependency project, a manifest, a lockfile, `codebase.lock`, an output glob, `network` and the other components say what changed. A value is never printed: a `hashed` variable is its name and the two digests. No earlier record (the first run of the task here, a record gone, a `last` entry or a preimage that is missing, unreadable or does not match: never an error) is said `no earlier record`. After `; not stored:` comes the reason of "What is never cached", and a task that is never cached says `not cached:` and why. The same text is `cache.miss` of the task in the run JSON, with or without `--summarize`, whenever the cache is on. `--summarize` without the cache is a usage error (exit 2), and so is `--summarize --no-cache`.
+The line compares the key of the task with the key of the last record of the same task in this worktree (`last/<name>` of the store, whether it was stored or hit there; the record names the preimage of its key, so the two keys are compared component by component, in the order of "What the key holds", from the store alone, without reading old files). The first component that differs is named: for inputs, the first path (in path order) that was added, removed or changed, with the two digests cut to 12 digits; a symbolic link, a variable that is `hashed`, a `pass` name, an environment file, a needed task, a dependency project, a manifest, a lockfile, `codebase.lock`, an output glob, `network` and the other components say what changed. A value is never printed: a `hashed` variable is its name and the two digests. No earlier record (the first run of the task here, a record gone, a `last` entry or a preimage that is missing, unreadable or does not match: never an error) is said `no earlier record`. After `; not stored:` comes the reason of "What is never cached", and a task that is never cached says `not cached:` and why. The same text is `cache.miss` of the task in the run JSON, with or without `--summarize`, whenever the cache is on. `--summarize` with the cache off is a usage error (exit 2) that says who turned it off (`--no-cache`, the machine configuration, the contract of the repository, no home), and so is `--summarize --no-cache`.
 
 ### What the store holds: `cache stats`
 
@@ -208,7 +215,7 @@ A task with no key runs every time, with the reason printed. Schema 1 never gues
 
 ## Codes
 
-The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`, then those of its upkeep, from `CBK-0610`:
+The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`, then those of its upkeep, from `CBK-0610`, and the contract's `[cache]`, `CBK-0613`:
 
 - CBK-0600: no key, the task has no `inputs` that select a file, or an entry of `inputs` is one the matcher cannot read (`^:outputs`, `@file:`, braces, brackets, a `..` after a glob). Write the entries as paths and globs, or leave the task without a key.
 - CBK-0601: no key, a selected file cannot be read (a directory where a file is listed, a name or a link target that is not valid UTF-8), a selected symbolic link points outside the repository, or a submodule is selected, named by the start of an input, or in a project the task depends on.
@@ -223,10 +230,11 @@ The codes of the keys, from `CBK-0600`, then those of the store, from `CBK-0605`
 - CBK-0610: error, `cache gc` or `cache verify` waited ten minutes for the lock of the store, which runs hold shared, and did not get it. Fix: wait for the runs to end, then run it again.
 - CBK-0611: error, `cache verify` re-ran a task and its outputs or its exit status are not what its record says: the task is not reproducible (it reads the clock, a random number, a file outside its inputs). The message names the first path that differs. Fix: declare what it reads, or make the task deterministic; `--fix` removes the record.
 - CBK-0612: warning, `cache verify` could not re-run a task (it could not copy the working tree, or the run did not start), or did not, because a link of the working tree points outside it and the re-run could write there: nothing is said of its record. Fix for a link: make it relative and inside the repository, or leave the task unverified.
+- CBK-0613: error, `[cache] enabled = true` in `codebase.toml` or a layer: a repository cannot turn the task cache on (DEC-0066). Fix: remove the key, or write `enabled = false` to turn the cache off for the repository.
 
 ## Limits
 
-- The cache is off unless asked for, and the store is collected by `cache gc` and, when it is over its limit, at the end of a run that stored something (above).
+- The cache is on unless turned off (above), and the store is collected by `cache gc` and, when it is over its limit, at the end of a run that stored something (above).
 - A run lists the files of the repository again before each key computed after a task ended, hits included, and that is most of the time of a warm run (above, "The cost of hashing"): there is no persistent cache of the hashes of files yet.
 - `cache verify` compares outputs and the exit status only: a task that reads something its `inputs` do not name and writes the same outputs is reproducible for it. It copies the working tree for each task it re-runs, and runs the plan, the keys and the tools of the machine it is on: it checks a task, not a machine.
 - The least recently used record goes first, by the modification time of its file: a copy of the store made without the times, or a file system that does not keep them, orders the records as it finds them.

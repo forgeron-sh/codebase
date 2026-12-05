@@ -57,7 +57,7 @@ pub(crate) struct Options {
     /// `--observe` (MIS-0042).
     pub(crate) observe: bool,
     /// `--cache` (`Some(true)`) or `--no-cache` (`Some(false)`); `None` leaves it to
-    /// `[cache] enabled` of `$CODEBASE_HOME/config.toml` (MIS-0055).
+    /// `[cache] enabled` of `$CODEBASE_HOME/config.toml`, on when it says nothing (MIS-0061).
     pub(crate) cache: Option<bool>,
     /// `--summarize`: after the summary, one line for each task that missed or was not cached,
     /// saying why (MIS-0056). Needs the cache.
@@ -435,9 +435,12 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
 }
 
 /// The local task cache of the run (MIS-0055), and the lines to say about it first: `None` when
-/// the cache is off. It is on with `--cache`, or with `[cache] enabled = true` of
-/// `$CODEBASE_HOME/config.toml` unless `--no-cache` is given; the file is not read when a flag
-/// decides. A store that cannot be used does not stop the run: it goes on without the cache.
+/// the cache is off. It is on by default (MIS-0061, DEC-0066). The repository turns it off for
+/// every run with `[cache] enabled = false` in its contract or a layer, `--cache` included
+/// (`--cache-home`, the internal flag of `cache verify`, excepted). Otherwise `--cache` and
+/// `--no-cache` decide, and without a flag `[cache] enabled` of `$CODEBASE_HOME/config.toml`
+/// does; the file is not read when a flag decides. A home that cannot be found or a store that
+/// cannot be used does not stop the run: it goes on without the cache and says so.
 fn cache_for<'a>(
     options: &Options,
     plan: &'a codebase_plan::Plan,
@@ -445,39 +448,61 @@ fn cache_for<'a>(
     workspace: &'a codebase_model::Workspace,
     ready: &prepare::Ready,
 ) -> Result<Option<(cache::Cache<'a>, Vec<String>)>, ExitCode> {
-    let home = || {
-        codebase_store::home_from_env(None).map_err(|error| {
-            crate::print::stderr(&crate::tool_common::rendered(
-                &crate::exec::store_diagnostic(&error),
-            ));
-            ExitCode::from(EXIT_ENVIRONMENT)
-        })
+    let repository_off = options.cache_home.is_none()
+        && contract.cache.as_ref().and_then(|c| c.enabled) == Some(false);
+    let found_home = codebase_store::home_from_env(None);
+    let off: Option<(&str, Option<String>)> = if repository_off {
+        // Said only when `--cache` asked for what the repository refuses.
+        let line = (options.cache == Some(true)).then(|| cache::REPOSITORY_OFF_LINE.to_owned());
+        Some((cache::off_reason::REPOSITORY, line))
+    } else {
+        match options.cache {
+            Some(true) => None,
+            Some(false) => Some((cache::off_reason::FLAG, None)),
+            None => match &found_home {
+                Err(error) => Some((
+                    cache::off_reason::NO_HOME,
+                    Some(format!(
+                        "codebase: the task cache is off for this run: {}\n",
+                        error.diagnostic().what
+                    )),
+                )),
+                Ok(path) => {
+                    let enabled = codebase_broker::Config::load_for_cache(path)
+                        .map_err(|error| {
+                            crate::print::stderr(&crate::tool_common::rendered(
+                                &prepare::broker_diagnostic(&error),
+                            ));
+                            ExitCode::from(EXIT_CONTRACT)
+                        })?
+                        .cache_enabled()
+                        .unwrap_or(true);
+                    (!enabled).then_some((cache::off_reason::MACHINE, None))
+                }
+            },
+        }
     };
-    let enabled = match options.cache {
-        Some(enabled) => enabled,
-        // No flag: a home that cannot be found leaves the cache off, as a run always did.
-        None => match codebase_store::home_from_env(None) {
-            Err(_) => false,
-            Ok(path) => codebase_broker::Config::load_for_cache(&path)
-                .map_err(|error| {
-                    crate::print::stderr(&crate::tool_common::rendered(
-                        &prepare::broker_diagnostic(&error),
-                    ));
-                    ExitCode::from(EXIT_CONTRACT)
-                })?
-                .cache_enabled()
-                .unwrap_or(false),
-        },
-    };
-    if !enabled {
+    if let Some((reason, line)) = off {
         if options.summarize {
-            crate::print::stderr(
-                "error: --summarize says why the task cache missed, and the cache is not on: add --cache (docs/cache.md)\n",
-            );
+            crate::print::stderr(&format!(
+                "error: --summarize says why the task cache missed, and the cache is off: {reason} (docs/cache.md)\n"
+            ));
             return Err(ExitCode::from(EXIT_CONTRACT));
+        }
+        if let Some(line) = line {
+            crate::print::stderr(&line);
         }
         return Ok(None);
     }
+    let home = || match &found_home {
+        Ok(path) => Ok(path.clone()),
+        Err(error) => {
+            crate::print::stderr(&crate::tool_common::rendered(
+                &crate::exec::store_diagnostic(error),
+            ));
+            Err(ExitCode::from(EXIT_ENVIRONMENT))
+        }
+    };
     let home = match &options.cache_home {
         Some(path) => path.clone(),
         None => home()?,
@@ -503,7 +528,7 @@ fn cache_for<'a>(
         ids: ready.tasks.iter().map(|task| task.id.clone()).collect(),
     };
     Ok(Some(match cache::Cache::open(inputs) {
-        Ok(cache) => (cache, vec![cache::EXPERIMENTAL.to_owned()]),
+        Ok(cache) => (cache, vec![cache::ON_LINE.to_owned()]),
         Err(line) => (
             cache::Cache::off(count, "the store cannot be used"),
             vec![line],

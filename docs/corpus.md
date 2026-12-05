@@ -1,6 +1,6 @@
 # The differential corpus: `cargo xtask corpus`
 
-The task cache (`docs/cache.md`) is off by default and experimental. It becomes on by default only after the differential corpus has run clean for eight consecutive weeks (DEC-0064). This document is that corpus: the public repositories it replays, the harness that replays them, what it finds, the weekly job, and how the weeks of the soak are counted. It is `design/06` section 15, test strategy 3 (with and without the cache, byte for byte) and the superset check of test strategy 4 (`--affected` against what really changed): the only test that meets failure modes C1 (an undeclared input), C4 (a lockfile change missed), C9 (incomplete outputs) and C16 (`--affected` missing a change) on code nobody wrote for the test.
+The task cache (`docs/cache.md`) is on by default since MIS-0061 (DEC-0066, which superseded the eight-week soak of DEC-0064). The corpus keeps running every week: a false hit or a missed affected on it is a release blocker. This document is that corpus: the public repositories it replays, the harness that replays them, what it finds, the weekly job, and what a weekly run means. It is `design/06` section 15, test strategy 3 (with and without the cache, byte for byte) and the superset check of test strategy 4 (`--affected` against what really changed): the only test that meets failure modes C1 (an undeclared input), C4 (a lockfile change missed), C9 (incomplete outputs) and C16 (`--affected` missing a change) on code nobody wrote for the test.
 
 ## The corpus
 
@@ -50,7 +50,7 @@ The harness gives every run two variables: `CORPUS_PATH`, its own `PATH`, that a
 4. Add the repository to the table of `research/corpus-repositories.md`.
 5. `cargo xtask corpus --check-manifests`, then `cargo xtask corpus --only <name>`: it must be clean before the change is merged. A false hit there is a bug of the overlay (an input it forgot) or of the cache: find which before you merge.
 
-To move a repository forward, change `start` and `commits` together; to retire one, remove its directory and its line. Either resets nothing: the soak counts runs of the job, whatever the corpus holds.
+To move a repository forward, change `start` and `commits` together; to retire one, remove its directory and its line. Either resets nothing: a weekly run replays whatever the corpus holds.
 
 ## The harness
 
@@ -118,18 +118,14 @@ What this layout protects, and what it does not:
 
 `xtask/tests/corpus_workflow.rs` checks those lines of the file, for each job, and the layout: the two jobs; the report in the corpus user's home; the replay run through `sudo -u corpus -H /usr/bin/env -i`, once; the proof step before it (sudo, groups, file commands); the processes of `corpus` killed and checked between the replay and the seal; the seal taken from the runner's copy, without `sudo`; no `sudoers`, `usermod`, `gpasswd`, `adduser` or added group in `replay`; no `|| true`, `|| :` or `set +e`, no `continue-on-error`, and no `if:` but the three conditions of the layout anywhere in the file; the checks of `report`, which runs `xtask corpus` only as `--check-report` and sets `counts=true` and `counts=false` once each; and nothing of the corpus in `report`. These are line checks: they refuse the spellings named here and the review guards the meaning. `ci.yml` does not run the corpus: it runs the harness's own tests (`xtask/tests/corpus.rs` on the fixtures of `tests/fixtures/corpus/`, `corpus_manifests.rs`, `corpus_workflow.rs`) inside the workspace tests.
 
-## The soak
+## The weekly run
 
-The count of consecutive clean weeks is the run history of `corpus.yml` on `main`: a week is clean when the scheduled run of that week on `main` succeeded (no false hit, no missed affected, no error) **and** its job `report` says `soak: week counted` (its output `counts` is `true`, its summary ends with that line, and it wrote no `soak` warning). A run that is green but whose report has a `blind` commit or a `non-reproducible-late` output **does not count**: the corpus could not see a task, or saw one change under it. The orchestrator records each week in the Log of INI-0004, from the two jobs: the date, the run, clean or not (and why), and the count.
+There is no week count any more (DEC-0066): the cache went on by default once the tests and a corpus run with no blind commit were green. The harness's report still says `soak: week counted` or `soak: week not counted: <reasons>` (the field keeps its name): it now reads "the corpus saw every task" or not. What a run of `corpus.yml` on `main` means:
 
-- A week that does not count for a `blind` commit or a `non-reproducible-late` output does not reset the count either: it is triaged (an overlay that writes a time, a task that should not be in the overlay, a non-reproducible build to make reproducible) and the job is dispatched again once it is fixed. A repository whose main output cannot be made reproducible is dropped from the corpus rather than left blind.
-- A failed run that is not a finding (a repository that could not be fetched, a runner that died, the timeout) does not count as clean: it is fixed and the job dispatched again on `main` the same week; the week is clean if that run is.
-- A false hit or a missed affected in weeks 1 to 4 is a bug: it is fixed (in Codebase or in the overlay, whichever is wrong), and the count starts again at the next clean week.
-- A false hit in weeks 5 to 8 resets the count to zero (DEC-0064 4).
-- Two resets keep the cache opt-in and send the question back to the owner (`design/12` section 6, the kill criterion of INI-0004).
-- After eight consecutive clean weeks, the mission that turns the cache on by default may be written; not before.
-
-A false hit reported by a user before the gate counts as one found by the corpus (DEC-0064): it is a bug, and it resets the soak.
+- **Green and `soak: week counted`**: nothing to do. The orchestrator records the run in the Log of INI-0004.
+- **A false hit or a missed affected** (the job fails with exit 1): a release blocker (DEC-0066 4). It is fixed (in Codebase or in the overlay, whichever is wrong) by the next mission run, and until that mission merges the default goes back to off if the owner asks. A false hit reported by a user is the same.
+- **Green but `soak: week not counted`** (a `blind` commit or a `non-reproducible-late` output): the corpus could not see a task, or saw one change under it. It is triaged (an overlay that writes a time, two tasks of the overlay that race on the tree, a non-reproducible build to make reproducible) and the job dispatched again once it is fixed. A repository whose main output cannot be made reproducible is dropped from the corpus rather than left blind. MIS-0061 fixed the first one: `mdx .#format` ran `prettier --check` beside the package tests, which write and remove unformatted files in the tree, so its exit status depended on timing; the overlay now runs `format` in a step before the tests.
+- **A failed run that is not a finding** (a repository that could not be fetched, a runner that died, the timeout): fixed, and the job dispatched again on `main`.
 
 ## Limits
 

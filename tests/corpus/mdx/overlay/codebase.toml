@@ -46,8 +46,12 @@ script = 'export PATH="$CORPUS_PATH:$PATH" && npx prettier . --check'
 inputs = ["**"]
 timeout = "30m"
 
+# `format` has a step of its own, before the tests: the tests write unformatted files into the
+# tree and remove them (packages/esbuild/test/esbuild.js, packages/mdx/test/context/fixture-*.js),
+# so a `prettier --check` beside them saw one or not depending on timing (NB-0112 N2, MIS-0061).
 [workflows.corpus]
 steps = [
   { id = "install", targets = ["install"] },
-  { id = "check", targets = ["build", "test", "format"], needs = ["install"] },
+  { id = "format", targets = ["format"], needs = ["install"] },
+  { id = "check", targets = ["build", "test"], needs = ["format"] },
 ]

@@ -35,7 +35,8 @@ fn contract() -> String {
     )
 }
 
-const ARGS: [&str; 5] = ["run", "check", "--jobs", "1", "--continue"];
+/// `--no-cache`: the expected outputs are those of a run without the task cache (MIS-0061).
+const ARGS: [&str; 6] = ["run", "check", "--no-cache", "--jobs", "1", "--continue"];
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -144,6 +145,7 @@ fn a_task_selected_by_two_strings_belongs_to_both_checks() -> Test {
         &[
             "run",
             "check",
+            "--no-cache",
             "--jobs",
             "1",
             "--continue",

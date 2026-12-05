@@ -586,13 +586,13 @@ fn run_command() -> Command {
                 .long("cache")
                 .action(ArgAction::SetTrue)
                 .conflicts_with("no-cache")
-                .help("Use the local task cache for this run (experimental, docs/cache.md): a task whose key is stored is restored instead of run"),
+                .help("Use the local task cache for this run even if `[cache] enabled = false` in $CODEBASE_HOME/config.toml (it is on by default, docs/cache.md); a repository that turns it off still wins"),
         )
         .arg(
             Arg::new("no-cache")
                 .long("no-cache")
                 .action(ArgAction::SetTrue)
-                .help("Do not use the task cache for this run, whatever `[cache] enabled` says in $CODEBASE_HOME/config.toml"),
+                .help("Do not use the task cache for this run (it is on by default, docs/cache.md), whatever `[cache] enabled` says in $CODEBASE_HOME/config.toml"),
         )
         .arg(
             Arg::new("cache-home")

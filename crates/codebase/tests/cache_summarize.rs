@@ -372,6 +372,11 @@ fn summarize_without_the_cache_is_a_usage_error() -> Test {
         return Ok(());
     }
     let rig = Rig::new("usage")?;
+    // MIS-0061: the cache is on by default; the machine turns it off here.
+    fs::write(
+        rig.repo.home.join("config.toml"),
+        "[cache]\nenabled = false\n",
+    )?;
     let plain = rig
         .repo
         .run(&["run", "packages/a#build", "--summarize"], &[])?;

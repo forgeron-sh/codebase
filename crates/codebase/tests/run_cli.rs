@@ -57,7 +57,8 @@ fn the_output_has_prefixes_escapes_and_a_summary() -> Test {
         fx("out:second")
     );
     let repo = RunRepo::new("output", &contract, &["a"])?;
-    let output = repo.run(&["run", "after", "--jobs", "1"], &[])?;
+    // `--no-cache`: the goldens are those of a run without the task cache (MIS-0061).
+    let output = repo.run(&["run", "after", "--jobs", "1", "--no-cache"], &[])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     assert_eq!(masked(&out(&output))?, expected("output.stdout.txt")?);
     assert_eq!(
@@ -90,6 +91,7 @@ fn failures_retries_and_skips_are_in_the_summary() -> Test {
     let output = repo.run(
         &[
             "run",
+            "--no-cache",
             "broken",
             "flaky",
             "slow",

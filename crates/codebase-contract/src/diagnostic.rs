@@ -38,6 +38,9 @@ pub mod codes {
     pub const EXCLUSIVE_KEYS: &str = "CBK-0114";
     /// A toolchain version that is not exact.
     pub const NOT_EXACT_VERSION: &str = "CBK-0115";
+    /// `[cache] enabled = true`: a repository cannot turn the task cache on (MIS-0061,
+    /// DEC-0066, `docs/cache.md`).
+    pub const CACHE_ON: &str = "CBK-0613";
     /// A key locked by an earlier layer was changed.
     pub const LOCKED: &str = "CBK-0120";
     /// A locked rule was waived.

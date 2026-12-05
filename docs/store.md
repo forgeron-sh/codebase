@@ -15,7 +15,7 @@ $CODEBASE_HOME
     .locks/.downloads.lock           shared by every install, exclusive to `gc_downloads`
   cache/
     releases/<sha256>                the latest release of a repository, kept 24 hours
-  cache/                           the task cache, opt-in: cas/, ac/, last/, tmp/ and .locks/store.lock (`docs/cache.md`)
+  cache/                           the task cache (on by default): cas/, ac/, last/, tmp/ and .locks/store.lock (`docs/cache.md`)
 ```
 
 The home is `~/.local/share/codebase` (`%LOCALAPPDATA%\codebase` on Windows), moved by `CODEBASE_HOME`, and by an argument of the command over both. `home_from_env(argument)` is the one function that reads them, and `offline_from_env()` the one that reads `CODEBASE_OFFLINE`; everything else takes the home and the options as values. A home that is not an absolute path is refused (CBK-0493), by `home_from_env` and by every function given one (`install`, `locate`, `clean_temporary`, `gc_downloads`) before it reads or writes anything: a relative one would move with the current directory. `XDG_DATA_HOME` is not read.
