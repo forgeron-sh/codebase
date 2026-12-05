@@ -96,6 +96,10 @@ Decided on 2026-12-04 under the owner's delegation (DEC-0056). Two initiatives, 
 
 MIS-0045 stays in INI-0011 (DEC-0056). The remote cache stays INI-0006, after the default.
 
+### 3.6 Repository infrastructure (proposed, not decided)
+
+Proposed on 2026-12-05 at the owner's request, in [16](16-repository-infrastructure-map.md): Codebase absorbs the infrastructure of a repository (hooks, secrets, hygiene, dependency health, later release and forge policy) as rules, tasks, delegates and workflows of the contract. Two planned initiatives, in this order: **INI-0013** git hooks, secret scanning and hygiene ([17](17-git-hooks-and-secrets.md), about 5 to 7 weeks, DEC-0067 to DEC-0069) and **INI-0014** dependency health ([18](18-dependency-health.md), about 4 to 5 weeks, DEC-0070). Their decisions are `proposed`; neither initiative starts before the owner accepts them. They do not displace INI-0006 or INI-0009 unless the owner says so.
+
 ## 4. What ships open source when
 
 | Milestone | Public artefact |
