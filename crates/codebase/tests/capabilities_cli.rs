@@ -366,3 +366,164 @@ fn the_contract_is_read_only_here() -> Test {
     assert!(!repo.0.join(".codebase").exists());
     Ok(())
 }
+
+// ------------------------------------------------------------------ J4: `codebase capabilities`
+
+/// Three projects with the four states: ok, no engine, waived and an engine that does not
+/// provide the capability.
+const THREE: &str = "[kinds.fmt]\npaths = [\"packages/a\"]\nrequires_capabilities = [\"format\"]\n\n\
+    [kinds.lintonly]\npaths = [\"packages/b\"]\nrequires_capabilities = [\"lint\"]\n\n\
+    [kinds.both]\npaths = [\"packages/c\"]\nrequires_capabilities = [\"format\", \"lint\"]\n\n\
+    [project.\"packages/c\".capabilities]\n\
+    format = { waive = \"generated tree\", expires = \"2027-02-01\", owner = \"@elydelva\" }\n\
+    lint = { engine = \"fmt-b\" }\n";
+
+fn expected(file: &str) -> Result<String, Box<dyn Error>> {
+    Ok(fs::read_to_string(
+        repo_root().join("tests/expect/capabilities").join(file),
+    )?)
+}
+
+fn schema() -> Result<Value, Box<dyn Error>> {
+    Ok(serde_json::from_str(&fs::read_to_string(
+        repo_root().join("schema/codebase-capabilities-1.json"),
+    )?)?)
+}
+
+#[test]
+fn the_table_has_one_line_per_required_capability_per_project() -> Test {
+    let repo = repository(&["fixture-caps"], &[], THREE)?;
+    let output = capabilities(&repo.0, &[])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), expected("table.txt")?);
+    Ok(())
+}
+
+#[test]
+fn the_json_is_the_golden_one_and_validates_against_its_schema() -> Test {
+    let repo = repository(&["fixture-caps"], &[], THREE)?;
+    let output = capabilities(&repo.0, &["--json"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert_eq!(out(&output), expected("report.json")?);
+    let validator = jsonschema::validator_for(&schema()?)?;
+    let value: Value = serde_json::from_str(&out(&output))?;
+    assert!(validator.is_valid(&value), "{value}");
+    // The validator is not vacuous.
+    let mut wrong = value.clone();
+    wrong["projects"][0]["capabilities"][0]["status"] = Value::from("fine");
+    assert!(!validator.is_valid(&wrong));
+    Ok(())
+}
+
+#[test]
+fn the_committed_report_schema_is_the_generated_one() -> Test {
+    let committed = fs::read_to_string(repo_root().join("schema/codebase-capabilities-1.json"))?
+        .replace("\r\n", "\n");
+    assert_eq!(committed, codebase_contract::capabilities_json_schema());
+    Ok(())
+}
+
+#[test]
+fn project_keeps_one_project() -> Test {
+    let repo = repository(&["fixture-caps"], &[], THREE)?;
+    let output = capabilities(&repo.0, &["--project", "packages/c"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let table = expected("table.txt")?;
+    let wanted: String = table
+        .lines()
+        .filter(|l| l.starts_with("packages/c"))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    assert_eq!(out(&output), wanted);
+    let output = capabilities(&repo.0, &["--project", "packages/c", "--json"])?;
+    let value: Value = serde_json::from_str(&out(&output))?;
+    assert_eq!(value["projects"].as_array().map(Vec::len), Some(1));
+    let output = capabilities(&repo.0, &["--project", "packages/zzz"])?;
+    assert_eq!(code(&output), 1);
+    assert!(
+        err(&output).contains("no project `packages/zzz`"),
+        "{}",
+        err(&output)
+    );
+    assert!(err(&output).contains("packages/a"), "{}", err(&output));
+    Ok(())
+}
+
+#[test]
+fn an_expired_waiver_excuses_nothing_and_is_shown() -> Test {
+    let repo = repository(&["fixture-caps"], &[], THREE)?;
+    let output = codebase(&repo.0, &["capabilities", "--today", "2027-03-01"])?;
+    // An expired waiver is a finding of `check`, not a problem of the contract.
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let text = out(&output);
+    assert!(
+        text.contains("fmt-a  recommended  ok (waiver expired 2027-02-01)"),
+        "{text}"
+    );
+    assert!(!text.contains("waived until"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn an_invalid_contract_exits_2() -> Test {
+    let repo = repository(&["fixture-caps"], &[], "")?;
+    for (more, code_text) in [
+        ("[capabilities.format]\nengin = \"fmt-a\"\n", "CBK-0102"),
+        (
+            "[capabilities.format]\nengine = [\"fmt-a\", \"fmt-b\"]\n",
+            "CBK-0654",
+        ),
+    ] {
+        write(
+            &repo.0,
+            "codebase.toml",
+            &format!("schema = 1\nextends = [\"path:layers/fixture-caps\"]\n\n{more}"),
+        )?;
+        let output = capabilities(&repo.0, &["--json"])?;
+        assert_eq!(code(&output), 2, "{}", err(&output));
+        assert!(err(&output).contains(code_text), "{}", err(&output));
+        assert_eq!(out(&output), "", "nothing on standard output");
+    }
+    Ok(())
+}
+
+#[test]
+fn no_requirement_is_said_in_a_line_and_an_empty_list_in_json() -> Test {
+    let repo = repository(&["fixture-caps"], &[], "")?;
+    let output = capabilities(&repo.0, &[])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    assert!(
+        out(&output).contains("no project requires a capability"),
+        "{}",
+        out(&output)
+    );
+    let output = capabilities(&repo.0, &["--json"])?;
+    let value: Value = serde_json::from_str(&out(&output))?;
+    assert_eq!(value["schema"], "codebase-capabilities/1");
+    Ok(())
+}
+
+#[test]
+fn this_repository_is_strict_clean_and_requires_nothing_yet() -> Test {
+    let output = codebase(&repo_root(), &["check", "--strict"])?;
+    assert_eq!(
+        code(&output),
+        0,
+        "stdout: {}\nstderr: {}",
+        out(&output),
+        err(&output)
+    );
+    let output = codebase(&repo_root(), &["capabilities", "--json"])?;
+    assert_eq!(code(&output), 0, "{}", err(&output));
+    let value: Value = serde_json::from_str(&out(&output))?;
+    let none = value["projects"].as_array().is_none_or(|projects| {
+        projects
+            .iter()
+            .all(|p| p["capabilities"].as_array().is_none_or(Vec::is_empty))
+    });
+    assert!(
+        none,
+        "the official layers carry no capability here (MIS-0099)"
+    );
+    Ok(())
+}
