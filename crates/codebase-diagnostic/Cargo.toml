@@ -1,0 +1,22 @@
+[package]
+name = "codebase-diagnostic"
+description = "The diagnostic of an engine (codebase-diagnostic/1) and the parsers that turn tool output into it. Bytes in, diagnostics out: no file, no process, no clock."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+codebase-contract.workspace = true
+codebase-model.workspace = true
+regex.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+jsonschema.workspace = true

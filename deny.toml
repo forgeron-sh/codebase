@@ -80,7 +80,7 @@ wrappers = ["codebase-fetch"]
 # template <- update <- codebase, model, rules <- plan <- codebase, and model <- observe <- codebase.
 [[bans.deny]]
 crate = "codebase-contract"
-wrappers = ["codebase-model", "codebase"]
+wrappers = ["codebase-model", "codebase-diagnostic", "codebase"]
 
 [[bans.deny]]
 crate = "codebase-model"
@@ -93,6 +93,7 @@ wrappers = [
     "codebase-report",
     "codebase-plan",
     "codebase-observe",
+    "codebase-diagnostic",
     "codebase",
 ]
 
