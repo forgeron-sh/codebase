@@ -2,7 +2,7 @@
 id = "MIS-0122"
 title = "`codebase run api#dev` starts the dev server, waits for `ready_when` before its dependants, prints several servers with prefixes and stops them all on Ctrl-C"
 initiative = "INI-0017"
-status = "draft"
+status = "ready"
 depends_on = ["MIS-0120", "MIS-0121"]
 decided = ["DEC-0080", "DEC-0063", "DEC-0066", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "crates/codebase-run/", "schema/codebase-run-1.json", "tests/expect/", "docs/run.md", "docs/cache.md", "docs/plan.md", "docs/cli.md", "work/initiatives/INI-0017-long-running-tasks.md", "work/notebook/", "work/runs/MIS-0122/", "work/flow-log.md"]
@@ -26,8 +26,9 @@ DEC-0080. This is the part the user sees: `codebase run api#dev` or `codebase ru
 - Exit codes: the existing ones. A run stopped by Ctrl-C exits 130 even when it was only services. A persistent task that fails to start (`could not be started`, a program not on the PATH) is as for any task.
 - Cache (`crates/codebase/src/run/cache.rs`, `docs/cache.md`): a persistent task is `uncacheable` with the existing reason, a task that needs a persistent task is `uncacheable` with a new reason (`needs a persistent task`), neither reads nor writes the store; the other tasks of the run are cached as before. `--observe` runs services for real as other tasks (its report is written when the run ends).
 - `codebase run` with `--affected`, `--jobs`, `--continue`, `--fail-fast`, `--kill-grace`, `--json`, `--report-md`, `--annotate`, `--checks`, workflows and steps keeps working with services; a workflow step that targets a service is allowed (the step ends when the run stops it).
-- Documentation: `docs/run.md` (the table of what is carried, the CBK-0528 line removed and the new codes described once with what, why and fix, a section "Long-running tasks" with the readiness rules, the lifetime rules and an example `codebase.toml`), `docs/cache.md` ("What is never cached"), `docs/plan.md` ("Limits": `persistent` and `ready_when` are acted on), `docs/cli.md` if it lists the exit codes or the options. New run error codes in the range CBK-0670 to CBK-0674 reserved here (not ready, a service that ended by itself, ...); a code that exists to be told once, in `docs/run.md`, and a test that every code is documented.
+- Documentation: `docs/run.md` (the table of what is carried, the CBK-0528 line removed and the new codes described once with what, why and fix, a section "Long-running tasks" with the readiness rules, the lifetime rules and an example `codebase.toml`), `docs/cache.md` ("What is never cached"), `docs/plan.md` ("Limits": `persistent` and `ready_when` are acted on), `docs/cli.md` if it lists the exit codes or the options. New run error codes in the range CBK-0685 to CBK-0689 reserved here (not ready, a service that ended by itself, ...); a code that exists to be told once, in `docs/run.md`, and a test that every code is documented.
 - Tests start real processes with only what a POSIX system has (`sh`, `sleep`, `printf`); a port is opened by the test itself (`std::net::TcpListener`) or by a small Rust test binary the coder adds under `crates/codebase/tests/` if one is needed; no Node, no Python. Tests must not leave a process (they check, by process group, after the run).
+- The scheduler's guard `NotStarted("every slot is held by the services it needs")` (MIS-0121, NB-0129 N4) is made a plan error before the run: a task that needs a service and could never get a slot (`--jobs` smaller than the slots of the services it needs plus its own) is refused with a code of the range above. `docs/run.md` also says that a held service plus an independent exclusive task waits until Ctrl-C (NB-0129 N5). The run JSON schema: remove the `#[schemars(skip)]` of `StateName::Stopped` in `crates/codebase-run/src/document.rs`, regenerate `schema/codebase-run-1.json`, add `stopped` to the `state` list of `docs/run.md`, and decide (record in the report) whether `totals` gets its own `stopped` count (MIS-0121 counts it under `ok`).
 - Library rules of `AGENTS.md`; no new dependency.
 
 ## Out of scope
@@ -55,7 +56,7 @@ None.
 
 - A service cannot be stopped without a process left (a child that left the process group): record the case, do not work around it with a pattern kill, stop.
 - A probe needs a dependency outside `std`: record why, stop.
-- The range CBK-0670 to CBK-0674 is taken on `main`: choose the next free range, record it (not a reason to stop).
+- The range CBK-0685 to CBK-0689 is taken on `main`: choose the next free range, record it (not a reason to stop).
 
 ## Log
 

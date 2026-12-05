@@ -2,7 +2,7 @@
 id = "MIS-0123"
 title = "`codebase run` gives the terminal to an `interactive` task: nothing prefixed, nothing beside it, Ctrl-C goes to the task"
 initiative = "INI-0017"
-status = "draft"
+status = "ready"
 depends_on = ["MIS-0121", "MIS-0122"]
 decided = ["DEC-0080", "DEC-0063", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase/src/run/", "crates/codebase/tests/", "docs/run.md", "docs/cache.md", "docs/plan.md", "work/initiatives/INI-0017-long-running-tasks.md", "work/notebook/", "work/runs/MIS-0123/", "work/flow-log.md"]
@@ -20,7 +20,7 @@ DEC-0080 section 6: a REPL, a prompt, a dev server with keyboard shortcuts, `npm
 
 ## Constraints
 
-- Preparation (`prepare.rs`): more than one interactive task in the selected plan is an error with a code of the range CBK-0675 to CBK-0679 reserved here, exit 1 as the other plan problems of `run`, described in `docs/run.md` with what, why and fix; the check runs with the others, before any task starts. `--json`, `--report-md`, `--annotate` and `--checks` work; the log of an interactive task is not in the run JSON (it says `interactive = true` and that there is no log). With `--observe`, the task is observed as others when it ends.
+- Preparation (`prepare.rs`): more than one interactive task in the selected plan is an error with a code of the range CBK-0690 to CBK-0694 reserved here, exit 1 as the other plan problems of `run`, described in `docs/run.md` with what, why and fix; the check runs with the others, before any task starts. `--json`, `--report-md`, `--annotate` and `--checks` work; the log of an interactive task is not in the run JSON (it says `interactive = true` and that there is no log). With `--observe`, the task is observed as others when it ends.
 - Process: stdin, stdout and stderr are inherited, no reader thread, no `process_group(0)`; the termination request after a Ctrl-C goes to the child's pid only, and the kill after the grace to the same pid; when the interactive task is also persistent and held, it runs until it ends or Ctrl-C. The interactive task is started only after the output writer has flushed what other tasks printed, and nothing is printed by Codebase on its streams while it runs but a line before it starts (`codebase: <id>: interactive, the terminal is yours`) and its end.
 - Cache: `uncacheable`, reason `interactive`, in `docs/cache.md`. The task is never replayed from the store, and a task that needs it is cached as before (its outputs are what a dependant reads).
 - Documentation in `docs/run.md` ("Long-running tasks" gets "Interactive tasks"), `docs/plan.md` (the field is acted on), `docs/cache.md`.
