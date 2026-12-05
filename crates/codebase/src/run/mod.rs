@@ -223,6 +223,8 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // Read by a snapshot of `--observe`, which stops at once on a Ctrl-C.
     let interrupted = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&interrupted);
+    // Read by `--checks github` too, between two requests (MIS-0060).
+    let posting_stop = Arc::clone(&interrupted);
     // With the `termination` feature of ctrlc, SIGTERM and SIGHUP come here too: the tasks
     // run in their own groups, so a closed terminal or a `kill` would not reach them.
     ctrlc::set_handler(move || {
@@ -373,7 +375,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         processes.say_line(checks::nothing());
         None
     } else if options.checks {
-        let posted = checks::post(&reported);
+        let posted = checks::post(&reported, &posting_stop);
         for line in posted.lines {
             processes.say_line(line);
         }
@@ -618,18 +620,22 @@ fn append_markdown(
 ) {
     use std::io::{Read, Seek, SeekFrom, Write};
     let text = codebase_report::steps::markdown(instances, report_md_limit());
+    // A file shared with other steps may end in the middle of a line: the heading starts on a
+    // line of its own. The last byte is read through a separate read-only open, whose failure
+    // (a write-only file, a device with no end such as `/dev/null`) means "no last byte"
+    // (MIS-0060): the file itself is opened for appending only.
+    let mut last = [b'\n'];
+    if let Ok(mut read) = std::fs::File::open(file)
+        && read.seek(SeekFrom::End(-1)).is_ok()
+        && read.read_exact(&mut last).is_err()
+    {
+        last = [b'\n'];
+    }
     let written = std::fs::OpenOptions::new()
         .create(true)
-        .read(true)
         .append(true)
         .open(file)
         .and_then(|mut open| {
-            // A file shared with other steps may end in the middle of a line: the heading
-            // starts on a line of its own.
-            let mut last = [b'\n'];
-            if open.seek(SeekFrom::End(-1)).is_ok() {
-                open.read_exact(&mut last)?;
-            }
             if last != [b'\n'] {
                 open.write_all(b"\n")?;
             }

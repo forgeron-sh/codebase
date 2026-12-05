@@ -521,7 +521,8 @@ fn heading(workflow: &str) -> String {
 }
 
 /// The Markdown of the final block, at most `max_bytes` bytes: a heading and a table per
-/// workflow. Past the limit, rows are dropped from the end and a last row says how many.
+/// workflow. Past the limit, rows are dropped from the end and a last row says how many; a
+/// limit below the first heading and that row still gives both.
 #[must_use]
 pub fn markdown(instances: &[Instance], max_bytes: usize) -> String {
     // `acc` holds the tables with no closing line; `ends[k]` is its length once `k` rows are in.
@@ -554,7 +555,11 @@ pub fn markdown(instances: &[Instance], max_bytes: usize) -> String {
         end + extra + 1
     };
     let Some(kept) = (0..=total).rev().find(|kept| fits(*kept) <= max_bytes) else {
-        return String::new();
+        // Below the size of the heading: the heading and the row that says how many, past
+        // the limit, rather than an empty report (MIS-0060).
+        return instances.first().map_or_else(String::new, |first| {
+            format!("{}{}\n", heading(&first.workflow), cut_row(total))
+        });
     };
     let end = ends.get(kept).copied().unwrap_or(0);
     let mut out = acc.get(..end).unwrap_or_default().to_owned();
