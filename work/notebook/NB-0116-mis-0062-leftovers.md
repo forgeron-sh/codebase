@@ -1,10 +1,10 @@
 +++
-id = "NB-0115"
+id = "NB-0116"
 title = "MIS-0062 leftovers: the dogfood job cannot tell its check runs from those of checks-report, the manual save, the default version"
 status = "open"
 +++
 
-# NB-0115 MIS-0062 leftovers
+# NB-0116 MIS-0062 leftovers
 
 Non-blocking findings of the coder of MIS-0062 (`work/runs/MIS-0062/report.md`).
 

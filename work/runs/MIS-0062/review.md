@@ -17,7 +17,7 @@
 | A1 | `install::*` (9 tests) run the install script extracted from `action.yml` against a curl shim: good asset, tampered, two-line checksum, bad tag, bad `sha256`, non-Linux runner, outputs, `CODEBASE_HOME` | yes, each can fail |
 | A2 | `the_save_on_a_pull_request_or_another_ref_fails`, `another_key_or_restore_keys_or_path_fail`, `the_token_anywhere_but_the_running_step_fails`, `a_run_that_decides_the_cache_or_skips_the_report_fails`, `an_expression_in_a_script_fails`, pins and composite tests, each on an edited copy | yes |
 | A3 | `the_action_job_of_ci_is_what_the_contract_says` and the two "fails" tests; the job itself is green in the cited run | yes |
-| A4 | `the_docs_describe_the_action`; docs/ci.md "The Action", pointers in release.md and cache.md, design/08 5.1; NB-0115 | yes |
+| A4 | `the_docs_describe_the_action`; docs/ci.md "The Action", pointers in release.md and cache.md, design/08 5.1; NB-0116 | yes |
 
 ## What I tried to break
 
@@ -38,4 +38,4 @@ Tests commit (43114de) precedes the code (979b604, 6d7b45f). The three tests fix
 2. If the install step fails, `steps.install.outputs.home` is empty and the `always()` save step would get the path `/cache` on a default-branch push. It only fails with a path error, but guard it with `steps.install.outcome == 'success'`.
 3. `run` input is read with `read -r -a`: a second line is silently ignored, and whitespace only gives `codebase run` with no target.
 4. The docs/ci.md manual-save snippet shows the first step without `id: setup` (a sentence below says to add it); put it in the snippet.
-5. NB-0115 N1 (dogfood cannot tell its own check runs from those of `checks-report`) stands.
+5. NB-0116 N1 (dogfood cannot tell its own check runs from those of `checks-report`) stands.
