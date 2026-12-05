@@ -463,7 +463,121 @@ fn checked(projects: &Projects<'_>, resolved: &Resolved<'_>) -> (Graph, Vec<Erro
     let graph = graph(resolved, projects, &mut errors);
     let nodes: BTreeSet<Key> = resolved.drafts.keys().cloned().collect();
     cycles(&graph, &nodes, &mut errors);
+    long_running(resolved, &graph, &mut errors);
     (graph, errors)
+}
+
+/// Where a task states `field`, or else where it is defined.
+fn stated(task: &Task, field: &str) -> Option<Origin> {
+    task.provenance
+        .get(field)
+        .and_then(|origins| origins.last())
+        .or_else(|| task.defined.last())
+        .cloned()
+}
+
+/// The checks of persistent and interactive tasks (MIS-0120, DEC-0080), for every task of the
+/// plan that is built, once its `needs` are resolved: `ready_when` only on a persistent task
+/// and well formed, a persistent task with no `retries` or `timeout`, a persistent task that
+/// is needed has a `ready_when`, an interactive task needs no persistent task.
+fn long_running(resolved: &Resolved<'_>, graph: &Graph, errors: &mut Vec<Error>) {
+    let persistent = |key: &Key| {
+        resolved
+            .drafts
+            .get(key)
+            .is_some_and(|draft| draft.task.persistent == Some(true))
+    };
+    for (key, draft) in &resolved.drafts {
+        let task = &draft.task;
+        let this = id(key);
+        if let Some(ready) = &task.ready_when {
+            if task.persistent != Some(true) {
+                errors.push(Error::new(
+                    codes::READY_WHEN_NOT_PERSISTENT,
+                    format!("task `{this}` has `ready_when` but is not persistent"),
+                    "`ready_when` says when a service is ready; a task that ends by itself is ready when it has passed",
+                    format!(
+                        "add `persistent = true` to `{}` in `[tasks.{}]` or `[project.\"{}\".tasks.{}]`, or remove `ready_when`",
+                        task.name, task.name, task.project, task.name
+                    ),
+                    stated(task, "ready_when"),
+                ));
+            }
+            for problem in ready.problems() {
+                errors.push(Error::new(
+                    codes::READY_WHEN_INVALID,
+                    format!("task `{this}`: {}", problem.what),
+                    "`ready_when` is read by the scheduler, which needs at least one probe it can run, with values in range",
+                    problem.fix,
+                    stated(task, "ready_when"),
+                ));
+            }
+        }
+        if task.persistent == Some(true) && (task.retries.is_some() || task.timeout.is_some()) {
+            let keys: Vec<&str> = [
+                task.retries.map(|_| "`retries`"),
+                task.timeout.as_ref().map(|_| "`timeout`"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
+            let field = if task.retries.is_some() {
+                "retries"
+            } else {
+                "timeout"
+            };
+            errors.push(Error::new(
+                codes::PERSISTENT_WITH_RETRIES_OR_TIMEOUT,
+                format!(
+                    "persistent task `{this}` has {}",
+                    keys.join(" and ")
+                ),
+                "a service does not end by itself, so a timeout would kill it and a retry would restart it; the time it has to be ready is `ready_when.timeout`",
+                "remove `retries` and `timeout` from the task, and set `ready_when.timeout` for the time it has to be ready",
+                stated(task, field),
+            ));
+        }
+        for (target, entry) in graph.needs.get(key).into_iter().flatten() {
+            let Some(needed) = resolved.drafts.get(target) else {
+                continue;
+            };
+            if needed.task.persistent == Some(true) && needed.task.ready_when.is_none() {
+                let service = id(target);
+                errors.push(Error::new(
+                    codes::NEEDS_PERSISTENT_WITHOUT_READY,
+                    format!(
+                        "task `{this}` needs `{}`, which is persistent and has no `ready_when`",
+                        service
+                    ),
+                    "a task that needs a service starts when the service is ready; with no `ready_when` the service is ready as soon as it starts, and the race is not hidden",
+                    format!(
+                        "give `{service}` a `ready_when`, such as `ready_when = {{ port = 3000 }}`, or remove the `needs` entry"
+                    ),
+                    entry.origin.clone().or_else(|| stated(task, "needs")),
+                ));
+            }
+        }
+        if task.interactive == Some(true) {
+            let services: Vec<String> = closure(graph, [key.clone()])
+                .iter()
+                .filter(|other| *other != key && persistent(other))
+                .map(id)
+                .collect();
+            if !services.is_empty() {
+                let listed: Vec<String> = services.iter().map(|s| format!("`{s}`")).collect();
+                errors.push(Error::new(
+                    codes::INTERACTIVE_NEEDS_PERSISTENT,
+                    format!(
+                        "interactive task `{this}` needs, directly or not, persistent {}",
+                        listed.join(", ")
+                    ),
+                    "an interactive task owns the terminal, and a service it needs would write to the same terminal",
+                    "remove `interactive = true`, or stop the task from needing the service, and run the service in another terminal",
+                    stated(task, "interactive"),
+                ));
+            }
+        }
+    }
 }
 
 /// The tasks in the order of a plan of all of them: each after every task it needs, ties by

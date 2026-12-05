@@ -1,0 +1,14 @@
+schema = 1
+
+[project."packages/a".tasks.dev]
+run = "bun run dev"
+persistent = true
+ready_when = { port = 3000, log = "listening", timeout = "30s" }
+
+[project."packages/b".tasks.web]
+run = "bun run web"
+needs = ["packages/a#dev"]
+
+[project."packages/b".tasks.shell]
+script = "exec $SHELL"
+interactive = true

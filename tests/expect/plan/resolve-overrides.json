@@ -14,14 +14,14 @@
     "defined": [
       {
         "file": "codebase.toml",
-        "line": 59
+        "line": 60
       }
     ],
     "provenance": {
       "script": [
         {
           "file": "codebase.toml",
-          "line": 60
+          "line": 61
         }
       ]
     }
@@ -44,8 +44,12 @@
       "packages/ui#build"
     ],
     "protected": [],
-    "persistent": false,
-    "ready_when": "listening",
+    "persistent": true,
+    "ready_when": {
+      "port": 3000,
+      "timeout": "10s"
+    },
+    "interactive": false,
     "cache": true,
     "defined": [
       {
@@ -68,6 +72,12 @@
         {
           "file": "codebase.toml",
           "line": 26
+        }
+      ],
+      "interactive": [
+        {
+          "file": "codebase.toml",
+          "line": 53
         }
       ],
       "needs": [
@@ -205,14 +215,14 @@
     "defined": [
       {
         "file": "codebase.toml",
-        "line": 55
+        "line": 56
       }
     ],
     "provenance": {
       "run": [
         {
           "file": "codebase.toml",
-          "line": 56
+          "line": 57
         }
       ]
     }

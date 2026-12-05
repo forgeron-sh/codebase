@@ -98,7 +98,7 @@ protected = ["fixtures/**"]
 for = "kind:app"
 run = "bun run dev"
 persistent = true
-ready_when = "http://localhost:3000"
+ready_when = { http = "http://localhost:3000/health", timeout = "30s" }
 cache = false
 
 [project."crates".tasks.test]

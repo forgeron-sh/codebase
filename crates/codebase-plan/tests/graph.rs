@@ -328,3 +328,277 @@ fn control_characters_are_escaped_in_errors_and_in_the_text_plan() -> Test {
     assert_eq!(lines, "packages/b#ok\\u{1b}\\u{7}\\u{a}y\n");
     Ok(())
 }
+
+// ------------------------------------------------- MIS-0120: long-running tasks
+
+/// The errors of `resolve` over the projects of the `errors` fixture (`packages/a`,
+/// `packages/b`) for the contract `tasks`: every task of the plan is checked, not only the
+/// selected ones.
+fn long_running(tasks: &str) -> Result<Vec<codebase_plan::Error>, Box<dyn Error>> {
+    let fixture = Fixture::with_text("errors", &format!("schema = 1\n\n{tasks}"))?;
+    let sources = [Source {
+        layer: None,
+        file: "codebase.toml",
+        text: &fixture.text,
+    }];
+    let repository = Repository {
+        contract: &fixture.contract,
+        sources: &sources,
+        workspace: &fixture.workspace,
+    };
+    Ok(resolve(&repository).err().unwrap_or_default())
+}
+
+fn a_task(name: &str, body: &str) -> String {
+    format!("[project.\"packages/a\".tasks.{name}]\nrun = \"x\"\n{body}\n")
+}
+
+#[test]
+fn a_ready_when_on_a_task_that_is_not_persistent_is_refused() -> Test {
+    for (body, line) in [
+        ("ready_when = { port = 3000 }", 5),
+        ("persistent = false\nready_when = { port = 3000 }", 6),
+    ] {
+        let errors = long_running(&a_task("dev", body))?;
+        assert_eq!(
+            codes_of(&errors),
+            [codes::READY_WHEN_NOT_PERSISTENT],
+            "{}",
+            rendered(&errors)
+        );
+        let error = errors.first().ok_or("no error")?;
+        assert!(error.what.contains("`packages/a#dev`"), "{}", error.what);
+        assert!(error.fix.contains("persistent = true"), "{}", error.fix);
+        assert_eq!(
+            error.origin.as_ref().map(ToString::to_string).as_deref(),
+            Some(format!("codebase.toml:{line}").as_str())
+        );
+    }
+    let valid = long_running(&a_task(
+        "dev",
+        "persistent = true\nready_when = { port = 3000 }",
+    ))?;
+    assert!(valid.is_empty(), "{}", rendered(&valid));
+    Ok(())
+}
+
+/// The contract crate refuses a bad table when it reads the text; the plan checks the tasks
+/// it is given, so a contract built by hand (or merged from layers) is checked too.
+#[test]
+fn a_ready_when_with_no_probe_or_a_value_out_of_range_is_refused_by_the_plan() -> Test {
+    use codebase_model::contract::ReadyWhen;
+    let text = format!(
+        "schema = 1\n\n{}",
+        a_task("dev", "persistent = true\nready_when = { port = 3000 }")
+    );
+    let valid = Fixture::with_text("errors", &text)?;
+    for (ready, needle) in [
+        (
+            ReadyWhen {
+                timeout: Some("5s".to_owned()),
+                ..ReadyWhen::default()
+            },
+            "none of `port`",
+        ),
+        (
+            ReadyWhen {
+                port: Some(0),
+                ..ReadyWhen::default()
+            },
+            "1 to 65535",
+        ),
+        (
+            ReadyWhen {
+                port: Some(70_000),
+                ..ReadyWhen::default()
+            },
+            "1 to 65535",
+        ),
+        (
+            ReadyWhen {
+                log: Some(String::new()),
+                ..ReadyWhen::default()
+            },
+            "empty",
+        ),
+        (
+            ReadyWhen {
+                http: Some("https://localhost".to_owned()),
+                port: Some(1),
+                ..ReadyWhen::default()
+            },
+            "http://",
+        ),
+        (
+            ReadyWhen {
+                port: Some(1),
+                timeout: Some("2h".to_owned()),
+                ..ReadyWhen::default()
+            },
+            "`1h`",
+        ),
+    ] {
+        let mut contract = valid.contract.clone();
+        let task = contract
+            .project
+            .get_mut("packages/a")
+            .and_then(|p| p.tasks.get_mut("dev"))
+            .ok_or("no task")?;
+        task.ready_when = Some(ready);
+        let sources = [Source {
+            layer: None,
+            file: "codebase.toml",
+            text: &text,
+        }];
+        let repository = Repository {
+            contract: &contract,
+            sources: &sources,
+            workspace: &valid.workspace,
+        };
+        let errors = resolve(&repository).err().unwrap_or_default();
+        assert_eq!(
+            codes_of(&errors),
+            [codes::READY_WHEN_INVALID],
+            "{needle}: {}",
+            rendered(&errors)
+        );
+        let error = errors.first().ok_or("no error")?;
+        assert!(error.what.contains(needle), "{needle}: {}", error.what);
+        assert!(error.what.contains("`packages/a#dev`"), "{}", error.what);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_task_that_needs_a_persistent_task_with_no_ready_when_is_refused() -> Test {
+    let bare = format!(
+        "{}{}",
+        a_task("dev", "persistent = true"),
+        "[project.\"packages/b\".tasks.web]\nrun = \"y\"\nneeds = [\"packages/a#dev\"]\n"
+    );
+    let errors = long_running(&bare)?;
+    assert_eq!(
+        codes_of(&errors),
+        [codes::NEEDS_PERSISTENT_WITHOUT_READY],
+        "{}",
+        rendered(&errors)
+    );
+    let error = errors.first().ok_or("no error")?;
+    assert!(
+        error.what.contains("`packages/b#web`") && error.what.contains("`packages/a#dev`"),
+        "{}",
+        error.what
+    );
+    assert!(error.fix.contains("ready_when"), "{}", error.fix);
+    // Through a selector, after it is resolved.
+    let selector = bare.replace("packages/a#dev", "path:packages/a#dev");
+    let errors = long_running(&selector)?;
+    assert_eq!(
+        codes_of(&errors),
+        [codes::NEEDS_PERSISTENT_WITHOUT_READY],
+        "{}",
+        rendered(&errors)
+    );
+    // The same task with a `ready_when`, and a persistent task nobody needs, are valid.
+    let ready = bare.replace(
+        "persistent = true",
+        "persistent = true\nready_when = { log = \"up\" }",
+    );
+    assert!(long_running(&ready)?.is_empty());
+    assert!(long_running(&a_task("dev", "persistent = true"))?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_persistent_task_with_retries_or_a_timeout_is_refused() -> Test {
+    for (body, named) in [
+        ("retries = 1", vec!["retries"]),
+        ("timeout = \"1m\"", vec!["timeout"]),
+        ("retries = 2\ntimeout = \"1m\"", vec!["retries", "timeout"]),
+    ] {
+        let errors = long_running(&a_task(
+            "dev",
+            &format!("persistent = true\nready_when = {{ port = 3000 }}\n{body}"),
+        ))?;
+        assert_eq!(
+            codes_of(&errors),
+            [codes::PERSISTENT_WITH_RETRIES_OR_TIMEOUT],
+            "{}",
+            rendered(&errors)
+        );
+        let error = errors.first().ok_or("no error")?;
+        assert!(error.what.contains("`packages/a#dev`"), "{}", error.what);
+        for key in named {
+            assert!(error.what.contains(&format!("`{key}`")), "{}", error.what);
+        }
+        assert!(error.fix.contains("ready_when.timeout"), "{}", error.fix);
+    }
+    // `retries` and `timeout` stay fine on a task that is not persistent.
+    assert!(long_running(&a_task("dev", "retries = 1\ntimeout = \"1m\""))?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn an_interactive_task_that_needs_a_persistent_one_is_refused_directly_or_not() -> Test {
+    let service = a_task("svc", "persistent = true\nready_when = { port = 3000 }");
+    let direct = format!(
+        "{service}[project.\"packages/b\".tasks.shell]\nrun = \"sh\"\ninteractive = true\nneeds = [\"packages/a#svc\"]\n"
+    );
+    let errors = long_running(&direct)?;
+    assert_eq!(
+        codes_of(&errors),
+        [codes::INTERACTIVE_NEEDS_PERSISTENT],
+        "{}",
+        rendered(&errors)
+    );
+    let error = errors.first().ok_or("no error")?;
+    assert!(
+        error.what.contains("`packages/b#shell`") && error.what.contains("`packages/a#svc`"),
+        "{}",
+        error.what
+    );
+    // Not direct: shell needs up, up needs svc.
+    let indirect = format!(
+        "{service}{}[project.\"packages/b\".tasks.shell]\nrun = \"sh\"\ninteractive = true\nneeds = [\"packages/a#up\"]\n",
+        "[project.\"packages/a\".tasks.up]\nrun = \"u\"\nneeds = [\"svc\"]\n"
+    );
+    let errors = long_running(&indirect)?;
+    assert_eq!(
+        codes_of(&errors),
+        [codes::INTERACTIVE_NEEDS_PERSISTENT],
+        "{}",
+        rendered(&errors)
+    );
+    // An interactive task that needs an ordinary task, and an interactive persistent task, pass.
+    let valid = format!(
+        "{}[project.\"packages/b\".tasks.shell]\nrun = \"sh\"\ninteractive = true\nneeds = [\"packages/a#build\"]\n",
+        a_task("build", "")
+    );
+    assert!(long_running(&valid)?.is_empty());
+    let both = a_task(
+        "dev",
+        "persistent = true\ninteractive = true\nready_when = { port = 3000 }",
+    );
+    assert!(long_running(&both)?.is_empty());
+    Ok(())
+}
+
+/// The checks look at every task of the plan: a plan of a target that selects none of the
+/// faulty tasks still refuses them.
+#[test]
+fn the_long_running_checks_cover_tasks_the_target_does_not_select() -> Test {
+    let text = format!(
+        "{}{}",
+        a_task("dev", "ready_when = { port = 3000 }"),
+        a_task("other", "")
+    );
+    let fixture = Fixture::with_text("errors", &format!("schema = 1\n\n{text}"))?;
+    let errors = fixture.errors(&["other"])?;
+    assert_eq!(
+        codes_of(&errors),
+        [codes::READY_WHEN_NOT_PERSISTENT],
+        "{}",
+        rendered(&errors)
+    );
+    Ok(())
+}

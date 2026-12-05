@@ -1,0 +1,26 @@
+schema = 1
+
+[tasks.api]
+run = "cargo run -p api"
+persistent = true
+ready_when = { port = 8080 }
+
+[tasks.logged]
+run = "bun run dev"
+persistent = true
+ready_when = { log = "listening on" }
+
+[tasks.health]
+run = "bun run dev"
+persistent = true
+ready_when = { http = "http://localhost:3000/health" }
+
+[tasks.all]
+run = "bun run dev"
+persistent = true
+interactive = true
+ready_when = { port = 65535, log = "ready", http = "http://[::1]:3000", timeout = "1h" }
+
+[tasks.shell]
+script = "exec $SHELL"
+interactive = true
