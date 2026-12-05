@@ -12,6 +12,8 @@
 //! | `workflow` | the name of the workflow |
 //! | `matrix` | the values of the instance, by axis (empty without a `matrix`) |
 //! | `affected` | a bool |
+//! | `hook` | the git event of a hook run (`"pre-commit"`), `""` outside a hook run (MIS-0094) |
+//! | `staged` | `{count}` of the staged paths, and `staged.any(glob)`, `staged.all(glob)`; empty outside a hook run |
 //!
 //! There is no function of the machine: no clock, no file, no network, no process. The values
 //! are given by the caller ([`WhenValues`]); nothing here reads the environment. A name that is
@@ -59,6 +61,10 @@ pub struct WhenValues {
     pub platform_id: String,
     pub platform_os: String,
     pub platform_arch: String,
+    /// The git event of the hook that runs the plan; empty outside a hook run (MIS-0094).
+    pub hook: String,
+    /// The paths staged in the index, relative to the root, sorted; empty outside a hook run.
+    pub staged: Vec<String>,
 }
 
 /// What differs from one instance to the next.
@@ -80,6 +86,10 @@ pub struct WhenUses {
     pub ci: bool,
     pub affected: bool,
     pub workflow: bool,
+    /// It reads `hook`.
+    pub hook: bool,
+    /// It reads `staged`.
+    pub staged: bool,
     /// The fields of `git` it reads: `branch`, `sha`.
     pub git: BTreeSet<&'static str>,
     /// The fields of `platform` it reads: `id`, `os`, `arch`.
@@ -344,6 +354,8 @@ impl When {
                     "arch": values.platform_arch,
                 }),
             ),
+            ("hook", json!(values.hook)),
+            ("staged", json!({"count": values.staged.len()})),
             ("workflow", json!(instance.workflow)),
             ("matrix", json!(instance.matrix)),
             ("affected", json!(instance.affected)),
@@ -352,6 +364,21 @@ impl When {
             let value = to_value(value).map_err(|e| internal(name, &e))?;
             let value = Box::<dyn Val>::try_from(value).map_err(|e| internal(name, &e))?;
             context.add_variable_as_val(*name, value);
+        }
+        for (name, all) in [("staged.any", false), ("staged.all", true)] {
+            let staged = values.staged.clone();
+            context
+                .add_function(name, move |glob: Arc<String>| {
+                    let matching = |path: &String| codebase_model::glob_matches(&glob, path);
+                    // `all` of nothing is false: a hook with nothing staged has no file for
+                    // an expression to say "every file is".
+                    if all {
+                        !staged.is_empty() && staged.iter().all(matching)
+                    } else {
+                        staged.iter().any(matching)
+                    }
+                })
+                .map_err(|e| internal(name, &e))?;
         }
         context.set_interrupt(&deadline);
         match self.expr.program().execute(&context) {
@@ -390,8 +417,8 @@ fn is_ident(node: &Expression, wanted: &str) -> bool {
 }
 
 /// The names the API binds.
-const BINDINGS: [&str; 7] = [
-    "env", "ci", "git", "platform", "workflow", "matrix", "affected",
+const BINDINGS: [&str; 9] = [
+    "env", "ci", "git", "platform", "workflow", "matrix", "affected", "hook", "staged",
 ];
 
 struct Deadline {
@@ -485,6 +512,8 @@ fn note_field(uses: &mut WhenUses, binding: &str, field: &str) {
         "ci" => uses.ci = true,
         "affected" => uses.affected = true,
         "workflow" => uses.workflow = true,
+        "hook" => uses.hook = true,
+        "staged" => uses.staged = true,
         _ => {}
     }
 }
@@ -499,6 +528,8 @@ fn note_whole(uses: &mut WhenUses, binding: &str) {
         "ci" => uses.ci = true,
         "affected" => uses.affected = true,
         "workflow" => uses.workflow = true,
+        "hook" => uses.hook = true,
+        "staged" => uses.staged = true,
         _ => {}
     }
 }

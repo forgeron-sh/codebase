@@ -33,17 +33,18 @@ pub use resolve::{
 pub use schema::{
     Agents, CacheSettings, CapabilityChoice, Ci, Classify, Codeowners, CommitMsg, Contract,
     Delegate, Deps, DepsRule, Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions,
-    FileContains, FileMatches, ForbidsContent, ForbidsPer, HookEvent, HookStep, Hooks, Kind,
-    LicenceDependencies, LicenceOverride, Licences, MaxSize, Network, OnMissing, OneOrMany,
-    PathCheck, Policy, PolicyTools, Prefer, Project, ProjectCapability, RequireMention, Resources,
-    Rule, SUPPORTED_SCHEMAS, Scalar, Severity, StepEntry, StepTable, Task, ToolSpec, Toolchain,
-    ToolchainEntry, Waiver, Workflow, hook_on_missing, hook_steps,
+    FIXES, FileContains, FileMatches, ForbidsContent, ForbidsPer, HookEntry, HookEvent, HookSpec,
+    HookStep, HookTable, Hooks, Kind, LicenceDependencies, LicenceOverride, Licences, MaxSize,
+    Network, OnMissing, OneOrMany, PathCheck, Policy, PolicyTools, Prefer, Project,
+    ProjectCapability, RequireMention, Resources, Rule, SCOPES, SUPPORTED_SCHEMAS, Scalar,
+    Severity, StagedVariant, StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry,
+    Waiver, Workflow, hook_entries, hook_on_missing, hook_steps,
 };
 pub use validate::ExtraChecks;
 pub use workflow::{
-    BUILTIN_PREFIX, BUILTINS, MAX_AXES, MAX_INSTANCES, MAX_VALUES, Step, WorkflowProblem,
-    axis_values, builtins_shown, valid_axis_name, valid_axis_value, valid_step_id,
-    workflow_problems,
+    BUILTIN_PREFIX, BUILTINS, HookProblem, MAX_AXES, MAX_INSTANCES, MAX_VALUES, Step,
+    WorkflowProblem, axis_values, builtins_shown, hook_problems, valid_axis_name, valid_axis_value,
+    valid_step_id, workflow_problems,
 };
 
 /// Parses and validates a contract. Everything that does not need today's date is checked;

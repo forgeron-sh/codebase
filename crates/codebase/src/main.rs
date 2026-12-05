@@ -148,11 +148,34 @@ fn command() -> Command {
                         .about("Run the steps of a git hook event: commit-msg or pre-commit")
                         .arg(Arg::new("event").value_name("EVENT").required(true))
                         .arg(
+                            Arg::new("no-cache")
+                                .long("no-cache")
+                                .action(ArgAction::SetTrue)
+                                .help("Do not use the task cache for the steps of this run, as `codebase run --no-cache`"),
+                        )
+                        .arg(
+                            Arg::new("json")
+                                .long("json")
+                                .value_name("FILE")
+                                .value_parser(clap::value_parser!(std::path::PathBuf))
+                                .help("Also write the run of the steps that are tasks and workflows as JSON (codebase-run/1) to FILE"),
+                        )
+                        .arg(
                             Arg::new("args")
                                 .value_name("ARGS")
                                 .num_args(0..)
                                 .allow_hyphen_values(true)
                                 .help("What git passes to the hook (commit-msg: the message file)"),
+                        ),
+                )
+                .subcommand(
+                    Command::new("exec")
+                        .hide(true)
+                        .about("Internal: run a task of a hook on the staged files, in a snapshot of the index")
+                        .arg(
+                            Arg::new("digest")
+                                .value_name("DIGEST")
+                                .required(true),
                         ),
                 ),
         )
@@ -932,7 +955,14 @@ fn main() -> ExitCode {
                     .get_many::<String>("args")
                     .map(|values| values.cloned().collect::<Vec<_>>())
                     .unwrap_or_default(),
+                &hooks::RunOptions {
+                    cache: run_matches.get_flag("no-cache").then_some(false),
+                    json: run_matches.get_one::<std::path::PathBuf>("json").cloned(),
+                },
             ),
+            Some(("exec", exec_matches)) => exec_matches
+                .get_one::<String>("digest")
+                .map_or(ExitCode::from(2), |digest| hooks::exec(digest)),
             Some(_) | None => ExitCode::from(2),
         },
         Some(("hooks", hooks_matches)) => match hooks_matches.subcommand() {
