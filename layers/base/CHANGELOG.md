@@ -1,5 +1,13 @@
 # Changelog of the layer base
 
+## 1.4.0
+
+- The generated `.github/workflows/check.yml` pins `actions/checkout` by its commit, with the tag as a comment: `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2` (the commit of the tag `v4.2.2`, checked with `git ls-remote`).
+- The step `Install codebase` (`release`) reads the checksum file as one line that is not empty, in either spelling of `sha256sum`: `<hex>  <asset>` or `<hex> *<asset>` (`sha256sum -b`). A file with more than one such line, or a line that names another file, is refused before anything goes on the `PATH`.
+- When the layers are read at a tag the step cannot download (a character outside letters, digits and `._+-`, or a first character that is not a letter or a digit), the step fails with a message that names the tag and the rule, instead of saying that no layer is read from a release tag.
+- `codebase update` to this version, as to 1.3.0, does not warn that the step `Install codebase` fails on a repository whose layers are not read from `gh:forgeron-sh/codebase…@<tag>` (a `path:` or `git:` policy) while `codebase_install` keeps its default `release`: its CI turns red until the layers are read from a release tag or `codebase_install` is answered (`none`, or the command that installs `codebase`). `docs/update.md` says it.
+- `codebase update` from 1.3.0 updates the managed `check.yml`; a local change to it is merged, or conflicts as `docs/update.md` says. No migration.
+
 ## 1.3.0
 
 - The generated `.github/workflows/check.yml` installs `codebase` before `codebase check --strict`, from a step named by the new question `codebase_install` (not asked, default `release`), instead of a comment asking the reader to do it.

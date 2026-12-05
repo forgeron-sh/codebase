@@ -2,9 +2,9 @@ version = 1
 
 [[layer]]
 name = "base"
-version = "1.3.0"
+version = "1.4.0"
 source = "path:../../layers/base"
-tree = "sha256:c56c2dc1768680dec71ec8e10169a19758ec1c8feb8f5d60897bed1875b4a77e"
+tree = "sha256:7287d0756bc486bca2eb3be8a561c1290928ff18f6bcc4dd404a78fc623d2c53"
 
 [[layer]]
 name = "ts"

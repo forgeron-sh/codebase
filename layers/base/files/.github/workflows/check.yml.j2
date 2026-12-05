@@ -16,7 +16,7 @@ jobs:
       checks: write
 {%- endif %}
     steps:
-      - uses: actions/checkout@v4.2.2
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 {%- if codebase_install == "release" %}
 {%- set found = namespace(version="", ok=false, shown="") %}
 {%- for source in extends | default([]) %}

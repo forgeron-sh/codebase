@@ -414,8 +414,8 @@ fn update_base(dir: &Path) -> Result<std::process::Output, Box<dyn Error>> {
 }
 
 /// Without the layer `rust`, 1.2.0 left `check.yml` as 1.1.0 wrote it; 1.3.0 replaces the
-/// comment above `codebase check --strict` with the step `Install codebase`, and changes nothing
-/// else. The policy is a `git:` source, which pins no release: the step is the one that fails.
+/// comment above `codebase check --strict` with the step `Install codebase`, 1.4.0 pins the
+/// checkout by its commit, and nothing else changes. The policy is a `git:` source, which pins no release: the step is the one that fails.
 #[test]
 fn update_from_base_1_1_0_without_rust_adds_only_the_install_step() -> Test {
     let scratch = Scratch::new("base-1-2-update-plain")?;
@@ -439,9 +439,18 @@ fn update_from_base_1_1_0_without_rust_adds_only_the_install_step() -> Test {
         "      # `codebase` must be on the PATH of the runner: install it from the source your",
         "      # organisation distributes it from, then this step runs the contract.",
     ];
+    // Since 1.4.0 the checkout is pinned by its commit (MIS-0059): that line changes too.
+    let pinned = "      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2";
     let kept_before: Vec<&str> = before
         .lines()
         .filter(|line| !old_comment.contains(line))
+        .map(|line| {
+            if line == "      - uses: actions/checkout@v4.2.2" {
+                pinned
+            } else {
+                line
+            }
+        })
         .collect();
     let step_start = after
         .lines()

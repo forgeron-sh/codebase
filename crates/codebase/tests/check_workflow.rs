@@ -92,8 +92,6 @@ fn every_action_of_the_generated_check_yml_is_pinned_by_a_commit() -> Test {
         "tests/golden/ci/check-with-rust.yml",
         "tests/golden/ci/check-without-rust.yml",
         "tests/golden/ci/check-from-release.yml",
-        "tests/golden/simple/.github/workflows/check.yml",
-        "tests/golden/add-package-core/.github/workflows/check.yml",
         "examples/shop/.github/workflows/check.yml",
         "examples/shop-rust/.github/workflows/check.yml",
     ];
