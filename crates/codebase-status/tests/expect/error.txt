@@ -1,0 +1,9 @@
+repository: acme/widgets (github)
+commit: 9fceb02d0ae5 on main at 2026-01-01T00:00:00Z
+codebase: 0.0.0, contract schema 1
+conformance: error: unknown key `kindz` in codebase.toml
+layers (0)
+findings (0)
+waivers (0)
+toolchains (0)
+projects: 0
