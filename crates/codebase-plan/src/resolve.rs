@@ -5,7 +5,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use codebase_model::contract::{Contract, Env, Network, Resources, Task as Declared};
+use codebase_model::contract::{
+    Contract, Env, Network, Resources, StagedVariant, Task as Declared,
+};
 use codebase_model::{Project, glob_matches};
 use codebase_rules::Selector;
 
@@ -46,6 +48,7 @@ struct Fields {
     persistent: Option<bool>,
     ready_when: Option<String>,
     cache: Option<bool>,
+    staged: Option<StagedVariant>,
     defined: Vec<Origin>,
     provenance: BTreeMap<String, Vec<Origin>>,
     needs_scope: Scope,
@@ -144,6 +147,7 @@ impl Fields {
             persistent: task.persistent,
             ready_when: task.ready_when.clone(),
             cache: task.cache,
+            staged: task.staged.clone(),
             defined: sources.origins(scope, None),
             provenance,
             needs_scope: scope.clone(),
@@ -202,6 +206,9 @@ impl Fields {
         if over.cache.is_some() {
             self.cache = over.cache;
             self.take(&over, "cache");
+        }
+        if over.staged.is_some() {
+            self.staged.clone_from(&over.staged);
         }
         if Self::states(&over, "inputs", !over.inputs.is_empty()) {
             let marked = replaces_inputs || over.inputs.first().is_some_and(|i| i == REPLACE);
@@ -300,6 +307,7 @@ impl Fields {
                 persistent: self.persistent,
                 ready_when: self.ready_when,
                 cache: self.cache,
+                staged: self.staged,
                 defined: self.defined,
                 provenance: self.provenance,
                 matrix: BTreeMap::new(),

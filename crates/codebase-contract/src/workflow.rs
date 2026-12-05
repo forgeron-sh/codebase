@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use codebase_tools::Platform;
 
 use crate::diagnostic::codes;
-use crate::schema::{Contract, StepEntry, StepTable};
+use crate::schema::{Contract, FIXES, HookEvent, HookStep, SCOPES, StepEntry, StepTable};
 
 /// The prefix of a built-in step.
 pub const BUILTIN_PREFIX: &str = "codebase:";
@@ -637,4 +637,206 @@ fn shortest_cycle<'g>(
         }
     }
     Vec::new()
+}
+
+/// A problem of a step of a git hook (MIS-0094): the same shape as [`WorkflowProblem`], placed
+/// in `[hooks.<event>]`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HookProblem {
+    pub code: &'static str,
+    pub event: HookEvent,
+    /// 0-based index among the entries of the event; `None` for the event itself.
+    pub step: Option<usize>,
+    /// The key of the step's table the problem is about, for its line.
+    pub key: Option<&'static str>,
+    pub what: String,
+    pub why: String,
+    pub fix: String,
+}
+
+/// The problems of the steps of `[hooks.pre-commit]` and `[hooks.commit-msg]`. `whole` is
+/// true when `contract` is the merged contract, or a text with no `extends`: a step that names
+/// no task and no workflow is then a problem (CBK-0539); for a text with `extends` it is found
+/// where the contract is merged, since a layer may define it.
+#[must_use]
+pub fn hook_problems(contract: &Contract, whole: bool) -> Vec<HookProblem> {
+    let Some(hooks) = &contract.hooks else {
+        return Vec::new();
+    };
+    let tasks = task_names(contract);
+    let mut out = Vec::new();
+    for event in HookEvent::ALL {
+        let entries = hooks.spec(event).steps();
+        let label = format!("hook `{}`", event.name());
+        let wf = format!("hooks.{}", event.name());
+        let mut matrix_found = Vec::new();
+        let mut problem = |code: &'static str,
+                           step: usize,
+                           key: Option<&'static str>,
+                           what: String,
+                           why: &str,
+                           fix: String| {
+            out.push(HookProblem {
+                code,
+                event,
+                step: Some(step),
+                key,
+                what,
+                why: why.to_owned(),
+                fix,
+            });
+        };
+        for (index, entry) in entries.iter().enumerate() {
+            let at = format!("{label}, step {} (`{}`)", index + 1, entry.id());
+            if let StepEntry::Text(text) = entry
+                && (text.is_empty() || text.starts_with(BUILTIN_PREFIX))
+            {
+                let step = HookStep::of(text);
+                let (what, why, fix) = match step {
+                    Some(step) if step.fits(event) => continue,
+                    Some(_) => (
+                        format!("`{text}` is not a step the `{}` hook can run", event.name()),
+                        format!("`{text}` checks the message of the commit, which only the `commit-msg` hook has"),
+                        format!("move `{text}` to `commit-msg`, or use `codebase:check` in `{}`", event.name()),
+                    ),
+                    None => (
+                        format!("`{text}` is not a step the `{}` hook can run", event.name()),
+                        "a step that starts with `codebase:` is a built-in step, and an empty one is none".to_owned(),
+                        format!(
+                            "write `codebase:check` (is `codebase check --staged`){} or the name of a task or workflow of the contract in `{}`",
+                            if event == HookEvent::CommitMsg { ", `codebase:commit-msg` (is `codebase commit-msg FILE`)" } else { "" },
+                            event.name()
+                        ),
+                    ),
+                };
+                problem(codes::HOOK_STEP, index, None, what, &why, fix);
+                continue;
+            }
+            if let StepEntry::Table(table) = entry {
+                if let Some(scope) = &table.scope
+                    && !SCOPES.contains(&scope.as_str())
+                {
+                    problem(
+                        codes::HOOK_SCOPE,
+                        index,
+                        Some("scope"),
+                        format!("{at} has `scope = \"{scope}\"`, which is not a scope"),
+                        "`scope` says where the step runs: on the staged files, or on the whole project",
+                        format!("write one of {}", shown(&SCOPES)),
+                    );
+                }
+                if let Some(fix) = &table.fix {
+                    if FIXES.contains(&fix.as_str()) {
+                        if table.scope.as_deref() != Some("staged") {
+                            problem(
+                                codes::HOOK_SCOPE,
+                                index,
+                                Some("fix"),
+                                format!("{at} has `fix = \"restage\"` and no `scope = \"staged\"`"),
+                                "a fix is written on the snapshot of the staged files, so it is only known for a step that runs on them",
+                                "add `scope = \"staged\"` to the step, or remove `fix`".to_owned(),
+                            );
+                        }
+                    } else {
+                        problem(
+                            codes::HOOK_SCOPE,
+                            index,
+                            Some("fix"),
+                            format!("{at} has `fix = \"{fix}\"`, which is not a fix"),
+                            "`fix` says what is done with the files a step changed",
+                            format!("write one of {}", shown(&FIXES)),
+                        );
+                    }
+                }
+                matrix(&wf, index, table, &mut matrix_found);
+                if !valid_step_id(&table.id) {
+                    problem(
+                        codes::STEP_ID,
+                        index,
+                        None,
+                        format!("{at} has an id that is not valid"),
+                        "an id is 1 to 64 characters: ASCII letters, digits, `-`, `_` and `.`, starting with a letter or a digit, so that `needs` and the reports can name the step",
+                        "write an id such as `fmt` or `unit-tests`".to_owned(),
+                    );
+                }
+            }
+            if whole {
+                for target in entry.targets() {
+                    let Step::Target(target) = Step::of(target) else {
+                        continue;
+                    };
+                    let named = target.split_once('#').map_or(target, |(_, name)| name);
+                    if target.is_empty()
+                        || named.is_empty()
+                        || tasks.contains(named)
+                        || contract.workflows.contains_key(named)
+                        || target.contains(['*', ':', ','])
+                    {
+                        continue;
+                    }
+                    problem(
+                        codes::WORKFLOW,
+                        index,
+                        None,
+                        format!(
+                            "{at} names `{target}`, which is no task and no workflow of the contract"
+                        ),
+                        "a step of a hook is a reference to a task or a workflow, never a new command",
+                        format!(
+                            "define `[tasks.{named}]` or `[workflows.{named}]`, or write the name of one that exists"
+                        ),
+                    );
+                }
+            }
+        }
+        // Ids, duplicates, needs and cycles: the rules of a workflow, over the table steps and
+        // the strings; a built-in step is no step of the graph a `needs` can name.
+        let mut graph_problems = Vec::new();
+        let graph: Vec<StepEntry> = entries
+            .iter()
+            .filter(|entry| !matches!(entry, StepEntry::Text(text) if HookStep::of(text).is_some()))
+            .cloned()
+            .collect();
+        let positions: Vec<usize> = entries
+            .iter()
+            .enumerate()
+            .filter(|(_, entry)| !matches!(entry, StepEntry::Text(text) if HookStep::of(text).is_some()))
+            .map(|(index, _)| index)
+            .collect();
+        steps(&wf, &graph, &mut graph_problems);
+        for found in matrix_found {
+            out.push(HookProblem {
+                code: found.code,
+                event,
+                step: found.step,
+                key: found.key,
+                what: found.what,
+                why: found.why.to_owned(),
+                fix: found.fix,
+            });
+        }
+        for found in graph_problems {
+            if found.code == codes::STEP_ID {
+                continue;
+            }
+            out.push(HookProblem {
+                code: found.code,
+                event,
+                step: found.step.and_then(|at| positions.get(at).copied()),
+                key: None,
+                what: found.what,
+                why: found.why.to_owned(),
+                fix: found.fix,
+            });
+        }
+    }
+    out
+}
+
+fn shown(names: &[&str]) -> String {
+    names
+        .iter()
+        .map(|name| format!("`{name}`"))
+        .collect::<Vec<_>>()
+        .join(", ")
 }

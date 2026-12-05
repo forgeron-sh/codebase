@@ -239,6 +239,7 @@ fn run(
         now: Date::new(2026, 11, 23).ok_or("the test date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     Ok(evaluate(&input)?.findings)
 }
@@ -414,6 +415,7 @@ fn a_syntax_error_is_a_mistake_in_the_contract_with_its_position() -> Test {
         now: Date::new(2026, 11, 23).ok_or("the test date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     match evaluate(&input) {
         Err(Failure::Contract(diagnostics)) => {

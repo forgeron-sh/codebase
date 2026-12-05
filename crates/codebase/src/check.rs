@@ -127,8 +127,15 @@ fn run_rules(
     staged: bool,
     commit_message: Option<&str>,
     delegates: bool,
+    loaded: Option<&crate::extends::Loaded>,
 ) -> Result<Evaluation, ExitCode> {
     let (source, workspace) = load_model(contract, text)?;
+    // What `codebase capabilities` prints: the rule `capability-missing` reads it (MIS-0099).
+    // A commit message is checked on its own and needs none.
+    let capability_lines = loaded
+        .filter(|_| commit_message.is_none())
+        .map(|loaded| crate::capabilities::project_lines(loaded, &workspace, None, now))
+        .unwrap_or_default();
     let staged_files = if staged {
         match source.staged_files() {
             Ok(files) => Some(files),
@@ -154,6 +161,7 @@ fn run_rules(
         now,
         staged: staged_files.as_deref(),
         commit_message,
+        capabilities: &capability_lines,
     };
     let host = if delegates {
         match std::env::current_dir() {
@@ -196,17 +204,30 @@ fn run_rules(
 /// The error is the exit code, after the problem has been reported.
 pub(crate) fn evaluate(options: &Options) -> Result<Evaluation, ExitCode> {
     let now = clock(options.today)?;
-    let (contract, text) = load_contract(now)?;
+    let (text, loaded) = load_everything(now)?;
+    evaluate_loaded(options, now, &loaded, &text)
+}
+
+/// [`evaluate`] over a contract that is already loaded: a hook loads it once and hands it down
+/// (MIS-0094, NB-0126 N1).
+pub(crate) fn evaluate_loaded(
+    options: &Options,
+    now: Date,
+    loaded: &crate::extends::Loaded,
+    text: &str,
+) -> Result<Evaluation, ExitCode> {
+    let contract = &loaded.contract;
     let mut evaluation = run_rules(
-        &contract,
-        &text,
+        contract,
+        text,
         now,
         options.staged,
         None,
         options.delegates,
+        Some(loaded),
     )?;
     // The tool entries of the lock are checked by `codebase-tools`; a waiver does not apply.
-    if let Some(found) = crate::tool_check::findings(Path::new("."), &contract) {
+    if let Some(found) = crate::tool_check::findings(Path::new("."), contract) {
         evaluation.rules += 1;
         evaluation.findings.extend(found);
         evaluation
@@ -228,11 +249,28 @@ pub(crate) fn run_ci(options: &Options, ci: &Ci) -> ExitCode {
         Ok(evaluation) => evaluation,
         Err(code) => return code,
     };
+    finish(options, ci, &evaluation)
+}
+
+/// [`run`] over a contract that is already loaded (a hook, MIS-0094).
+pub(crate) fn run_with(
+    options: &Options,
+    now: Date,
+    loaded: &crate::extends::Loaded,
+    text: &str,
+) -> ExitCode {
+    match evaluate_loaded(options, now, loaded, text) {
+        Ok(evaluation) => finish(options, &Ci::default(), &evaluation),
+        Err(code) => code,
+    }
+}
+
+fn finish(options: &Options, ci: &Ci, evaluation: &Evaluation) -> ExitCode {
     let category = ci
         .sarif_category
         .as_deref()
         .unwrap_or(DEFAULT_SARIF_CATEGORY);
-    print_findings_in(&evaluation, options.format, category);
+    print_findings_in(evaluation, options.format, category);
     if ci.annotate {
         crate::annotate::github(&evaluation.findings);
     }
@@ -241,6 +279,25 @@ pub(crate) fn run_ci(options: &Options, ci: &Ci) -> ExitCode {
 
 /// `codebase commit-msg FILE`: the message of the commit being made, from the hook.
 pub(crate) fn commit_message(file: &str, format: Format, today: Option<Date>) -> ExitCode {
+    let now = match clock(today) {
+        Ok(now) => now,
+        Err(code) => return code,
+    };
+    let (text, loaded) = match load_everything(now) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    commit_message_with(file, format, now, &loaded, &text)
+}
+
+/// [`commit_message`] over a contract that is already loaded (a hook, MIS-0094).
+pub(crate) fn commit_message_with(
+    file: &str,
+    format: Format,
+    now: Date,
+    loaded: &crate::extends::Loaded,
+    text: &str,
+) -> ExitCode {
     let message = match fs::read_to_string(file) {
         Ok(message) => message,
         Err(error) => {
@@ -248,15 +305,15 @@ pub(crate) fn commit_message(file: &str, format: Format, today: Option<Date>) ->
             return ExitCode::from(EXIT_ENVIRONMENT);
         }
     };
-    let now = match clock(today) {
-        Ok(now) => now,
-        Err(code) => return code,
-    };
-    let (contract, text) = match load_contract(now) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
-    let evaluation = match run_rules(&contract, &text, now, false, Some(&message), false) {
+    let evaluation = match run_rules(
+        &loaded.contract,
+        text,
+        now,
+        false,
+        Some(&message),
+        false,
+        None,
+    ) {
         Ok(evaluation) => evaluation,
         Err(code) => return code,
     };

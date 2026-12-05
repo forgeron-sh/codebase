@@ -116,6 +116,11 @@ pub struct Task {
     pub ready_when: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache: Option<bool>,
+    /// The variant a git hook runs on the staged files (MIS-0094). Not part of the plan's JSON:
+    /// it is read by the hook that plans the task.
+    #[serde(skip)]
+    #[schemars(skip)]
+    pub staged: Option<codebase_model::contract::StagedVariant>,
     /// The tables that define the task for this project: `[tasks.<name>]`, then
     /// `[project."x".tasks.<name>]`.
     pub defined: Vec<Origin>,

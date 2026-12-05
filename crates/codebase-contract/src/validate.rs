@@ -10,9 +10,7 @@ use crate::diagnostic::{Diagnostic, Location, codes};
 use crate::glob;
 use crate::locate::{Locator, Seg, render_path};
 use crate::parse::{Container, unknown_key};
-use crate::schema::{
-    Contract, Env, HookEvent, HookStep, OneOrMany, Task, ToolSpec, ToolchainEntry,
-};
+use crate::schema::{Contract, Env, OneOrMany, StepEntry, Task, ToolSpec, ToolchainEntry};
 
 /// DEC-0017: a waiver lasts 90 days at most, unless the policy of the rule says otherwise.
 const DEFAULT_WAIVER_DAYS: u32 = 90;
@@ -436,6 +434,47 @@ impl Checker<'_, '_, '_> {
                 self.env_files(env, &env_path);
             }
             self.reports(task, &path);
+            self.staged(task, &path);
+        }
+    }
+
+    /// `staged = { glob, run }` (MIS-0094): a glob inside the project and a command that takes
+    /// the files.
+    fn staged(&mut self, task: &Task, base: &[Seg]) {
+        let Some(variant) = &task.staged else {
+            return;
+        };
+        let shown = render_path(base);
+        let mut problem = |field: &str, what: String, why: &str, fix: &str| {
+            let mut path = base.to_vec();
+            path.push(key("staged"));
+            path.push(key(field));
+            let at = self.at_value(&path);
+            self.push(codes::STAGED_VARIANT, what, why, fix.to_owned(), at);
+        };
+        let glob = variant.glob.as_str();
+        let drive = glob.chars().nth(1) == Some(':');
+        if glob.trim().is_empty()
+            || glob.starts_with(['/', '\\'])
+            || drive
+            || glob.split(['/', '\\']).any(|segment| segment == "..")
+        {
+            problem(
+                "glob",
+                format!(
+                    "`{shown}.staged.glob` is `{glob}`, which is not a glob inside the project"
+                ),
+                "the variant is for the staged files of a project that match its glob, relative to the project",
+                "write a glob such as `**/*.rs`",
+            );
+        }
+        if variant.run.trim().is_empty() || !variant.run.contains("{files}") {
+            problem(
+                "run",
+                format!("`{shown}.staged.run` has no `{{files}}`"),
+                "the variant runs once with the staged paths that match the glob, so its command says where they go",
+                "write a command such as `rustfmt --check {files}`",
+            );
         }
     }
 
@@ -549,44 +588,63 @@ impl Checker<'_, '_, '_> {
         );
     }
 
-    /// The entries of `pre-commit` and `commit-msg` are built-in steps (MIS-0090). The
-    /// `pre-push` entries are not read before MIS-0095.
+    /// The steps of `pre-commit` and `commit-msg` (MIS-0090, MIS-0094): built-in steps, or
+    /// tasks and workflows as the steps of a workflow. What needs the tasks of the layers is
+    /// found where the contract is merged. The `pre-push` entries are not read before MIS-0095.
     fn hooks(&mut self) {
-        let Some(hooks) = &self.contract.hooks else {
-            return;
-        };
-        for event in HookEvent::ALL {
-            for (index, entry) in hooks.entries(event).iter().enumerate() {
-                let (why, fix) = match HookStep::of(entry) {
-                    Some(step) if step.fits(event) => continue,
-                    Some(_) => (
-                        format!(
-                            "`{entry}` checks the message of the commit, which only the `commit-msg` hook has"
-                        ),
-                        format!(
-                            "move `{entry}` to `commit-msg`, or use `codebase:check` in `{}`",
-                            event.name()
-                        ),
-                    ),
-                    None => (
-                        "a hook runs the built-in steps only; other steps arrive with workflow steps (MIS-0094, DEC-0067)".to_owned(),
-                        format!(
-                            "write `codebase:check` (is `codebase check --staged`) or `codebase:commit-msg` (is `codebase commit-msg FILE`) in `{}`",
-                            event.name()
-                        ),
-                    ),
+        let partial = !self.contract.extends.is_empty();
+        for problem in crate::workflow::hook_problems(self.contract, !partial) {
+            if partial && problem.code == codes::WORKFLOW {
+                continue;
+            }
+            let Some(index) = problem.step else {
+                continue;
+            };
+            let table = matches!(
+                self.contract.hooks.as_ref().map(|h| h.spec(problem.event)),
+                Some(crate::schema::HookSpec::Table(_))
+            );
+            let mut path = vec![key("hooks"), key(problem.event.name())];
+            if table {
+                path.push(key("steps"));
+            }
+            path.push(Seg::Index(index));
+            let mut at = self.at_value(&path);
+            if let Some(name) = problem.key {
+                path.push(key(name));
+                at = self.at_value(&path).or(at);
+            }
+            self.push(problem.code, problem.what, &problem.why, problem.fix, at);
+        }
+        // `scope` and `fix` belong to the steps of a hook.
+        for (name, workflow) in &self.contract.workflows {
+            for (index, entry) in workflow.steps.iter().enumerate() {
+                let StepEntry::Table(table) = entry else {
+                    continue;
                 };
-                let at = self.at_value(&[key("hooks"), key(event.name()), Seg::Index(index)]);
-                self.push(
-                    codes::HOOK_STEP,
-                    format!(
-                        "`{entry}` is not a step the `{}` hook can run",
-                        event.name()
-                    ),
-                    &why,
-                    fix,
-                    at,
-                );
+                for (field, present) in [
+                    ("scope", table.scope.is_some()),
+                    ("fix", table.fix.is_some()),
+                ] {
+                    if !present {
+                        continue;
+                    }
+                    let path = [
+                        key("workflows"),
+                        key(name),
+                        key("steps"),
+                        Seg::Index(index),
+                        key(field),
+                    ];
+                    let at = self.at_value(&path);
+                    self.push(
+                        codes::HOOK_SCOPE,
+                        format!("step {} (`{}`) of workflow `{name}` has `{field}`", index + 1, table.id),
+                        "`scope` and `fix` are keys of the steps of a git hook: a workflow run by `codebase run` has no staged files",
+                        format!("remove `{field}`, or move the step to `[hooks.pre-commit]`"),
+                        at,
+                    );
+                }
             }
         }
     }

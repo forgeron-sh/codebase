@@ -8,10 +8,12 @@
 //!
 //! The primitives: `requires`, `forbids`, `require_mention`, `file_contains`, `file_matches`,
 //! `max_size`, `forbids_content`, `json_path`, `toml_path`, `deps.rule` (`deny`, `allow`, `allow_only`), `versions.exact`,
-//! `licence` per path, `toolchain.pinned`, `commit-msg` and `codeowners.covers`. The levels
+//! `licence` per path, `toolchain.pinned`, `capability-missing` (a required capability with no
+//! engine, from the lines the caller resolved), `commit-msg` and `codeowners.covers`. The levels
 //! above are evaluated here: level 2, CEL expressions (`expr`, see [`EXPR_API`]), and `delegate` rules, which run
 //! their tool when the caller gives [`evaluate_with`] a [`Host`] (see [`delegate`]).
 
+mod capability;
 mod codeowners;
 pub mod codes;
 mod commit;
@@ -37,7 +39,7 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
-use codebase_model::contract::{Date, Diagnostic, Severity};
+use codebase_model::contract::{Date, Diagnostic, ProjectLine, Severity};
 use codebase_model::{CONTRACT_FILE, FileSource, Finding, Locator, Step, Workspace};
 
 pub use codebase_model::contract::Contract;
@@ -66,6 +68,10 @@ pub struct Input<'a> {
     pub staged: Option<&'a [String]>,
     /// A commit message. When given, only the `commit-msg` rules are evaluated, on it.
     pub commit_message: Option<&'a str>,
+    /// What `codebase capabilities` prints: for each project, the capabilities its kind
+    /// requires and the engine each resolves to. The caller resolves them from the layers; the
+    /// built-in rule `capability-missing` reads them. Empty when nothing is required.
+    pub capabilities: &'a [ProjectLine],
 }
 
 /// The result of a run.
@@ -139,6 +145,7 @@ const BUILT_IN: &[&str] = &[
     "versions-exact",
     "licence",
     "toolchain-pinned",
+    "capability-missing",
     "commit-msg",
     "unclassified",
 ];
@@ -216,6 +223,22 @@ pub fn evaluate_with(input: &Input<'_>, host: Option<&Host>) -> Result<Evaluatio
     if contract.toolchain.is_some() {
         ran.insert("toolchain-pinned".to_owned());
         toolchain::run(&ctx, policy, &mut out)?;
+    }
+
+    if input
+        .capabilities
+        .iter()
+        .any(|line| !line.capabilities.is_empty())
+    {
+        ran.insert(capability::ID.to_owned());
+        let meta = Meta::new(
+            capability::ID,
+            None,
+            policy,
+            Some(capability::BECOMES_ERROR),
+            input.now,
+        );
+        capability::run(&meta, &all, input.capabilities, &mut out);
     }
 
     // The rules of the contract.

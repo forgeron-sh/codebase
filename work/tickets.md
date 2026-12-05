@@ -103,3 +103,5 @@ States: `triage`, `backlog`, `shaping`, `planned`, `in_progress`, `done`, `wont_
 | TSK-0124 | MIS-0093 leftovers: where a layer sets an engine, selectors not applied, regex not compiled, kinds not lockable | triage |  | NB-0124 |  |
 | TSK-0125 | MIS-0091 leftovers: fixtures that the new rules match, bytes read three times, the size has no override | triage |  | NB-0125 |  |
 | TSK-0126 | MIS-0090 leftovers: the double contract load, two decisions of the coder, what the hooks do not do yet | triage |  | NB-0126 |  |
+| TSK-0128 | MIS-0094 leftovers: the staged cache key, scratch cleanup, what the hook does not do yet | triage |  | NB-0127 (`NB-0127-mis-0094-leftovers.md`) |  |
+| TSK-0129 | MIS-0099 leftovers: fix text, the date constant, the layer requirements, unknown engine | triage |  | NB-0127 (`NB-0127-mis-0099-leftovers.md`) |  |
