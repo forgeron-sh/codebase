@@ -115,7 +115,7 @@ fn line<'v>(report: &'v Value, id: &str, capability: &str) -> Result<&'v Value, 
         .ok_or_else(|| format!("no line for {id} {capability} in {report}").into())
 }
 
-fn engine_of<'v>(line: &'v Value) -> (Option<&'v str>, Option<&'v str>) {
+fn engine_of(line: &Value) -> (Option<&str>, Option<&str>) {
     (line["engine"].as_str(), line["decided_by"].as_str())
 }
 
@@ -244,12 +244,8 @@ fn a_locked_capability_of_a_layer_cannot_be_overridden() -> Test {
         &["fixture-caps", "lock-a"],
         &[("lock-a", locked)],
         &format!("{KIND}[capabilities.format]\nengine = \"fmt-b\"\n"),
-    );
+    )?;
     // The lock is written by `codebase lock`, which does not merge; the merge fails on first use.
-    let repo = match repo {
-        Ok(repo) => repo,
-        Err(error) => return Err(error),
-    };
     let output = capabilities(&repo.0, &[])?;
     assert_eq!(code(&output), 2, "{}", err(&output));
     assert!(err(&output).contains("CBK-0120"), "{}", err(&output));
@@ -266,7 +262,7 @@ fn a_locked_capability_of_a_layer_cannot_be_overridden() -> Test {
     let repo = repository(&["fixture-caps", "lock-a"], &[("lock-a", locked)], KIND)?;
     assert_eq!(
         engine_of(line(&json_report(&repo.0)?, "packages/a", "format")?),
-        (Some("fmt-a"), Some("repository"))
+        (Some("fmt-a"), Some("layer"))
     );
     Ok(())
 }
@@ -285,7 +281,7 @@ fn a_capability_that_no_layer_defines_is_a_contract_error_for_every_command() ->
         assert!(text.contains("CBK-0650"), "{args:?}: {text}");
         assert!(text.contains("did you mean `format`"), "{args:?}: {text}");
         assert!(
-            text.contains("codebase.toml:4"),
+            text.contains("codebase.toml:6"),
             "the line of the name: {text}"
         );
     }
@@ -345,7 +341,7 @@ fn a_later_layer_replaces_a_capability_or_an_engine_of_the_same_name() -> Test {
     let mut over = fragment_layer("over", "");
     over.push((
         "capabilities/format.toml".to_owned(),
-        "schema = 1\nname = \"format\"\nscope = \"files\"\nmodes = [\"check\"]\nresult = \"verdict\"\nrecommended_engine = \"fmt-b\"\n".to_owned(),
+        "schema = 1\nname = \"format\"\nscope = \"files\"\nmodes = [\"check\", \"fix\"]\nresult = \"verdict\"\nrecommended_engine = \"fmt-b\"\n".to_owned(),
     ));
     over.push((
         "engines/fmt-b.toml".to_owned(),

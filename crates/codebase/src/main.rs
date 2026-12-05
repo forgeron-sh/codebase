@@ -3,6 +3,7 @@
 mod affected;
 mod annotate;
 mod cache;
+mod capabilities;
 mod check;
 mod check_update;
 mod doctor;
@@ -374,6 +375,24 @@ fn command() -> Command {
                         .help("The platform the `matrix` and `when` of the steps see instead of the machine's"),
                 )
                 .args(affected_args()),
+        )
+        .subcommand(
+            Command::new("capabilities")
+                .about("List the capabilities each project requires and the engine each one resolves to; installs and runs nothing (docs/capabilities.md)")
+                .after_help("Exit codes: 0 the table; 1 --project names no project; 2 codebase.toml, or a capability or engine file of a layer, is invalid (CBK-0650 to CBK-0655); 4 no git repository or no clock.")
+                .arg(
+                    Arg::new("project")
+                        .long("project")
+                        .value_name("ID")
+                        .help("Only this project (its path, `.` for the root)"),
+                )
+                .arg(
+                    Arg::new("json")
+                        .long("json")
+                        .action(ArgAction::SetTrue)
+                        .help("Print codebase-capabilities/1 instead of the table"),
+                )
+                .arg(today_arg()),
         )
         .subcommand(
             Command::new("cache")
@@ -949,6 +968,11 @@ fn main() -> ExitCode {
             }),
             Some(_) | None => ExitCode::from(2),
         },
+        Some(("capabilities", matches)) => capabilities::run(
+            matches.get_one::<String>("project").map(String::as_str),
+            matches.get_flag("json"),
+            matches.get_one::<Date>("today").copied(),
+        ),
         Some(("plan", plan_matches)) => {
             let targets: Vec<&str> = plan_matches
                 .get_many::<String>("targets")

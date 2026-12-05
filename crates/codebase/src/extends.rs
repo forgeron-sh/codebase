@@ -72,6 +72,26 @@ pub(crate) struct Fragment {
     pub(crate) text: String,
 }
 
+/// A capability or engine file of a layer (`capabilities/<name>.toml`, `engines/<name>.toml`).
+pub(crate) struct LayerFile {
+    /// The layer, as `extends` names it.
+    pub(crate) layer: String,
+    /// The path of the file inside its layer.
+    pub(crate) path: String,
+    pub(crate) text: String,
+}
+
+/// Everything a command that reads the capabilities needs of the contract.
+pub(crate) struct Loaded {
+    /// The contract of `codebase.toml` with the rules of its layers merged in.
+    pub(crate) contract: Contract,
+    /// The contract of `codebase.toml` alone, which the repository level of a resolution reads.
+    pub(crate) own: Contract,
+    pub(crate) fragments: Vec<Fragment>,
+    /// The capabilities and the engines the layers define.
+    pub(crate) model: codebase_contract::CapabilityModel,
+}
+
 /// The contract of `codebase.toml` (`contract`, read from `text`) with the rules of its layers,
 /// and the fragments of the layers in the order they were merged, as a command loads it: a
 /// layer that cannot be resolved, and a workflow problem of the merged contract, are printed
@@ -82,10 +102,25 @@ pub(crate) struct Fragment {
 /// `setup` (and its alias `install`), `exec`, `doctor` and the tools step of `run` through
 /// `tool_common.rs` (MIS-0036), so none of them accepts a merged contract another refuses.
 pub(crate) fn load(contract: Contract, text: &str) -> Result<(Contract, Vec<Fragment>), ExitCode> {
-    let (contract, fragments) = resolve_with_fragments(contract)
+    load_full(contract, text).map(|loaded| (loaded.contract, loaded.fragments))
+}
+
+/// [`load`], with what `codebase capabilities` also needs: the contract alone, the capability
+/// and engine files of the layers and the model they make. The capabilities the merged contract
+/// names are checked here, with the workflows: a name no layer defines is a contract error of
+/// every command (MIS-0093).
+pub(crate) fn load_full(contract: Contract, text: &str) -> Result<Loaded, ExitCode> {
+    let own = contract.clone();
+    let (contract, fragments, files) = resolve_with_fragments(contract)
         .map_err(|diagnostics| fail(CONTRACT_FILE, text, &diagnostics, EXIT_CONTRACT))?;
     merged_workflows(&contract, text, &fragments)?;
-    Ok((contract, fragments))
+    let model = crate::capabilities::check_merged(&contract, text, &files)?;
+    Ok(Loaded {
+        contract,
+        own,
+        fragments,
+        model,
+    })
 }
 
 /// The workflow problems (CBK-0539) of the merged contract, which each text alone may not show:
@@ -127,9 +162,9 @@ fn merged_workflows(
 /// they were merged, for the provenance of what they set.
 fn resolve_with_fragments(
     contract: Contract,
-) -> Result<(Contract, Vec<Fragment>), Vec<Diagnostic>> {
+) -> Result<(Contract, Vec<Fragment>, Vec<LayerFile>), Vec<Diagnostic>> {
     if contract.extends.is_empty() {
-        return Ok((contract, Vec::new()));
+        return Ok((contract, Vec::new(), Vec::new()));
     }
     let layers = resolve_all(&contract)?;
     let lock = match fs::read_to_string(LOCK_FILE) {
@@ -147,6 +182,7 @@ fn resolve_with_fragments(
         }
     };
     let mut merged_fragments = Vec::new();
+    let mut layer_files = Vec::new();
     for (source, resolved) in &layers {
         let pinned = lock.layers.iter().find(|layer| &layer.source == source);
         match pinned {
@@ -187,11 +223,30 @@ fn resolve_with_fragments(
                 text,
             });
         }
+        for path in layer.paths().filter(|path| is_capability_file(path)) {
+            layer_files.push(LayerFile {
+                layer: source.clone(),
+                path: path.to_owned(),
+                text: layer
+                    .file(path)
+                    .map(|bytes| String::from_utf8_lossy(bytes).into_owned())
+                    .unwrap_or_default(),
+            });
+        }
     }
     Ok((
         merge_fragments(contract, &merged_fragments)?,
         merged_fragments,
+        layer_files,
     ))
+}
+
+/// `capabilities/<name>.toml` and `engines/<name>.toml`, at the top of a layer.
+fn is_capability_file(path: &str) -> bool {
+    ["capabilities/", "engines/"].iter().any(|prefix| {
+        path.strip_prefix(prefix)
+            .is_some_and(|rest| rest.ends_with(".toml") && !rest.contains('/'))
+    })
 }
 
 /// The fragments of the layers, in order, merged, then the repository's own contract `own` on
