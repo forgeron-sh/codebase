@@ -101,7 +101,7 @@ fn contract(hooks: &str) -> String {
 }
 
 /// A committed repository holding `codebase.toml` and one conform file.
-fn repo(hooks: &str) -> Result<Scratch, Box<dyn Error>> {
+fn make_repo(hooks: &str) -> Result<Scratch, Box<dyn Error>> {
     let scratch = Scratch::new("repo")?;
     git(&scratch.0, &["init", "-q"])?;
     write(&scratch.0, "codebase.toml", &contract(hooks))?;
@@ -154,7 +154,7 @@ fn hooks_dir(dir: &Path) -> Result<PathBuf, Box<dyn Error>> {
 
 #[test]
 fn hook_run_commit_msg_is_commit_msg_on_the_messages_of_mis_0003() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     for (message, expected) in [
         ("feat: add a thing\n", 0),
         ("feat(ui): add a thing\n\nA body.\n", 0),
@@ -181,7 +181,7 @@ fn hook_run_commit_msg_is_commit_msg_on_the_messages_of_mis_0003() -> Test {
 
 #[test]
 fn hook_run_commit_msg_without_a_file_is_a_usage_error() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let output = codebase_in(&repo.0, &["hook", "run", "commit-msg"])?;
     assert_eq!(code(&output), Some(2), "{}", err(&output));
     assert!(err(&output).contains("commit-msg"), "{}", err(&output));
@@ -195,7 +195,7 @@ fn hook_run_commit_msg_without_a_file_is_a_usage_error() -> Test {
 
 #[test]
 fn hook_run_pre_commit_is_check_staged() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     // Nothing staged.
     let by_hook = codebase_in(&repo.0, &["hook", "run", "pre-commit"])?;
     let by_hand = codebase_in(&repo.0, &["check", "--staged"])?;
@@ -222,7 +222,7 @@ fn hook_run_pre_commit_is_check_staged() -> Test {
 
 #[test]
 fn pre_push_and_an_unknown_event_exit_2() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     for event in ["pre-push", "post-merge", "nonsense"] {
         let output = codebase_in(&repo.0, &["hook", "run", event])?;
         assert_eq!(code(&output), Some(2), "{event}: {}", err(&output));
@@ -241,7 +241,7 @@ fn pre_push_and_an_unknown_event_exit_2() -> Test {
 #[test]
 fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
     // `commit-msg` runs `codebase:check` only: a bad message is not looked at.
-    let only_check = repo("\n[hooks]\ncommit-msg = [\"codebase:check\"]\n")?;
+    let only_check = make_repo("\n[hooks]\ncommit-msg = [\"codebase:check\"]\n")?;
     write(&only_check.0, "MSG", "added a thing\n")?;
     let output = codebase_in(&only_check.0, &["hook", "run", "commit-msg", "MSG"])?;
     assert_eq!(code(&output), Some(0), "{}", out(&output));
@@ -251,7 +251,7 @@ fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
     let output = codebase_in(&defaults.0, &["hook", "run", "commit-msg", "MSG"])?;
     assert_eq!(code(&output), Some(1), "{}", out(&output));
     // Two steps: the first failing step gives the exit code, both run.
-    let both = repo("\n[hooks]\npre-commit = [\"codebase:check\", \"codebase:check\"]\n")?;
+    let both = make_repo("\n[hooks]\npre-commit = [\"codebase:check\", \"codebase:check\"]\n")?;
     write(&both.0, "apps/web/.env", "A=1\n")?;
     git(&both.0, &["add", "apps/web/.env"])?;
     let output = codebase_in(&both.0, &["hook", "run", "pre-commit"])?;
@@ -266,12 +266,14 @@ fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
 }
 
 fn repo_with_hooks_default() -> Result<Scratch, Box<dyn Error>> {
-    repo("\n[hooks]\npre-commit = [\"codebase:check\"]\ncommit-msg = [\"codebase:commit-msg\"]\n")
+    make_repo(
+        "\n[hooks]\npre-commit = [\"codebase:check\"]\ncommit-msg = [\"codebase:commit-msg\"]\n",
+    )
 }
 
 #[test]
 fn an_entry_that_is_no_step_is_a_contract_error_for_hook_run() -> Test {
-    let repo = repo("\n[hooks]\npre-commit = [\"codebase check --staged\"]\n")?;
+    let repo = make_repo("\n[hooks]\npre-commit = [\"codebase check --staged\"]\n")?;
     let output = codebase_in(&repo.0, &["hook", "run", "pre-commit"])?;
     assert_eq!(code(&output), Some(2), "{}", err(&output));
     assert!(err(&output).contains("CBK-0116"), "{}", err(&output));
@@ -308,7 +310,7 @@ fn is_executable(_path: &Path) -> Result<bool, Box<dyn Error>> {
 
 #[test]
 fn install_writes_one_dispatcher_per_event_in_a_normal_repository() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let output = codebase_in(&repo.0, &["hooks", "install"])?;
     assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
     let dir = hooks_dir(&repo.0)?;
@@ -340,7 +342,7 @@ fn install_writes_one_dispatcher_per_event_in_a_normal_repository() -> Test {
 
 #[test]
 fn install_bakes_on_missing_into_the_dispatcher() -> Test {
-    let repo = repo("\n[hooks]\non_missing = \"fail\"\n")?;
+    let repo = make_repo("\n[hooks]\non_missing = \"fail\"\n")?;
     let output = codebase_in(&repo.0, &["hooks", "install"])?;
     assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
     assert!(installed(&repo.0, "pre-commit")?.contains("on_missing = fail"));
@@ -349,7 +351,7 @@ fn install_bakes_on_missing_into_the_dispatcher() -> Test {
 
 #[test]
 fn install_in_a_linked_worktree_uses_the_shared_hooks_directory() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let other = Scratch::new("worktree")?;
     let tree = other.0.join("wt");
     git(
@@ -379,7 +381,7 @@ fn install_in_a_linked_worktree_uses_the_shared_hooks_directory() -> Test {
 
 #[test]
 fn install_follows_core_hooks_path_and_never_edits_it() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     git(&repo.0, &["config", "core.hooksPath", ".githooks"])?;
     fs::create_dir_all(repo.0.join(".githooks"))?;
     let output = codebase_in(&repo.0, &["hooks", "install"])?;
@@ -394,7 +396,7 @@ fn install_follows_core_hooks_path_and_never_edits_it() -> Test {
         ".githooks"
     );
     // The directory is created when it does not exist yet.
-    let fresh = repo("")?;
+    let fresh = make_repo("")?;
     git(&fresh.0, &["config", "core.hooksPath", "tools/hooks"])?;
     let output = codebase_in(&fresh.0, &["hooks", "install"])?;
     assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
@@ -436,7 +438,7 @@ fn put_hook(dir: &Path, event: &str, text: &str) -> Test {
 
 #[test]
 fn install_refuses_over_a_hook_that_is_not_codebases() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     put_hook(&repo.0, "pre-commit", HAND_MADE_HOOK)?;
     let output = codebase_in(&repo.0, &["hooks", "install"])?;
     assert_eq!(code(&output), Some(1), "{}{}", out(&output), err(&output));
@@ -473,7 +475,7 @@ fn a_hook_of_another_tool_is_named_by_its_marker() -> Test {
         ("commit-msg", LEFTHOOK_HOOK, "lefthook"),
     ];
     for (event, hook, owner) in cases {
-        let repo = repo("")?;
+        let repo = make_repo("")?;
         put_hook(&repo.0, event, hook)?;
         let output = codebase_in(&repo.0, &["hooks", "install"])?;
         assert_eq!(code(&output), Some(1), "{owner}: {}", err(&output));
@@ -502,7 +504,7 @@ fn a_hook_of_another_tool_is_named_by_its_marker() -> Test {
 #[test]
 fn husky_is_recognised_by_core_hooks_path() -> Test {
     // Husky 9 points core.hooksPath at `.husky/_`, a directory of generated scripts.
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     fs::create_dir_all(repo.0.join(".husky/_"))?;
     fs::write(repo.0.join(".husky/_/pre-commit"), HUSKY_HOOK)?;
     git(&repo.0, &["config", "core.hooksPath", ".husky/_"])?;
@@ -516,7 +518,7 @@ fn husky_is_recognised_by_core_hooks_path() -> Test {
     );
     assert!(!repo.0.join(".husky/_/commit-msg").exists());
     // Even where husky wrote no file for this event: its directory is regenerated.
-    let empty = repo("")?;
+    let empty = make_repo("")?;
     fs::create_dir_all(empty.0.join(".husky/_"))?;
     git(&empty.0, &["config", "core.hooksPath", ".husky/_"])?;
     let output = codebase_in(&empty.0, &["hooks", "install"])?;
@@ -538,7 +540,7 @@ fn chain_moves_the_previous_hook_and_force_keeps_a_backup() -> Test {
         (vec!["--mode", "chain"], "pre-commit.codebase-previous"),
         (vec!["--force"], "pre-commit.codebase-backup"),
     ] {
-        let repo = repo("")?;
+        let repo = make_repo("")?;
         put_hook(&repo.0, "pre-commit", HAND_MADE_HOOK)?;
         let mut args = vec!["hooks", "install"];
         args.extend(&flag);
@@ -587,7 +589,7 @@ fn chain_moves_the_previous_hook_and_force_keeps_a_backup() -> Test {
 
 #[test]
 fn chain_and_force_together_are_a_usage_error_and_so_is_an_unknown_mode() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     for args in [
         vec!["hooks", "install", "--mode", "chain", "--force"],
         vec!["hooks", "install", "--mode", "overwrite"],
@@ -601,7 +603,7 @@ fn chain_and_force_together_are_a_usage_error_and_so_is_an_unknown_mode() -> Tes
 
 #[test]
 fn uninstall_removes_only_what_carries_the_marker() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let dir = hooks_dir(&repo.0)?;
     // Nothing installed: a no-op that says so.
     let output = codebase_in(&repo.0, &["hooks", "uninstall"])?;
@@ -624,7 +626,7 @@ fn uninstall_removes_only_what_carries_the_marker() -> Test {
 
 #[test]
 fn uninstall_does_not_need_a_valid_contract() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let output = codebase_in(&repo.0, &["hooks", "install"])?;
     assert_eq!(code(&output), Some(0));
     fs::write(
@@ -639,7 +641,7 @@ fn uninstall_does_not_need_a_valid_contract() -> Test {
 
 #[test]
 fn install_twice_changes_nothing() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let first = codebase_in(&repo.0, &["hooks", "install"])?;
     assert_eq!(code(&first), Some(0));
     let dir = hooks_dir(&repo.0)?;
@@ -679,7 +681,7 @@ fn install_twice_changes_nothing() -> Test {
 
 #[test]
 fn status_says_who_owns_each_hook_its_version_and_whether_it_is_stale() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     let none = codebase_in(&repo.0, &["hooks", "status"])?;
     assert_eq!(code(&none), Some(0), "{}", err(&none));
     for event in ["commit-msg", "pre-commit"] {
@@ -739,7 +741,7 @@ fn status_says_who_owns_each_hook_its_version_and_whether_it_is_stale() -> Test 
 
 #[test]
 fn a_stale_dispatcher_is_reported_and_refreshed() -> Test {
-    let repo = repo("")?;
+    let repo = make_repo("")?;
     codebase_in(&repo.0, &["hooks", "install"])?;
     let dir = hooks_dir(&repo.0)?;
     let original = installed(&repo.0, "pre-commit")?;
@@ -813,7 +815,7 @@ mod running {
 
     #[test]
     fn chain_runs_the_previous_hook_after_codebase_with_the_same_arguments() -> Test {
-        let repo = repo("")?;
+        let repo = make_repo("")?;
         let log = repo.0.join("hook.log");
         put_hook(&repo.0, "commit-msg", &previous_hook(0))?;
         let output = codebase_in(&repo.0, &["hooks", "install", "--mode", "chain"])?;
@@ -834,7 +836,7 @@ mod running {
 
     #[test]
     fn a_failing_previous_hook_keeps_its_exit_code() -> Test {
-        let repo = repo("")?;
+        let repo = make_repo("")?;
         let log = repo.0.join("hook.log");
         put_hook(&repo.0, "commit-msg", &previous_hook(7))?;
         codebase_in(&repo.0, &["hooks", "install", "--mode", "chain"])?;
@@ -846,7 +848,7 @@ mod running {
 
     #[test]
     fn the_dispatcher_is_short_posix_sh() -> Test {
-        let repo = repo("")?;
+        let repo = make_repo("")?;
         codebase_in(&repo.0, &["hooks", "install"])?;
         for event in ["commit-msg", "pre-commit"] {
             let text = installed(&repo.0, event)?;
