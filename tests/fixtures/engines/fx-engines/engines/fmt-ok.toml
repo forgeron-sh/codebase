@@ -1,0 +1,11 @@
+schema = 1
+engine = "fmt-ok"
+provides = ["format"]
+tool = "rust"
+selects = ["**/*.txt"]
+speed = "fast"
+
+[format.check]
+run = "sh -c 'echo checking {project} {files}'"
+files = "project"
+parse = "unified-diff"

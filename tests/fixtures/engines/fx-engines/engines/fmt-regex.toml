@@ -1,0 +1,10 @@
+schema = 1
+engine = "fmt-regex"
+provides = ["format"]
+tool = "rust"
+
+[format.check]
+run = "sh -c 'echo nothing'"
+files = "project"
+parse = "regex"
+parse_options = { pattern = "(?P<path>[" }

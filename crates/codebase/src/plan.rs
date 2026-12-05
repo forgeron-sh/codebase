@@ -19,7 +19,7 @@ use codebase_plan::{Base, Change, Plan, Repository, WhenValues, plan_affected_wi
 use codebase_tools::Platform;
 
 use crate::affected::{Loaded, gather, load_base, sources};
-use crate::check::{clock, load_contract_with_fragments};
+use crate::check::{clock, load_everything};
 use crate::workspace::load_model;
 
 const EXIT_PLAN: u8 = 1;
@@ -85,6 +85,14 @@ pub(crate) fn build_with_workspace(
 ) -> Result<(Plan, Contract, Workspace), ExitCode> {
     let now = clock(None)?;
     let hook = current_hook();
+    let (loaded_text, loaded) = load_everything(now)?;
+    let crate::extends::Loaded {
+        contract: loaded_contract,
+        fragments: loaded_fragments,
+        model,
+        engine_sources,
+        ..
+    } = loaded;
     let (contract, text, fragments) = match &hook {
         // The hook loaded the contract once and hands it down (NB-0126 N1).
         Some(hook) => (
@@ -92,19 +100,30 @@ pub(crate) fn build_with_workspace(
             hook.text.clone(),
             std::sync::Arc::clone(&hook.fragments),
         ),
-        None => {
-            let (contract, text, fragments) = load_contract_with_fragments(now)?;
-            (contract, text, std::sync::Arc::new(fragments))
-        }
+        None => (
+            loaded_contract,
+            loaded_text,
+            std::sync::Arc::new(loaded_fragments),
+        ),
     };
     let values = when_values(&contract, platform, hook.as_deref())?;
     let (_, workspace) = load_model(&contract, &text)?;
     let fragments: &[crate::extends::Fragment] = &fragments;
     let head_sources = sources(fragments, &text);
+    let root = std::path::Path::new(".");
+    let engines = crate::engine_tasks::specs(
+        &model,
+        &engine_sources,
+        &contract,
+        &workspace,
+        Some(now),
+        root,
+    );
     let repository = Repository {
         contract: &contract,
         sources: &head_sources,
         workspace: &workspace,
+        engines: &engines,
     };
     let planned = match affected {
         None => plan_with(&repository, targets, &values),
@@ -112,13 +131,23 @@ pub(crate) fn build_with_workspace(
             let change = gather(rev)?;
             let loaded = load_base(&change.merge_base, &text, fragments, now)?;
             let base_sources;
+            let base_engines;
             let base = match &loaded {
                 Loaded::Repository(at) => {
                     base_sources = sources(fragments, &at.text);
+                    base_engines = crate::engine_tasks::specs(
+                        &model,
+                        &engine_sources,
+                        &at.contract,
+                        &at.workspace,
+                        Some(now),
+                        root,
+                    );
                     Base::Repository(Repository {
                         contract: &at.contract,
                         sources: &base_sources,
                         workspace: &at.workspace,
+                        engines: &base_engines,
                     })
                 }
                 Loaded::Everything(why) => Base::Everything(why),

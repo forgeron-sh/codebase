@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{Command, Components, EnvHashed, InputFile, Link, Named, Sum};
+use super::{Command, Components, EngineKey, EnvHashed, InputFile, Link, Named, Sum};
 
 /// What `--summarize` says of a task that has no earlier record to compare with.
 pub const NO_EARLIER: &str = "no earlier record";
@@ -166,6 +166,44 @@ fn same_command(old: &Command, new: &Command) -> bool {
     old == new
 }
 
+fn engine(old: Option<&EngineKey>, new: Option<&EngineKey>) -> Option<String> {
+    match (old, new) {
+        (None, None) => None,
+        (Some(old), Some(new)) if old == new => None,
+        (Some(old), Some(new)) => Some(if old.engine != new.engine {
+            format!(
+                "engine of {} changed ({} → {})",
+                new.capability, old.engine, new.engine
+            )
+        } else if old.file != new.file {
+            format!(
+                "engine file of {} changed {}",
+                new.engine,
+                changed(&old.file, &new.file)
+            )
+        } else if old.settings != new.settings {
+            format!(
+                "settings of {} changed {}",
+                new.capability,
+                changed(&old.settings, &new.settings)
+            )
+        } else {
+            format!(
+                "engine mode of {} changed ({} → {})",
+                new.capability, old.mode, new.mode
+            )
+        }),
+        (None, Some(new)) => Some(format!(
+            "{} is now run by the engine {}",
+            new.capability, new.engine
+        )),
+        (Some(old), None) => Some(format!(
+            "{} is no longer run by the engine {}",
+            old.capability, old.engine
+        )),
+    }
+}
+
 /// The first component of `new`, in the order of the preimage, that differs from `old`, as one
 /// sentence, or `None` when the two are the same set of components.
 #[must_use]
@@ -226,6 +264,7 @@ pub fn first_difference(old: &Components, new: &Components) -> Option<String> {
         .or_else(|| named_difference("lockfile", "changed", &old.lockfiles, &new.lockfiles))
         .or_else(|| named_difference("global file", "changed", &old.global, &new.global))
         .or_else(|| word_difference("output glob", &old.outputs_decl, &new.outputs_decl))
+        .or_else(|| engine(old.engine.as_ref(), new.engine.as_ref()))
         .or_else(|| {
             if old.options.network != new.options.network {
                 let say = |network: &Option<String>| {

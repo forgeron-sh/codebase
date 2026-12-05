@@ -335,6 +335,12 @@ fn summary(name: &str, count: Option<usize>, c: &Components) -> String {
             c.options.network.as_deref().unwrap_or("unset"),
             c.options.protected.len()
         ),
+        "engine" => c.engine.as_ref().map_or_else(String::new, |engine| {
+            format!(
+                "{} by {} ({})",
+                engine.capability, engine.engine, engine.mode
+            )
+        }),
         _ => String::new(),
     }
 }

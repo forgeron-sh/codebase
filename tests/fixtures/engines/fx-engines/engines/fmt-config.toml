@@ -1,0 +1,8 @@
+schema = 1
+engine = "fmt-config"
+provides = ["format"]
+tool = "rust"
+
+[format.check]
+run = "sh -c 'echo {config}'"
+files = "project"

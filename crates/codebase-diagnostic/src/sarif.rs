@@ -20,6 +20,11 @@ pub struct Options {
     /// The unit of the columns when the run has no `columnKind`.
     #[serde(default)]
     pub column_unit: ColumnUnit,
+    /// The path a result with no file is read at (line 1, column 1), relative to the root:
+    /// without it such a result is an error. A repository-level finding is at the file that
+    /// governs the repository (MIS-0098).
+    #[serde(default)]
+    pub fallback_path: Option<String>,
 }
 
 /// Parses a SARIF 2.1.0 log; every run is read.
@@ -207,25 +212,41 @@ fn one(
         })
         .ok_or_else(|| fail(at, "the result has no message text"))?;
 
-    let Some(physical) = result.pointer("/locations/0/physicalLocation") else {
-        return Err(fail(
-            at,
-            "the result has no file (`locations[0].physicalLocation`): a diagnostic needs a path",
-        ));
-    };
-    let Some(uri) = physical
-        .get("artifactLocation")
-        .and_then(|location| uri_of(location, run))
-    else {
-        return Err(fail(at, "the result has no file (`artifactLocation.uri`)"));
-    };
-    let path = crate::paths::relative(uri, options.root.as_deref()).map_err(|m| fail(at, m))?;
-    let range = match physical.get("region") {
-        Some(region_value) => region(region_value, &path, at, converter, false)?,
-        None => Range::at(1, 1),
+    let located = result
+        .pointer("/locations/0/physicalLocation")
+        .and_then(|physical| {
+            physical
+                .get("artifactLocation")
+                .and_then(|location| uri_of(location, run))
+                .map(|uri| (physical, uri))
+        });
+    let (path, range, unplaced) = match located {
+        Some((physical, uri)) => {
+            let path =
+                crate::paths::relative(uri, options.root.as_deref()).map_err(|m| fail(at, m))?;
+            let range = match physical.get("region") {
+                Some(region_value) => region(region_value, &path, at, converter, false)?,
+                None => Range::at(1, 1),
+            };
+            (path, range, None)
+        }
+        None => {
+            let Some(fallback) = options.fallback_path.as_deref() else {
+                return Err(fail(
+                    at,
+                    "the result has no file (`locations[0].physicalLocation.artifactLocation.uri`): a diagnostic needs a path",
+                ));
+            };
+            let path = crate::paths::relative(fallback, None).map_err(|m| fail(at, m))?;
+            let note = format!(
+                "the result names no file: it is read at {path}, line 1, column 1 (`fallback_path`)"
+            );
+            (path, Range::at(1, 1), Some(note))
+        }
     };
 
     let mut diagnostic = Diagnostic::new(rule, severity, path, range, message);
+    diagnostic.detail = unplaced;
     diagnostic.docs = descriptor
         .and_then(|rule| text_at(rule, &["helpUri"]))
         .map(str::to_owned);

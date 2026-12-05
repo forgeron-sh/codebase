@@ -95,6 +95,7 @@ fn base() -> Components {
             network: Some("none".to_owned()),
             protected: Vec::new(),
         },
+        engine: None,
     }
 }
 
@@ -360,4 +361,29 @@ fn a_hashed_value_is_never_in_the_sentence_only_its_digest() {
     let text = sentence.unwrap_or_default();
     assert!(text.starts_with("hashed variable MODE changed ("), "{text}");
     assert!(!text.contains("secret"), "{text}");
+}
+
+#[test]
+fn an_engine_that_changed_is_said_in_one_sentence() {
+    let engine = |file: u8, settings: u8| {
+        Some(codebase_cache::key::EngineKey {
+            capability: "format".to_owned(),
+            engine: "rustfmt".to_owned(),
+            mode: "check".to_owned(),
+            file: sum(file),
+            settings: sum(settings),
+        })
+    };
+    let mut old = base();
+    old.engine = engine(1, 2);
+    assert_eq!(first_difference(&old, &old), None);
+    let mut moved = base();
+    moved.engine = engine(9, 2);
+    let said = first_difference(&old, &moved).unwrap_or_default();
+    assert!(said.contains("engine file of rustfmt changed"), "{said}");
+    moved.engine = engine(1, 9);
+    let said = first_difference(&old, &moved).unwrap_or_default();
+    assert!(said.contains("settings of format changed"), "{said}");
+    let said = first_difference(&base(), &old).unwrap_or_default();
+    assert!(said.contains("is now run by the engine rustfmt"), "{said}");
 }

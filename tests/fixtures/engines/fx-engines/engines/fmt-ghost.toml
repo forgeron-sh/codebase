@@ -1,0 +1,8 @@
+schema = 1
+engine = "fmt-ghost"
+provides = ["format"]
+tool = "ghost"
+
+[format.check]
+run = "ghost --check {files}"
+files = "project"

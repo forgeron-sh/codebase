@@ -374,3 +374,48 @@ fn an_absolute_file_name_is_stripped_of_the_root() -> Test {
     assert!(cargo_json::parse(line.as_bytes(), &CargoOptions::default()).is_err());
     Ok(())
 }
+
+// ---- SARIF: a result with no file (MIS-0098, NB-0123 N1) --------------------------------------
+
+const PATHLESS: &str = r#"{"version":"2.1.0","runs":[{"results":[
+  {"ruleId":"R1","level":"error","message":{"text":"repository level"}},
+  {"ruleId":"R2","message":{"text":"has a file"},"locations":[{"physicalLocation":{"artifactLocation":{"uri":"src/a.rs"},"region":{"startLine":4,"startColumn":2}}}]}
+]}]}"#;
+
+#[test]
+fn a_result_with_no_file_is_an_error_without_a_fallback_path() {
+    let error = sarif::parse(PATHLESS.as_bytes(), &SarifOptions::default());
+    assert!(error.is_err(), "{error:?}");
+}
+
+#[test]
+fn a_result_with_no_file_is_read_at_the_fallback_path() -> Test {
+    let options: SarifOptions = serde_json::from_str(r#"{"fallback_path":"codebase.toml"}"#)?;
+    let parsed = sarif::parse(PATHLESS.as_bytes(), &options)?;
+    assert_eq!(parsed.len(), 2);
+    assert_eq!(parsed[0].path, "codebase.toml");
+    assert_eq!((parsed[0].range.line, parsed[0].range.column), (1, 1));
+    assert_eq!(parsed[0].severity, Severity::Error);
+    assert!(
+        parsed[0]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.contains("no file") && d.contains("codebase.toml")),
+        "{:?}",
+        parsed[0].detail
+    );
+    // A result with a file is read as before.
+    assert_eq!(parsed[1].path, "src/a.rs");
+    assert_eq!((parsed[1].range.line, parsed[1].range.column), (4, 2));
+    assert!(parsed[1].detail.is_none());
+    Ok(())
+}
+
+#[test]
+fn a_fallback_path_that_is_not_relative_is_refused() {
+    let options = serde_json::from_str::<SarifOptions>(r#"{"fallback_path":"/etc/passwd"}"#);
+    let parsed = options
+        .map_err(|e| e.to_string())
+        .and_then(|o| sarif::parse(PATHLESS.as_bytes(), &o).map_err(|e| e.to_string()));
+    assert!(parsed.is_err(), "{parsed:?}");
+}

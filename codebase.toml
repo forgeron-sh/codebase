@@ -23,6 +23,7 @@ paths = ["crates/codebase-*"]
 language = "rust"
 tags = ["app"]
 licence = "Apache-2.0"
+requires_capabilities = ["format"]
 
 [kinds.binary]
 description = "A program. No other crate depends on it."
@@ -30,6 +31,7 @@ paths = ["crates/codebase", "xtask"]
 language = "rust"
 tags = ["app"]
 licence = "Apache-2.0"
+requires_capabilities = ["format"]
 
 # Manifests inside fixtures and layers are test data: they break the rules on purpose.
 [kinds.fixture]

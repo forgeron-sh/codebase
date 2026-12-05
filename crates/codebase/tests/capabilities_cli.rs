@@ -504,7 +504,9 @@ fn no_requirement_is_said_in_a_line_and_an_empty_list_in_json() -> Test {
 }
 
 #[test]
-fn this_repository_is_strict_clean_and_requires_nothing_yet() -> Test {
+fn this_repository_is_strict_clean_and_requires_format_of_libraries_and_binaries() -> Test {
+    // MIS-0098 changes this check: until then the repository required nothing; now `format`
+    // is required of `kind:library` and `kind:binary`, and the rust layer says `rustfmt`.
     let output = codebase(&repo_root(), &["check", "--strict"])?;
     assert_eq!(
         code(&output),
@@ -516,15 +518,24 @@ fn this_repository_is_strict_clean_and_requires_nothing_yet() -> Test {
     let output = codebase(&repo_root(), &["capabilities", "--json"])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     let value: Value = serde_json::from_str(&out(&output))?;
-    let none = value["projects"].as_array().is_none_or(|projects| {
-        projects
-            .iter()
-            .all(|p| p["capabilities"].as_array().is_none_or(Vec::is_empty))
-    });
-    assert!(
-        none,
-        "no kind of the official layers requires a capability yet (the rust layer does with its first engines, MIS-0100)"
-    );
+    let projects = value["projects"].as_array().ok_or("projects")?;
+    let mut seen = 0;
+    for project in projects {
+        let kind = project["kind"].as_str().unwrap_or_default();
+        let lines = project["capabilities"].as_array().ok_or("capabilities")?;
+        if kind == "library" || kind == "binary" {
+            let line = lines
+                .iter()
+                .find(|l| l["capability"] == "format")
+                .ok_or_else(|| format!("{} has no format line", project["project"]))?;
+            assert_eq!(line["engine"], "rustfmt", "{line}");
+            assert_eq!(line["status"], "ok", "{line}");
+            seen += 1;
+        } else {
+            assert!(lines.is_empty(), "{project}");
+        }
+    }
+    assert!(seen > 10, "the libraries and the binaries: {seen}");
     Ok(())
 }
 

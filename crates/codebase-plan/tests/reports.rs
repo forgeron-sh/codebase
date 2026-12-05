@@ -61,6 +61,7 @@ fn tasks_with(extra: &str) -> Result<Vec<Task>, Box<dyn Error>> {
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     resolve(&repository).map_err(|e| format!("{e:#?}").into())
 }

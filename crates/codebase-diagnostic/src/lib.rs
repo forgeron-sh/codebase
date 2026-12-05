@@ -17,6 +17,7 @@ mod columns;
 mod diagnostic;
 mod error;
 pub mod json_path;
+pub mod named;
 mod paths;
 pub mod regex_lines;
 pub mod sarif;
