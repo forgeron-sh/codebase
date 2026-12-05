@@ -23,7 +23,7 @@
 
 - **The `layers` level.** A layer decides through a contract fragment (`rules/<name>/rule.toml`), the one way a layer contributes contract tables today; no change to the layer format. Among layers the last of `extends` decides (a later layer overrides an earlier one, DEC-0016), which is how I read "the layers in `extends` order"; a test swaps two layers.
 - **The kind level** needed a table: `[kinds.<kind>.capabilities.<name>]` has the keys of the repository's table.
-- **Locked.** `locked = true` on a `[capabilities.<name>]` of a layer or the repository; overriding it is CBK-0120 and waiving it CBK-0121, as for rules (the mission text said CBK-0121 for the override: NB-0123 N5).
+- **Locked.** `locked = true` on a `[capabilities.<name>]` of a layer or the repository; overriding it is CBK-0120 and waiving it CBK-0121, as for rules (the mission text said CBK-0121 for the override: NB-0124 N5).
 - **Status of an unknown engine.** An engine named but defined by no layer is `engine does not provide it`.
 - **A waiver that is over** is not an error of the contract (as for a rule's waiver: it is a finding of the run); the table shows the engine's status followed by `(waiver expired <date>)`.
 - **Codes.** CBK-0650 to CBK-0655 (a block that continues the contract's family), listed once in `docs/capabilities.md`.
@@ -32,5 +32,5 @@
 
 ## What I could not do
 
-- Nothing in the contract was blocked. Left over, in `work/notebook/NB-0123-mis-0093-leftovers.md`: where a layer sets an engine, the selectors not applied, the regex not compiled (no `regex` dependency in the contract crate), kinds not lockable, code numbers shared with parallel missions.
+- Nothing in the contract was blocked. Left over, in `work/notebook/NB-0124-mis-0093-leftovers.md`: where a layer sets an engine, the selectors not applied, the regex not compiled (no `regex` dependency in the contract crate), kinds not lockable, code numbers shared with parallel missions.
 - `cargo xtask shop` was not needed: no `shapes/` or `layers/` file changed. The `examples/` are untouched.

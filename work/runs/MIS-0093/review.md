@@ -29,7 +29,7 @@ A real git repository with a local layer (`path:` plus `codebase lock`) whose `c
 ## Known points, judged
 
 - **CBK-0120 for the override, CBK-0121 for waiving a locked capability.** The mission text says CBK-0121 for the override "as for rules". Rules use CBK-0120 for an override and CBK-0121 for a waiver of a locked rule (`merge.rs`), so the coder followed the existing meaning. The text is loose, no milestone line is false (J3 asks for a refusal, exit 2). Not blocking; the owner may amend the mission wording.
-- **Codes CBK-0650 to CBK-0655.** Searched `origin/main` and every remote branch (crates, docs, design): no use of CBK-0650..0699 outside this branch, so no collision today. The contract crate's block moves forward on its own; the risk stays if MIS-0090/91/92 later pick the same range. Not blocking; the notebook has it (NB-0123).
+- **Codes CBK-0650 to CBK-0655.** Searched `origin/main` and every remote branch (crates, docs, design): no use of CBK-0650..0699 outside this branch, so no collision today. The contract crate's block moves forward on its own; the risk stays if MIS-0090/91/92 later pick the same range. Not blocking; the notebook has it (NB-0124).
 - **Selectors validated but not applied; regex patterns not compiled.** The mission asks for them parsed and validated, and "nothing run"; applying selectors and compiling regexes belong to the runner (MIS-0098). Not blocking.
 
 ## Rules checked

@@ -55,4 +55,4 @@ None.
 
 ## Log
 
-- 2026-12-05, coder: J1 to J4 done on `claude/project-thread-y698cf` (PR 78). Contract crate: capability and engine files, `[capabilities.*]`, `requires_capabilities`, waivers, `resolve`; binary: `codebase capabilities`, layer files merged in `extends::load_full`. Layers set an engine through a contract fragment; the last layer of `extends` decides among layers; CBK-0650 to CBK-0655. Report in `work/runs/MIS-0093/report.md`, leftovers in NB-0123. Status `review`.
+- 2026-12-05, coder: J1 to J4 done on `claude/project-thread-y698cf` (PR 78). Contract crate: capability and engine files, `[capabilities.*]`, `requires_capabilities`, waivers, `resolve`; binary: `codebase capabilities`, layer files merged in `extends::load_full`. Layers set an engine through a contract fragment; the last layer of `extends` decides among layers; CBK-0650 to CBK-0655. Report in `work/runs/MIS-0093/report.md`, leftovers in NB-0124. Status `review`.
