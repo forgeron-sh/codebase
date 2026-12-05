@@ -370,7 +370,7 @@ index 1111111..2222222 100644
 +    let x = 1;
  }
  
-@@ -10,5 +10,6 @@ fn z() {
+@@ -10,4 +10,5 @@ fn z() {
  fn b() {
 +    // added
      body();
@@ -414,7 +414,7 @@ fn a_unified_diff_gives_one_diagnostic_per_hunk_with_the_edits_of_its_changes() 
         second
             .detail
             .as_deref()
-            .is_some_and(|d| d.starts_with("@@ -10,5 +10,6 @@"))
+            .is_some_and(|d| d.starts_with("@@ -10,4 +10,5 @@"))
     );
     Ok(())
 }

@@ -21,6 +21,7 @@ mod paths;
 pub mod regex_lines;
 pub mod sarif;
 pub mod unified_diff;
+mod util;
 
 pub use columns::{ColumnUnit, LineSource};
 pub use diagnostic::{
