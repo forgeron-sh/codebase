@@ -6,10 +6,14 @@ name: corpus
 # fails on a false hit or a missed affected. The report is kept 90 days. The count of consecutive
 # clean weeks of this workflow on main is the soak of DEC-0064.
 #
-# The job runs third-party code (the builds and tests of the corpus): it reads the contents of
-# this repository and nothing else, no token of any kind is given to a step, the checkout keeps
-# no credential, every action is pinned by its commit, and the repositories are fetched by the
-# commit ids of their corpus.toml only. Its own tests (the fixtures of the harness) run in ci.yml.
+# The job `replay` runs third-party code (the builds and tests of the corpus): it reads the
+# contents of this repository and nothing else, no token of any kind is given to a step, the
+# checkout keeps no credential, every action is pinned by its commit, and the repositories are
+# fetched by the commit ids of their corpus.toml only. It writes the report outside the checkout
+# and seals it with its SHA-256 as a job output (MIS-0058 C3). The job `report` runs nothing of
+# the corpus: it checks the seal and the schema of the report, says whether the week counts
+# toward the soak (a line of the summary, a warning when it does not, the job output `counts`),
+# and keeps the report. Its own tests (the fixtures of the harness) run in ci.yml.
 on:
   schedule:
     - cron: "23 4 * * 1"
@@ -29,13 +33,15 @@ env:
   RUSTUP_MAX_RETRIES: "10"
 
 jobs:
-  corpus:
-    name: corpus
+  replay:
+    name: replay
     runs-on: ubuntu-24.04
     # The owner's budget (MIS-0057 Log, 2026-12-04): no limit on runners, 360 minutes a run.
     timeout-minutes: 360
     permissions:
       contents: read
+    outputs:
+      sha256: ${{ steps.seal.outputs.sha256 }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -68,14 +74,83 @@ jobs:
           CODEBASE_BIN: ${{ github.workspace }}/target/release/codebase
         run: |
           set -euo pipefail
-          target/release/xtask corpus --report "$RUNNER_TEMP/corpus.json" --work "$RUNNER_TEMP/corpus" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
+          mkdir -p "$RUNNER_TEMP/corpus-out"
+          target/release/xtask corpus --report "$RUNNER_TEMP/corpus-out/corpus.json" --work "$RUNNER_TEMP/corpus"
+
+      # The seal is taken when the replay has ended, whatever its result; the report job refuses
+      # a report whose bytes are not these.
+      - name: Seal the report
+        id: seal
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/corpus-out/corpus.json"
+          if [ -f "$report" ]; then
+            echo "sha256=$(sha256sum "$report" | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Hand the report to the report job
+        if: ${{ always() && steps.seal.outputs.sha256 != '' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: corpus-report-unchecked
+          path: ${{ runner.temp }}/corpus-out/corpus.json
+          retention-days: 1
+          if-no-files-found: error
+
+  report:
+    name: report
+    needs: replay
+    if: ${{ always() && needs.replay.outputs.sha256 != '' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      counts: ${{ steps.check.outputs.counts }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      # The checker is the harness's own types, built from this commit; nothing of the corpus.
+      - name: Build the report checker
+        run: cargo build --release --locked -p xtask
+
+      - name: Fetch the report
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: corpus-report-unchecked
+          path: ${{ runner.temp }}/corpus-in
+
+      - name: Check the seal and the schema, and say whether the week counts
+        id: check
+        shell: bash
+        env:
+          SEALED: ${{ needs.replay.outputs.sha256 }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/corpus-in/corpus.json"
+          if ! [[ "$SEALED" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "the seal of the replay job is not a SHA-256" >&2
+            exit 1
+          fi
+          echo "$SEALED  $report" | sha256sum --check --strict
+          target/release/xtask corpus --check-report "$report" > "$RUNNER_TEMP/corpus.txt"
+          cat "$RUNNER_TEMP/corpus.txt"
+          cat "$RUNNER_TEMP/corpus.txt" >> "$GITHUB_STEP_SUMMARY"
+          if grep -qx 'soak: week counted' "$RUNNER_TEMP/corpus.txt"; then
+            echo "counts=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "counts=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=soak::this run does not count as a clean week of the soak (docs/corpus.md)"
+          fi
 
       - name: Keep the report
-        if: ${{ always() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: corpus-report
-          path: ${{ runner.temp }}/corpus.json
+          path: ${{ runner.temp }}/corpus-in/corpus.json
           retention-days: 90
-          if-no-files-found: warn
+          if-no-files-found: error

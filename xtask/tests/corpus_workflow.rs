@@ -5,6 +5,11 @@
 //!
 //! Line checks, no YAML dependency (as `scope.rs` reads `ci.yml`). Each rule is shown failing on
 //! an edited copy of the committed file.
+//!
+//! MIS-0058 C3: the corpus is replayed by the job `replay`, which writes its report outside the
+//! checkout and seals it with its SHA-256 in a step output; the job `report` runs no code of the
+//! corpus: it checks the seal and the schema, says whether the week counts, and keeps the report.
+//! Every job is held to every rule.
 
 use std::fs;
 use std::path::Path;
@@ -187,6 +192,55 @@ fn quoted_problems(text: &str, quote: char) -> Vec<&'static str> {
     out
 }
 
+/// The keys of the workflow syntax this file can use: one of them spelled with another case
+/// (`Uses:`, `PERMISSIONS:`) is refused, whatever a reader of the file makes of it. The names of
+/// variables under `env:` are the file's own and are not among them.
+const KEYWORDS: &[&str] = &[
+    "on",
+    "schedule",
+    "cron",
+    "workflow_dispatch",
+    "permissions",
+    "contents",
+    "concurrency",
+    "group",
+    "cancel-in-progress",
+    "env",
+    "jobs",
+    "name",
+    "needs",
+    "if",
+    "runs-on",
+    "timeout-minutes",
+    "outputs",
+    "steps",
+    "id",
+    "uses",
+    "with",
+    "run",
+    "shell",
+    "working-directory",
+    "continue-on-error",
+    "secrets",
+    "container",
+    "services",
+    "strategy",
+    "matrix",
+    "defaults",
+    "environment",
+    "persist-credentials",
+    "path",
+    "retention-days",
+    "if-no-files-found",
+    "node-version",
+];
+
+/// Whether a key is a keyword of [`KEYWORDS`] spelled with another case.
+fn other_case(key: &str) -> bool {
+    let lower = key.to_lowercase();
+    lower != key && KEYWORDS.contains(&lower.as_str())
+}
+
 /// Whether a node starts with a property or an alias (`&anchor`, `!tag`, `*alias`): an alias can
 /// stand for a key or a value written elsewhere, and a tag can turn `!!str permissions` into the
 /// key `permissions`, so neither is read by the line checks.
@@ -282,6 +336,12 @@ fn problems(text: &str) -> Vec<String> {
         let Some((key, value)) = key_value(content) else {
             continue;
         };
+        if other_case(key) {
+            out.push(format!(
+                "line {number}: the key `{key}` is spelled with another case than `{}`",
+                key.to_lowercase()
+            ));
+        }
         if property(value) {
             out.push(format!("line {number}: an anchor, a tag or an alias"));
             continue;
@@ -293,6 +353,15 @@ fn problems(text: &str) -> Vec<String> {
             }
         }
         if let Some(indicator) = block_scalar(value) {
+            let lower = key.to_lowercase();
+            if lower == "uses" || lower == "permissions" {
+                out.push(format!(
+                    "line {number}: a block scalar as the value of `{lower}`"
+                ));
+                if lower == "permissions" && indent(line) == 0 {
+                    top_level_permissions = true;
+                }
+            }
             scalar = Some(Scalar {
                 minimum: column.saturating_add(indicator.max(1)),
                 blank: 0,
@@ -378,12 +447,7 @@ fn problems(text: &str) -> Vec<String> {
             }
         }
     }
-    if !lines
-        .iter()
-        .any(|l| l.trim_start().starts_with("timeout-minutes: "))
-    {
-        out.push("no `timeout-minutes`: the job is not bounded".to_owned());
-    }
+    out.extend(layout_problems(text));
     if !lines.iter().any(|l| l.trim() == "retention-days: 90") {
         out.push("the report is not kept 90 days".to_owned());
     }
@@ -396,8 +460,146 @@ fn problems(text: &str) -> Vec<String> {
     {
         out.push("the checkout keeps its credential in .git/config".to_owned());
     }
-    if !lines.iter().any(|l| l.trim() == "runs-on: ubuntu-24.04") {
-        out.push("the job does not run on Linux".to_owned());
+    out
+}
+
+/// The jobs of a workflow: each name with the lines of its body (comments and blank lines
+/// included), in the order of the file.
+fn job_bodies(text: &str) -> Vec<(String, Vec<&str>)> {
+    let mut jobs: Vec<(String, Vec<&str>)> = Vec::new();
+    let mut inside = false;
+    for line in text.lines() {
+        if quiet(line) {
+            if let Some(last) = jobs.last_mut().filter(|_| inside) {
+                last.1.push(line);
+            }
+            continue;
+        }
+        match indent(line) {
+            0 => inside = without_comment(line).trim_end() == "jobs:",
+            2 if inside => jobs.push((
+                without_comment(line)
+                    .trim()
+                    .trim_end_matches(':')
+                    .to_owned(),
+                Vec::new(),
+            )),
+            _ if inside => {
+                if let Some(last) = jobs.last_mut() {
+                    last.1.push(line);
+                }
+            }
+            _ => {}
+        }
+    }
+    jobs
+}
+
+/// The rules of each job, and the layout of C3 (MIS-0058): `replay` runs the corpus, writes the
+/// report outside the checkout (under `$RUNNER_TEMP`), seals it with its SHA-256 in the step
+/// output `seal` that the job outputs, and hands it on under another name than the kept one;
+/// `report` needs `replay`, checks the seal (`sha256sum --check --strict`) and the schema
+/// (`xtask corpus --check-report`), says whether the week counts, and keeps the report as
+/// `corpus-report` for 90 days; it builds nothing of the corpus and runs none of it.
+fn layout_problems(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let jobs = job_bodies(text);
+    let names: Vec<&str> = jobs.iter().map(|(name, _)| name.as_str()).collect();
+    if names != ["replay", "report"] {
+        out.push(format!(
+            "the jobs are {names:?}, not `replay` then `report`"
+        ));
+    }
+    for (name, lines) in &jobs {
+        let code: Vec<&str> = lines
+            .iter()
+            .filter(|l| !quiet(l))
+            .map(|l| without_comment(l).trim())
+            .collect();
+        if !code.contains(&"runs-on: ubuntu-24.04") {
+            out.push(format!(
+                "job `{name}` does not run on Linux (`runs-on: ubuntu-24.04`)"
+            ));
+        }
+        if !code.iter().any(|l| l.starts_with("timeout-minutes: ")) {
+            out.push(format!(
+                "job `{name}`: no `timeout-minutes`: the job is not bounded"
+            ));
+        }
+        if !lines
+            .iter()
+            .any(|l| indent(l) == 4 && without_comment(l).trim_start().starts_with("permissions:"))
+        {
+            out.push(format!("job `{name}` has no `permissions:` of its own"));
+        }
+        let checkouts = code
+            .iter()
+            .filter(|l| l.contains("actions/checkout@"))
+            .count();
+        let kept = code
+            .iter()
+            .filter(|l| **l == "persist-credentials: false")
+            .count();
+        if kept < checkouts {
+            out.push(format!(
+                "job `{name}`: a checkout keeps its credential in .git/config"
+            ));
+        }
+    }
+    let body = |wanted: &str| -> String {
+        jobs.iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, lines)| {
+                lines
+                    .iter()
+                    .filter(|l| !quiet(l))
+                    .map(|l| without_comment(l))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+                    + "\n"
+            })
+            .unwrap_or_default()
+    };
+    let replay = body("replay");
+    let report = body("report");
+    if !replay.contains("xtask corpus --report \"$RUNNER_TEMP/") {
+        out.push(
+            "the replay job does not write the report outside the checkout (`--report \"$RUNNER_TEMP/...\"`)"
+                .to_owned(),
+        );
+    }
+    if !replay.contains("      sha256: ${{ steps.seal.outputs.sha256 }}\n") {
+        out.push("the replay job does not output the seal of the report".to_owned());
+    }
+    if replay.contains("name: corpus-report\n") {
+        out.push(
+            "the replay job keeps the report itself: the job that ran the corpus could rewrite it"
+                .to_owned(),
+        );
+    }
+    for (wanted, what) in [
+        ("    needs: replay\n", "does not need the replay job"),
+        ("sha256sum --check --strict", "does not check the seal"),
+        ("xtask corpus --check-report", "does not check the schema"),
+        ("name: corpus-report\n", "does not keep the report"),
+        ("counts=", "does not say whether the week counts"),
+    ] {
+        if !report.contains(wanted) {
+            out.push(format!("the report job {what}"));
+        }
+    }
+    for forbidden in [
+        "xtask corpus --report",
+        "codebase run",
+        "CODEBASE_BIN",
+        "setup-node",
+        "-p codebase",
+    ] {
+        if report.contains(forbidden) {
+            out.push(format!(
+                "the report job runs the corpus or its tools (`{forbidden}`)"
+            ));
+        }
     }
     out
 }
@@ -760,37 +962,6 @@ fn a_key_spelled_with_another_case_fails() {
     fails_with(&top, needle);
     // The names of variables are the job's own, in any case.
     assert!(problems(&with_env("SOME_NAME: value")).is_empty());
-}
-
-/// The jobs of a workflow: each name with the lines of its body.
-fn job_bodies(text: &str) -> Vec<(String, Vec<&str>)> {
-    let mut jobs: Vec<(String, Vec<&str>)> = Vec::new();
-    let mut inside = false;
-    for line in text.lines() {
-        if quiet(line) {
-            if let Some(last) = jobs.last_mut().filter(|_| inside) {
-                last.1.push(line);
-            }
-            continue;
-        }
-        match indent(line) {
-            0 => inside = without_comment(line).trim_end() == "jobs:",
-            2 if inside => jobs.push((
-                without_comment(line)
-                    .trim()
-                    .trim_end_matches(':')
-                    .to_owned(),
-                Vec::new(),
-            )),
-            _ if inside => {
-                if let Some(last) = jobs.last_mut() {
-                    last.1.push(line);
-                }
-            }
-            _ => {}
-        }
-    }
-    jobs
 }
 
 /// MIS-0058 C3 (NB-0109 N5): the corpus is replayed in one job, which writes its report outside

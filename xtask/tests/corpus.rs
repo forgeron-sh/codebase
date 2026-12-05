@@ -372,3 +372,48 @@ fn the_committed_schema_is_the_generated_one() -> Result<()> {
     );
     Ok(())
 }
+
+/// MIS-0058 C3: `--check-report`, what the report job runs on the report it was handed: a
+/// report the harness wrote reads, with its text and the line of the soak; a report with a
+/// field the schema does not know, of another schema, or that is not JSON is refused (exit 2).
+#[test]
+fn check_report_reads_a_report_and_refuses_one_the_schema_does_not_allow() -> Result<()> {
+    let (scratch, _) = corpus_of("blind")?;
+    let (_, report, _) = replay(&scratch)?;
+    let check = |value: &str| -> Result<(i32, String)> {
+        let file = scratch.dir.join("handed.json");
+        fs::write(&file, value)?;
+        let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            .args(["corpus", "--check-report"])
+            .arg(&file)
+            .output()?;
+        Ok((
+            output.status.code().unwrap_or(-1),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        ))
+    };
+    let (code, text) = check(&report.to_string())?;
+    assert_eq!(code, 0, "{text}");
+    assert!(
+        text.contains("soak: week not counted: blind: blind"),
+        "{text}"
+    );
+    // A report written before MIS-0058 has no `soak`: it is worked out from the report.
+    let mut old = report.clone();
+    old.as_object_mut().ok_or("not an object")?.remove("soak");
+    let (code, text) = check(&old.to_string())?;
+    assert_eq!(code, 0, "{text}");
+    assert!(text.contains("soak: week not counted"), "{text}");
+    let mut extra = report.clone();
+    extra["totals"]["planted"] = Value::from(1);
+    assert_eq!(check(&extra.to_string())?.0, 2);
+    let mut other = report.clone();
+    other["schema"] = Value::from("codebase-corpus/9");
+    assert_eq!(check(&other.to_string())?.0, 2);
+    assert_eq!(check("not json")?.0, 2);
+    Ok(())
+}
