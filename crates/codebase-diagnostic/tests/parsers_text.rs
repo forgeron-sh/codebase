@@ -130,24 +130,20 @@ fn a_missing_mandatory_field_is_an_error_naming_it_and_the_result() {
         {"file": "a.js", "line": 1, "text": "ok"},
         {"file": "b.js", "text": "no line"}
     ]}"#;
-    let error = json_path::parse(input, &small()).err().expect("an error");
+    let error = json_path::parse(input, &small()).expect_err("an error");
     assert_eq!(error.at, Position::Item("items[1]".to_owned()));
     assert!(error.message.contains("line"), "{error}");
 
     let input = br#"{"items": [{"file": "a.js", "line": 1}]}"#;
-    let error = json_path::parse(input, &small()).err().expect("an error");
+    let error = json_path::parse(input, &small()).expect_err("an error");
     assert!(error.message.contains("text"), "{error}");
 }
 
 #[test]
 fn the_results_must_be_where_the_mapping_says() {
-    let error = json_path::parse(br#"{"other": []}"#, &small())
-        .err()
-        .expect("an error");
+    let error = json_path::parse(br#"{"other": []}"#, &small()).expect_err("an error");
     assert!(error.message.contains("items"), "{error}");
-    let error = json_path::parse(br#"{"items": 3}"#, &small())
-        .err()
-        .expect("an error");
+    let error = json_path::parse(br#"{"items": 3}"#, &small()).expect_err("an error");
     assert!(error.message.contains("array"), "{error}");
 }
 
@@ -156,9 +152,7 @@ fn a_path_with_a_filter_or_a_hole_is_refused() {
     for bad in ["items[?(@.a)]", "a..b", "items[0]", "", "a.", "items[*"] {
         let mut options = small();
         options.results = bad.to_owned();
-        let error = json_path::parse(br#"{"items": []}"#, &options)
-            .err()
-            .expect(bad);
+        let error = json_path::parse(br#"{"items": []}"#, &options).expect_err(bad);
         assert_eq!(error.at, Position::Input, "{bad}: {error}");
         assert!(error.message.contains(bad), "{bad}: {error}");
     }
@@ -181,9 +175,7 @@ fn an_unknown_severity_value_is_an_error_and_the_usual_words_are_known() -> Test
         let parsed = json_path::parse(input(word).as_bytes(), &small())?;
         assert_eq!(parsed.first().map(|d| d.severity), Some(expected), "{word}");
     }
-    let error = json_path::parse(input("catastrophic").as_bytes(), &small())
-        .err()
-        .expect("an error");
+    let error = json_path::parse(input("catastrophic").as_bytes(), &small()).expect_err("an error");
     assert!(error.message.contains("catastrophic"), "{error}");
     Ok(())
 }
@@ -231,7 +223,7 @@ fn a_utf16_column_is_converted_to_scalar_values_when_the_line_is_given() -> Test
 #[test]
 fn an_absolute_path_outside_the_root_is_an_error() {
     let input = br#"{"items": [{"file": "/etc/x.js", "line": 1, "text": "t"}]}"#;
-    let error = json_path::parse(input, &small()).err().expect("an error");
+    let error = json_path::parse(input, &small()).expect_err("an error");
     assert!(error.message.contains("absolute"), "{error}");
 }
 
@@ -309,14 +301,10 @@ fn a_pattern_without_a_required_group_or_not_a_regex_is_an_error() {
 fn a_matched_value_that_cannot_be_read_is_an_error_naming_the_line() {
     let options = RegexOptions::new(PATTERN);
     let input = "src/a.c:3:14: error: ok\nsrc/a.c:99999999999:1: error: too big\n";
-    let error = regex_lines::parse(input.as_bytes(), &options)
-        .err()
-        .expect("an error");
+    let error = regex_lines::parse(input.as_bytes(), &options).expect_err("an error");
     assert_eq!(error.at, Position::Line(2));
     let input = "src/a.c:3:14: catastrophic: bad word\n";
-    let error = regex_lines::parse(input.as_bytes(), &options)
-        .err()
-        .expect("an error");
+    let error = regex_lines::parse(input.as_bytes(), &options).expect_err("an error");
     assert_eq!(error.at, Position::Line(1));
     assert!(error.message.contains("catastrophic"), "{error}");
 }
@@ -325,9 +313,7 @@ fn a_matched_value_that_cannot_be_read_is_an_error_naming_the_line() {
 fn text_that_is_not_utf8_is_an_error_at_its_offset() {
     let mut input = b"src/a.c:3:14: error: ok\n".to_vec();
     input.extend_from_slice(&[0xff, 0xfe]);
-    let error = regex_lines::parse(&input, &RegexOptions::new(PATTERN))
-        .err()
-        .expect("an error");
+    let error = regex_lines::parse(&input, &RegexOptions::new(PATTERN)).expect_err("an error");
     assert_eq!(error.at, Position::Offset(24));
 }
 
@@ -443,23 +429,19 @@ fn a_deletion_has_empty_new_text_and_the_new_side_can_name_the_file() -> Test {
 #[test]
 fn a_line_that_is_not_part_of_a_diff_is_an_error_naming_the_line() {
     let diff = "--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-a\n+b\nwarning: something else\n";
-    let error = unified_diff::parse(diff.as_bytes(), &DiffOptions::default())
-        .err()
-        .expect("an error");
+    let error =
+        unified_diff::parse(diff.as_bytes(), &DiffOptions::default()).expect_err("an error");
     assert_eq!(error.parser, "unified-diff");
     assert_eq!(error.at, Position::Line(6));
-    let error = unified_diff::parse(b"hello\n", &DiffOptions::default())
-        .err()
-        .expect("an error");
+    let error = unified_diff::parse(b"hello\n", &DiffOptions::default()).expect_err("an error");
     assert_eq!(error.at, Position::Line(1));
 }
 
 #[test]
 fn a_hunk_cut_short_is_an_error() {
     let diff = "--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n";
-    let error = unified_diff::parse(diff.as_bytes(), &DiffOptions::default())
-        .err()
-        .expect("an error");
+    let error =
+        unified_diff::parse(diff.as_bytes(), &DiffOptions::default()).expect_err("an error");
     assert!(error.message.contains("hunk"), "{error}");
 }
 

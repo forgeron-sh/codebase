@@ -386,10 +386,8 @@ impl Changes {
 
     /// `\ No newline at end of file` after an added line: the new text has none either.
     fn no_newline(&mut self) {
-        if self.last_was_added {
-            if let Some(group) = self.group.as_mut() {
-                group.new_text.pop();
-            }
+        if let (true, Some(group)) = (self.last_was_added, self.group.as_mut()) {
+            group.new_text.pop();
         }
     }
 

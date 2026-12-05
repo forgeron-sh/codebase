@@ -193,8 +193,7 @@ fn locations_are_read_as_paths_relative_to_the_root() -> Test {
 fn a_result_with_no_file_is_an_error_naming_it() {
     let results = r#"{"ruleId": "R1", "message": {"text": "m"}}"#;
     let error = sarif::parse(one_result(results, "").as_bytes(), &SarifOptions::default())
-        .err()
-        .expect("an error");
+        .expect_err("an error");
     assert_eq!(error.parser, "sarif");
     assert_eq!(error.at, Position::Item("runs[0].results[0]".to_owned()));
 }
@@ -205,8 +204,7 @@ fn what_is_not_sarif_2_1_0_is_an_error_with_its_position() {
         b"{\"version\": \"2.1.0\", \"runs\": [",
         &SarifOptions::default(),
     )
-    .err()
-    .expect("an error");
+    .expect_err("an error");
     assert!(matches!(error.at, Position::LineColumn(1, _)), "{error}");
     for bad in [
         r#"{"version": "2.0.0", "runs": []}"#,
@@ -338,9 +336,8 @@ fn a_rustc_error_is_an_error_diagnostic_and_a_maybe_incorrect_suggestion_is_no_e
 #[test]
 fn a_line_that_is_not_json_is_an_error_naming_the_line() {
     let input = format!("{ERROR_LINE}\nwarning: not json\n");
-    let error = cargo_json::parse(input.as_bytes(), &CargoOptions::default())
-        .err()
-        .expect("an error");
+    let error =
+        cargo_json::parse(input.as_bytes(), &CargoOptions::default()).expect_err("an error");
     assert_eq!(error.parser, "cargo-json");
     assert_eq!(error.at, Position::Line(2));
 }
@@ -351,9 +348,7 @@ fn a_compiler_message_without_a_message_or_a_known_level_is_an_error() {
         r#"{"reason":"compiler-message"}"#,
         r#"{"reason":"compiler-message","message":{"level":"catastrophe","message":"m","code":null,"spans":[{"file_name":"a.rs","is_primary":true,"line_start":1,"line_end":1,"column_start":1,"column_end":2}],"children":[]}}"#,
     ] {
-        let error = cargo_json::parse(bad.as_bytes(), &CargoOptions::default())
-            .err()
-            .expect(bad);
+        let error = cargo_json::parse(bad.as_bytes(), &CargoOptions::default()).expect_err(bad);
         assert_eq!(error.at, Position::Line(1), "{bad}");
     }
 }
