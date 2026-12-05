@@ -1179,3 +1179,72 @@ fn publish_with_another_environment_fails() {
         );
     }
 }
+
+/// MIS-0063 J3 (NB-0113 N1): the constructs a line scan cannot read are refused, not parsed:
+/// ANSI-C quoting (it hides a quote from `commands`, so a `;` after it is not a separator), a
+/// write to a variable by `printf -v`, the prompt expansion `@P`, a test of a variable by name
+/// (`test -v`, `[ -v`, which evaluates an array subscript), the numeric operators of `[` and
+/// `test` (the same evaluation), and `set` other than the committed one (`set -x` prints the
+/// environment to the log).
+const NB_0113_BYPASSES: [&str; 14] = [
+    "echo $'a\\'b' ; id ; echo $'c\\'d'",
+    "echo $'x'",
+    "printf -v x '%s' a",
+    "printf -vx '%s' a",
+    "echo \"${x@P}\"",
+    "echo ${x@P}",
+    "test -v \"a[$x]\"",
+    "[ -v \"a[$x]\" ]",
+    "[ \"$x\" -eq 1 ]",
+    "test \"$x\" -lt 2",
+    "[ \"$x\" -ge 2 ] && [ 1 -ne 2 ]",
+    "set -x",
+    "set +e",
+    "set -euo pipefail -x",
+];
+
+#[test]
+fn publish_refuses_the_constructs_a_line_scan_cannot_read() {
+    for script in NB_0113_BYPASSES {
+        fails_with(&with_publish_step("", script), "`publish` runs code");
+    }
+    // The committed forms stay accepted.
+    for script in [
+        "set -euo pipefail",
+        "test -f \"$ASSET\" && [ -f \"$ASSET.sha256\" ]",
+        "printf '%s\\n' \"$ASSET\"",
+    ] {
+        assert_eq!(
+            problems(&with_publish_step("", script)),
+            Vec::<String>::new(),
+            "{script}"
+        );
+    }
+    assert_eq!(problems(&committed()), Vec::<String>::new());
+}
+
+/// MIS-0063 J3 (NB-0113 N3): `gh release create` is accepted only with the arguments of the
+/// committed workflow, not with another repository, another tag, other files or other options.
+#[test]
+fn publish_creates_the_release_only_as_the_committed_workflow_does() {
+    let committed = committed();
+    let create =
+        "          gh release create \"$TAG\" \\\n            --repo \"$GITHUB_REPOSITORY\" \\\n";
+    assert!(committed.contains(create), "the committed create changed");
+    for (from, to) in [
+        ("--repo \"$GITHUB_REPOSITORY\"", "--repo other/repo"),
+        ("--verify-tag", "--draft"),
+        ("--verify-tag \\\n", "--verify-tag --latest=false \\\n"),
+        ("\"dist/$ASSET.sha256\"", "\"dist/$ASSET.sha256\" extra.txt"),
+        ("\"$TAG\" \\\n", "v9.9.9 \\\n"),
+    ] {
+        let edited = committed.replacen(from, to, 1);
+        assert_ne!(edited, committed, "{from}");
+        fails_with(&edited, "`publish` runs code");
+    }
+    // A create with fewer arguments than the committed one is refused too.
+    fails_with(
+        &with_publish_step("", "gh release create \"$TAG\""),
+        "`publish` runs code",
+    );
+}
