@@ -203,6 +203,22 @@ pub(crate) fn from_serde(src: &str, locator: &Locator<'_, '_>, error: &TomlError
         return unknown_key(unknown.name, &container, &unknown.expected, location);
     }
     let path = found.map(|(path, _)| render_path(&path));
+    if message.starts_with("invalid type: string")
+        && message.ends_with("expected struct ReadyWhen")
+    {
+        return Diagnostic::new(
+            codes::INVALID_VALUE,
+            match path.as_deref() {
+                Some(path) if !path.is_empty() => {
+                    format!("`{path}` is a table, not a string")
+                }
+                _ => "`ready_when` is a table, not a string".to_owned(),
+            },
+            "`ready_when` is a table of probes since DEC-0080; the string it was before never did anything",
+            "write `ready_when = { port = 3000 }`, or `log = \"ready\"`, or `http = \"http://localhost:3000/health\"`, with an optional `timeout`",
+            location,
+        );
+    }
     if let Some(key) = message
         .strip_prefix("missing field `")
         .and_then(|rest| rest.strip_suffix('`'))
