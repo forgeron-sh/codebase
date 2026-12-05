@@ -221,7 +221,7 @@ fn entry_of(
                 stale: text != dispatcher(event, on_missing),
                 written_by,
             },
-            other => State::Foreign(other),
+            other @ (Owner::Tool(_) | Owner::Other) => State::Foreign(other),
         },
     };
     let beside = |suffix: &str| location.dir.join(format!("{}.{suffix}", event.name()));
@@ -265,7 +265,10 @@ fn survey(on_missing: OnMissing) -> Result<(HooksLocation, Vec<Entry>), ExitCode
 
 /// The `on_missing` of the contract of the current directory, or the exit code after a contract
 /// problem was printed.
-fn policy() -> Result<(OnMissing, Vec<(HookEvent, Vec<HookStep>)>), ExitCode> {
+/// The `on_missing` policy and the steps of each event.
+type Policy = (OnMissing, Vec<(HookEvent, Vec<HookStep>)>);
+
+fn policy() -> Result<Policy, ExitCode> {
     let now = check::clock(None)?;
     let (contract, _) = check::load_contract(now)?;
     let steps = HookEvent::ALL
@@ -518,7 +521,7 @@ pub(crate) fn status(json: bool) -> ExitCode {
         Err(code) => return code,
     };
     if json {
-        let hooks: Vec<Value> = entries.iter().map(|entry| entry_json(entry)).collect();
+        let hooks: Vec<Value> = entries.iter().map(entry_json).collect();
         let document = json!({
             "schema": "codebase-hooks-status/1",
             "hooks_dir": location.dir.display().to_string(),

@@ -1,0 +1,10 @@
+process start (--version)          median      3.3 ms   p95     11.9 ms
+commit-msg                         median     56.1 ms   p95     71.1 ms
+pre-commit                         median     55.9 ms   p95     70.6 ms
+dispatched commit-msg              median     59.5 ms   p95     73.0 ms
+dispatched pre-commit              median     65.1 ms   p95     77.5 ms
+prelim: process start (--version)          median      3.8 ms   p95      6.5 ms
+prelim: commit-msg (commit-msg FILE)       median     42.9 ms   p95     47.2 ms
+prelim: pre-commit (check --staged)        median     48.7 ms   p95     60.4 ms
+prelim: dispatched commit-msg              median     43.6 ms   p95     61.1 ms
+prelim: dispatched pre-commit              median     45.5 ms   p95     57.9 ms
