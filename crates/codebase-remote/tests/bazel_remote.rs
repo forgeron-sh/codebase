@@ -1,4 +1,4 @@
-//! The client against a real bazel-remote (MIS-0068, DEC-0026). Ignored unless
+//! The client against a real bazel-remote (MIS-0069, DEC-0026). Ignored unless
 //! `CODEBASE_BAZEL_REMOTE` names the `host:port` of a server started with an empty directory;
 //! the `check` job of `.github/workflows/ci.yml` starts one on the loopback. Run it by hand with
 //! `CODEBASE_BAZEL_REMOTE=127.0.0.1:9092 cargo test -p codebase-remote --test bazel_remote -- --include-ignored`.

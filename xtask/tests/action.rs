@@ -293,7 +293,7 @@ const KEY: &str =
     "codebase-${{ runner.os }}-${{ hashFiles('codebase.lock', 'tools/**') }}-${{ github.sha }}";
 const RESTORE_KEYS: &str = "codebase-${{ runner.os }}-${{ hashFiles('codebase.lock', 'tools/**') }}-\ncodebase-${{ runner.os }}-\n";
 const CACHE_PATH: &str = "${{ steps.install.outputs.home }}/cache";
-const SAVE_IF: &str = "${{ always() && inputs.cache == 'true' && inputs.run != '' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}";
+const SAVE_IF: &str = "${{ always() && steps.install.outcome == 'success' && inputs.cache == 'true' && inputs.run != '' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}";
 const TAG_PATTERN: &str = "^[A-Za-z0-9][A-Za-z0-9._+-]*$";
 
 /// Every problem of the text of the action.
@@ -1249,6 +1249,20 @@ cp "$file" "$out"
     }
 
     #[test]
+    fn a_malformed_sha256_input_is_refused_before_any_download() -> Test {
+        // NB-0116 N4 (MIS-0062): the value is checked before the loop that downloads.
+        for input in ["1".repeat(63), "g".repeat(64), "--help".to_owned()] {
+            let scratch = Scratch::new("input-before-download")?;
+            let mut case = Case::good();
+            case.sha256 = input;
+            let run = run_install(&scratch, &case)?;
+            assert!(run.refused(), "{}", run.text());
+            assert_eq!(run.calls, "", "a download was made first");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_bad_sha256_input_is_refused_with_nothing_on_the_path() -> Test {
         // A hash that is not the asset's (the release file agrees with the asset: the input wins),
         // and values that are not a SHA-256 at all.
@@ -1331,5 +1345,42 @@ fn the_docs_describe_the_action() {
     assert!(
         design.contains("forgeron-sh/codebase@") && !design.contains("bloomery-sh/codebase-action"),
         "design/08 5.1 is not aligned"
+    );
+}
+
+/// MIS-0068: the job `action-remote` uses the action as another repository does, by the commit of
+/// the tag `v0.2.0`, and not `./`.
+#[test]
+fn the_remote_action_job_uses_the_released_action_by_its_tag_commit() {
+    let ci = repo_file(".github/workflows/ci.yml");
+    let start = ci
+        .find("\n  action-remote:\n")
+        .expect("ci.yml has no job `action-remote`");
+    let job = &ci[start..];
+    let line = job
+        .lines()
+        .find(|line| line.contains("uses: forgeron-sh/codebase@"))
+        .expect("the job does not use forgeron-sh/codebase");
+    let reference = line
+        .split('@')
+        .nth(1)
+        .and_then(|rest| rest.split_whitespace().next())
+        .unwrap_or("");
+    assert!(
+        reference.len() == 40 && reference.chars().all(|c| c.is_ascii_hexdigit()),
+        "not a commit: {line}"
+    );
+    assert!(line.ends_with("# v0.2.0"), "the tag is not said: {line}");
+    assert!(!job.contains("uses: ./"), "the job uses the working tree");
+    for needle in [
+        "version: v0.2.0",
+        "run: check",
+        "permissions:\n      contents: read\n    steps:",
+    ] {
+        assert!(job.contains(needle), "the job does not hold `{needle}`");
+    }
+    assert!(
+        !job.contains("checks: write"),
+        "the job needs no more than the contents"
     );
 }

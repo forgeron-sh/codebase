@@ -1,4 +1,4 @@
-//! The REAPI v2 cache client (MIS-0068, DEC-0026): the action cache and the content
+//! The REAPI v2 cache client (MIS-0069, DEC-0026): the action cache and the content
 //! addressable storage of a remote server, with the digest function SHA-256, behind a
 //! synchronous API. The remote is never trusted (every byte read is hashed and compared to the
 //! digest asked for) and never required (every [`Error`] is soft: the caller goes on locally).

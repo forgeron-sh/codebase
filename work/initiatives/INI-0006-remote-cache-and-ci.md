@@ -19,8 +19,9 @@ INI-0004: the cache is on by default.
 
 ## Missions
 
-- MIS-0068: the REAPI client, tested against bazel-remote.
-- MIS-0069 (to write when MIS-0068 is done): wire it into `codebase run` behind `[remote]` configuration, writes only from a trusted ref.
+- MIS-0069: the REAPI client, tested against bazel-remote.
+- MIS-0070 (to write when MIS-0069 is done): wire it into `codebase run` behind `[remote]` configuration, writes only from a trusted ref.
 
 ## Log
 
+- 2026-12-05: MIS-0069 done (PR 75): the REAPI client, tested against bazel-remote 2.5.0 in CI; DEC-0026 accepted. Next: MIS-0070, wire it into `codebase run` (config, lookup on a local miss, upload on a trusted ref); fix NB-0121 N1 (stalled stream) first.

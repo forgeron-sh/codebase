@@ -1,6 +1,6 @@
 # The remote cache client
 
-Codebase can talk to a REAPI v2 cache server to share task results between machines (DEC-0026, `design/08` sections 2 and 3). **What exists today is the client**, the crate `codebase-remote` (MIS-0068): it is tested and not yet used by `codebase run`, so nothing in a run changes. Using it from a run, its configuration and the rule that only trusted refs write are the next mission (MIS-0069).
+Codebase can talk to a REAPI v2 cache server to share task results between machines (DEC-0026, `design/08` sections 2 and 3). **What exists today is the client**, the crate `codebase-remote` (MIS-0069): it is tested and not yet used by `codebase run`, so nothing in a run changes. Using it from a run, its configuration and the rule that only trusted refs write are the next mission (MIS-0070).
 
 ## What it speaks
 

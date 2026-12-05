@@ -342,7 +342,7 @@ const ALLOWED: [&str; 10] = [
 /// What a script of `publish` may not hold anywhere, quoted or not: a command substitution, a
 /// process substitution, a redirection to a file, a here-document, or a write to the files that
 /// change the next steps (`$GITHUB_ENV`, `$GITHUB_PATH`).
-const REFUSED: [&str; 10] = [
+const REFUSED: [&str; 12] = [
     "`",
     "$(",
     "<(",
@@ -355,6 +355,10 @@ const REFUSED: [&str; 10] = [
     // the scan; `@P` expands a value as a prompt, which runs the command substitutions in it.
     "$'",
     "@P",
+    // NB-0117: an indirect expansion and the old arithmetic form both evaluate a name or an
+    // expression where a subscript can run a command.
+    "${!",
+    "$[",
 ];
 
 /// The one `set` a script of `publish` may run.
@@ -367,6 +371,37 @@ const COMMITTED_CREATE: &str = "gh release create \"$TAG\" --repo \"$GITHUB_REPO
 /// The operators of `test` and `[` that evaluate their operands as arithmetic, where an array
 /// subscript runs a command substitution, and the test of a variable by name (`-v`).
 const TEST_REFUSED: [&str; 7] = ["-v", "-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
+
+/// The word as the shell reads it once its quotes and backslashes are gone: `"-eq"`, `'-v'` and
+/// `-\eq` are the operators they spell (NB-0117).
+fn unquoted(word: &str) -> String {
+    word.chars()
+        .filter(|c| !matches!(c, '"' | '\'' | '\\'))
+        .collect()
+}
+
+/// A parameter expansion `${name:offset}` whose offset is not digits: the offset is evaluated as
+/// arithmetic, where a subscript can run a command. `${x:-d}`, `${x:=d}`, `${x:+d}` and
+/// `${x:?d}` are not offsets (NB-0117).
+fn non_numeric_offset(script: &str) -> Option<String> {
+    let mut rest = script;
+    while let Some(at) = rest.find("${") {
+        let after = &rest[at + 2..];
+        let end = after.find('}').unwrap_or(after.len());
+        let body = &after[..end];
+        if let Some(colon) = body.find(':') {
+            let tail = &body[colon + 1..];
+            let offset = tail.split(':').next().unwrap_or("");
+            let default = tail.starts_with(['-', '=', '+', '?']);
+            let numeric = !offset.is_empty() && offset.chars().all(|c| c.is_ascii_digit());
+            if !default && !numeric {
+                return Some(format!("${{{body}}}"));
+            }
+        }
+        rest = &after[end..];
+    }
+    None
+}
 
 /// The simple commands of a script, in order: the text between two separators (a new line,
 /// `;`, `&`, `|`, `(`, `)`, `{`, `}`) outside quotes, without its comments.
@@ -425,6 +460,9 @@ fn foreign_code(script: &str) -> Option<String> {
     if let Some(refused) = REFUSED.iter().find(|refused| script.contains(*refused)) {
         return Some(format!("`{refused}`"));
     }
+    if let Some(expansion) = non_numeric_offset(script) {
+        return Some(format!("`{expansion}`, an offset that is evaluated"));
+    }
     for command in commands(script) {
         let words: Vec<&str> = command.split_whitespace().collect();
         let first = words.first().copied().unwrap_or_default();
@@ -445,10 +483,12 @@ fn foreign_code(script: &str) -> Option<String> {
                 "`{}`: `set` is only `{COMMITTED_SET}`",
                 words.join(" ")
             ));
-        } else if first == "printf" && words.iter().skip(1).any(|w| w.starts_with("-v")) {
+        } else if first == "printf" && words.iter().skip(1).any(|w| unquoted(w).starts_with("-v")) {
             return Some("`printf -v`, which writes a variable".to_owned());
         } else if ["test", "["].contains(&first)
-            && let Some(operator) = words.iter().find(|w| TEST_REFUSED.contains(w))
+            && let Some(operator) = words
+                .iter()
+                .find(|w| TEST_REFUSED.contains(&unquoted(w).as_str()))
         {
             return Some(format!(
                 "`{first} ... {operator}`, which evaluates its operands"
@@ -1220,7 +1260,17 @@ fn publish_with_another_environment_fails() {
 /// (`test -v`, `[ -v`, which evaluates an array subscript), the numeric operators of `[` and
 /// `test` (the same evaluation), and `set` other than the committed one (`set -x` prints the
 /// environment to the log).
-const NB_0113_BYPASSES: [&str; 14] = [
+const NB_0113_BYPASSES: [&str; 22] = [
+    // NB-0117: the same operators quoted or escaped, an indirect expansion, the old arithmetic
+    // form and a non-numeric offset.
+    "[ \"$x\" \"-eq\" 1 ]",
+    "[ \"$x\" -\\eq 1 ]",
+    "test 1 '-lt' 2",
+    "printf \"-v\" X y",
+    "echo \"${!x}\"",
+    "echo $[x]",
+    "echo \"${TAG:TAG}\"",
+    "echo ${TAG:a[$(id)]:1}",
     "echo $'a\\'b' ; id ; echo $'c\\'d'",
     "echo $'x'",
     "printf -v x '%s' a",
@@ -1247,6 +1297,7 @@ fn publish_refuses_the_constructs_a_line_scan_cannot_read() {
         "set -euo pipefail",
         "test -f \"$ASSET\" && [ -f \"$ASSET.sha256\" ]",
         "printf '%s\\n' \"$ASSET\"",
+        "echo \"${TAG:-none} ${TAG:0:3}\"",
     ] {
         assert_eq!(
             problems(&with_publish_step("", script)),

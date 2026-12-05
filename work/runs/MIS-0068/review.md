@@ -1,44 +1,43 @@
-# MIS-0068 review (reviewer)
+# MIS-0068 review
 
-**Verdict: valid.** No blocking finding. Reviewed sha `672622e` (branch `claude/project-thread-piwg87`, PR 75).
+Verdict: valid. No blocking finding.
 
-Blocking findings: none. The three findings to read first are N1 to N3 under "Notebook candidates" (a stalled read is not bounded by the timeout, the byte-for-byte message round trip of C3 was not written, the `h2`/`hyper` bans of C1 are absent).
+## CI cited
 
-## CI
+Full `ci` run on 555cc57c4dd6702439d8177020d95bd79df8a267, https://github.com/forgeron-sh/codebase/actions/runs/47539645136: `check (ubuntu-24.04)` success, `action` success, `action-remote` success, `checks-report` success, `scope` success. The tag `v0.2.0` resolves to 2de981a5 (`git ls-remote`), the commit `action-remote` pins.
 
-Run 47540143823, job `check (ubuntu-24.04)` (id 145736435998), sha `672622e`: success. 2140 tests run, 2140 passed, 12 skipped (nextest). The new steps ran for the first time and passed: `Start bazel-remote` (hash check, start, the 19092 port answered) and `Test the REAPI client against bazel-remote`. The log shows `tests/bazel_remote.rs`, `running 1 test`, `a_record_and_its_blobs_make_the_round_trip_through_bazel_remote ... ok` (0.27 s, not ignored, 1 passed). So the client really ran and passed against bazel-remote 2.5.0 (flags `--host --port --grpc_port` were right). `codebase-remote::client` passed in the Tests step too (17 tests).
+## New tests, run by name
 
-## New tests, run here
-
-`cargo test -p codebase-remote`: `client.rs` 17 passed; `bazel_remote.rs` 1 ignored (as designed, no `CODEBASE_BAZEL_REMOTE`); 0 failed.
+- `cargo test -p codebase --test status`: 12 passed.
+- `cargo test -p codebase-run --lib`: 8 passed (`a_step_blocked_through_skipped_steps_names_the_failure_behind_it`).
+- `cargo test -p xtask --test action`: 25 passed. `--test release_workflow`: 20 passed.
 
 ## Milestones
 
-| Id | Covering check | Verdict |
+| Line | Covering check | Verdict |
 | --- | --- | --- |
-| S1 | `deny.toml` bans + `xtask/src/selftest.rs` fixtures (`tonic-*`, `tokio-*`, `remote-*`), `cargo deny` and `lint-selftest` green in `check`; DEC-0026 `accepted` with its reason; hand-written client against hand-written server in `client.rs`. Missing: the byte-for-byte message round-trip test (N2), the `h2`/`hyper` bans and a `tonic-prost` fixture (N3) | true, with gaps N2, N3 |
-| S2 | `client.rs`: `an_unknown_action_is_none_and_a_written_one_comes_back`, `find_missing_...`, `blobs_over_the_batch_limit_...`, `unavailable_twice_then_success_is_retried`, `unavailable_forever_...`, `a_refusal_is_not_retried`, `a_server_without_sha256_or_without_api_2_is_unsupported`, `the_secret_is_sent_and_never_printed` | true |
-| S3 | `a_stream_of_several_chunks_...`, `bytes_that_do_not_match_the_digest_are_corrupt_on_a_stream_and_in_a_batch`, `a_blob_larger_than_allowed_or_than_its_digest_is_refused`, `a_read_cut_in_the_middle_is_resumed_...` | true |
-| S4 | `check` green on the head with the bazel-remote steps run (above); `docs/remote-cache.md`, `docs/cache.md`, `design/08`, `design/11` updated and match the code | true |
-
-Touches: every changed file is inside `touches` (the mission file only gets `status` and its Log). No decision or contract edited other than DEC-0026 acceptance and the mission status/log, both allowed. No `examples/` change. Dependencies exact (`=`), `default-features = false`; no copyleft (`cargo deny` green). No secret in the diff. Tests were not committed before the code (one commit, declared in the report): not a rule of `AGENTS.md`. `unsafe`, `unwrap`, `expect`, `panic`, indexing: none in `src/` (read in full).
+| L1 | `status.rs` goldens (`each_fixture_gives_its_golden_and_changes_nothing`, line 143 asserts empty stderr; `invalid` golden holds the `error` reason); `root_step` unit test | true |
+| L2 | `a_malformed_sha256_input_is_refused_before_any_download`; the `run` input and the `install.outcome` guard are read in `action.yml`, not tested by name (the report says so) | true, partly unautomated |
+| L3 | `the_remote_action_job_uses_the_released_action_by_its_tag_commit`; job `action-remote` green | true |
+| L4 | `NB_0113_BYPASSES` (eight new cases) in `release_workflow.rs` | true |
 
 ## What I tried to break
 
-Invariant: "the remote is never trusted and never required". From `/tmp/scratch/hostile` (outside the repo), a copy of `tests/support` with a slow-drip `ByteStream.Read` and a byte counter on `Write`, against the real crate:
+Invariant: `codebase status` in process leaks nothing to stderr, leaves the capture clean, keeps the one-line reason.
 
-- Wrong bytes on `Read` and `BatchReadBlobs`, blob longer than its digest, over `max`: already covered by the repo tests; code read confirms `Corrupt`, no unbounded buffer (batch answers are capped by tonic's 4 MiB decode limit; stream is checked chunk by chunk).
-- Upload reader giving 5 MiB for a 10-byte digest: `Err(Corrupt)`, but the whole 5 MiB had been sent (server got 5242880 bytes). Reader of 3 bytes: `Err(Corrupt)`. Infinite reader (`io::repeat`): stopped by the timeout after 3.0 s with `Failed(1, "Timeout expired")`, 51 MB sent. No hang, no retry duplication (each attempt a fresh upload name, batches and `UpdateActionResult` are idempotent).
-- Secret: `Debug` of `Config` and `Remote` print `authorization: Some(***)`; the connect error `Display`/`Debug` carry no secret. Endpoint with credentials or a path is refused; an empty host is refused.
-- **A server that sends headers then 1 byte per second** for a 12-byte blob with `timeout = 2 s`, `retries = 0`: `download_blob` returned `Ok` after 12.0 s. The per-call timeout does not bound a streaming read once the headers have arrived, so a hostile or sick server can hold a build thread for as long as it likes (bounded only by the blob size times the drip interval). The bytes stay verified, so nothing is corrupted. See N1.
+- Scratch git repository from `tests/fixtures/status/invalid`, `codebase status --json` with: unknown key, unclosed `[[`, three unknown keys (several diagnostics), `schema = 2`, and the original again. Every run: exit 0, stderr 0 bytes, `conformance.status = "error"`, and `error` equal to the first line of `codebase check`'s diagnostic with the `error[CBK-nnnn]: ` prefix removed (for several diagnostics, the first one, as before).
+- Capture state: `captured` is called once, in `status.rs:156`; it stores `Some(vec)`, runs, and `take()`s it, so the slot is `None` on return whatever the result (an `Err` is an ordinary return). Only a panic inside `evaluate` would leave it set; the binary does not catch panics, so it ends there. Not breakable here.
+- `evaluate` and what it calls (`clock`, `run_rules`, `fail`) all go through `say`. `eprintln!` remains in `check.rs:243,286` (commit message, SARIF notes) and `extends.rs:233,303`, but none is reached by `evaluate` with `Format::Json`, `staged: false`, `delegates: false`.
+- Action snippets, extracted and run in bash: sha256 `abc`, 64 upper-case hex, 64 hex followed by a newline are refused (a 64 lower-case hex and the empty value pass); this step runs before any download. `run` of `check` and `check fmt` pass; `""`, `"   "`, two lines are refused. See N1 for a trailing newline.
+
+## Findings
+
+No blocking finding. The AGENTS.md rules hold in the diff: no `unsafe`, no `unwrap`/`expect`/`panic`/indexing in library code (`steps.get`, `.first`-style access, `get(at + 3..)`), no new dependency, no decision or contract edited, every touched file is in `touches` (`work/missions/MIS-0068-...` and `work/runs/` are the mission's own).
 
 ## Notebook candidates
 
-- **N1 (fix before MIS-0069 wires it). The timeout does not cover a stalled stream.** `crates/codebase-remote/src/lib.rs`, `read_from` (about line 580): the `message().await` loop has no per-message or total deadline; `Request::set_timeout` and `Endpoint::timeout` only guard the arrival of the response headers. Repro above. Wrap each `stream.message()` (or the whole read) in `tokio::time::timeout`, counted as `Unavailable`. C2 says "each call has `timeout`"; I did not make it blocking because no milestone line names it, but a remote that can hang a run is the opposite of "never required".
-- **N2. No message round-trip test.** C3 last bullet and the S1 check name "message round-trip tests ... byte for byte against the encodings that `codebase-cache` already tests". `src/proto.rs` has no tests and `tests/client.rs` has none by that name. The field numbers are in practice proven by the green bazel-remote run, but the named check is absent.
-- **N3. Bans.** C1 asks that `h2` and `hyper` be wrapped by `codebase-remote` only; `deny.toml` lists them only as wrappers of `tokio` and bans neither. The `tonic-prost` ban has no failing fixture in `selftest.rs` ("each ban has its failing fixture").
-- **N4. `upload_stream` takes `&dyn Fn() -> io::Result<Box<dyn Read + Send>>`, not `&mut dyn Read`** as C2 says (a sound choice: it allows retries), and `Config` gains a `backoff` field. Neither deviation is in the report.
-- **N5. Upload reads past the digest size.** `write_once` keeps reading and sending until EOF, so a reader longer than its digest is sent in full before `Corrupt`; stop at `size_bytes + 1`.
-- **N6. Config edges.** `grpc://host` (no port) and `grpc://127.0.0.1:1?x=...` (a query) are accepted although the doc says `host:port` only; `pause` computes `*pause * 2` on a `Duration` that the caller sets (a huge `backoff` sleeps forever, and a value near the `Duration` limit would overflow-panic); `Config.authorization` over `grpc://` goes in clear text to any host (documented for `grpc://`, but a refusal for a non-private address could be considered in MIS-0069).
-- **N7. `Error::Io` and `Config` are extra variants** beyond the five of C2; fine, all soft. `get_action_result` maps a NOT_FOUND from the server through `Failed(5, _)`: works, but would read better as a typed variant.
-- **N8. The bazel-remote hash is computed, not published** (documented as such in `docs/remote-cache.md`); the job downloads from GitHub releases on every run.
+- N1. `action.yml:141`: a `run` value with a trailing newline is refused. A YAML block scalar (`run: |` with one line) gives `check\n`, and the rule `*$'\n'*` rejects it as "two lines". The contract says one line, and the docs use the inline form, so this is not false, but the message is misleading for that case. Consider trimming one trailing newline, or saying so in `docs/ci.md`.
+- N2. The `run` input check (newline, empty) and the `install.outcome == 'success'` guard of the save step have no automated test; only the sha256 check has. A test that runs the extracted step with the inputs of N1 and the empty cases would make L2 fully checked.
+- N3. Tests were not committed before the code: the sha256 test sits in a06f685 with the Action change, and the `root_step` test in 8a88e22 with the fix. The report does not name this; it is not a changed assertion.
+- N4. `workspace::captured` is not panic safe and does not nest (an inner call would reset the outer buffer). Fine for the one caller; a doc line on that would help the next one.
+- N5. `status.rs` golden coverage of the error reason has one diagnostic case (`invalid`); the several-diagnostics case is only verified by hand here.

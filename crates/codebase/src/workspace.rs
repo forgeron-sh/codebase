@@ -19,6 +19,35 @@ pub(crate) const EXIT_MANIFEST: u8 = 1;
 pub(crate) const EXIT_CONTRACT: u8 = 2;
 pub(crate) const EXIT_ENVIRONMENT: u8 = 4;
 
+thread_local! {
+    /// Where the diagnostics of this thread go while a command is evaluated in process by
+    /// another command (`codebase status` runs the check this way): `None` is standard error.
+    static CAPTURED: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Says one line of a diagnostic on standard error, or keeps it when [`captured`] is running.
+pub(crate) fn say(line: &str) {
+    let kept = CAPTURED.with(|slot| match slot.borrow_mut().as_mut() {
+        Some(lines) => {
+            lines.push(line.to_owned());
+            true
+        }
+        None => false,
+    });
+    if !kept {
+        eprintln!("{line}");
+    }
+}
+
+/// Runs `body` with what it says through [`say`] kept instead of printed, and returns the lines
+/// beside its result.
+pub(crate) fn captured<T>(body: impl FnOnce() -> T) -> (T, Vec<String>) {
+    CAPTURED.with(|slot| *slot.borrow_mut() = Some(Vec::new()));
+    let result = body();
+    let lines = CAPTURED.with(|slot| slot.borrow_mut().take().unwrap_or_default());
+    (result, lines)
+}
+
 pub(crate) fn fail(file: &str, source: &str, diagnostics: &[Diagnostic], exit: u8) -> ExitCode {
     for diagnostic in diagnostics {
         // The location of a manifest error is a line of the manifest named in the message,
@@ -28,13 +57,13 @@ pub(crate) fn fail(file: &str, source: &str, diagnostics: &[Diagnostic], exit: u
                 location: None,
                 ..diagnostic.clone()
             };
-            eprintln!("{}", plain.render(file, source));
+            say(&plain.render(file, source));
         } else {
-            eprintln!("{}", diagnostic.render(file, source));
+            say(&diagnostic.render(file, source));
         }
     }
     if diagnostics.len() > 1 {
-        eprintln!("error: {} problems", diagnostics.len());
+        say(&format!("error: {} problems", diagnostics.len()));
     }
     ExitCode::from(exit)
 }

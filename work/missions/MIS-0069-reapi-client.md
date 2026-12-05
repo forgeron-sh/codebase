@@ -1,18 +1,18 @@
 +++
-id = "MIS-0068"
+id = "MIS-0069"
 title = "A REAPI v2 cache client, tested against bazel-remote, that reads and writes the records and blobs of the local store and fails soft"
 initiative = "INI-0006"
-status = "review"
+status = "done"
 depends_on = ["MIS-0061", "MIS-0067"]
 decided = ["DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]
-touches = ["crates/codebase-remote/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0026-remote-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0068/", "work/flow-log.md"]
+touches = ["crates/codebase-remote/", "Cargo.toml", "Cargo.lock", "deny.toml", "xtask/src/selftest.rs", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0026-remote-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0069/", "work/flow-log.md"]
 risk = "T2"
 needs_owner = []
 +++
 
 ## Objective
 
-A new crate `codebase-remote` that talks to a REAPI v2 cache server (`ActionCache`, `ContentAddressableStorage`, `ByteStream`, `Capabilities`) with the digest function SHA-256, over gRPC (tonic), behind a **synchronous** API that the binary can call from `codebase run` without knowing about tokio. It is tested against a real bazel-remote in CI. Nothing in `codebase run` calls it yet (MIS-0069 wires it): this mission ends with a client that works and is proven, not with a feature.
+A new crate `codebase-remote` that talks to a REAPI v2 cache server (`ActionCache`, `ContentAddressableStorage`, `ByteStream`, `Capabilities`) with the digest function SHA-256, over gRPC (tonic), behind a **synchronous** API that the binary can call from `codebase run` without knowing about tokio. It is tested against a real bazel-remote in CI. Nothing in `codebase run` calls it yet (MIS-0070 wires it): this mission ends with a client that works and is proven, not with a feature.
 
 ## Why
 
@@ -45,11 +45,11 @@ INI-0006: share task results between CI and developer machines. `codebase-cache`
 
 ### C4. Documented
 
-`docs/remote-cache.md` (new): what the client speaks, `grpc://` versus `grpcs://`, the auth header, the bazel-remote recipe (htpasswd or mTLS at the server, the flags used by the CI job), the failure model (a remote failure is soft), what is not done (compression, GetTree, execution), and that the client is not wired into `codebase run` yet. `docs/cache.md` gets one pointer line. `design/08` section 2 says "built (MIS-0068)" for the client stack, with the real list of RPCs used. `design/11` section 2 gets the crate and its dependency direction.
+`docs/remote-cache.md` (new): what the client speaks, `grpc://` versus `grpcs://`, the auth header, the bazel-remote recipe (htpasswd or mTLS at the server, the flags used by the CI job), the failure model (a remote failure is soft), what is not done (compression, GetTree, execution), and that the client is not wired into `codebase run` yet. `docs/cache.md` gets one pointer line. `design/08` section 2 says "built (MIS-0069)" for the client stack, with the real list of RPCs used. `design/11` section 2 gets the crate and its dependency direction.
 
 ## Out of scope
 
-Wiring into `codebase run`, `[remote]` configuration keys, the trusted-ref write policy and its CI recipe (MIS-0069, DEC-0027 stays proposed), the OIDC-aware server, zstd, `GetTree`, sharding, test analytics, a cache server of our own, Windows and macOS builds beyond what the CI matrix already compiles.
+Wiring into `codebase run`, `[remote]` configuration keys, the trusted-ref write policy and its CI recipe (MIS-0070, DEC-0027 stays proposed), the OIDC-aware server, zstd, `GetTree`, sharding, test analytics, a cache server of our own, Windows and macOS builds beyond what the CI matrix already compiles.
 
 ## Context
 
@@ -77,3 +77,5 @@ Wiring into `codebase run`, `[remote]` configuration keys, the trusted-ref write
 ## Log
 
 - 2026-12-05, thread (Sonnet, coder): S1 passed (tonic 0.14.9, `codegen`, `transport`, `tls-ring`, `tls-webpki-roots`, no protoc, `cargo deny check` and `lint-selftest` clean); DEC-0026 accepted in its file. One code commit instead of one per milestone (tests and code written together against the fake server). Beyond the letter: `cargo update -p pin-project-lite` (0.2.18 is yanked, deny failed on it), `tonic` with `server` and `router` as a dev-dependency of the fake server (adds axum to the dev graph only), `prost` wrapper list of `deny.toml` gains `codebase-remote`, `tonic-prost`, `tonic`. bazel-remote 2.5.0 is the newest release asset that exists under the `bazel-remote-<v>-linux-x86_64` name (2.6.x answered 404); its SHA-256 was computed from the download here. The sandbox refused to start the downloaded binary, so the `check` job is the first run against bazel-remote; the same round trip (`support::round_trip`) is run against the fake in `client.rs`. The ByteStream flag names of bazel-remote (`--host`, `--port`, `--grpc_port`) are from memory: if the job fails to start it, that is the first thing to look at.
+
+- 2026-12-05, thread: ids moved from MIS-0068 to MIS-0069 (and NB-0121, MIS-0070 for the wiring) because the leftovers thread took MIS-0068 and NB-0120 on main first. Review valid (Sonnet, no blocking finding): `check (ubuntu-24.04)` run 47540143823 green, 2140 tests, `tests/bazel_remote.rs` ran and passed against bazel-remote 2.5.0 on its first run (flags `--host`, `--port`, `--grpc_port` right). Notes: NB-0121.

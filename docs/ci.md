@@ -128,7 +128,7 @@ Pin it by the commit of its tag, as every action of this repository is. The tag 
 
 ### The install
 
-The checks are those of the install step of the generated `check.yml` (`docs/release.md`): the tag is checked against `^[A-Za-z0-9][A-Za-z0-9._+-]*$` before any download, the download is over https only, the asset is `codebase-x86_64-unknown-linux-musl` and its `.sha256` is one non-empty line in either spelling of `sha256sum`, and the hash is compared before the binary goes on the `PATH`. On a runner that is not Linux x86_64 the action fails and says so. No input is written inside a script: each reaches it through `env:`. `CODEBASE_HOME` is `~/.codebase` of the runner (not `RUNNER_TEMP`: the path of the cache is part of its version, and must be the same on every run), set through `$GITHUB_ENV`; the binary is in `$CODEBASE_HOME/bin`.
+The checks are those of the install step of the generated `check.yml` (`docs/release.md`): the tag is checked against `^[A-Za-z0-9][A-Za-z0-9._+-]*$` before any download, the download is over https only, the asset is `codebase-x86_64-unknown-linux-musl` and its `.sha256` is one non-empty line in either spelling of `sha256sum`, and the hash is compared before the binary goes on the `PATH`. An input `sha256` that is not 64 lower-case hexadecimal digits is refused before any download. The input `run` is one line with at least one target. The cache is not saved when the install failed. On a runner that is not Linux x86_64 the action fails and says so. No input is written inside a script: each reaches it through `env:`. `CODEBASE_HOME` is `~/.codebase` of the runner (not `RUNNER_TEMP`: the path of the cache is part of its version, and must be the same on every run), set through `$GITHUB_ENV`; the binary is in `$CODEBASE_HOME/bin`.
 
 ### The cache rule
 
@@ -139,7 +139,8 @@ The cache is **saved only by a push to the default branch** (`actions/cache/save
 A composite action has no post step: when `run` is empty it cannot save, and says so in a notice. Add the save after your own steps, with the key of the action:
 
 ```yaml
-      - uses: forgeron-sh/codebase@<commit> # v0.2.0
+      - id: setup
+        uses: forgeron-sh/codebase@<commit> # v0.2.0
       - run: codebase run check
       - if: ${{ always() && steps.setup.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -148,7 +149,7 @@ A composite action has no post step: when `run` is empty it cannot save, and say
           key: ${{ steps.setup.outputs.cache-key }}
 ```
 
-(give the first step `id: setup`.)
+(the first step needs its `id: setup`, as above.)
 
 ### The tag
 
