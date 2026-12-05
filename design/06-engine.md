@@ -268,5 +268,5 @@ Effort, as an estimate: building and keeping this corpus and its CI is roughly a
 2. **SHA-256 keys and CAS, canonical encoding, versioned key schema** (DEC-0022).
 3. **Machine-wide store shared by worktrees; machine-wide resource broker replaces ad hoc locks** (DEC-0023).
 4. **No daemon; persistent stat cache** (DEC-0021).
-5. **Runner first; cache off by default until the differential corpus is clean for 8 weeks** (DEC-0024). Counter: users will compare with Turborepo's cache and leave. Answer: the first users are the owners; a false hit in a certification product costs more than a slow week. What would change my mind: the corpus is clean from week one and stays so.
+5. **Runner first; cache off by default until the differential corpus is clean for 8 weeks** (DEC-0024). Counter: users will compare with Turborepo's cache and leave. Answer: the first users are the owners; a false hit in a certification product costs more than a slow week. What would change my mind: the corpus is clean from week one and stays so. *Superseded by DEC-0066 (2026-12-05): the corpus was clean on its first runs, and the cache is on by default once the tests and the corpus are green, with no week count (MIS-0061); a false hit on the weekly corpus is a release blocker.*
 6. **Small workflows only; no CI language.**

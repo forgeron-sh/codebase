@@ -1,8 +1,9 @@
 //! `codebase run` with the local task cache (MIS-0055, DEC-0063, DEC-0064): what is looked up
 //! when a task is ready, restored on a hit, and stored once a miss succeeded.
 //!
-//! The cache is off unless `--cache` or `[cache] enabled = true` of `$CODEBASE_HOME/config.toml`
-//! turns it on, and `--no-cache` wins over both. While it is on, the run holds the store lock
+//! The cache is on by default (MIS-0061, DEC-0066): `--no-cache`, `[cache] enabled = false` of
+//! `$CODEBASE_HOME/config.toml` without `--cache`, or `[cache] enabled = false` in the contract
+//! of the repository turn it off (`run::cache_for`). While it is on, the run holds the store lock
 //! shared from here until it ends. For each task, in the order the scheduler asks:
 //!
 //! 1. the key is computed when the task is ready, from the files of the repository as they are
@@ -45,9 +46,22 @@ use crate::cache::restore::{self, LOG_LIMIT, Refusal};
 use crate::cache::tree::{DiskTree, Tree};
 use crate::exec::{Environment, System};
 
-/// Said once, on standard error, when the cache is on (DEC-0064).
-pub(super) const EXPERIMENTAL: &str =
-    "codebase: the task cache is on (experimental, see docs/cache.md)\n";
+/// Said once, on standard error, when the cache is on (DEC-0066).
+pub(super) const ON_LINE: &str =
+    "codebase: the task cache is on (docs/cache.md; --no-cache turns it off)\n";
+
+/// Said once when `--cache` asks for a cache the repository turned off (DEC-0066 3).
+pub(super) const REPOSITORY_OFF_LINE: &str = "codebase: the task cache is off: the contract of this repository says `[cache] enabled = false` (docs/cache.md)\n";
+
+/// Who turned the cache off, as `--summarize` says it (MIS-0061).
+pub(super) mod off_reason {
+    pub(in super::super) const REPOSITORY: &str =
+        "the contract of this repository says `[cache] enabled = false`";
+    pub(in super::super) const FLAG: &str = "--no-cache was given";
+    pub(in super::super) const MACHINE: &str =
+        "`[cache] enabled = false` in $CODEBASE_HOME/config.toml (add --cache for one run)";
+    pub(in super::super) const NO_HOME: &str = "the home of the store cannot be found";
+}
 
 /// Said once when `--observe` turns the cache off for the run (DEC-0063 5).
 pub(super) const OBSERVE_LINE: &str =

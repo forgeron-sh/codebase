@@ -83,7 +83,7 @@ Measurable, with dates relative to the start of implementation (estimates):
 | Tier 1 exit | `codebase new` → `codebase check` passes on macOS, Linux, Windows in CI |
 | Tier 2 exit (~5 months) | a base-layer change reaches all owners' repos as `update` PRs; ≥ 80 % merge without manual conflict resolution |
 | Public beta | 10 external repos outside the group run `check` in CI for 4 weeks; median time-to-first-green under 15 minutes (measured by a usability session, not telemetry) |
-| Engine tier gate | zero known false cache hits on the differential corpus for 8 weeks ([06](06-engine.md) §15) before the cache is on by default |
+| Engine tier gate | zero known false cache hits on the differential corpus ([06](06-engine.md) §15) before the cache is on by default; the 8-week soak was dropped by DEC-0066 (on once the tests and the corpus are green, MIS-0061) |
 | Product | one paying organisation, or one Forgeron customer cohort using a Forgeron layer, within 12 months of public beta; otherwise revisit the service tier ([12](12-roadmap.md) §6) |
 
 Non-metrics: GitHub stars, total downloads. Install counts lie (CI re-downloads); repositories with a green `check` in CI do not.

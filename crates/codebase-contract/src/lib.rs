@@ -19,11 +19,11 @@ pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
 pub use schema::{
-    Agents, CacheSettings, Ci, Classify, Codeowners, CommitMsg, Contract, Delegate, Deps, DepsRule, Ecosystem,
-    EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches, Hooks, Kind,
-    LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck, Policy,
-    PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity,
-    StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+    Agents, CacheSettings, Ci, Classify, Codeowners, CommitMsg, Contract, Delegate, Deps, DepsRule,
+    Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches,
+    Hooks, Kind, LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck,
+    Policy, PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar,
+    Severity, StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
 };
 pub use validate::ExtraChecks;
 pub use workflow::{

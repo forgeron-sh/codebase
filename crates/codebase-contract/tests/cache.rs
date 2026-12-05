@@ -19,7 +19,8 @@ fn root() -> PathBuf {
 
 #[test]
 fn enabled_false_turns_the_cache_off_and_a_layer_keeps_it_off() -> Test {
-    let contract = parse("schema = 1\n\n[cache]\nenabled = false\n").map_err(|d| format!("{d:?}"))?;
+    let contract =
+        parse("schema = 1\n\n[cache]\nenabled = false\n").map_err(|d| format!("{d:?}"))?;
     assert_eq!(contract.cache.as_ref().and_then(|c| c.enabled), Some(false));
     // A layer that turns it off, a repository that says nothing: off.
     let layer = contract;
@@ -44,8 +45,15 @@ fn enabled_true_is_refused_at_its_value() -> Test {
         .find(|d| d.code == codes::CACHE_ON)
         .ok_or_else(|| format!("no {}: {diagnostics:?}", codes::CACHE_ON))?;
     assert_eq!(codes::CACHE_ON, "CBK-0613");
-    assert_eq!(found.location.as_ref().map(|l| l.line), Some(4), "{found:?}");
-    assert!(found.what.contains("cannot turn the task cache on"), "{found:?}");
+    assert_eq!(
+        found.location.as_ref().map(|l| l.line),
+        Some(4),
+        "{found:?}"
+    );
+    assert!(
+        found.what.contains("cannot turn the task cache on"),
+        "{found:?}"
+    );
     Ok(())
 }
 

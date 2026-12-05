@@ -34,7 +34,8 @@ fn fixture_tool() {
     run_fixture::act_as_tool();
 }
 
-const EXPERIMENTAL: &str = "codebase: the task cache is on (experimental, see docs/cache.md)\n";
+/// Said once when the cache is on (MIS-0061: on by default, DEC-0066).
+const ON: &str = "codebase: the task cache is on (docs/cache.md; --no-cache turns it off)\n";
 
 /// A repository with the task `build` of the project `a`: inputs `src/**`, outputs `out/**`.
 struct Rig {
@@ -209,7 +210,7 @@ fn a_task_runs_once_over_two_runs_and_the_second_is_a_hit() -> Test {
         "{}",
         out(&first)
     );
-    assert_eq!(err(&first).matches(EXPERIMENTAL).count(), 1);
+    assert_eq!(err(&first).matches(ON).count(), 1);
     let cache = rig.cache_of("packages/a#build")?;
     assert_eq!(cache["status"], "miss", "{cache}");
     assert!(cache.get("reason").is_none(), "{cache}");
@@ -231,7 +232,7 @@ fn a_task_runs_once_over_two_runs_and_the_second_is_a_hit() -> Test {
         "{}",
         out(&second)
     );
-    assert_eq!(err(&second).matches(EXPERIMENTAL).count(), 1);
+    assert_eq!(err(&second).matches(ON).count(), 1);
     let cache = rig.cache_of("packages/a#build")?;
     assert_eq!(cache["status"], "hit", "{cache}");
     assert_eq!(cache["key"], key.as_str());
@@ -270,23 +271,19 @@ fn changing_an_input_runs_the_task_again() -> Test {
 }
 
 #[test]
-fn without_the_cache_nothing_changes_and_nothing_is_written() -> Test {
+fn turned_off_nothing_changes_and_nothing_is_written() -> Test {
     if !has_git() {
         eprintln!("skipped: git is not available");
         return Ok(());
     }
     let rig = Rig::new("off", "COUNT,out:hello,put:out/a.txt:made", BUILD)?;
-    let plain = rig.go("packages/a#build", &[], &[])?;
+    // MIS-0061: the reference is `--no-cache`, since a run with no flag now uses the cache.
+    let plain = rig.go("packages/a#build", &["--no-cache"], &[])?;
     assert_eq!(code(&plain), 0, "{}{}", out(&plain), err(&plain));
     let plain_document = rig.document()?;
     assert!(plain_document["tasks"][0].get("cache").is_none());
     let (plain_out, plain_err) = (masked(&out(&plain))?, err(&plain));
     assert!(!plain_err.contains("cache"), "{plain_err}");
-
-    let flag = rig.go("packages/a#build", &["--no-cache"], &[])?;
-    assert_eq!(masked(&out(&flag))?, plain_out);
-    assert_eq!(err(&flag), plain_err);
-    assert!(rig.document()?["tasks"][0].get("cache").is_none());
 
     rig.config("[cache]\nenabled = false\n")?;
     let configured = rig.go("packages/a#build", &[], &[])?;
@@ -294,14 +291,204 @@ fn without_the_cache_nothing_changes_and_nothing_is_written() -> Test {
     assert_eq!(err(&configured), plain_err);
     assert!(rig.document()?["tasks"][0].get("cache").is_none());
 
-    // `--no-cache` wins over a configuration that turns it on, and over `--cache`.
+    // `--no-cache` wins over a configuration that turns it on, and over the default.
     rig.config("[cache]\nenabled = true\n")?;
     let beaten = rig.go("packages/a#build", &["--no-cache"], &[])?;
     assert_eq!(masked(&out(&beaten))?, plain_out);
     assert_eq!(err(&beaten), plain_err);
+    rig.config("")?;
+    let default_beaten = rig.go("packages/a#build", &["--no-cache"], &[])?;
+    assert_eq!(masked(&out(&default_beaten))?, plain_out);
+    assert_eq!(err(&default_beaten), plain_err);
 
     assert_eq!(rig.runs(), 4);
     assert!(!rig.repo.home.join("cache").exists(), "a store was made");
+    Ok(())
+}
+
+#[test]
+fn with_no_flag_and_no_configuration_the_cache_is_on() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    // A fresh home with no configuration file at all.
+    let rig = Rig::new("default", "COUNT,put:out/a.txt:made", BUILD)?;
+    assert!(!rig.repo.home.join("config.toml").exists());
+    let first = rig.go("packages/a#build", &[], &[])?;
+    assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
+    assert_eq!(err(&first).matches(ON).count(), 1, "{}", err(&first));
+    assert_eq!(rig.cache_of("packages/a#build")?["status"], "miss");
+    let second = rig.go("packages/a#build", &[], &[])?;
+    assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
+    assert_eq!(rig.runs(), 1);
+    assert_eq!(rig.cache_of("packages/a#build")?["status"], "hit");
+    assert!(out(&second).contains("  cached  "), "{}", out(&second));
+
+    // A `[cache]` table that does not say `enabled` leaves the default.
+    rig.config("[cache]\nmax_size = \"1GiB\"\n")?;
+    let sized = rig.go("packages/a#build", &[], &[])?;
+    assert_eq!(code(&sized), 0, "{}{}", out(&sized), err(&sized));
+    assert_eq!(rig.runs(), 1);
+    assert_eq!(rig.cache_of("packages/a#build")?["status"], "hit");
+    Ok(())
+}
+
+#[test]
+fn the_cache_flag_wins_over_a_machine_that_turned_it_off() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("flag-wins", "COUNT,put:out/a.txt:made", BUILD)?;
+    rig.config("[cache]\nenabled = false\n")?;
+    let first = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
+    let second = rig.go("packages/a#build", &["--cache"], &[])?;
+    assert_eq!(code(&second), 0, "{}{}", out(&second), err(&second));
+    assert_eq!(rig.runs(), 1);
+    assert_eq!(rig.cache_of("packages/a#build")?["status"], "hit");
+    // Without the flag, the machine's `false` holds again.
+    let third = rig.go("packages/a#build", &[], &[])?;
+    assert_eq!(code(&third), 0, "{}{}", out(&third), err(&third));
+    assert_eq!(rig.runs(), 2);
+    assert!(rig.document()?["tasks"][0].get("cache").is_none());
+    Ok(())
+}
+
+/// The line said when the repository turned the cache off and `--cache` asked for it.
+const REPOSITORY_OFF: &str = "codebase: the task cache is off: the contract of this repository says `[cache] enabled = false` (docs/cache.md)\n";
+
+#[test]
+fn a_repository_turns_the_cache_off_even_against_the_flag() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::with(
+        "repo-off",
+        &[("build", "COUNT,put:out/a.txt:made", BUILD)],
+        "\n[cache]\nenabled = false\n",
+    )?;
+    for args in [&[][..], &["--cache"][..]] {
+        for _ in 0..2 {
+            let run = rig.go("packages/a#build", args, &[])?;
+            assert_eq!(code(&run), 0, "{}{}", out(&run), err(&run));
+            assert!(rig.document()?["tasks"][0].get("cache").is_none());
+            assert!(!err(&run).contains(ON), "{}", err(&run));
+            // Said only when `--cache` asked for what the repository refuses.
+            assert_eq!(
+                err(&run).matches(REPOSITORY_OFF).count(),
+                usize::from(!args.is_empty()),
+                "{}",
+                err(&run)
+            );
+        }
+    }
+    assert_eq!(rig.runs(), 4);
+    assert!(!rig.repo.home.join("cache").exists(), "a store was made");
+    // A machine that turns it on changes nothing either.
+    rig.config("[cache]\nenabled = true\n")?;
+    let configured = rig.go("packages/a#build", &[], &[])?;
+    assert_eq!(code(&configured), 0, "{}", err(&configured));
+    assert_eq!(rig.runs(), 5);
+    // `--summarize` names the reason.
+    let summarize = rig.go("packages/a#build", &["--summarize"], &[])?;
+    assert_eq!(code(&summarize), 2, "{}", err(&summarize));
+    assert!(
+        err(&summarize).contains("`[cache] enabled = false`"),
+        "{}",
+        err(&summarize)
+    );
+    assert!(
+        err(&summarize).contains("contract of this repository"),
+        "{}",
+        err(&summarize)
+    );
+    Ok(())
+}
+
+#[test]
+fn a_layer_turns_the_cache_off_for_the_repository() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("layer-off", "COUNT,put:out/a.txt:made", BUILD)?;
+    rig.repo.write(
+        "layers/policy/layer.toml",
+        "name = \"policy\"\nversion = \"1.0.0\"\nschema = 1\n",
+    )?;
+    rig.repo.write(
+        "layers/policy/rules/no-cache/rule.toml",
+        "schema = 1\n\n[cache]\nenabled = false\n",
+    )?;
+    let contract = fs::read_to_string(rig.repo.dir.join("codebase.toml"))?;
+    rig.repo.write(
+        "codebase.toml",
+        &contract.replacen(
+            "schema = 1\n",
+            "schema = 1\nextends = [\"path:layers/policy\"]\n",
+            1,
+        ),
+    )?;
+    let lock = rig.repo.run(&["lock"], &[])?;
+    assert_eq!(code(&lock), 0, "{}{}", out(&lock), err(&lock));
+    for _ in 0..2 {
+        let run = rig.go("packages/a#build", &["--cache"], &[])?;
+        assert_eq!(code(&run), 0, "{}{}", out(&run), err(&run));
+        assert_eq!(
+            err(&run).matches(REPOSITORY_OFF).count(),
+            1,
+            "{}",
+            err(&run)
+        );
+    }
+    assert_eq!(rig.runs(), 2);
+    assert!(!rig.repo.home.join("cache").exists(), "a store was made");
+    Ok(())
+}
+
+#[test]
+fn a_repository_that_turns_the_cache_on_is_a_contract_error() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::with(
+        "repo-on",
+        &[("build", "COUNT,put:out/a.txt:made", BUILD)],
+        "\n[cache]\nenabled = true\n",
+    )?;
+    let run = rig.go("packages/a#build", &[], &[])?;
+    assert_eq!(code(&run), 2, "{}{}", out(&run), err(&run));
+    assert!(err(&run).contains("CBK-0613"), "{}", err(&run));
+    assert_eq!(rig.runs(), 0);
+    let check = rig.repo.run(&["check"], &[])?;
+    assert_eq!(code(&check), 2, "{}{}", out(&check), err(&check));
+    assert!(
+        out(&check).contains("CBK-0613") || err(&check).contains("CBK-0613"),
+        "{}{}",
+        out(&check),
+        err(&check)
+    );
+    Ok(())
+}
+
+#[test]
+fn summarize_with_the_cache_off_names_who_turned_it_off() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let rig = Rig::new("summarize-off", "COUNT,put:out/a.txt:made", BUILD)?;
+    let flag = rig.go("packages/a#build", &["--summarize", "--no-cache"], &[])?;
+    assert_eq!(code(&flag), 2, "{}", err(&flag));
+    rig.config("[cache]\nenabled = false\n")?;
+    let machine = rig.go("packages/a#build", &["--summarize"], &[])?;
+    assert_eq!(code(&machine), 2, "{}", err(&machine));
+    assert!(err(&machine).contains("config.toml"), "{}", err(&machine));
+    assert_eq!(rig.runs(), 0);
     Ok(())
 }
 
@@ -315,7 +502,7 @@ fn the_configuration_turns_the_cache_on_and_the_two_flags_together_are_a_usage_e
     rig.config("[cache]\nenabled = true\n")?;
     let first = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(code(&first), 0, "{}{}", out(&first), err(&first));
-    assert_eq!(err(&first).matches(EXPERIMENTAL).count(), 1);
+    assert_eq!(err(&first).matches(ON).count(), 1);
     let second = rig.go("packages/a#build", &[], &[])?;
     assert_eq!(code(&second), 0);
     assert_eq!(rig.runs(), 1);

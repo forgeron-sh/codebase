@@ -93,8 +93,11 @@ fn failures_contract() -> String {
     )
 }
 
-const FAILURES_ARGS: [&str; 12] = [
+/// `--no-cache`: the goldens are those of a run without the task cache, on by default since
+/// MIS-0061.
+const FAILURES_ARGS: [&str; 13] = [
     "run",
+    "--no-cache",
     "broken",
     "flaky",
     "slow",

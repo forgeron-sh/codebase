@@ -213,7 +213,7 @@ A test is named by its suites and its name, joined by ` / `. The text is escaped
 
 ## The local cache
 
-`--cache` turns the task cache on for the run and `--no-cache` turns it off (both: exit 2); with neither, `[cache] enabled` of `$CODEBASE_HOME/config.toml` decides, and the default is off. When it is on, the line `codebase: the task cache is on (experimental, see docs/cache.md)` is printed once on standard error.
+The task cache is on by default (DEC-0066). `--no-cache` turns it off for the run and `--cache` turns it on even where the machine configuration turns it off (both: exit 2); with neither, `[cache] enabled` of `$CODEBASE_HOME/config.toml` decides, on when it says nothing. `[cache] enabled = false` in the contract of the repository turns it off for every run, `--cache` included (`docs/cache.md`, "Turning it off"). When it is on, the line `codebase: the task cache is on (docs/cache.md; --no-cache turns it off)` is printed once on standard error.
 
 A task whose key is stored is asked for before the scheduler looks at slots: it does not start a process, takes no `--jobs` slot and no slot of a resource class, and ends `ok` with 0 attempts. The summary shows `cached` where it shows the time of a run, and the run JSON has `cache` on every task (`status`, `key`, `reason`; `docs/cache.md`). Its outputs are restored and each of its two logs is replayed byte for byte as the first run printed it, with the task's prefix and the same escaping; the interleaving of standard output and standard error is not kept (all of one stream, then all of the other). A task that is not a hit starts from a clean tree: the paths its `outputs` cover are deleted before it runs (`docs/cache.md`). A task that is not a hit runs, and is stored when it succeeds on its first attempt and nothing of `docs/cache.md` ("What is never cached") applies. `--observe` runs every task for real: the cache is off for it, and the run says so once. `--summarize` (with the cache) adds one line after the summary for each task that missed or was not stored, saying why, and the run JSON has the same text as `cache.miss` (`docs/cache.md`); without the cache it is a usage error. At its end a run with the cache on writes its counters for `codebase cache stats`, and, when the store is over its limit and nobody else holds it, collects it (`docs/cache.md`); neither counts in the duration of a task.
 
@@ -222,7 +222,7 @@ A task whose key is stored is asked for before the scheduler looks at slots: it 
 | Field | In this version |
 | --- | --- |
 | `persistent = true` | refused (CBK-0528): `ready_when` is not implemented |
-| `cache`, `inputs`, `outputs` | read by the local cache, which is off by default (`docs/cache.md`): `cache = false` keeps a task out of it; without `--cache` they change nothing |
+| `cache`, `inputs`, `outputs` | read by the local cache, which is on by default (`docs/cache.md`): `cache = false` keeps a task out of it; with the cache off they change nothing |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
@@ -291,7 +291,7 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 
 ## Limits
 
-- The cache is off by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
+- The cache is on by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
 - Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan, so it is not reported as checks.
