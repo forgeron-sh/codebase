@@ -2,7 +2,7 @@
 id = "MIS-0090"
 title = "`codebase hooks install` puts one dispatcher in the git hooks directory, coexists with other hook managers, and `commit-msg` and `pre-commit` run Codebase's own checks"
 initiative = "INI-0013"
-status = "review"
+status = "done"
 depends_on = []
 decided = ["DEC-0067", "DEC-0068", "DEC-0065", "DEC-0039", "DEC-0046"]
 touches = ["crates/codebase/src/hooks.rs", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/tests/", "crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-vcs/src/", "tests/fixtures/contract/valid/", "tests/golden/", "schema/codebase-1.json", "docs/hooks.md", "docs/cli.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0090/", "work/flow-log.md"]

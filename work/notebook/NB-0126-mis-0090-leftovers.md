@@ -16,3 +16,10 @@ From the coder of MIS-0090 (`work/runs/MIS-0090/report.md`).
 - **N6.** The hooks are not executed on Windows by any test (the contract asks for placement and text only). Running a commit through the dispatcher with the `sh` of Git for Windows is a post-merge check for the thread.
 - **N7.** `hooks status` needs a valid contract (it reads `on_missing`), `uninstall` does not. A repository whose contract is broken can be uninstalled but not inspected.
 - **N8.** `design/17` section 4 still shows the table form (`[hooks.pre-commit] steps = [...]`) that MIS-0094 builds; a note under it says what MIS-0090 shipped.
+
+From the review (`work/runs/MIS-0090/review.md`), none blocking.
+
+- **N9.** `crates/codebase/src/hooks.rs` dispatcher text: `[ -f "$previous" ]` runs a chained hook that git itself would ignore because it is not executable. After `install --mode chain` over such a hook every commit fails with "Permission denied". Use `[ -x ]` or refuse or warn at install, with a test.
+- **N10.** A dispatcher of a newer format (v2) is treated as ours and rewritten as v1.
+- **N11.** A shared `core.hooksPath` is written without a warning.
+- **N12.** The docs commit of the mission also carries three small clippy-style edits to `hooks.rs`.
