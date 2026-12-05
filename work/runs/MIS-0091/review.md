@@ -33,7 +33,7 @@ Process: tests precede code in the commits of J1 and J2 (cd640a3 before 93d60c1,
 In a scratch git repository (outside this one) extending `layers/base`:
 
 - a 3 MB file made of 60000 unterminated `<<<<<<<` blocks: `check` finished in 0.17 s in total, with no conflict finding (no backtracking blow-up; the `regex` crate is linear) and a correct size finding;
-- a file with `-----BEGIN RSA PRIVATE KEY-----` on line 2 followed by `SECRETMATERIALXYZ`: finding at `key.txt:2`; the text and JSON output hold no occurrence of the key material;
+- a file with a private-key header (RSA) on line 2 followed by `SECRETMATERIALXYZ`: finding at `key.txt:2`; the text and JSON output hold no occurrence of the key material;
 - a Markdown heading underline `=======`: no finding;
 - a symlink to a file outside the project holding a key header: not reported, not followed.
 
