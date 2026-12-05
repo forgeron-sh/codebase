@@ -70,6 +70,7 @@ fn rule_errors(expr: &str) -> Result<Vec<(String, String)>, Box<dyn Error>> {
         now: Date::new(2026, 12, 5).ok_or("the test date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     match evaluate(&input) {
         Err(Failure::Contract(diagnostics)) => Ok(diagnostics

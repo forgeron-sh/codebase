@@ -87,6 +87,7 @@ fn findings(
         now: today()?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     let evaluation = evaluate(&input)?;
     Ok(evaluation
@@ -698,6 +699,7 @@ commit_msg = { scopes = \"projects\", types = [\"feat\", \"fix\", \"docs\"] }
             now: today()?,
             staged: None,
             commit_message: Some(message),
+            capabilities: &[],
         };
         Ok(evaluate(&input)?.findings)
     };
