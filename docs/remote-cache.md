@@ -27,7 +27,7 @@ The remote is used only while the local cache is: `--no-cache`, `--observe`, `[c
 
 ## Who really enforces "only trusted refs write" (DEC-0027)
 
-The client policy keeps an honest run from writing from a pull request: it is a convention of this client, not a barrier, because whoever holds a read-write credential can write. What enforces it is the credential: give pull requests a read-only credential and give the read-write one only to the workflow that runs on the trusted ref. With bazel-remote, which has no per-ref rule (htpasswd, mTLS or LDAP, one at a time), that means two users, one of them allowed to read only. A server that decides from the OIDC claims of the run, with a namespace for each pull request, is the later server of `design/08` section 3.1. DEC-0027 is still `proposed`: the client follows its recommendation (trusted refs write), and its acceptance, for the client side only, is asked of the owner (MIS-0070).
+The client policy keeps an honest run from writing from a pull request: it is a convention of this client, not a barrier, because whoever holds a read-write credential can write. What enforces it is the credential: give pull requests a read-only credential and give the read-write one only to the workflow that runs on the trusted ref. With bazel-remote, which has no per-ref rule (htpasswd, mTLS or LDAP, one at a time), that means two users, one of them allowed to read only. A server that decides from the OIDC claims of the run, with a namespace for each pull request, is the later server of `design/08` section 3.1. DEC-0027 is accepted for the client side only (trusted refs write); the server half is not built.
 
 ```yaml
 # Trusted workflow, on push to main: the read-write credential
