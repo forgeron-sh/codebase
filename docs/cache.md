@@ -113,6 +113,7 @@ Each case says why in `cache.reason`, stores no record, and is not a hit on the 
 | `codebase:check` and the other built-in steps | `uncacheable` | they read the repository and the machine, not declared inputs |
 | `cache = false` on the task | `uncacheable` | the contract says so |
 | `persistent = true` | `uncacheable` | it does not end (`cache.reason`: a persistent task is never cached) |
+| `interactive = true` | `uncacheable` | it owns the terminal and its output is never captured (`cache.reason`: an interactive task is never cached); a task that needs it, and a task it needs, are cached as before |
 | a task that needs a persistent task | `uncacheable` | its result depends on a running service that its key does not see (`cache.reason`: the task needs a persistent task) |
 | outputs that start with a wildcard, start inside `.git`, inside a nested git repository or inside the cache store | `uncacheable` | a hit would delete files it does not own, the history of the repository, work that git cannot give back, or the store it is reading |
 | outputs that cover a tracked file, an input of the task, or the whole project or repository (`**`, `/**`) | `uncacheable` | a restore and the clean start delete what the outputs cover: a file git tracks, a file the key reads and a whole project are never deleted by the cache |

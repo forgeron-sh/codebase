@@ -263,6 +263,18 @@ needs = ["packages/api#dev"]
 
 `codebase run packages/api#dev` runs the server until Ctrl-C; `codebase run e2e` starts it, waits for port 3000 to accept connections and for the line `listening`, runs the tests, stops the server and exits with the status of the tests.
 
+### Interactive tasks
+
+A task with `interactive = true` owns the terminal (DEC-0080 section 6): a REPL, a prompt, `npm init`, a dev server with keyboard shortcuts, a test runner in watch mode. Its standard input, output and error are those of `codebase run`, as they are: nothing is prefixed, escaped or captured, no thread reads its output, and it stays in the foreground process group of the terminal (it is not given a group of its own, and Codebase never signals its own group). It is never cached and it runs alone: it starts only when no other task runs, nothing starts while it runs, and the tasks that need it start after it has ended. This is the `exclusive` flag of the scheduler, which the contract field sets.
+
+- **One per run.** At most one interactive task is selected. Two or more is a plan error found with the others, before any task starts, exit 1 (CBK-0690). An interactive task may not need a persistent task (CBK-0684 of the plan: the service would write to the same terminal).
+- **What Codebase prints.** Everything the other tasks printed is written first, the live block of steps (on a terminal) is taken off the screen for good, then one line, `codebase: <id>: interactive, the terminal is yours`, and the task starts. While it runs, Codebase writes nothing on its streams: what it would say (a Ctrl-C notice, a timeout) is kept and written when the task has ended, before the summary.
+- **Ctrl-C.** The terminal sends it to the foreground group, so the task gets the signal itself and Codebase gets it too. Codebase does not signal the task a second time: it waits, for as long as the task needs to clean up, and the run ends with exit 130 once the task has ended (its state is `interrupted`). A second Ctrl-C kills the task, by its process id (`SIGKILL`). An interrupt that did not come from the terminal (a `kill` of Codebase alone, `SIGTERM` or `SIGHUP`) is passed on as `SIGTERM` to the task's process id after `--kill-grace`. A `timeout` or a failure that stops the run sends `SIGTERM` to the task's process id at once, then `SIGKILL` after `--kill-grace`, as for any task. Only the task's own process is signalled: a child of the task that left its process is not found by Codebase (the group is the terminal's), so the task should end its children itself. On Windows the console sends the Ctrl-C to every process attached to it, and a stop that is not a Ctrl-C ends the process tree with `taskkill`.
+- **Persistent and interactive.** A task that is both (a dev server with keyboard shortcuts) is run as the one task it is: it lasts until it ends or Ctrl-C, whatever its `ready_when` (nothing runs beside it to wait for it). When it ends with status 0 (the user quit it), the task passes and the run ends; it is not a service that ended by itself (CBK-0686).
+- **`--json`, `--report-md`, `--annotate`, `--checks`** work as for any task; the run JSON holds no log of any task, so there is none of this one. With `--observe` the task is observed when it ends, as the others.
+- **Cache.** `uncacheable`, reason `an interactive task is never cached` (`docs/cache.md`): it always runs, and a task that needs it, or that it needs, is cached as before.
+- **Not done.** A pseudo-terminal of Codebase's own, tasks that read the terminal in parallel, watch mode. The tests have no terminal (they check, on pipes, the bytes, the standard input, exclusivity, the signals and that no process is left); a real pseudo-terminal check was done by hand with `script -qec "codebase run repl --no-cache" /dev/null` on Linux: the task saw a terminal on its standard input and output, its process group was the foreground group of the terminal (`ps -o pgid,tpgid`), and a typed Ctrl-C ended the run with 130.
+
 ## What is carried and not enforced yet
 
 | Field | In this version |
@@ -273,7 +285,7 @@ needs = ["packages/api#dev"]
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
 | `ready_when` | acted on: the probes that say when a service is ready ("Long-running tasks", below) |
-| `interactive` | read and checked by the plan (`docs/plan.md`); not enforced yet: the task runs as any other until MIS-0123 lands |
+| `interactive` | acted on: the task has the terminal and runs alone ("Interactive tasks", above); checked by the plan (`docs/plan.md`, CBK-0684) |
 | `reports` | read after each attempt into the run JSON ("Reports", above); the state of a task and the exit code never depend on them |
 
 Nobody should read the contract as stronger than this.
@@ -313,7 +325,7 @@ The built-in steps of a workflow come first, then the tasks. The state (`ok`, `f
 
 ## Error codes
 
-Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0535` (one number of that range, once used for a task `run` could not start, was retired in MIS-0122 and is not reused), and `CBK-0685` to `CBK-0687` for services, in `codebase_run::codes`.
+Each error has a code, what, why, fix and a docs link (DEC-0039). The codes are `CBK-0527` to `CBK-0535` (one number of that range, once used for a task `run` could not start, was retired in MIS-0122 and is not reused), `CBK-0685` to `CBK-0687` for services, in `codebase_run::codes`, and `CBK-0690` for interactive tasks, in the `codebase` crate (`run/prepare.rs`).
 
 - CBK-0527: `mode = "loose"` in `[env]` or in a task's `env`: `codebase run` runs tasks with a strict environment only, since the waiver that must justify a loose one is not enforced yet. List the variables in `pass`.
 - CBK-0529: the `run` or the `script` of a task holds a `{{ ... }}` template, which is not evaluated. Write the value in the command.
@@ -330,6 +342,10 @@ The long-running tasks (MIS-0122, DEC-0080) have the codes `CBK-0685` to `CBK-06
 - CBK-0686: a service ended by itself while the run went on. A persistent task runs until the run stops it, so one that ends has failed, whatever its exit code, and it fails the run (and stops the other services unless `--continue`). Read what it printed; if the task is meant to end, remove `persistent = true`.
 - CBK-0687: a task needs services and could never get a slot: the slots of the services it needs (`resources.cpus`, 1 each) plus its own are more than `--jobs`, and the services keep their slots until the task has ended. A plan error found before anything starts, exit 1. Raise `--jobs`, or lower the `resources.cpus` of the tasks.
 
+The interactive tasks (MIS-0123, DEC-0080) have the code `CBK-0690`; `CBK-0691` to `CBK-0694` are kept for this range.
+
+- CBK-0690: more than one interactive task is selected. An interactive task owns the terminal's standard input, output and error, so two could not share it; the message names them all. A plan error found before any task starts, exit 1. Name one of them as the target, or remove `interactive = true` from the others.
+
 The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565`: CBK-0560 is a code of the contract (`codebase_contract::codes::REPORTS`), the others are in `codebase_run::codes` and are warnings that change neither the state of a task nor the exit code.
 
 - CBK-0560: an entry of a task's `reports` is not `junit:<glob>`, or its glob is empty, absolute or holds a `..` segment; an error of the contract, exit 2. Write `junit:` and a glob relative to the project's directory, such as `junit:reports/*.xml`.
@@ -343,7 +359,7 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 
 ## Limits
 
-- The cache is on by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting; services are run as "Long-running tasks" says (no `interactive`, no `restart_on_change`, no watch mode, no probe by command or file, no TLS). Resource classes and their limits: `docs/resources.md`.
+- The cache is on by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting; services and interactive tasks are run as "Long-running tasks" says (no `restart_on_change`, no watch mode, no probe by command or file, no TLS). Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
 - Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan: it has no live block, no final block and no `steps` in the run JSON, and is reported as checks by `--report-md` and `--checks github` only.

@@ -426,7 +426,10 @@ fn the_docs_describe_the_code_and_say_interactive_is_acted_on() -> Test {
         .count();
     assert_eq!(described, 1, "CBK-0690 is described {described} times");
     for code in ["CBK-0691", "CBK-0692", "CBK-0693", "CBK-0694"] {
-        assert!(!run.contains(code), "{code} is not used");
+        assert!(
+            !run.lines().any(|l| l.starts_with(&format!("- {code}: "))),
+            "{code} is not used"
+        );
     }
     assert!(run.contains("### Interactive tasks"), "no section");
     let section = run
