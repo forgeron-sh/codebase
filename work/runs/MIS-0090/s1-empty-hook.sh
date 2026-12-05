@@ -29,7 +29,8 @@ printf 'feat: add a thing\n' > "$work/msg"
 
 # The dispatcher: installed in a scratch repository, so the measured text is the real one.
 git init -q "$work/scratch"
-cp "$repo/codebase.toml" "$work/scratch/codebase.toml"
+# Only the dispatcher text is taken from it: a contract with no `extends`.
+printf 'schema = 1\n' > "$work/scratch/codebase.toml"
 if [ -n "${PRELIM:-}" ]; then
     disp_dir=$work/prelim
     mkdir "$disp_dir"
