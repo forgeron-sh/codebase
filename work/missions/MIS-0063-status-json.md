@@ -1,11 +1,11 @@
 +++
-id = "MIS-0062"
+id = "MIS-0063"
 title = "`codebase status --json` writes the status report of one repository, `codebase-status/1`"
 initiative = "INI-0009"
 status = "review"
 depends_on = []
 decided = ["DEC-0036", "DEC-0039", "DEC-0065", "DEC-0014"]
-touches = ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/codebase-status/", "crates/codebase/Cargo.toml", "crates/codebase/src/main.rs", "crates/codebase/src/status.rs", "crates/codebase/tests/", "schema/codebase-status-1.json", "tests/fixtures/status/", "tests/expect/status/", "docs/cli.md", "docs/status.md", "docs/ci.md", "design/11-architecture-and-codebase.md", "xtask/src/", "work/missions/MIS-0062-status-json.md", "work/initiatives/INI-0009-fleet.md", "work/notebook/", "work/flow-log.md", "work/runs/MIS-0062/"]
+touches = ["Cargo.toml", "Cargo.lock", "deny.toml", "crates/codebase-status/", "crates/codebase/Cargo.toml", "crates/codebase/src/main.rs", "crates/codebase/src/status.rs", "crates/codebase/tests/", "schema/codebase-status-1.json", "tests/fixtures/status/", "tests/expect/status/", "docs/cli.md", "docs/status.md", "docs/ci.md", "design/11-architecture-and-codebase.md", "xtask/src/", "work/missions/MIS-0063-status-json.md", "work/initiatives/INI-0009-fleet.md", "work/notebook/", "work/flow-log.md", "work/runs/MIS-0063/"]
 risk = "T1"
 needs_owner = []
 +++
@@ -74,4 +74,4 @@ No new third-party dependency. `unsafe`, `unwrap`, `expect`, `panic` and indexin
 ## Log
 
 - 2026-12-05: contract written by the thread (lint of `work/prompts/contract.md` run: touches cover the new crate, schema, fixtures, goldens, docs, `Cargo.lock`; commands exist except those this mission creates; every check runs before merge; one crate family; DEC-0029 proposed, not needed).
-- 2026-12-05: coder, S1 to S4 done on `claude/project-thread-rtu232`, status `review`. Report: `work/runs/MIS-0062-status/report.md` (not `work/runs/MIS-0062/`: `origin/main` has another MIS-0062, the Action, merged in PR 67; the thread is to renumber this mission). Notebook note NB-0117 (NB-0116 is the other mission's). `check_update.rs` was edited though it is not in `touches`, as the Context asks (a move only).
+- 2026-12-05: coder, S1 to S4 done on `claude/project-thread-rtu232`, status `review`. Report: `work/runs/MIS-0063/report.md`. Notebook note NB-0117. `check_update.rs` was edited though it is not in `touches`, as the Context asks (a move only). Renumbered from MIS-0062 by the thread (the Action mission took that id first).

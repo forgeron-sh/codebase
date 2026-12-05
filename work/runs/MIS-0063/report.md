@@ -1,8 +1,8 @@
-# MIS-0062 (status --json) report (coder)
+# MIS-0063 (status --json) report (coder)
 
-Branch `claude/project-thread-rtu232`. Contract `work/missions/MIS-0062-status-json.md`, by the thread.
+Branch `claude/project-thread-rtu232`. Contract `work/missions/MIS-0063-status-json.md`, by the thread.
 
-**Id collision, to settle before the merge.** `origin/main` already holds another mission with the id MIS-0062: `work/missions/MIS-0062-setup-codebase-action.md`, with `work/runs/MIS-0062/{report,review}.md`, an NB-0116 note and a flow-log row, merged in PR 67. This report is therefore in `work/runs/MIS-0062-status/` and not in `work/runs/MIS-0062/` (writing there would have overwritten the report of the other mission), and the notebook note is NB-0117. The thread should renumber this mission (the next free id looks like MIS-0063) and move the report; I did not edit the contract's `id`. The branch merges `origin/main` without conflict as it is.
+Renumbered by the thread: the contract was written as MIS-0062, an id the Action mission took on `main` first (PR 67). The report is in `work/runs/MIS-0063/`, the notebook note is NB-0117.
 
 ## What was built
 
@@ -40,7 +40,6 @@ None. `the_codes_are_described_once_in_the_docs` was added with the S4 commit, n
 
 - `crates/codebase/src/check_update.rs` is not in the contract's `touches`, but the contract itself asks to move its function so that both commands call it: the edit is that move only (the Context says so; the 13 tests of `check_update.rs` pass untouched). Recorded as a contract defect in NB-0117.
 - The commits of S2 and S3 code are one commit (`status.rs` needs `Latest` from `check_update.rs`, and the tests of both milestones are in one commit before it).
-- The report, the notebook note number and the flow-log row differ from the contract's naming because of the id collision above.
 
 ## Not done
 

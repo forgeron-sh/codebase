@@ -1,6 +1,6 @@
 # `codebase status`: the status report of one repository
 
-`codebase status` describes the repository of the current directory: who and where it is, which layers it follows, whether it conforms, what is waived, which toolchains it pins and what projects it has (`design/09` section 2, MIS-0062). It reads and never writes (nothing in the repository, nothing in `.codebase/`), and needs no network unless `--latest` is given.
+`codebase status` describes the repository of the current directory: who and where it is, which layers it follows, whether it conforms, what is waived, which toolchains it pins and what projects it has (`design/09` section 2, MIS-0063). It reads and never writes (nothing in the repository, nothing in `.codebase/`), and needs no network unless `--latest` is given.
 
 ```text
 codebase status [--json] [--latest] [--today YYYY-MM-DD]

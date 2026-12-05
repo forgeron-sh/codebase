@@ -1,4 +1,4 @@
-//! The status report of one repository, `codebase-status/1` (design/09 section 2, MIS-0062).
+//! The status report of one repository, `codebase-status/1` (design/09 section 2, MIS-0063).
 //!
 //! This crate does no input and no output: it holds the model, its JSON form, its JSON Schema
 //! and its text form, each a pure function of the report, and the small pure helpers the

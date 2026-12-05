@@ -1,4 +1,4 @@
-//! Milestone S1 acceptance checks (MIS-0062): the model, JSON, schema and text of
+//! Milestone S1 acceptance checks (MIS-0063): the model, JSON, schema and text of
 //! `codebase-status`, over fixture reports. The goldens are in `tests/expect/`.
 
 use std::collections::BTreeMap;
