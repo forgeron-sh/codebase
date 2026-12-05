@@ -2,7 +2,7 @@
 id = "MIS-0091"
 title = "The base layer forbids large files, conflict markers and private keys, through two new level 1 primitives, `max_size` and `forbids_content`"
 initiative = "INI-0013"
-status = "ready"
+status = "blocked"
 depends_on = []
 decided = ["DEC-0009", "DEC-0017", "DEC-0039", "DEC-0065", "DEC-0067"]
 touches = ["crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-rules/", "crates/codebase/tests/", "schema/codebase-1.json", "layers/base/", "codebase.lock", "examples/", "tests/expect/", "docs/rules.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0091/", "work/flow-log.md"]
@@ -53,3 +53,6 @@ None.
 - `cargo xtask shop` changes an example in a way that is not the version line and the new rules' lines: record the diff, stop.
 
 ## Log
+
+- 2026-12-05, coder: J1, J2 and J3 pass; J4 is blocked on its last line, `codebase check --strict` on this repository exits 1 with 15 warnings from the new rules. Stop condition 1. The files: `tests/fixtures/merge/*/markers` (10 files) and `tests/expect/update/conflict-markers.md`, by `no-conflict-markers` (test data of the merge and update tests, which hold conflict blocks on purpose and cannot change); `layers/base/rules/max-file-size/fail/big.txt`, `layers/base/rules/no-conflict-markers/fail/notes.txt`, `layers/base/rules/no-private-key/fail/id_rsa` and `deploy.pem`, by the three rules (the fail fixtures of the rules themselves). The contract's `fixture` kind does not scope them out: a rule with `for = "*"` selects the fixture projects of `layers/**` as well, and `tests/fixtures/merge/**` is no project, so its files belong to the root project of kind `repository`. The existing `no-env-files` is overridden in `codebase.toml` for this reason. The way out needs `codebase.toml`, which is not in `touches`: an override of the three ids with `paths` that leave out `tests/fixtures/**`, `tests/expect/**` and `layers/**` (details in `work/runs/MIS-0091/report.md`). Not done: the contract, the rules and `codebase.toml` are untouched. Everything else is committed on the branch.
+

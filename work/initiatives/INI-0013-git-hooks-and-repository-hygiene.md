@@ -51,5 +51,6 @@ Server-side hooks, a catalogue of third-party hooks, a daemon (DEC-0021), import
 
 ## Log
 
+- 2026-12-05, MIS-0091 coder: `max_size` and `forbids_content` (CBK-0324, CBK-0325), the rules `max-file-size`, `no-conflict-markers`, `no-private-key` and `base` 1.5.0 are built and tested; the mission is `blocked` on `codebase check --strict` of this repository, which needs the fixtures scoped out in `codebase.toml` (a path outside its `touches`). The owner decides.
 - 2026-12-05, design thread: DEC-0067 to DEC-0069 accepted by the owner's delegation; MIS-0090 and MIS-0091 written `ready`. Hook steps become capabilities after INI-0015 (`design/19`).
 - 2026-12-05, design thread: created as `planned` with the design (`design/16`, `design/17`) and DEC-0067 to DEC-0069 `proposed`. Questions for the owner are at the end of `design/17`.
