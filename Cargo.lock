@@ -502,6 +502,7 @@ dependencies = [
 name = "codebase-run"
 version = "0.0.0"
 dependencies = [
+ "codebase-diagnostic",
  "jsonschema",
  "schemars",
  "serde",

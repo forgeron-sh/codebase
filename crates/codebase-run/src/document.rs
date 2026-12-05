@@ -6,6 +6,7 @@
 //! each attempt, the tests); nothing here reads a file or a clock. `duration_ms` and
 //! `waited_ms` are the only fields that vary between two runs of the same plan.
 
+use codebase_diagnostic::Diagnostic;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -52,6 +53,14 @@ impl RunDocument {
     pub fn set_cache(&mut self, results: &[Option<CacheResult>]) {
         for (task, result) in self.tasks.iter_mut().zip(results) {
             task.cache = result.clone();
+        }
+    }
+
+    /// Sets `diagnostics` of each task, in the order of `tasks` (MIS-0098): what the engine of a
+    /// task said, parsed. A task with none writes no field.
+    pub fn set_diagnostics(&mut self, diagnostics: Vec<Vec<Diagnostic>>) {
+        for (task, found) in self.tasks.iter_mut().zip(diagnostics) {
+            task.diagnostics = found;
         }
     }
 
@@ -335,6 +344,10 @@ pub struct TaskResult {
     /// What the cache did for it; absent when the cache was off (MIS-0055).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<CacheResult>,
+    /// What the engine of a task made from an engine said, as `codebase-diagnostic/1`
+    /// diagnostics (MIS-0098); absent for any other task and when it said nothing.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub diagnostics: Vec<Diagnostic>,
 }
 
 /// What became of a report file, or of a glob, in one attempt.
@@ -630,6 +643,7 @@ pub fn document_steps(
             waiting_for: report.waiting_for.clone(),
             tests: entry.and_then(|s| s.tests.clone()),
             cache: None,
+            diagnostics: Vec::new(),
         });
     }
     RunDocument {

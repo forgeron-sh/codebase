@@ -142,6 +142,119 @@
         }
       ]
     },
+    "Diagnostic": {
+      "description": "A diagnostic of `codebase-diagnostic/1`.",
+      "type": "object",
+      "properties": {
+        "capability": {
+          "description": "The capability the engine served: `lint`, `format`, ...",
+          "type": "string"
+        },
+        "detail": {
+          "description": "The engine's own text, as it printed it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "docs": {
+          "description": "A link to the rule's documentation.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "edits": {
+          "description": "The exact edits of an autofix, when the engine gives them.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Edit"
+          }
+        },
+        "engine": {
+          "description": "The engine that said it.",
+          "type": "string"
+        },
+        "engine_version": {
+          "description": "The version of the engine.",
+          "type": "string"
+        },
+        "fix_text": {
+          "description": "What to do, when the engine says.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "message": {
+          "description": "What is wrong, as the engine said it.",
+          "type": "string"
+        },
+        "normalized_rule": {
+          "description": "An id shared across engines, when the adapter knows one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "The file, relative to the root, with `/` separators.",
+          "type": "string"
+        },
+        "range": {
+          "description": "Where in the file.",
+          "$ref": "#/$defs/Range"
+        },
+        "rule": {
+          "description": "The engine's own id of the rule.",
+          "type": "string"
+        },
+        "schema": {
+          "description": "Always `codebase-diagnostic/1`.",
+          "$ref": "#/$defs/SchemaTag",
+          "default": "codebase-diagnostic/1"
+        },
+        "severity": {
+          "description": "How serious it is, mapped by the parser.",
+          "$ref": "#/$defs/Severity"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "engine",
+        "engine_version",
+        "rule",
+        "severity",
+        "path",
+        "range",
+        "message"
+      ]
+    },
+    "Edit": {
+      "description": "One text edit of an autofix.",
+      "type": "object",
+      "properties": {
+        "new_text": {
+          "description": "What replaces it.",
+          "type": "string"
+        },
+        "path": {
+          "description": "The file to edit, relative to the root, with `/` separators.",
+          "type": "string"
+        },
+        "range": {
+          "description": "What to replace.",
+          "$ref": "#/$defs/Range"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "path",
+        "range",
+        "new_text"
+      ]
+    },
     "End": {
       "description": "How one attempt ended.",
       "oneOf": [
@@ -256,6 +369,47 @@
         }
       ]
     },
+    "Range": {
+      "description": "A span in a file: 1-based lines and columns, the columns counted in Unicode scalar values\n(never bytes or UTF-16 units). The end is exclusive, as in SARIF.",
+      "type": "object",
+      "properties": {
+        "column": {
+          "description": "The first column.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "end_column": {
+          "description": "The column after the last character; absent when the tool gave no end.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "end_line": {
+          "description": "The last line; the first line when absent.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "line": {
+          "description": "The first line.",
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "line",
+        "column"
+      ]
+    },
     "ReportFile": {
       "description": "A report file (or, for a glob that matched nothing or that matched too many, the glob)\nof one attempt.",
       "type": "object",
@@ -312,6 +466,25 @@
           "type": "string",
           "const": "error"
         }
+      ]
+    },
+    "SchemaTag": {
+      "description": "The `schema` field: only one value is accepted.",
+      "oneOf": [
+        {
+          "description": "`codebase-diagnostic/1`.",
+          "type": "string",
+          "const": "codebase-diagnostic/1"
+        }
+      ]
+    },
+    "Severity": {
+      "description": "How serious a finding is.",
+      "type": "string",
+      "enum": [
+        "error",
+        "warning",
+        "info"
       ]
     },
     "Skipped": {
@@ -589,6 +762,13 @@
               "type": "null"
             }
           ]
+        },
+        "diagnostics": {
+          "description": "What the engine of a task made from an engine said, as `codebase-diagnostic/1`\ndiagnostics (MIS-0098); absent for any other task and when it said nothing.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
         },
         "duration_ms": {
           "description": "From the start of its first attempt to the end of its last; 0 when it never started.",
