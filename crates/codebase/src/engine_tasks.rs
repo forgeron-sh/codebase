@@ -265,7 +265,11 @@ pub(crate) fn specs(
     out
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    clippy::result_large_err,
+    reason = "the plan's own error type is what `EngineSpec` holds"
+)]
 fn one(
     project: &str,
     capability: &str,

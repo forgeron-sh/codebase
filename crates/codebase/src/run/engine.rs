@@ -17,6 +17,10 @@ const FALLBACK_PATH: &str = "codebase.toml";
 /// The docs link of a diagnostic whose adapter names none: the capability follows.
 const DOCS_BASE: &str = "https://docs.codebase.invalid/c/";
 
+/// The logs of the tasks, in the order of the scheduler's tasks: `None` for a task that has no
+/// engine or did not run, `Some(None)` when its output was too large to keep.
+pub(super) type Logs = Vec<Option<Option<(Vec<u8>, Vec<u8>)>>>;
+
 /// The diagnostics of each task of the plan, in the order of `plan.tasks`, and the text to print.
 pub(super) struct Reported {
     pub(super) diagnostics: Vec<Vec<Diagnostic>>,
@@ -79,7 +83,7 @@ pub(super) fn report(
     contract: &Contract,
     root: &Path,
     offset: usize,
-    mut logs: Vec<Option<Option<(Vec<u8>, Vec<u8>)>>>,
+    mut logs: Logs,
 ) -> Reported {
     let absolute = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
     let root_text = absolute.to_string_lossy().into_owned();

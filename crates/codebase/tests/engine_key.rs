@@ -30,8 +30,9 @@ fn explain(dir: &Path, id: &str) -> Result<Value, Box<dyn Error>> {
         err(&output)
     );
     let report: Value = serde_json::from_str(&out(&output))?;
-    report["tasks"]
-        .as_array()
+    report
+        .get("tasks")
+        .and_then(Value::as_array)
         .and_then(|tasks| tasks.first())
         .cloned()
         .ok_or_else(|| format!("no task in {report}").into())
@@ -50,8 +51,9 @@ fn engine_digest(dir: &Path, id: &str) -> Result<String, Box<dyn Error>> {
 }
 
 fn key(dir: &Path, id: &str) -> Result<String, Box<dyn Error>> {
-    explain(dir, id)?["key"]
-        .as_str()
+    explain(dir, id)?
+        .get("key")
+        .and_then(Value::as_str)
         .map(str::to_owned)
         .ok_or_else(|| "no key".into())
 }

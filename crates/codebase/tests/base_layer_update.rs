@@ -29,7 +29,7 @@ use support::update::{TODAY, stage_all};
 use support::{Scratch, Test, code, codebase, err, git, init_repository, out, repo_root};
 
 /// The tag of the release of the tree, whatever version its `layer.toml` says.
-const RELEASE: &str = "v1.5.0";
+const RELEASE: &str = "v1.6.0";
 
 fn copy_dir(from: &Path, to: &Path) -> Test {
     fs::create_dir_all(to)?;
@@ -128,8 +128,8 @@ const SEEDED: [(&str, bool); 5] = [
 ];
 
 #[test]
-fn the_tree_releases_base_1_5_0_with_a_changelog() -> Test {
-    assert_eq!(tree_version()?, "1.5.0");
+fn the_tree_releases_base_1_6_0_with_a_changelog() -> Test {
+    assert_eq!(tree_version()?, "1.6.0");
     let changelog = fs::read_to_string(repo_root().join("layers/base/CHANGELOG.md"))?;
     assert!(
         changelog.starts_with("# Changelog of the layer base\n"),
@@ -165,7 +165,7 @@ fn the_tree_releases_base_1_5_0_with_a_changelog() -> Test {
 }
 
 #[test]
-fn new_prints_base_1_5_0() -> Test {
+fn new_prints_base_1_6_0() -> Test {
     let scratch = Scratch::new("base-release-new")?;
     let policy = format!("path:{}", repo_root().to_string_lossy());
     let output = codebase(
@@ -184,7 +184,7 @@ fn new_prints_base_1_5_0() -> Test {
     )?;
     assert_eq!(code(&output), 0, "new: {}", err(&output));
     let printed = format!("{}{}", out(&output), err(&output));
-    assert!(printed.contains("base@1.5.0"), "{printed}");
+    assert!(printed.contains("base@1.6.0"), "{printed}");
     Ok(())
 }
 
@@ -264,10 +264,10 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
     let logo = fs::read_to_string(dir.join("docs/assets/logo.svg"))?;
     assert!(logo.contains("<svg"), "{logo}");
     assert!(
-        listing.contains("created   docs/assets/logo.svg (new in base 1.5.0)"),
+        listing.contains("created   docs/assets/logo.svg (new in base 1.6.0)"),
         "{listing}"
     );
-    assert!(listing.contains("base 1.0.0 → 1.5.0"), "{listing}");
+    assert!(listing.contains("base 1.0.0 → 1.6.0"), "{listing}");
 
     // The answers get the new questions, with their defaults, and keep `owner`.
     let after = answers(&dir)?;
@@ -285,7 +285,7 @@ fn update_from_base_1_0_0_keeps_the_owners_files_and_adds_the_logo_and_the_answe
         Some("@your-org/maintainers")
     );
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
-    assert!(lock.contains("version = \"1.5.0\""), "{lock}");
+    assert!(lock.contains("version = \"1.6.0\""), "{lock}");
 
     // The update is finished: nothing is pending, and nothing else is newer.
     let output = codebase(&dir, &["check-update"])?;
@@ -434,7 +434,7 @@ fn update_from_base_1_1_0_without_rust_adds_only_the_install_step() -> Test {
     let output = update_base(&dir)?;
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
-    assert!(listing.contains("base 1.1.0 → 1.5.0"), "{listing}");
+    assert!(listing.contains("base 1.1.0 → 1.6.0"), "{listing}");
     assert!(
         listing.contains("updated   .github/workflows/check.yml (no local changes)"),
         "{listing}"
@@ -631,7 +631,7 @@ fn update_from_base_1_2_0_of_a_release_tag_installs_the_new_tag() -> Test {
     )?;
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
-    assert!(listing.contains("base 1.2.0 → 1.5.0"), "{listing}");
+    assert!(listing.contains("base 1.2.0 → 1.6.0"), "{listing}");
     assert!(
         listing.contains("updated   .github/workflows/check.yml (no local changes)"),
         "{listing}"

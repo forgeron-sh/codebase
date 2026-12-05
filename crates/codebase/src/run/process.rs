@@ -185,7 +185,7 @@ impl<'a> Processes<'a> {
 
     /// The logs of each task an engine made: `None` for any other task and for one that did not
     /// run, `Some(None)` when a log went over the bound.
-    pub(super) fn take_engine_logs(&mut self) -> Vec<Option<Option<(Vec<u8>, Vec<u8>)>>> {
+    pub(super) fn take_engine_logs(&mut self) -> super::engine::Logs {
         std::mem::take(&mut self.engine_logs)
             .into_iter()
             .map(|logs| logs.map(|logs| logs.take()))
