@@ -342,7 +342,7 @@ const ALLOWED: [&str; 10] = [
 /// What a script of `publish` may not hold anywhere, quoted or not: a command substitution, a
 /// process substitution, a redirection to a file, a here-document, or a write to the files that
 /// change the next steps (`$GITHUB_ENV`, `$GITHUB_PATH`).
-const REFUSED: [&str; 8] = [
+const REFUSED: [&str; 10] = [
     "`",
     "$(",
     "<(",
@@ -351,7 +351,22 @@ const REFUSED: [&str; 8] = [
     "<<",
     "GITHUB_ENV",
     "GITHUB_PATH",
+    // MIS-0063 J3 (NB-0113 N1): what `commands` cannot read. ANSI-C quoting hides a quote from
+    // the scan; `@P` expands a value as a prompt, which runs the command substitutions in it.
+    "$'",
+    "@P",
 ];
+
+/// The one `set` a script of `publish` may run.
+const COMMITTED_SET: &str = "set -euo pipefail";
+
+/// The one `gh release create` of the committed workflow, whitespace collapsed: nothing else
+/// creates a release (NB-0113 N3).
+const COMMITTED_CREATE: &str = "gh release create \"$TAG\" --repo \"$GITHUB_REPOSITORY\" --verify-tag --title \"codebase $TAG\" --notes \"The Linux binary of codebase at $TAG and its SHA-256 (docs/release.md).\" \"dist/$ASSET\" \"dist/$ASSET.sha256\"";
+
+/// The operators of `test` and `[` that evaluate their operands as arithmetic, where an array
+/// subscript runs a command substitution, and the test of a variable by name (`-v`).
+const TEST_REFUSED: [&str; 7] = ["-v", "-eq", "-ne", "-lt", "-le", "-gt", "-ge"];
 
 /// The simple commands of a script, in order: the text between two separators (a new line,
 /// `;`, `&`, `|`, `(`, `)`, `{`, `}`) outside quotes, without its comments.
@@ -417,8 +432,27 @@ fn foreign_code(script: &str) -> Option<String> {
             if words.get(1..3) != Some(&["release", "create"][..]) {
                 return Some("`gh` for something else than `gh release create`".to_owned());
             }
+            if words.join(" ") != COMMITTED_CREATE {
+                return Some(
+                    "`gh release create` with other arguments than the committed workflow's"
+                        .to_owned(),
+                );
+            }
         } else if !ALLOWED.contains(&first) {
             return Some(format!("`{first}`, which is not in the allowlist"));
+        } else if first == "set" && words.join(" ") != COMMITTED_SET {
+            return Some(format!(
+                "`{}`: `set` is only `{COMMITTED_SET}`",
+                words.join(" ")
+            ));
+        } else if first == "printf" && words.iter().skip(1).any(|w| w.starts_with("-v")) {
+            return Some("`printf -v`, which writes a variable".to_owned());
+        } else if ["test", "["].contains(&first)
+            && let Some(operator) = words.iter().find(|w| TEST_REFUSED.contains(w))
+        {
+            return Some(format!(
+                "`{first} ... {operator}`, which evaluates its operands"
+            ));
         }
     }
     None
