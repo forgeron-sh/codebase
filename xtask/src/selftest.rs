@@ -320,6 +320,42 @@ const BAN_CASES: &[BanCase] = &[
         expect_failure: None,
     },
     BanCase {
+        name: "tonic-outside-remote",
+        root: k("codebase-cache", &["tonic"], "MIT"),
+        others: &[k("tonic", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "tonic-in-remote",
+        root: k("codebase-remote", &["tonic"], "MIT"),
+        others: &[k("tonic", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "tokio-outside-remote",
+        root: k("codebase-run", &["tokio"], "MIT"),
+        others: &[k("tokio", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "tokio-in-remote",
+        root: k("codebase-remote", &["tokio"], "MIT"),
+        others: &[k("tokio", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
+        name: "remote-outside-binary",
+        root: k("codebase-run", &["codebase-remote"], "MIT"),
+        others: &[k("codebase-remote", &[], "MIT")],
+        expect_failure: Some("error[banned]"),
+    },
+    BanCase {
+        name: "remote-in-binary",
+        root: k("codebase", &["codebase-remote"], "MIT"),
+        others: &[k("codebase-remote", &[], "MIT")],
+        expect_failure: None,
+    },
+    BanCase {
         name: "run-outside-binary",
         root: k("codebase-plan", &["codebase-run"], "MIT"),
         others: &[k("codebase-run", &[], "MIT")],

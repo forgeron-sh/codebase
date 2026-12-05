@@ -131,13 +131,34 @@ wrappers = ["codebase"]
 # The task key and the cache record (MIS-0054, DEC-0054, DEC-0060) are used by the binary only.
 [[bans.deny]]
 crate = "codebase-cache"
-wrappers = ["codebase"]
+wrappers = ["codebase", "codebase-remote"]
 
 # The REAPI messages of the cache record (MIS-0054, spike S7): `prost` is reached from the cache
-# crate alone. No `protoc`, no `tonic`, no `tokio` comes with it.
+# crate and, for the request messages of the remote cache (MIS-0069), from the remote client
+# crate and the `tonic` codec crates it uses.
 [[bans.deny]]
 crate = "prost"
-wrappers = ["codebase-cache"]
+wrappers = ["codebase-cache", "codebase-remote", "tonic-prost", "tonic"]
+
+# The REAPI client (MIS-0069, DEC-0026): gRPC and its async runtime are reached from the remote
+# crate alone; `tonic-prost` only by `tonic`'s users through it. The runtime stays private to
+# that crate: nothing else in the workspace is async.
+[[bans.deny]]
+crate = "tonic"
+wrappers = ["codebase-remote", "tonic-prost"]
+
+[[bans.deny]]
+crate = "tonic-prost"
+wrappers = ["codebase-remote"]
+
+[[bans.deny]]
+crate = "tokio"
+wrappers = ["codebase-remote", "tonic", "tokio-rustls", "tokio-stream", "tokio-util", "tower", "hyper", "hyper-util", "hyper-timeout", "axum", "h2"]
+
+# The remote client is used by the binary only.
+[[bans.deny]]
+crate = "codebase-remote"
+wrappers = ["codebase"]
 
 # The fetch crate (design/11 section 2) is used by the binary and the tool store only.
 [[bans.deny]]
