@@ -75,8 +75,8 @@ fn assert_toolchain_installed_once_before_the_tasks(text: &str) -> Test {
     assert!(checkout < install, "after the checkout: {text}");
     assert!(install < run, "before `codebase run check`: {text}");
     // The step has a name, and no third-party action, no `rustup default`, no version.
-    let before_install = &text[..install];
-    let step_head = before_install.lines().last().unwrap_or_default();
+    // `install` points at `run:`, in the middle of its line: the line before it is the name.
+    let step_head = text[..install].lines().rev().nth(1).unwrap_or_default();
     assert!(
         step_head.trim_start().starts_with("- name: "),
         "the step has a name: {text}"

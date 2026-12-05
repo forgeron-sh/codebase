@@ -850,7 +850,8 @@ fn a_step_added_by_hand_with_the_same_text_is_merged_and_appears_once() -> Test 
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
     assert!(listing.contains("base 1.5.0 → 1.6.0"), "{listing}");
-    assert!(!listing.contains("conflict"), "{listing}");
+    assert!(listing.contains("Updated, no conflict."), "{listing}");
+    assert!(!listing.contains("conflict  "), "{listing}");
     assert!(!listing.contains("check.yml"), "{listing}");
     let after = fs::read_to_string(dir.join(".github/workflows/check.yml"))?;
     assert_eq!(toolchain_runs(&after), 1, "{after}");
