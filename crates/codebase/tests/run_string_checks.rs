@@ -169,3 +169,44 @@ fn a_task_selected_by_two_strings_belongs_to_both_checks() -> Test {
     assert!(rows[2].starts_with("| ✓ | fmt | success |"), "{text}");
     Ok(())
 }
+
+/// MIS-0065 K2 (NB-0114 N6): in a run of graph and string workflows, the rows of the Markdown
+/// and the check runs follow the order of the plan's targets, not the graph steps first.
+#[test]
+fn a_mixed_run_lists_its_workflows_in_the_order_of_the_targets() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let text = format!(
+        "{}\n[workflows.graph]\nsteps = [\n  {{ id = \"build\", targets = [\"fmt\"] }},\n  {{ id = \"after\", targets = [\"test\"], needs = [\"build\"] }},\n]\n",
+        contract().replace("exit:3", "out:lint")
+    );
+    let repo = RunRepo::new("strings-order", &text, &["a"])?;
+    let headings = |first: &str, second: &str| -> Result<Vec<String>, Box<dyn Error>> {
+        let file = repo.root.join(format!("{first}-{second}.md"));
+        let path = file.to_string_lossy().into_owned();
+        let output = run(
+            &repo,
+            &[
+                "run",
+                first,
+                second,
+                "--no-cache",
+                "--jobs",
+                "1",
+                "--report-md",
+                path.as_str(),
+            ],
+            &[],
+        )?;
+        assert_eq!(code(&output), 0, "{}", err(&output));
+        Ok(fs::read_to_string(&file)?
+            .lines()
+            .filter(|line| line.starts_with("### "))
+            .map(str::to_owned)
+            .collect())
+    };
+    assert_eq!(headings("check", "graph")?, ["### check", "### graph"]);
+    assert_eq!(headings("graph", "check")?, ["### graph", "### check"]);
+    Ok(())
+}

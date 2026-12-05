@@ -7,6 +7,8 @@
 //! text that comes from the contract or the plan has its control characters written `\u{..}`,
 //! and the Markdown escapes the characters it treats as markup.
 
+use std::collections::HashMap;
+
 use serde_json::json;
 
 use crate::OUTPUT_TEXT_MAX_CHARS;
@@ -125,91 +127,170 @@ fn passes(end: &End) -> bool {
     )
 }
 
-/// The step that started a chain of blocks: a step skipped because a step of its workflow
-/// blocked it is followed to that step, until one that is not blocked that way (or a block by
-/// a task, which is no step) is reached.
-fn root_of<'a>(step: &'a Ended, steps: &'a [Ended]) -> &'a Ended {
-    let mut current = step;
-    for _ in 0..steps.len() {
-        let End::Skipped(Why::Blocked(by)) = &current.end else {
-            break;
-        };
-        match steps
-            .iter()
-            .find(|other| other.workflow == current.workflow && &other.id == by)
-        {
-            Some(next) if !std::ptr::eq(next, current) => current = next,
-            Some(_) | None => break,
-        }
-    }
-    current
+/// Where the steps are, by workflow and id, and the root of each chain of blocks already
+/// followed: what makes the model of a long chain linear instead of quadratic (MIS-0065, NB-0102
+/// N5). A step skipped because a step of its workflow blocked it is followed to the step that
+/// started the chain: one that is not blocked that way (or is blocked by a task, which is no
+/// step). A root is remembered once found, so it is asked for only after the steps of the chain
+/// have ended: a step blocked by `by` ends after `by`.
+#[derive(Clone, Debug)]
+pub struct Resolver {
+    positions: HashMap<String, HashMap<String, usize>>,
+    roots: Vec<Option<usize>>,
 }
 
-/// The `Done` of the instance at `index` of `steps`, which has ended.
+impl Resolver {
+    /// The positions of `steps`, which may still be waiting for their end: only their workflow
+    /// and id are read here.
+    #[must_use]
+    pub fn new(steps: &[Ended]) -> Self {
+        let mut positions: HashMap<String, HashMap<String, usize>> = HashMap::new();
+        for (index, step) in steps.iter().enumerate() {
+            positions
+                .entry(step.workflow.clone())
+                .or_default()
+                .entry(step.id.clone())
+                .or_insert(index);
+        }
+        Self {
+            positions,
+            roots: vec![None; steps.len()],
+        }
+    }
+
+    fn find(&self, workflow: &str, id: &str) -> Option<usize> {
+        self.positions.get(workflow)?.get(id).copied()
+    }
+
+    /// The step that started the chain of blocks `start` is in (`start` itself when it is not
+    /// blocked by a step of its workflow).
+    fn root(&mut self, start: usize, steps: &[Ended]) -> usize {
+        let mut path = Vec::new();
+        let mut current = start;
+        let root = loop {
+            if let Some(Some(known)) = self.roots.get(current) {
+                break *known;
+            }
+            let next = match steps.get(current) {
+                Some(Ended {
+                    workflow,
+                    end: End::Skipped(Why::Blocked(by)),
+                    ..
+                }) => self.find(workflow, by).filter(|next| *next != current),
+                Some(_) | None => None,
+            };
+            match next {
+                // A cycle cannot come out of a plan; bound the walk anyway.
+                Some(next) if path.len() <= steps.len() => {
+                    path.push(current);
+                    current = next;
+                }
+                Some(_) | None => break current,
+            }
+        };
+        for step in path {
+            if let Some(slot) = self.roots.get_mut(step) {
+                *slot = Some(root);
+            }
+        }
+        if let Some(slot) = self.roots.get_mut(current) {
+            *slot = Some(root);
+        }
+        root
+    }
+
+    /// The `Done` of the instance at `index` of `steps`, which has ended.
+    pub fn done(&mut self, index: usize, steps: &[Ended]) -> Done {
+        let (end, flaky, gate, duration_ms, tasks, needs) = steps.get(index).map_or(
+            (End::Cancelled, false, false, None, &[][..], &[][..]),
+            |step| {
+                (
+                    step.end.clone(),
+                    step.flaky,
+                    step.gate,
+                    step.duration_ms,
+                    step.tasks.as_slice(),
+                    step.needs.as_slice(),
+                )
+            },
+        );
+        let culprit =
+            match (&end, gate) {
+                (End::Failure, true) => {
+                    let unpassed = needs
+                        .iter()
+                        .find(|need| steps.get(**need).is_some_and(|step| !passes(&step.end)))
+                        .copied();
+                    unpassed.and_then(|need| {
+                        let root = self.root(need, steps);
+                        steps.get(root).map(|root| Culprit::Step {
+                            id: root.id.clone(),
+                            word: word(&root.end),
+                        })
+                    })
+                }
+                (End::Failure, false) => tasks
+                    .iter()
+                    .find(|task| task.state == TaskEnd::Failed)
+                    .map(|task| Culprit::Task {
+                        id: task.id.clone(),
+                        how: task.how.clone(),
+                    }),
+                (End::TimedOut, _) => tasks
+                    .iter()
+                    .find(|task| task.state == TaskEnd::TimedOut)
+                    .map(|task| Culprit::Task {
+                        id: task.id.clone(),
+                        how: task.how.clone(),
+                    }),
+                (End::Skipped(Why::Blocked(by)), _) => self.behind(index, by, steps),
+                (End::Success | End::Cancelled | End::Skipped(_), _) => None,
+            };
+        Done {
+            end,
+            flaky,
+            gate,
+            duration_ms,
+            culprit,
+        }
+    }
+
+    /// The failure behind a step blocked by `by`, when `by` is itself blocked: the step that
+    /// failed or timed out at the start of the chain, or the task that blocked its first step.
+    /// `None` when `by` is the failure (the step already names it) or is no step.
+    fn behind(&mut self, index: usize, by: &str, steps: &[Ended]) -> Option<Culprit> {
+        let workflow = &steps.get(index)?.workflow;
+        let blocker = self
+            .find(workflow, by)
+            .filter(|blocker| *blocker != index)?;
+        let root = steps.get(self.root(blocker, steps))?;
+        let (id, word) = match &root.end {
+            End::Failure | End::TimedOut => (root.id.clone(), word(&root.end)),
+            End::Skipped(Why::Blocked(task)) => (task.clone(), "failure"),
+            End::Success | End::Cancelled | End::Skipped(_) => return None,
+        };
+        (id != by).then_some(Culprit::Step { id, word })
+    }
+}
+
+/// The `Done` of the instance at `index` of `steps`, which has ended. For each of many steps,
+/// use a [`Resolver`] or [`instances`]: this one reads every step.
 #[must_use]
 pub fn done_of(index: usize, steps: &[Ended]) -> Done {
-    let (end, flaky, gate, duration_ms, tasks, needs) = steps.get(index).map_or(
-        (End::Cancelled, false, false, None, &[][..], &[][..]),
-        |step| {
-            (
-                step.end.clone(),
-                step.flaky,
-                step.gate,
-                step.duration_ms,
-                step.tasks.as_slice(),
-                step.needs.as_slice(),
-            )
-        },
-    );
-    let culprit = match (&end, gate) {
-        (End::Failure, true) => needs
-            .iter()
-            .filter_map(|need| steps.get(*need))
-            .find(|need| !passes(&need.end))
-            .map(|need| {
-                let root = root_of(need, steps);
-                Culprit::Step {
-                    id: root.id.clone(),
-                    word: word(&root.end),
-                }
-            }),
-        (End::Failure, false) => {
-            tasks
-                .iter()
-                .find(|task| task.state == TaskEnd::Failed)
-                .map(|task| Culprit::Task {
-                    id: task.id.clone(),
-                    how: task.how.clone(),
-                })
-        }
-        (End::TimedOut, _) => tasks
-            .iter()
-            .find(|task| task.state == TaskEnd::TimedOut)
-            .map(|task| Culprit::Task {
-                id: task.id.clone(),
-                how: task.how.clone(),
-            }),
-        (End::Success | End::Cancelled | End::Skipped(_), _) => None,
-    };
-    Done {
-        end,
-        flaky,
-        gate,
-        duration_ms,
-        culprit,
-    }
+    Resolver::new(steps).done(index, steps)
 }
 
 /// The model of a finished run: one instance per step, in the order given.
 #[must_use]
 pub fn instances(steps: &[Ended]) -> Vec<Instance> {
+    let mut resolver = Resolver::new(steps);
     steps
         .iter()
         .enumerate()
         .map(|(index, step)| Instance {
             workflow: step.workflow.clone(),
             id: step.id.clone(),
-            status: Status::Done(done_of(index, steps)),
+            status: Status::Done(resolver.done(index, steps)),
             tasks: step.tasks.clone(),
         })
         .collect()
@@ -255,11 +336,38 @@ fn escape(text: &str) -> String {
     out
 }
 
-/// `text` escaped for a Markdown table cell.
+/// `text` escaped for a Markdown table cell, the title or the summary of a check run: what
+/// GitHub would interpret in the text of the contract (step ids, workflow names), never in a
+/// task's output (MIS-0065, NB-0102 N3). A backslash goes before `|`, a backtick, `*`, `_`, `<`,
+/// `>`, `[`, `]`, `\`, `&`, `~` and `@` (a mention), before a `#` that starts a word (a heading,
+/// an issue), before the `:` of `://` (a bare URL is a link) and before the `.` of a `www.` that
+/// starts a word.
 fn escape_md(text: &str) -> String {
+    let chars: Vec<char> = escape(text).chars().collect();
+    let word_start = |at: usize| {
+        at.checked_sub(1)
+            .and_then(|before| chars.get(before))
+            .is_none_or(|c| !c.is_alphanumeric())
+    };
     let mut out = String::with_capacity(text.len());
-    for c in escape(text).chars() {
-        if matches!(c, '|' | '`' | '*' | '_' | '<' | '>' | '[' | ']' | '\\') {
+    for (at, c) in chars.iter().copied().enumerate() {
+        let special = match c {
+            '|' | '`' | '*' | '_' | '<' | '>' | '[' | ']' | '\\' | '&' | '~' | '@' => true,
+            '#' => word_start(at),
+            ':' => chars.get(at + 1) == Some(&'/') && chars.get(at + 2) == Some(&'/'),
+            '.' => {
+                at >= 3
+                    && chars.get(at - 3..at).is_some_and(|before| {
+                        before
+                            .iter()
+                            .collect::<String>()
+                            .eq_ignore_ascii_case("www")
+                    })
+                    && word_start(at - 3)
+            }
+            _ => false,
+        };
+        if special {
             out.push('\\');
         }
         out.push(c);
@@ -315,6 +423,9 @@ fn detail_of(done: &Done) -> String {
             format!("{} {word}", escape(id))
         }
         (End::Failure | End::TimedOut, None) => String::new(),
+        (End::Skipped(why), Some(Culprit::Step { id, word })) => {
+            format!("{} ({} {word})", reason(why), escape(id))
+        }
         (End::Skipped(why), _) => reason(why),
     }
 }
@@ -461,24 +572,66 @@ fn sgr(mark: char) -> &'static str {
     }
 }
 
-/// The lines of the live block, each cut to `width - 1` characters, without a newline.
+/// The lines of the live block, each cut to `width - 1` display columns (wide characters take
+/// 2, combining ones 0), without a newline.
 #[must_use]
 pub fn frame(instances: &[Instance], now_ms: u64, width: usize, colour: bool) -> Vec<String> {
+    frame_rows(instances, now_ms, width, usize::MAX, colour)
+}
+
+/// The live block for a terminal of `width` columns that gives it `rows` lines (MIS-0065): as
+/// [`frame`] when every instance has a line; else the lines of the instances that are not done
+/// come first, then the last ones done, in the order of the plan, and a last line says
+/// `... n more`. Never more than `rows` lines.
+#[must_use]
+pub fn frame_rows(
+    instances: &[Instance],
+    now_ms: u64,
+    width: usize,
+    rows: usize,
+    colour: bool,
+) -> Vec<String> {
     let keep = width.saturating_sub(1);
-    instances
+    let line_of = |instance: &Instance| {
+        let (mark, rest) = plain_line(instance, now_ms);
+        let (text, _) = crate::width::cut(std::iter::once(mark).chain(rest.chars()), keep);
+        let mut chars = text.chars();
+        match chars.next() {
+            None => String::new(),
+            Some(c) if colour => format!("{}{c}\u{1b}[0m{}", sgr(c), chars.as_str()),
+            Some(_) => text,
+        }
+    };
+    if instances.len() <= rows {
+        return instances.iter().map(line_of).collect();
+    }
+    if rows == 0 {
+        return Vec::new();
+    }
+    let room = rows - 1;
+    let is_done = |at: &usize| {
+        instances
+            .get(*at)
+            .is_some_and(|instance| matches!(instance.status, Status::Done(_)))
+    };
+    let (done, open): (Vec<usize>, Vec<usize>) = (0..instances.len()).partition(is_done);
+    let mut shown: Vec<usize> = if open.len() >= room {
+        open.into_iter().take(room).collect()
+    } else {
+        let older = done.len().saturating_sub(room - open.len());
+        open.into_iter()
+            .chain(done.into_iter().skip(older))
+            .collect()
+    };
+    shown.sort_unstable();
+    let more = instances.len() - shown.len();
+    let mut lines: Vec<String> = shown
         .iter()
-        .map(|instance| {
-            let (mark, rest) = plain_line(instance, now_ms);
-            let mut chars = std::iter::once(mark).chain(rest.chars()).take(keep);
-            let first = chars.next();
-            let tail: String = chars.collect();
-            match first {
-                None => String::new(),
-                Some(c) if colour => format!("{}{c}\u{1b}[0m{tail}", sgr(c)),
-                Some(c) => format!("{c}{tail}"),
-            }
-        })
-        .collect()
+        .filter_map(|at| instances.get(*at))
+        .map(line_of)
+        .collect();
+    lines.push(crate::width::cut(format!("... {more} more").chars(), keep).0);
+    lines
 }
 
 fn word_of(status: &Status) -> &'static str {
@@ -660,7 +813,7 @@ pub fn check_runs(instances: &[Instance], head_sha: &str) -> Vec<CheckRunBody> {
                     &name,
                     head_sha,
                     word_of(&instance.status),
-                    &phrase(instance, 0),
+                    &escape_md(&phrase(instance, 0)),
                     &summary_of(instance),
                 );
                 CheckRunBody {
