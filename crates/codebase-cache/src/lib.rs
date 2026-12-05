@@ -8,6 +8,8 @@
 //! - [`record`]: the REAPI v2 messages of DEC-0054, `ActionResult` and what it holds, and the
 //!   `Action`, `Command` and `Directory` whose digest is a pure function of the key.
 //!
+//! - [`stat`]: the stat cache, the digests of the files of a worktree kept under the home while
+//!   their stat is the same (MIS-0067); pure but for the one file it is given.
 //! - [`store`]: the machine-wide store under `$CODEBASE_HOME/cache`: content-addressed blobs and
 //!   records written atomically and read verified, the store lock, the keys of the last records.
 //!   It reads and writes files under that directory and nothing else; what a hit restores, and
@@ -16,5 +18,6 @@
 pub mod key;
 pub mod record;
 pub mod size;
+pub mod stat;
 pub mod store;
 pub mod verify;

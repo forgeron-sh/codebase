@@ -65,6 +65,14 @@ impl Refusal {
     }
 }
 
+/// What a restore did to the paths git may list (MIS-0067 C2): the files and links it deleted
+/// and the ones it wrote. A directory is never listed by git, so none is named.
+#[derive(Debug, Default)]
+pub(crate) struct Effect {
+    pub(crate) deleted: Vec<String>,
+    pub(crate) written: Vec<String>,
+}
+
 /// A record that was checked: what to write, and the two logs.
 pub(crate) struct Plan {
     files: Vec<(String, Digest, bool)>,
@@ -278,7 +286,7 @@ pub(crate) fn apply(
     root: &Path,
     outputs: &TaskOutputs,
     plan: &Plan,
-) -> Result<(), Refusal> {
+) -> Result<Effect, Refusal> {
     let named = plan
         .directories
         .iter()
@@ -346,7 +354,15 @@ pub(crate) fn apply(
             fs::remove_file(temporary).ok();
         }
     }
-    done
+    done.map(|()| Effect {
+        deleted: going.into_iter().collect(),
+        written: plan
+            .files
+            .iter()
+            .map(|(path, _, _)| path.clone())
+            .chain(plan.links.iter().map(|(path, _)| path.clone()))
+            .collect(),
+    })
 }
 
 /// The first step of [`apply`].
