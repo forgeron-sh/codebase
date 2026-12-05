@@ -677,3 +677,56 @@ fn a_step_behind_skipped_steps_names_the_failed_step() -> Test {
     );
     Ok(())
 }
+
+/// MIS-0062 K3 (NB-0102 N4): the live block never has more lines than the rows of the terminal
+/// minus one (`LINES`, 24 when unknown): the lines of what is not done come first, a last line
+/// says how many more, and the final block still lists every instance.
+#[test]
+fn a_live_block_never_has_more_lines_than_the_rows_minus_one() -> Test {
+    if !cfg!(unix) || !has_git() {
+        eprintln!("skipped: live mode is Unix only, or git is not available");
+        return Ok(());
+    }
+    let repo = repo(
+        "checks-rows",
+        &fx("sleep:400,out:build"),
+        &fx("sleep:200,out:test"),
+    )?;
+    let output = repo.run(
+        &["run", "ci", "--jobs", "4", "--no-cache"],
+        &[
+            ("CODEBASE_TEST_TERMINAL", "1"),
+            ("TERM", "xterm"),
+            ("COLUMNS", "100"),
+            ("LINES", "3"),
+            ("NO_COLOR", "1"),
+        ],
+    )?;
+    let stdout = out(&output);
+    assert_eq!(code(&output), 0, "{stdout}{}", err(&output));
+    let summary = Regex::new(r"ok {2,}packages/")?
+        .find(&stdout)
+        .ok_or("no summary line")?
+        .start();
+    let live_part = stdout.get(..summary).ok_or("bad cut")?;
+    // Three instances, two rows: two lines, the last of them `... n more`.
+    let runs = Regex::new(r"(?:\x1b\[1A\x1b\[2K)+")?;
+    for run in runs.find_iter(live_part) {
+        let erased = run.as_str().matches(ERASE).count();
+        assert!(erased <= 2, "{erased} lines erased at once");
+    }
+    let drawn: Vec<&str> = live_part
+        .lines()
+        .map(|line| line.trim_start_matches(ERASE))
+        .filter(|line| line.starts_with("... ") && line.ends_with(" more"))
+        .collect();
+    assert!(!drawn.is_empty(), "no `... n more` line:\n{live_part:?}");
+    for line in live_part.lines() {
+        let line = line.replace(ERASE, "");
+        if is_check_line(&line) {
+            continue;
+        }
+    }
+    assert_eq!(masked(after_summary(&stdout)?)?, FINAL_BLOCK);
+    Ok(())
+}

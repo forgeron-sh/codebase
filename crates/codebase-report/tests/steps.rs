@@ -921,7 +921,10 @@ fn one(id: &str) -> Vec<codebase_report::steps::Instance> {
 fn columns(text: &str) -> usize {
     text.chars()
         .map(|c| match c {
-            '\u{4e00}'..='\u{9fff}' | '\u{1f300}'..='\u{1faff}' | '\u{ff01}'..='\u{ff60}' => 2,
+            '\u{3040}'..='\u{30ff}'
+            | '\u{4e00}'..='\u{9fff}'
+            | '\u{1f300}'..='\u{1faff}'
+            | '\u{ff01}'..='\u{ff60}' => 2,
             '\u{300}'..='\u{36f}' | '\u{200b}'..='\u{200f}' | '\u{fe0e}' | '\u{fe0f}' => 0,
             _ => 1,
         })

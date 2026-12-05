@@ -71,6 +71,10 @@ const DRAIN: Duration = Duration::from_secs(2);
 /// How often the processes are looked at while nothing is printed.
 const TICK: Duration = Duration::from_millis(25);
 
+/// The number of instances from which the live block is handed a frame at most once a tick
+/// (MIS-0062): below it, every change of a small plan is a frame, as before.
+const LARGE_PLAN: usize = 100;
+
 /// A running attempt: the process of its current step.
 pub(super) struct Handle {
     task: usize,
@@ -123,6 +127,9 @@ pub(super) struct Processes<'a> {
     paused: Duration,
     /// The steps of the workflows as checks (MIS-0052): where each instance is.
     tracker: Option<Tracker>,
+    /// When the live block was last handed a frame (MIS-0062): a frame is made at most once a
+    /// tick, so that a run of thousands of steps does not rebuild every instance at every event.
+    last_panel: Option<Instant>,
     /// The local task cache (MIS-0055), when the run uses it or says why it does not.
     cache: Option<Cache<'a>>,
 }
@@ -158,6 +165,7 @@ impl<'a> Processes<'a> {
             observer,
             paused: Duration::ZERO,
             tracker: None,
+            last_panel: None,
             cache: None,
         }
     }
@@ -181,7 +189,7 @@ impl<'a> Processes<'a> {
     /// Reports the steps of a workflow run: the transition lines, or the live block.
     pub(super) fn set_tracker(&mut self, tracker: Tracker) {
         self.tracker = Some(tracker);
-        self.draw();
+        self.draw(true);
     }
 
     /// The tracker, once every task has ended.
@@ -189,19 +197,30 @@ impl<'a> Processes<'a> {
         self.tracker.take()
     }
 
-    /// Hands the live block its latest frame, when there is one and it changed.
-    fn draw(&mut self) {
+    /// Hands the live block its latest frame, when there is one and it changed: at most once a
+    /// tick, unless `force`. A change left for the next tick is drawn by `wait`, which the
+    /// scheduler calls at least that often, and by `finish`.
+    fn draw(&mut self, force: bool) {
         if !self.output.is_live() {
             return;
         }
-        if let Some(tracker) = self.tracker.as_mut()
-            && tracker.take_changed()
+        let Some(tracker) = self.tracker.as_mut() else {
+            return;
+        };
+        // A small plan gets every change; a large one at most one a tick.
+        if !force
+            && tracker.len() > LARGE_PLAN
+            && self.last_panel.is_some_and(|at| at.elapsed() < TICK)
         {
+            return;
+        }
+        if tracker.take_changed() {
             self.output.set_panel(Panel {
                 instances: tracker.instances(),
                 now_ms: tracker.now(),
                 at: Instant::now(),
             });
+            self.last_panel = Some(Instant::now());
         }
     }
 
@@ -259,7 +278,9 @@ impl<'a> Processes<'a> {
     /// Queues `text` to be printed last, then waits until everything is written, or until a
     /// Ctrl-C, SIGTERM or SIGHUP gives up waiting (an output nobody reads); true when written.
     pub(super) fn finish(&mut self, stream: Stream, text: String) -> bool {
-        // The live block of steps, if there is one, is taken off the screen first.
+        // The live block of steps, if there is one, is taken off the screen first, after its
+        // last change.
+        self.draw(true);
         self.output.end_panel();
         self.output.always(stream, text);
         let sender = self.sender.clone();
@@ -839,6 +860,7 @@ impl Executor for Processes<'_> {
                 self.take(message, &mut interrupts);
             }
         }
+        self.draw(false);
         Wake {
             now: millis(self.clock()),
             interrupts,
@@ -851,7 +873,7 @@ impl Executor for Processes<'_> {
             for line in lines {
                 self.say(line);
             }
-            self.draw();
+            self.draw(false);
         }
         let line = match event {
             Event::Started { .. } | Event::StepFinished { .. } => None,

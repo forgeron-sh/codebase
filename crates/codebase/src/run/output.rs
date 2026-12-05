@@ -23,7 +23,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-use codebase_report::steps::{Instance, Status, frame};
+use codebase_report::steps::{Instance, Status, frame_rows};
 
 /// The bytes of task lines the queue holds at most, each line counted with [`OVERHEAD`].
 pub(super) const CAPACITY: usize = 1024 * 1024;
@@ -51,6 +51,8 @@ const ERASE: &str = "\u{1b}[1A\u{1b}[2K";
 pub(super) struct LiveStyle {
     /// The columns of the terminal: each line is cut to one less.
     pub(super) width: usize,
+    /// The rows of the terminal: the block has at most one less (MIS-0062).
+    pub(super) rows: usize,
     pub(super) colour: bool,
 }
 
@@ -371,7 +373,13 @@ impl Output {
                 let now = panel
                     .now_ms
                     .saturating_add(u64::try_from(panel.at.elapsed().as_millis()).unwrap_or(0));
-                let lines = frame(&panel.instances, now, style.width, style.colour);
+                let lines = frame_rows(
+                    &panel.instances,
+                    now,
+                    style.width,
+                    style.rows.saturating_sub(1),
+                    style.colour,
+                );
                 let mut text = String::new();
                 for line in &lines {
                     text.push_str(line);

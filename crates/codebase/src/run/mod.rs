@@ -126,11 +126,18 @@ fn live_style(plain: bool) -> Option<LiveStyle> {
         .and_then(|columns| columns.trim().parse::<usize>().ok())
         .filter(|columns| *columns > 0)
         .unwrap_or(80);
+    // The rows, as the columns: `LINES`, else a fixed 24 (MIS-0062).
+    let rows = std::env::var("LINES")
+        .ok()
+        .and_then(|lines| lines.trim().parse::<usize>().ok())
+        .filter(|lines| *lines > 0)
+        .unwrap_or(24);
     let set = |name: &str| std::env::var(name).is_ok_and(|value| !value.is_empty());
     let forced =
         std::env::var("CLICOLOR_FORCE").is_ok_and(|value| !value.is_empty() && value != "0");
     Some(LiveStyle {
         width,
+        rows,
         colour: forced || !set("NO_COLOR"),
     })
 }

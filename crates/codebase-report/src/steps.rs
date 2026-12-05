@@ -572,27 +572,17 @@ fn sgr(mark: char) -> &'static str {
     }
 }
 
-/// The lines of the live block, each cut to `width - 1` characters, without a newline.
+/// The lines of the live block, each cut to `width - 1` display columns (wide characters take
+/// 2, combining ones 0), without a newline.
 #[must_use]
 pub fn frame(instances: &[Instance], now_ms: u64, width: usize, colour: bool) -> Vec<String> {
-    let keep = width.saturating_sub(1);
-    instances
-        .iter()
-        .map(|instance| {
-            let (mark, rest) = plain_line(instance, now_ms);
-            let mut chars = std::iter::once(mark).chain(rest.chars()).take(keep);
-            let first = chars.next();
-            let tail: String = chars.collect();
-            match first {
-                None => String::new(),
-                Some(c) if colour => format!("{}{c}\u{1b}[0m{tail}", sgr(c)),
-                Some(c) => format!("{c}{tail}"),
-            }
-        })
-        .collect()
+    frame_rows(instances, now_ms, width, usize::MAX, colour)
 }
 
-/// The lines of the live block when the terminal has `rows` lines to give it (MIS-0062).
+/// The live block for a terminal of `width` columns that gives it `rows` lines (MIS-0062): as
+/// [`frame`] when every instance has a line; else the lines of the instances that are not done
+/// come first, then the last ones done, in the order of the plan, and a last line says
+/// `... n more`. Never more than `rows` lines.
 #[must_use]
 pub fn frame_rows(
     instances: &[Instance],
@@ -601,8 +591,47 @@ pub fn frame_rows(
     rows: usize,
     colour: bool,
 ) -> Vec<String> {
-    let _ = rows;
-    frame(instances, now_ms, width, colour)
+    let keep = width.saturating_sub(1);
+    let line_of = |instance: &Instance| {
+        let (mark, rest) = plain_line(instance, now_ms);
+        let (text, _) = crate::width::cut(std::iter::once(mark).chain(rest.chars()), keep);
+        let mut chars = text.chars();
+        match chars.next() {
+            None => String::new(),
+            Some(c) if colour => format!("{}{c}\u{1b}[0m{}", sgr(c), chars.as_str()),
+            Some(_) => text,
+        }
+    };
+    if instances.len() <= rows {
+        return instances.iter().map(line_of).collect();
+    }
+    if rows == 0 {
+        return Vec::new();
+    }
+    let room = rows - 1;
+    let is_done = |at: &usize| {
+        instances
+            .get(*at)
+            .is_some_and(|instance| matches!(instance.status, Status::Done(_)))
+    };
+    let (done, open): (Vec<usize>, Vec<usize>) = (0..instances.len()).partition(is_done);
+    let mut shown: Vec<usize> = if open.len() >= room {
+        open.into_iter().take(room).collect()
+    } else {
+        let older = done.len().saturating_sub(room - open.len());
+        open.into_iter()
+            .chain(done.into_iter().skip(older))
+            .collect()
+    };
+    shown.sort_unstable();
+    let more = instances.len() - shown.len();
+    let mut lines: Vec<String> = shown
+        .iter()
+        .filter_map(|at| instances.get(*at))
+        .map(line_of)
+        .collect();
+    lines.push(crate::width::cut(format!("... {more} more").chars(), keep).0);
+    lines
 }
 
 fn word_of(status: &Status) -> &'static str {

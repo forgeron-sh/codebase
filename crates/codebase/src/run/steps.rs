@@ -5,7 +5,7 @@
 //! Markdown, the check runs and the JSON agree.
 
 use codebase_report::steps::{
-    End, Ended, Instance, Status, TaskEnd, TaskLine, Why, done_of, end_line, start_line,
+    Done, End, Ended, Instance, Resolver, Status, TaskEnd, TaskLine, Why, end_line, start_line,
 };
 use codebase_run::{
     AttemptEnd, Blocker, Event, Millis, Outcome, State, Step as PlanStep, StepReport, StepSkip,
@@ -36,7 +36,13 @@ pub(super) struct Tracker {
     /// How many tasks of each instance have finished.
     finished_tasks: Vec<usize>,
     ended: Vec<Ended>,
-    over: Vec<bool>,
+    /// The final state of each instance, once it has ended: made once, when it ends.
+    done: Vec<Option<Done>>,
+    /// The instances that hold each task, by position of the task (MIS-0062: not a search of
+    /// every step at every event).
+    owners: Vec<Vec<usize>>,
+    /// Where the steps are and the roots of their chains of blocks.
+    resolver: Resolver,
     now: Millis,
     /// Whether the model changed since the last call of `take_changed`.
     changed: bool,
@@ -52,7 +58,7 @@ impl Tracker {
         lines: bool,
     ) -> Self {
         let count = steps.len();
-        let ended = steps
+        let ended: Vec<Ended> = steps
             .iter()
             .map(|step| Ended {
                 workflow: step.workflow.clone(),
@@ -65,19 +71,37 @@ impl Tracker {
                 tasks: Vec::new(),
             })
             .collect();
+        let mut owners: Vec<Vec<usize>> = vec![Vec::new(); ids.len()];
+        for (index, step) in steps.iter().enumerate() {
+            for task in &step.tasks {
+                if let Some(list) = owners.get_mut(*task)
+                    && !list.contains(&index)
+                {
+                    list.push(index);
+                }
+            }
+        }
+        let resolver = Resolver::new(&ended);
         Self {
             tasks: vec![Record::default(); ids.len()],
+            owners,
+            resolver,
             steps,
             platforms,
             ids,
             started: vec![None; count],
             finished_tasks: vec![0; count],
             ended,
-            over: vec![false; count],
+            done: vec![None; count],
             now: 0,
             changed: true,
             lines,
         }
+    }
+
+    /// The number of instances.
+    pub(super) fn len(&self) -> usize {
+        self.steps.len()
     }
 
     /// The time of the run at the last event.
@@ -90,16 +114,12 @@ impl Tracker {
         std::mem::take(&mut self.changed)
     }
 
-    fn of_task(&self, task: usize) -> impl Iterator<Item = usize> + '_ {
-        self.steps
-            .iter()
-            .enumerate()
-            .filter(move |(_, step)| step.tasks.contains(&task))
-            .map(|(index, _)| index)
+    fn of_task(&self, task: usize) -> Vec<usize> {
+        self.owners.get(task).cloned().unwrap_or_default()
     }
 
     fn line_of(&self, index: usize) -> Option<Instance> {
-        self.instances().into_iter().nth(index)
+        self.instance_at(index)
     }
 
     /// Takes an event in; returns the transition lines to print, when they are wanted.
@@ -112,7 +132,7 @@ impl Tracker {
                     record.first_start.get_or_insert(*at);
                     record.attempts = *attempt;
                 }
-                let owners: Vec<usize> = self.of_task(*task).collect();
+                let owners = self.of_task(*task);
                 for index in owners {
                     if self.started.get(index).is_some_and(Option::is_none) {
                         if let Some(started) = self.started.get_mut(index) {
@@ -149,7 +169,7 @@ impl Tracker {
                         record.last_end = 0;
                     }
                 }
-                let owners: Vec<usize> = self.of_task(*task).collect();
+                let owners = self.of_task(*task);
                 for index in owners {
                     if let Some(count) = self.finished_tasks.get_mut(index) {
                         *count = count.saturating_add(1);
@@ -224,48 +244,51 @@ impl Tracker {
             slot.duration_ms = report.duration;
             slot.tasks = tasks;
         }
-        if let Some(over) = self.over.get_mut(index) {
-            *over = true;
+        let done = self.resolver.done(index, &self.ended);
+        if let Some(slot) = self.done.get_mut(index) {
+            *slot = Some(done);
         }
+    }
+
+    /// The instance at `index` now: where it is.
+    fn instance_at(&self, index: usize) -> Option<Instance> {
+        let step = self.steps.get(index)?;
+        let status = if let Some(Some(done)) = self.done.get(index) {
+            Status::Done(done.clone())
+        } else if let Some(Some(since)) = self.started.get(index) {
+            Status::InProgress {
+                done: self.finished_tasks.get(index).copied().unwrap_or(0),
+                total: step.tasks.len(),
+                since_ms: *since,
+            }
+        } else {
+            let waiting: Vec<String> = step
+                .needs
+                .iter()
+                .filter(|need| !self.done.get(**need).is_none_or(Option::is_some))
+                .filter_map(|need| self.steps.get(*need).map(|s| s.id.clone()))
+                .collect();
+            if waiting.is_empty() {
+                Status::Queued
+            } else {
+                Status::Waiting(waiting)
+            }
+        };
+        Some(Instance {
+            workflow: step.workflow.clone(),
+            id: step.id.clone(),
+            status,
+            tasks: self
+                .ended
+                .get(index)
+                .map_or_else(Vec::new, |e| e.tasks.clone()),
+        })
     }
 
     /// The instances now: each where it is.
     pub(super) fn instances(&self) -> Vec<Instance> {
-        self.steps
-            .iter()
-            .enumerate()
-            .map(|(index, step)| {
-                let status = if self.over.get(index).copied().unwrap_or(false) {
-                    Status::Done(done_of(index, &self.ended))
-                } else if let Some(Some(since)) = self.started.get(index) {
-                    Status::InProgress {
-                        done: self.finished_tasks.get(index).copied().unwrap_or(0),
-                        total: step.tasks.len(),
-                        since_ms: *since,
-                    }
-                } else {
-                    let waiting: Vec<String> = step
-                        .needs
-                        .iter()
-                        .filter(|need| !self.over.get(**need).copied().unwrap_or(true))
-                        .filter_map(|need| self.steps.get(*need).map(|s| s.id.clone()))
-                        .collect();
-                    if waiting.is_empty() {
-                        Status::Queued
-                    } else {
-                        Status::Waiting(waiting)
-                    }
-                };
-                Instance {
-                    workflow: step.workflow.clone(),
-                    id: step.id.clone(),
-                    status,
-                    tasks: self
-                        .ended
-                        .get(index)
-                        .map_or_else(Vec::new, |e| e.tasks.clone()),
-                }
-            })
+        (0..self.steps.len())
+            .filter_map(|index| self.instance_at(index))
             .collect()
     }
 }
@@ -352,16 +375,7 @@ pub(super) fn string_instances(
                 .collect(),
         })
         .collect();
-    ended
-        .iter()
-        .enumerate()
-        .map(|(index, step)| Instance {
-            workflow: step.workflow.clone(),
-            id: step.id.clone(),
-            status: Status::Done(done_of(index, &ended)),
-            tasks: step.tasks.clone(),
-        })
-        .collect()
+    codebase_report::steps::instances(&ended)
 }
 
 #[cfg(test)]
