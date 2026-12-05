@@ -197,7 +197,8 @@ fn an_untouched_tree_gives_the_same_keys_and_the_warm_run_reads_no_file_it_trust
     let rig = Rig::new("same")?;
     let nothing = || Ok(());
     let (_, cold) = rig.scenario("first", &nothing)?;
-    assert_eq!(cold.trusted, 0, "{cold:?}");
+    // Nothing was known when it began: each file is read, and then it is known for the files
+    // that the later tasks of the run read again.
     assert!(cold.read > 0, "{cold:?}");
     let (warm, _) = rig.scenario("second", &nothing)?;
     // The inputs that nothing wrote since they were hashed are not read again (the files of

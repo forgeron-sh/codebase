@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use codebase_cache::key::why::{NO_EARLIER, first_difference};
 use codebase_cache::key::{Components, Sum, decode, key, preimage};
 use codebase_cache::record::ActionResult;
+use codebase_cache::stat::StatCache;
 use codebase_cache::store::stats::{self, RunStats};
 use codebase_cache::store::{Found, Lock, Options, Stage, Store, codes};
 use codebase_model::Workspace;
@@ -42,7 +43,7 @@ use super::output::Stream;
 use crate::cache::capture::{self, Failure};
 use crate::cache::gather::{Gathered, Setup};
 use crate::cache::outputs::{Limits, TaskOutputs, overlapping};
-use crate::cache::restore::{self, LOG_LIMIT, Refusal};
+use crate::cache::restore::{self, Effect, LOG_LIMIT, Refusal};
 use crate::cache::tree::{DiskTree, Tree};
 use crate::exec::{Environment, System};
 
@@ -208,6 +209,21 @@ struct On<'a> {
     outputs: Vec<Option<TaskOutputs>>,
     keys: HashMap<String, Option<Sum>>,
     tree: Option<DiskTree>,
+    /// The digests of the files of this worktree (MIS-0067): loaded when the run starts, kept
+    /// here while no tree holds them, saved when the run ends if something changed. Where it
+    /// is saved, unless a test turned it off.
+    stats: StatCache,
+    stats_file: Option<PathBuf>,
+    /// The files listed by the last tree let go, to drop the digests of the paths that are no
+    /// longer listed when the stat cache is saved.
+    listed_last: Option<Vec<String>>,
+    /// The digests the stat cache gave, and the files that were read, in the trees let go.
+    stat_counts: (usize, usize),
+    /// What the restore of a task that hit did to the listing, until the task ends.
+    effects: Vec<Option<Effect>>,
+    /// The hits restored whose end has not come yet.
+    restoring: usize,
+    flags: Flags,
     pending: Vec<Option<Pending>>,
     logs: Vec<Option<Arc<Logs>>>,
     /// For each task of the run that missed, why (`--summarize`, `cache.miss`).
@@ -240,6 +256,35 @@ fn test_hook() -> Option<fn(Stage) -> Result<(), String>> {
     #[cfg(not(debug_assertions))]
     {
         None
+    }
+}
+
+/// What a debug build reads of `CODEBASE_TEST_STAT`, a list of words that let a test run the
+/// plan as the code did before MIS-0067 and see what the new code does: `off` neither reads nor
+/// writes the stat cache, `fresh` lists the files again after every task that ended, `verify`
+/// says on standard error what happened to the listing after each task that ended and, at the
+/// end, how many digests the stat cache gave. A release build has none of it.
+#[derive(Clone, Copy, Default)]
+struct Flags {
+    off: bool,
+    fresh: bool,
+    verify: bool,
+}
+
+fn flags() -> Flags {
+    #[cfg(debug_assertions)]
+    {
+        let value = std::env::var("CODEBASE_TEST_STAT").unwrap_or_default();
+        let has = |word: &str| value.split(',').any(|w| w == word);
+        Flags {
+            off: has("off"),
+            fresh: has("fresh"),
+            verify: has("verify"),
+        }
+    }
+    #[cfg(not(debug_assertions))]
+    {
+        Flags::default()
     }
 }
 
@@ -369,6 +414,12 @@ impl<'a> Cache<'a> {
                 *slot = why;
             }
         }
+        let flags = flags();
+        let stats_file = (!flags.off).then(|| StatCache::file_for(&inputs.home, &inputs.root));
+        let stats = stats_file
+            .as_deref()
+            .map(StatCache::load)
+            .unwrap_or_default();
         Ok(Self {
             results: vec![None; count],
             on: Some(On {
@@ -392,6 +443,13 @@ impl<'a> Cache<'a> {
                 outputs,
                 keys: HashMap::new(),
                 tree: None,
+                stats,
+                stats_file,
+                listed_last: None,
+                stat_counts: (0, 0),
+                effects: (0..count).map(|_| None).collect(),
+                restoring: 0,
+                flags,
                 pending: (0..count).map(|_| None).collect(),
                 logs: (0..count).map(|_| None).collect(),
                 missed: vec![None; count],
@@ -428,7 +486,7 @@ impl<'a> Cache<'a> {
     pub(super) fn finish(self) -> (Vec<Option<CacheResult>>, Vec<String>) {
         let results = self.results();
         let mut lines = Vec::new();
-        let Some(on) = self.on else {
+        let Some(mut on) = self.on else {
             return (results, lines);
         };
         let (store, home, stored) = (on.store.clone(), on.home.clone(), on.stored);
@@ -441,6 +499,7 @@ impl<'a> Cache<'a> {
                 on.spent.restores.as_millis()
             ));
         }
+        lines.extend(on.close_stats());
         drop(on);
         // The counters of the run (DEC-0061 7), written before the collection so that they are
         // in the store it looks at; a failure to write them is a warning, never the run's.
@@ -538,12 +597,14 @@ impl On<'_> {
     /// The components of the key of `task`, from the files as they are now.
     fn gather(&mut self, task: &PlanTask) -> Result<Gathered, String> {
         if self.tree.is_none() {
-            let tree = DiskTree::open(&self.root).map_err(|error| {
-                format!(
-                    "the files of the repository cannot be listed: {}",
-                    error.message
-                )
-            })?;
+            let tree = DiskTree::open_with(&self.root, std::mem::take(&mut self.stats)).map_err(
+                |error| {
+                    format!(
+                        "the files of the repository cannot be listed: {}",
+                        error.message
+                    )
+                },
+            )?;
             self.tree = Some(tree);
         }
         let Some(tree) = self.tree.as_ref() else {
@@ -650,11 +711,15 @@ impl On<'_> {
         };
         let restoring = Instant::now();
         let outcome = restore::plan(&self.store, outputs, &record).and_then(|plan| {
-            restore::apply(&self.store, &self.root, outputs, &plan).map(|()| plan)
+            restore::apply(&self.store, &self.root, outputs, &plan).map(|effect| (plan, effect))
         });
         self.spent.restores += restoring.elapsed();
         match outcome {
-            Ok(plan) => {
+            Ok((plan, effect)) => {
+                if let Some(slot) = self.effects.get_mut(index) {
+                    *slot = Some(effect);
+                    self.restoring += 1;
+                }
                 self.store.touch(&task_key);
                 self.restored = self.restored.saturating_add(record_bytes(&record));
                 let lines = self.last(index, &task_key).into_iter().collect();
@@ -768,14 +833,101 @@ impl On<'_> {
         })
     }
 
+    /// Lets the tree go, keeping the stat cache and the listing it had for the save at the end.
+    fn drop_tree(&mut self) {
+        let Some(tree) = self.tree.take() else {
+            return;
+        };
+        let (stats, listed, (trusted, hashed)) = tree.into_parts();
+        self.stat_counts = (
+            self.stat_counts.0.saturating_add(trusted),
+            self.stat_counts.1.saturating_add(hashed),
+        );
+        self.stats = if self.flags.off {
+            StatCache::new()
+        } else {
+            stats
+        };
+        self.listed_last = Some(listed);
+    }
+
+    /// The run is over: the digests of the files that are no longer listed are dropped, and
+    /// the stat cache is saved when something changed in it. It is only a help: a file that
+    /// cannot be written is not a problem of the run.
+    fn close_stats(&mut self) -> Vec<String> {
+        self.drop_tree();
+        let mut lines = Vec::new();
+        if self.flags.verify {
+            lines.push(format!(
+                "codebase: test: stat cache: {} trusted, {} read\n",
+                self.stat_counts.0, self.stat_counts.1
+            ));
+        }
+        if let (Some(file), Some(listed)) = (self.stats_file.as_deref(), self.listed_last.take()) {
+            let listed: std::collections::HashSet<&str> =
+                listed.iter().map(String::as_str).collect();
+            self.stats.retain(|path| listed.contains(path));
+            if self.stats.changed() {
+                self.stats.save(file).ok();
+            }
+        }
+        lines
+    }
+
+    /// A task ended. Files may have changed, so the next key lists and reads them again, except
+    /// after a hit whose restore left the listing as git would give it now (MIS-0067 C2): the
+    /// listing is kept, and only what each file was when it was read is forgotten.
     fn finished(
         &mut self,
         index: usize,
         state: State,
         attempts: usize,
     ) -> (Option<CacheResult>, Vec<String>) {
-        // Files may have changed: the next key reads the files again.
-        self.tree = None;
+        let effect = self.effects.get_mut(index).and_then(Option::take);
+        if effect.is_some() {
+            self.restoring = self.restoring.saturating_sub(1);
+        }
+        let mut said = Vec::new();
+        let kept = !self.flags.fresh
+            && self.restoring == 0
+            && match (effect.as_ref(), self.tree.as_ref()) {
+                (Some(effect), Some(tree)) => tree.listed_the_same_after(effect),
+                _ => false,
+            };
+        if kept {
+            if let Some(tree) = self.tree.as_ref() {
+                tree.forget();
+                if self.flags.verify {
+                    let id = self.id(index);
+                    said.push(format!("codebase: test: listing kept after {id}\n"));
+                    let same =
+                        DiskTree::open(&self.root).is_ok_and(|fresh| fresh.files() == tree.files());
+                    if !same {
+                        said.push(format!("codebase: test: listing differs after {id}\n"));
+                    }
+                }
+            }
+        } else {
+            self.drop_tree();
+            if self.flags.verify {
+                said.push(format!(
+                    "codebase: test: listing made again after {}\n",
+                    self.id(index)
+                ));
+            }
+        }
+        let (result, mut lines) = self.store_if_pending(index, state, attempts);
+        said.append(&mut lines);
+        (result, said)
+    }
+
+    /// A miss that succeeded is stored.
+    fn store_if_pending(
+        &mut self,
+        index: usize,
+        state: State,
+        attempts: usize,
+    ) -> (Option<CacheResult>, Vec<String>) {
         let Some(pending) = self.pending.get_mut(index).and_then(Option::take) else {
             return (None, Vec::new());
         };
