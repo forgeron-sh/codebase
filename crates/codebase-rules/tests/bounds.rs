@@ -257,26 +257,40 @@ fn at_the_byte_bound(text: &str) -> String {
     format!("{text}{}", " ".repeat(BYTES - text.len()))
 }
 
+/// The longest text of a construct that is within the depth bound: `make(n)` for the greatest
+/// `n` that passes, which is at least `least` (so that the text is near the bound).
+fn deepest(make: impl Fn(usize) -> String, least: usize) -> String {
+    let n = (1..200)
+        .take_while(|n| codebase_rules::bounded(&make(*n)).is_ok())
+        .last()
+        .unwrap_or(0);
+    assert!(n >= least, "only {n} levels are within the bound");
+    assert!(codebase_rules::bounded(&make(n + 1)).is_err());
+    make(n)
+}
+
 /// Texts at both bounds: the byte bound and the deepest nesting each construct gets.
 fn at_both_bounds() -> Vec<(&'static str, String)> {
-    let chain = (1..40)
-        .take_while(|calls| codebase_rules::bounded(&chained_maps(*calls)).is_ok())
-        .last()
-        .unwrap_or(1);
     vec![
         (
-            "32 nested parentheses",
-            format!("{}true{}", "(".repeat(DEPTH), ")".repeat(DEPTH)),
+            "nested parentheses",
+            deepest(|n| format!("{}true{}", "(".repeat(n), ")".repeat(n)), 30),
         ),
         (
-            "32 nested brackets",
-            format!("{}true{} == []", "[".repeat(DEPTH - 1), "]".repeat(DEPTH - 1)),
+            "nested brackets",
+            deepest(
+                |n| format!("{}true{} == []", "[".repeat(n), "]".repeat(n)),
+                20,
+            ),
         ),
-        ("32 chained not", format!("{}true", "!".repeat(DEPTH))),
-        ("a chain of maps", chained_maps(chain)),
         (
-            "31 nested ternaries",
-            format!("{}true", "true ? true : ".repeat(DEPTH - 1)),
+            "chained not",
+            deepest(|n| format!("{}true", "!".repeat(n)), 30),
+        ),
+        ("chained maps", deepest(chained_maps, 8)),
+        (
+            "nested ternaries",
+            deepest(|n| format!("{}true", "true ? true : ".repeat(n)), 30),
         ),
     ]
     .into_iter()

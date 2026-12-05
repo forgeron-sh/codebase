@@ -92,8 +92,10 @@ pub const MAX_EXPR_BYTES: usize = 8192;
 /// the text is the number of brackets open there (parentheses, brackets, braces) plus the
 /// weight of the current term of each: a term weighs one for each link of a chain of field
 /// reads, calls and indexes (`a.map(...).map(...)` counts one per call), one for each
-/// arithmetic or comparison operator, and, for each bracket closed in it, one plus the
-/// heaviest term that bracket held; `&&`, `||`, `?`, `:` and `,` start a new term. The parser
+/// arithmetic or comparison operator and each prefix `!` or `-` (a chain of them nests as deep
+/// as it is long), one for each ternary open in the bracket (`?`; the rest of a right-nested
+/// `a ? b : c ? d : e` is inside the first), and, for each bracket closed in it, one plus the
+/// heaviest term that bracket held; `&&`, `||`, `:` and `,` start a new term (`,` also ends the ternaries open). The parser
 /// and the evaluator recurse at most once per level, so this bounds their stack. Counting what
 /// a closed bracket held also bounds what one term can build: a string or a list doubled by
 /// `+` at each call of a chain of `map` grows at most about 7,000 times its first size (a
@@ -101,12 +103,20 @@ pub const MAX_EXPR_BYTES: usize = 8192;
 /// cannot stop since it does not interrupt one allocation.
 pub const MAX_EXPR_DEPTH: usize = 32;
 
-/// An open bracket (the first for the whole text): the weight of its current term, and the
-/// heaviest term it held.
+/// An open bracket (the first for the whole text): the weight of its current term, the
+/// ternaries open in it (each `?` nests the rest of the text one level deeper, as the parser
+/// reads `a ? b : c ? d : e` as `a ? b : (c ? d : e)`), and the heaviest weight it held.
 #[derive(Clone, Copy, Default)]
 struct Frame {
     term: usize,
+    ternaries: usize,
     peak: usize,
+}
+
+impl Frame {
+    fn weight(&self) -> usize {
+        self.term.saturating_add(self.ternaries)
+    }
 }
 
 /// The open brackets of the text read so far.
@@ -117,7 +127,7 @@ impl Frames {
     fn add(&mut self, by: usize) {
         if let Some(frame) = self.0.last_mut() {
             frame.term = frame.term.saturating_add(by);
-            frame.peak = frame.peak.max(frame.term);
+            frame.peak = frame.peak.max(frame.weight());
         }
     }
 
@@ -125,6 +135,23 @@ impl Frames {
     fn reset(&mut self) {
         if let Some(frame) = self.0.last_mut() {
             frame.term = 0;
+        }
+    }
+
+    /// A `?`: a new term starts, inside one more ternary.
+    fn ternary(&mut self) {
+        if let Some(frame) = self.0.last_mut() {
+            frame.term = 0;
+            frame.ternaries = frame.ternaries.saturating_add(1);
+            frame.peak = frame.peak.max(frame.weight());
+        }
+    }
+
+    /// A `,`: the ternaries open in the bracket end with the element.
+    fn element(&mut self) {
+        if let Some(frame) = self.0.last_mut() {
+            frame.term = 0;
+            frame.ternaries = 0;
         }
     }
 
@@ -142,7 +169,7 @@ impl Frames {
     }
 
     fn depth(&self) -> usize {
-        self.0.len().saturating_sub(1) + self.0.iter().map(|frame| frame.term).sum::<usize>()
+        self.0.len().saturating_sub(1) + self.0.iter().map(Frame::weight).sum::<usize>()
     }
 }
 
@@ -198,7 +225,15 @@ pub fn bounded(text: &str) -> Result<(), String> {
                 frames.add(1);
                 operand = false;
             }
-            b',' | b'?' | b':' => {
+            b',' => {
+                frames.element();
+                operand = false;
+            }
+            b'?' => {
+                frames.ternary();
+                operand = false;
+            }
+            b':' => {
                 frames.reset();
                 operand = false;
             }
@@ -208,8 +243,10 @@ pub fn bounded(text: &str) -> Result<(), String> {
                 step = 2;
             }
             b'+' | b'*' | b'/' | b'%' | b'<' | b'>' | b'=' | b'!' | b'-' => {
-                // After an operand, a binary operator; before one, `!` and `-` are unary.
-                if operand {
+                // After an operand, a binary operator; before one, `!` and `-` are unary, and
+                // each of a chain of them is one more level of the parser (NB-0114 N8).
+                let unary = matches!(byte, b'!' | b'-') && !(byte == b'!' && next == Some(b'='));
+                if operand || unary {
                     frames.add(1);
                 }
                 operand = false;
@@ -288,22 +325,49 @@ fn string_end(bytes: &[u8], start: usize) -> usize {
     }
 }
 
-/// Compiles an expression. The error says where the syntax is wrong, as `line:column: what`.
-/// A text past [`MAX_EXPR_BYTES`] or [`MAX_EXPR_DEPTH`] is refused before it is parsed.
-pub(crate) fn compile(text: &str) -> Result<Expr, String> {
-    bounded(text)?;
-    match Program::compile(text) {
-        Ok(program) => Ok(Expr {
-            program,
-            text: text.to_owned(),
-        }),
-        Err(errors) => Err(errors
+/// The stack, in bytes, of the thread that parses an expression (MIS-0062, NB-0114 N3). The
+/// parser of the `cel` crate recurses once or more per level, and in a debug build about 12
+/// nested parentheses overflow the 2 MiB of a test thread: a text at the bounds of
+/// [`bounded`] (8192 bytes, 32 levels) needs between 4 and 8 MiB in a debug build (measured, so
+/// 32 MiB is four times the need) and far less in a release one, so that the
+/// bounds hold whatever the stack of the thread that asks (a 1 MiB main thread of Windows
+/// included). The memory is reserved, not used, and the thread ends with the parse.
+pub const PARSE_STACK_BYTES: usize = 32 * 1024 * 1024;
+
+/// Parses `text` on a thread with [`PARSE_STACK_BYTES`] of stack. A thread that cannot start is
+/// an error of the contract, not a panic.
+fn parse(text: &str) -> Result<Program, String> {
+    let started = std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .name("codebase-cel-parse".to_owned())
+            .stack_size(PARSE_STACK_BYTES)
+            .spawn_scoped(scope, || Program::compile(text))
+            .map(|handle| handle.join())
+    });
+    match started {
+        Ok(Ok(Ok(program))) => Ok(program),
+        Ok(Ok(Err(errors))) => Err(errors
             .errors
             .iter()
             .map(|e| format!("{}:{}: {}", e.pos.0, e.pos.1, e.msg))
             .collect::<Vec<_>>()
             .join("; ")),
+        Ok(Err(_)) => Err("the parser of the expression stopped unexpectedly".to_owned()),
+        Err(error) => Err(format!(
+            "the thread that parses the expression could not be started: {error}"
+        )),
     }
+}
+
+/// Compiles an expression. The error says where the syntax is wrong, as `line:column: what`.
+/// A text past [`MAX_EXPR_BYTES`] or [`MAX_EXPR_DEPTH`] is refused before it is parsed, and
+/// the parse runs on a thread with a stack of known size ([`PARSE_STACK_BYTES`]).
+pub(crate) fn compile(text: &str) -> Result<Expr, String> {
+    bounded(text)?;
+    parse(text).map(|program| Expr {
+        program,
+        text: text.to_owned(),
+    })
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

@@ -234,7 +234,14 @@ fn an_undeclared_process_variable_never_reaches_when() -> Test {
     );
     let repo = repository("env-undeclared", &contract)?;
     let output = Command::new(env!("CARGO_BIN_EXE_codebase"))
-        .args(["plan", "check", "--format", "json", "--platform", "linux-x64-gnu"])
+        .args([
+            "plan",
+            "check",
+            "--format",
+            "json",
+            "--platform",
+            "linux-x64-gnu",
+        ])
         .current_dir(&repo.0)
         .env("DECLARED", "yes")
         .env("UNDECLARED_PROBE", "a-value-that-must-not-leak")
@@ -253,7 +260,11 @@ fn an_undeclared_process_variable_never_reaches_when() -> Test {
             .and_then(|steps| steps.get(0))
             .ok_or("no step in the plan")?;
         // The `when` saw no `UNDECLARED_PROBE`: it is true, and its inputs name declared names only.
-        assert_eq!(step.get("when_value"), Some(&serde_json::Value::Bool(true)), "{step}");
+        assert_eq!(
+            step.get("when_value"),
+            Some(&serde_json::Value::Bool(true)),
+            "{step}"
+        );
         let env = step
             .get("when_inputs")
             .and_then(|inputs| inputs.get("env"))
@@ -263,7 +274,11 @@ fn an_undeclared_process_variable_never_reaches_when() -> Test {
         assert!(names.iter().all(|n| *n == "DECLARED"), "{names:?}");
         assert!(!names.is_empty(), "the declared name is read");
     } else {
-        assert!(err(&output).contains("UNDECLARED_PROBE"), "{}", err(&output));
+        assert!(
+            err(&output).contains("UNDECLARED_PROBE"),
+            "{}",
+            err(&output)
+        );
     }
     Ok(())
 }

@@ -41,7 +41,9 @@ use codebase_model::{CONTRACT_FILE, FileSource, Finding, Locator, Step, Workspac
 
 pub use codebase_model::contract::Contract;
 pub use delegate::Host;
-pub use expr::{EXPR_API, MAX_EXPR_BYTES, MAX_EXPR_DEPTH, MAX_ITERATIONS, bounded};
+pub use expr::{
+    EXPR_API, MAX_EXPR_BYTES, MAX_EXPR_DEPTH, MAX_ITERATIONS, PARSE_STACK_BYTES, bounded,
+};
 pub use selector::{Selector, SelectorError};
 
 use config::Check;
