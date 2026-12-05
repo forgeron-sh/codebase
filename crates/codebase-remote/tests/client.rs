@@ -345,3 +345,30 @@ fn the_round_trip_of_the_bazel_remote_test_works_against_the_fake() {
     let client = remote(support::start(&state));
     support::round_trip(&client);
 }
+
+#[test]
+fn a_stream_that_drips_is_cut_by_the_deadline_of_the_whole_read() {
+    let state = support::state();
+    let (digest, bytes) = blob("twelve bytes");
+    {
+        let mut guard = state.lock().expect("state");
+        guard.blobs.insert(digest.hash.clone(), bytes);
+        guard.drip_read = Some(Duration::from_secs(1));
+    }
+    let mut config = Config::new(format!("grpc://{}", support::start(&state)));
+    config.backoff = Duration::ZERO;
+    config.retries = 0;
+    config.timeout = Duration::from_secs(2);
+    let client = Remote::connect(&config).expect("connect");
+    let started = std::time::Instant::now();
+    let mut out = Vec::new();
+    let error = client
+        .download_blob(&digest, &mut out, 1024)
+        .expect_err("deadline");
+    assert!(matches!(error, Error::Unavailable(_)), "{error:?}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "took {:?}",
+        started.elapsed()
+    );
+}

@@ -332,6 +332,7 @@ dependencies = [
  "codebase-model",
  "codebase-observe",
  "codebase-plan",
+ "codebase-remote",
  "codebase-report",
  "codebase-rules",
  "codebase-run",

@@ -25,6 +25,7 @@ mod observe;
 mod output;
 mod prepare;
 mod process;
+mod remote;
 mod reports;
 mod steps;
 
@@ -59,6 +60,8 @@ pub(crate) struct Options {
     /// `--cache` (`Some(true)`) or `--no-cache` (`Some(false)`); `None` leaves it to
     /// `[cache] enabled` of `$CODEBASE_HOME/config.toml`, on when it says nothing (MIS-0061).
     pub(crate) cache: Option<bool>,
+    /// `--no-remote`: the remote cache is not used for this run (MIS-0070).
+    pub(crate) no_remote: bool,
     /// `--summarize`: after the summary, one line for each task that missed or was not cached,
     /// saying why (MIS-0056). Needs the cache.
     pub(crate) summarize: bool,
@@ -553,9 +556,10 @@ fn cache_for<'a>(
     }
     let platform = crate::exec::platform_or_fail(options.platform)?;
     let (toolchain, _) = crate::explain::toolchain_identity(platform)?;
+    let mut said: Vec<String> = Vec::new();
     let inputs = cache::Inputs {
         root: ready.root.clone(),
-        home,
+        home: home.clone(),
         platform,
         contract,
         workspace,
@@ -563,14 +567,57 @@ fn cache_for<'a>(
         tasks: &plan.tasks,
         offset: plan.builtins.len(),
         ids: ready.tasks.iter().map(|task| task.id.clone()).collect(),
+        remote: remote_level(options, &home, &ready.root, &mut said)?,
     };
+    let mut start = vec![cache::ON_LINE.to_owned()];
+    start.append(&mut said);
     Ok(Some(match cache::Cache::open(inputs) {
-        Ok(cache) => (cache, vec![cache::ON_LINE.to_owned()]),
+        Ok(cache) => (cache, start),
         Err(line) => (
             cache::Cache::off(count, "the store cannot be used"),
             vec![line],
         ),
     }))
+}
+
+/// The remote level of the run (MIS-0070): `None` without a `[remote]` table in the machine's
+/// `config.toml`, with `--no-remote`, and for `cache verify`; a line is added to `said` when it
+/// is on, or when it is configured and cannot be made.
+fn remote_level(
+    options: &Options,
+    home: &std::path::Path,
+    root: &std::path::Path,
+    said: &mut Vec<String>,
+) -> Result<Option<remote::Level>, ExitCode> {
+    if options.no_remote || options.cache_home.is_some() {
+        return Ok(None);
+    }
+    let config = codebase_broker::Config::load_for_remote(home).map_err(|error| {
+        crate::print::stderr(&crate::tool_common::rendered(&prepare::broker_diagnostic(
+            &error,
+        )));
+        ExitCode::from(EXIT_CONTRACT)
+    })?;
+    let Some(table) = config.remote() else {
+        return Ok(None);
+    };
+    let env = |name: &str| std::env::var(name).ok();
+    let branch = || {
+        codebase_vcs::head_branch(root)
+            .ok()
+            .filter(|name| !name.is_empty())
+    };
+    let trust = remote::trust(table, remote::current_ref(&env, &branch).as_deref());
+    match remote::Level::from_config(table, &env, &trust) {
+        Ok(level) => {
+            said.push(level.start_line(&trust));
+            Ok(Some(level))
+        }
+        Err(line) => {
+            said.push(line);
+            Ok(None)
+        }
+    }
 }
 
 /// The steps `of` the plan for the scheduler (DEC-0057, MIS-0050): each holds the positions,

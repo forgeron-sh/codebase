@@ -87,6 +87,10 @@ Codebase's own `ci` workflow has a job `checks-report` that runs the same comman
 
 A `reduced` run cites an earlier run B only when every `check (...)` job of B, and its `checks-report` job when B has one, concluded `success`, and at least one `check (...)` job exists (`scope.sh`; a run without a `checks-report` job, from before the job existed, is judged on its `check` jobs). The log of `scope` prints the jobs that were not `success`.
 
+## A remote cache in CI
+
+A runner can share task results with developer machines through a REAPI server (`docs/remote-cache.md`): the machine's `config.toml` gets a `[remote]` table, `authorization_env` names a secret passed as an environment variable, and only a run on a trusted ref (`refs/heads/main` by default, never a `pull_request` event) uploads. Give pull requests a read-only credential and the trusted workflow a read-write one: the client policy keeps an honest run from writing, the credential is what enforces it.
+
 ## The Action
 
 `forgeron-sh/codebase` is one composite action (`action.yml` at the root of this repository, named `setup-codebase`, MIS-0062). A repository that uses it gets `codebase` on the `PATH`, `CODEBASE_HOME` set, the task cache restored and, when asked, a task or a workflow run with its report published:

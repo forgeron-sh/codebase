@@ -48,6 +48,9 @@ const BYTESTREAM_WRITE: &str = "/google.bytestream.ByteStream/Write";
 
 /// The size of a chunk written through ByteStream.
 pub const CHUNK: usize = 1024 * 1024;
+
+/// The slowest rate, in bytes per second, a transfer may go at before its deadline passes.
+const MIN_RATE: u64 = 64 * 1024;
 /// The largest answer or request a gRPC message may hold without a server setting: 4 MiB, less
 /// room for the framing, is what a batch is cut to when the server says nothing.
 const DEFAULT_BATCH: u64 = 3 * 1024 * 1024;
@@ -497,17 +500,22 @@ impl Remote {
             done = last;
             Some(message)
         }));
+        let deadline = self.transfer_deadline(u64::try_from(digest.size_bytes).unwrap_or(0));
         let result = self.run(async {
-            let mut grpc = Grpc::new(self.channel.clone());
-            grpc.ready()
+            tokio::time::timeout(deadline, async {
+                let mut grpc = Grpc::new(self.channel.clone());
+                grpc.ready()
+                    .await
+                    .map_err(|e| Status::unavailable(e.to_string()))?;
+                grpc.client_streaming::<_, WriteRequest, WriteResponse, _>(
+                    self.request(stream),
+                    PathAndQuery::from_static(BYTESTREAM_WRITE),
+                    ProstCodec::default(),
+                )
                 .await
-                .map_err(|e| Status::unavailable(e.to_string()))?;
-            grpc.client_streaming::<_, WriteRequest, WriteResponse, _>(
-                self.request(stream),
-                PathAndQuery::from_static(BYTESTREAM_WRITE),
-                ProstCodec::default(),
-            )
+            })
             .await
+            .map_err(|_| Status::unavailable("the transfer took longer than its deadline"))?
         });
         if let Some(message) = failure.lock().ok().and_then(|f| f.clone()) {
             return Err(Error::Io(message));
@@ -589,36 +597,43 @@ impl Remote {
             read_offset: i64::try_from(*written).unwrap_or(i64::MAX),
             read_limit: 0,
         };
+        let deadline = self.transfer_deadline(expected);
         self.runtime.block_on(async {
-            let mut grpc = Grpc::new(self.channel.clone());
-            grpc.ready()
-                .await
-                .map_err(|e| Error::Unavailable(e.to_string()))?;
-            let response = grpc
-                .server_streaming(
-                    self.request(request),
-                    PathAndQuery::from_static(BYTESTREAM_READ),
-                    ProstCodec::<ReadRequest, ReadResponse>::default(),
-                )
-                .await
-                .map_err(|s| Error::from_status(&s))?;
-            let mut stream = response.into_inner();
-            loop {
-                let message = stream.message().await.map_err(|s| Error::from_status(&s))?;
-                let Some(message) = message else {
-                    return Ok(());
-                };
-                let length = u64::try_from(message.data.len()).unwrap_or(u64::MAX);
-                if written.saturating_add(length) > expected {
-                    return Err(Error::Corrupt(
-                        "the blob is larger than its digest".to_owned(),
-                    ));
+            tokio::time::timeout(deadline, async {
+                let mut grpc = Grpc::new(self.channel.clone());
+                grpc.ready()
+                    .await
+                    .map_err(|e| Error::Unavailable(e.to_string()))?;
+                let response = grpc
+                    .server_streaming(
+                        self.request(request),
+                        PathAndQuery::from_static(BYTESTREAM_READ),
+                        ProstCodec::<ReadRequest, ReadResponse>::default(),
+                    )
+                    .await
+                    .map_err(|s| Error::from_status(&s))?;
+                let mut stream = response.into_inner();
+                loop {
+                    let message = stream.message().await.map_err(|s| Error::from_status(&s))?;
+                    let Some(message) = message else {
+                        return Ok(());
+                    };
+                    let length = u64::try_from(message.data.len()).unwrap_or(u64::MAX);
+                    if written.saturating_add(length) > expected {
+                        return Err(Error::Corrupt(
+                            "the blob is larger than its digest".to_owned(),
+                        ));
+                    }
+                    hasher.update(&message.data);
+                    out.write_all(&message.data)
+                        .map_err(|e| Error::Io(e.to_string()))?;
+                    *written += length;
                 }
-                hasher.update(&message.data);
-                out.write_all(&message.data)
-                    .map_err(|e| Error::Io(e.to_string()))?;
-                *written += length;
-            }
+            })
+            .await
+            .map_err(|_| {
+                Error::Unavailable("the transfer took longer than its deadline".to_owned())
+            })?
         })
     }
 
@@ -722,6 +737,15 @@ impl Remote {
         F: std::future::Future<Output = Result<T, Status>>,
     {
         self.runtime.block_on(future)
+    }
+
+    /// The time one attempt at a transfer of `bytes` may take as a whole: the call's timeout, plus
+    /// the time the bytes need at a minimum rate of 64 KiB per second (NB-0121 N1: a server that
+    /// answers the headers and then sends a byte a second must not hold a thread).
+    fn transfer_deadline(&self, bytes: u64) -> Duration {
+        self.config
+            .timeout
+            .saturating_add(Duration::from_secs(bytes / MIN_RATE))
     }
 
     fn pause(&self, pause: &mut Duration) {
