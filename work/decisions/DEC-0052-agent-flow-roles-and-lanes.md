@@ -2,7 +2,7 @@
 id = "DEC-0052"
 title = "A mission is run by a coder and a fresh reviewer, in a light or a full lane"
 kind = "process"
-status = "accepted"
+status = "superseded"
 supersedes = []
 affects = []
 +++

@@ -2,7 +2,7 @@
 id = "DEC-0064"
 title = "The local cache ships opt-in, with `explain hash` and `--summarize`, before the soak; it is on by default only after the differential corpus has run clean for eight consecutive weeks"
 kind = "process"
-status = "accepted"
+status = "superseded"
 supersedes = ["DEC-0024"]
 affects = ["INI-0004", "INI-0006", "MIS-0054", "MIS-0055", "MIS-0056", "MIS-0057", "design/06", "design/12"]
 +++

@@ -58,7 +58,7 @@ How a mission runs:
 
 ## Who runs a mission
 
-A mission is carried out by a coder session and checked by a fresh reviewer session, in a `light` or a `full` lane chosen from its `risk` (DEC-0052). The flow is in `FLOW.md`, the role prompts in `prompts/`, the coder's and reviewer's files of a mission in `runs/MIS-nnnn/`, the traps reviews found in `notebook/`, and the cost of each mission in `flow-log.md`. Steps 1 to 6 above are the coder's; the reviewer never edits code or tests.
+A mission runs in its own thread: one coder session carries it out, one fresh reviewer session checks it once, blocking findings get one targeted fix round, and the full gate runs once, in CI (DEC-0065, which supersedes DEC-0052; there are no lanes). A contract is linted before it is set `ready` (`prompts/contract.md`). The flow is in `FLOW.md`, the role prompts in `prompts/`, the coder's and reviewer's files of a mission in `runs/MIS-nnnn/`, the traps reviews found in `notebook/`, and the cost of each mission in `flow-log.md`. Steps 1 to 6 above are the coder's; the reviewer never edits code or tests.
 
 ## Technology checks (TC-nn)
 
