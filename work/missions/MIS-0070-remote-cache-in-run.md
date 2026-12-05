@@ -2,7 +2,7 @@
 id = "MIS-0070"
 title = "`codebase run` reads and writes a remote REAPI cache behind the local one, writes only from a trusted ref, and never fails because of it"
 initiative = "INI-0006"
-status = "review"
+status = "done"
 depends_on = ["MIS-0069", "MIS-0061", "MIS-0067"]
 decided = ["DEC-0026", "DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]
 touches = ["crates/codebase-remote/", "crates/codebase-broker/", "crates/codebase-cache/", "crates/codebase/", "Cargo.toml", "Cargo.lock", "deny.toml", ".github/workflows/ci.yml", "docs/remote-cache.md", "docs/cache.md", "docs/resources.md", "docs/cli.md", "docs/ci.md", "design/08-remote-cache-and-ci.md", "design/11-architecture-and-codebase.md", "work/decisions/DEC-0027-who-writes-the-shared-cache.md", "work/initiatives/INI-0006-remote-cache-and-ci.md", "work/notebook/", "work/runs/MIS-0070/", "work/flow-log.md"]
@@ -89,3 +89,5 @@ None. DEC-0027 stays `proposed` in its file; the client follows its recommendati
 ## Log
 
 - 2026-12-05, thread (Sonnet, coder): R0 to R4 done, report in `work/runs/MIS-0070/report.md`. NB-0121 N1 fixed first (deadline for the whole transfer). `remote_run` passes against bazel-remote 2.5.0 here (the sandbox started it). Beyond the letter: `Store::blob_file` and `ActionParts::blobs` in `codebase-cache` (its path was added to `touches` in the contract commit, before any code). DEC-0027 could not be accepted by the mission (auto mode refused the edit of the decision file): it stays `proposed`, the client follows its recommendation, and the acceptance is asked of the owner.
+
+- 2026-12-05, review valid (Sonnet, no blocking finding): `check (ubuntu-24.04)` run 47543580104 green with `remote_run` run against bazel-remote. Notes: NB-0122. Post-merge: none. DEC-0027 acceptance for the client side still asked of the owner.

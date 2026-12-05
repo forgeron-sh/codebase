@@ -25,4 +25,4 @@ INI-0004: the cache is on by default.
 ## Log
 
 - 2026-12-05: MIS-0069 done (PR 75): the REAPI client, tested against bazel-remote 2.5.0 in CI; DEC-0026 accepted. Next: MIS-0070, wire it into `codebase run` (config, lookup on a local miss, upload on a trusted ref); fix NB-0121 N1 (stalled stream) first.
-- 2026-12-05: MIS-0070 in review (PR pending): `codebase run` reads and writes a remote REAPI cache behind the local one (`[remote]` of the machine's `config.toml`, reads anywhere, writes only from a trusted ref, soft failures), proven against bazel-remote in CI; NB-0121 N1 fixed. DEC-0027 followed for the client, acceptance asked of the owner.
+- 2026-12-05: MIS-0070 done (PR 76): `codebase run` reads and writes a remote REAPI cache behind the local one (`[remote]` of the machine's `config.toml`, reads anywhere, writes only from a trusted ref, soft failures), proven against bazel-remote in CI; NB-0121 N1 fixed. DEC-0027 followed for the client, acceptance asked of the owner.
