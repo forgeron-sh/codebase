@@ -19,7 +19,7 @@ mod workflow;
 pub use capability::{
     CapabilityFile, Certified, ConfigTable, EngineFile, FILE_SCHEMA, FilesMode, Mode, ModeTable,
     PARSERS, PLACEHOLDERS, ResultKind, Scope, Speed, capability_json_schema, check_engine,
-    engine_json_schema, parse_capability, parse_engine,
+    engine_json_schema, parse_capability, parse_engine, unknown_capability,
 };
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};

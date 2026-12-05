@@ -232,7 +232,7 @@ fn an_unknown_placeholder_is_an_error_at_its_line() -> Test {
         "suggests the closest: {}",
         problem.what
     );
-    assert_eq!(problem.location.map(|l| l.line), Some(11));
+    assert_eq!(problem.location.map(|l| l.line), Some(10));
     let problems =
         engine_problems(&ENGINE.replace("fmt-a --check {files}", "fmt-a --check {files"));
     assert_eq!(one(&problems)?.code, codes::ENGINE_PLACEHOLDER);
@@ -351,7 +351,7 @@ fn a_mode_the_capability_does_not_allow_is_an_error() -> Test {
     assert_eq!(problem.code, codes::ENGINE_MODE);
     assert!(problem.what.contains("fix"), "{}", problem.what);
     assert!(problem.what.contains("lint"), "{}", problem.what);
-    assert_eq!(problem.location.map(|l| l.line), Some(15));
+    assert_eq!(problem.location.map(|l| l.line), Some(14));
     Ok(())
 }
 

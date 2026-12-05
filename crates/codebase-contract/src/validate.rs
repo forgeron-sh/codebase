@@ -71,7 +71,7 @@ fn is_duration(text: &str) -> bool {
 }
 
 /// An exact version: starts with a digit, no range operator, no wildcard.
-fn is_exact_version(text: &str) -> bool {
+pub(crate) fn is_exact_version(text: &str) -> bool {
     text.chars().next().is_some_and(|c| c.is_ascii_digit())
         && text
             .chars()
