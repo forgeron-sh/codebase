@@ -83,7 +83,7 @@ steps = ["codebase:check", "lint", "format-check", "typecheck", "knip", "deps", 
          "neutral", "effects", "tokens-check", "test", "licences"]
 
 [hooks]
-commit-msg = ["codebase commit-msg"]
+commit-msg = ["codebase:commit-msg"]
 pre-push = ["codebase run check --skip-if-only 'docs/**,**/*.md'"]   # replaces scripts/pre-push.sh
 
 [agents]
