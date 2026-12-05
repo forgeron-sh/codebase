@@ -2,7 +2,7 @@
 id = "MIS-0063"
 title = "CI and xtask leftovers: scope counts every job, the corpus and release checkers close their known bypasses, NB-0100 decided"
 initiative = "INI-0010"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0065", "DEC-0066"]
 touches = [".github/workflows/scope.sh", ".github/workflows/ci.yml", ".github/workflows/corpus.yml", ".github/workflows/release.yml", "xtask/src/", "xtask/tests/", "docs/ci.md", "docs/corpus.md", "docs/release.md", "work/notebook/", "work/runs/MIS-0063/"]
@@ -62,3 +62,4 @@ None.
 ## Log
 
 - 2026-12-05: contract written by the thread, lint passed (touches, commands, checks before merge, one session of four milestones, one family).
+- 2026-12-05: coder: J1 to J4 done on `claude/project-thread-6a0evb`, report in `work/runs/MIS-0063/report.md`. The leftovers note is NB-0117 (NB-0116 was taken on `main`). `review`.

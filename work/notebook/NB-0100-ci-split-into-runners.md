@@ -1,7 +1,7 @@
 +++
 id = "NB-0100"
 title = "Splitting the CI into several runners: proposal and numbers"
-status = "open"
+status = "fixed"
 +++
 
 # NB-0100 Splitting the CI into several runners: proposal and numbers
@@ -40,3 +40,5 @@ The slow, ignored tests (differential, merge differential, observe on 100 000 fi
 Stay on A for the pull requests. Take C, which is already planned and is the same idea as the owner's graph of runners, at task level: the step graph decides what must run, the task cache skips what did not change, and the CI becomes a thin shell around `codebase run check`. Move to B only if the warm single job grows past about 5 minutes, because then partitioning the tests pays for its 30 s of overhead per runner. The nightly workflow (`nightly.yml`, `observe.yml`, `tools-real.yml`) already carries what a pull request does not need.
 
 DEC-0065 (2026-12-05) kept option A: one `check` job on one runner, the gate run once in CI.
+
+MIS-0063 (2026-12-05): the threshold above is measured on full `pull_request` runs of `ci.yml`. The wall time of the `check (ubuntu-24.04)` job (`gh api repos/forgeron-sh/codebase/actions/runs/<id>/jobs`, `started_at` to `completed_at`) is 3 min 25 s in run 47527180033, 3 min 36 s in run 47523186960 and 4 min 14 s in run 47529144183. The longest is under 5 minutes, so the decision stays option A: one runner, the gate run once in CI (DEC-0065). Revisit option B when a warm `check` job passes 5 minutes; the status of this note is `fixed` because the question (CI on several runners) is answered, not because option B is built. The owner's graph of runners at task level is option C (INI-0004, INI-0012).
