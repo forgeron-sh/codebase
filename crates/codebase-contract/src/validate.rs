@@ -10,7 +10,9 @@ use crate::diagnostic::{Diagnostic, Location, codes};
 use crate::glob;
 use crate::locate::{Locator, Seg, render_path};
 use crate::parse::{Container, unknown_key};
-use crate::schema::{Contract, Env, OneOrMany, Task, ToolSpec, ToolchainEntry};
+use crate::schema::{
+    Contract, Env, HookEvent, HookStep, OneOrMany, Task, ToolSpec, ToolchainEntry,
+};
 
 /// DEC-0017: a waiver lasts 90 days at most, unless the policy of the rule says otherwise.
 const DEFAULT_WAIVER_DAYS: u32 = 90;
@@ -57,6 +59,7 @@ pub(crate) fn validate(
     checker.toolchain();
     checker.waivers();
     checker.cache();
+    checker.hooks();
     checker.capabilities();
     checker.found
 }
@@ -544,6 +547,48 @@ impl Checker<'_, '_, '_> {
             "remove the key, or write `enabled = false` to turn the cache off for this repository".to_owned(),
             at,
         );
+    }
+
+    /// The entries of `pre-commit` and `commit-msg` are built-in steps (MIS-0090). The
+    /// `pre-push` entries are not read before MIS-0095.
+    fn hooks(&mut self) {
+        let Some(hooks) = &self.contract.hooks else {
+            return;
+        };
+        for event in HookEvent::ALL {
+            for (index, entry) in hooks.entries(event).iter().enumerate() {
+                let (why, fix) = match HookStep::of(entry) {
+                    Some(step) if step.fits(event) => continue,
+                    Some(_) => (
+                        format!(
+                            "`{entry}` checks the message of the commit, which only the `commit-msg` hook has"
+                        ),
+                        format!(
+                            "move `{entry}` to `commit-msg`, or use `codebase:check` in `{}`",
+                            event.name()
+                        ),
+                    ),
+                    None => (
+                        "a hook runs the built-in steps only; other steps arrive with workflow steps (MIS-0094, DEC-0067)".to_owned(),
+                        format!(
+                            "write `codebase:check` (is `codebase check --staged`) or `codebase:commit-msg` (is `codebase commit-msg FILE`) in `{}`",
+                            event.name()
+                        ),
+                    ),
+                };
+                let at = self.at_value(&[key("hooks"), key(event.name()), Seg::Index(index)]);
+                self.push(
+                    codes::HOOK_STEP,
+                    format!(
+                        "`{entry}` is not a step the `{}` hook can run",
+                        event.name()
+                    ),
+                    &why,
+                    fix,
+                    at,
+                );
+            }
+        }
     }
 
     fn toolchain(&mut self) {

@@ -41,6 +41,8 @@ pub mod codes {
     /// `[cache] enabled = true`: a repository cannot turn the task cache on (MIS-0061,
     /// DEC-0066, `docs/cache.md`).
     pub const CACHE_ON: &str = "CBK-0613";
+    /// A `[hooks]` entry of `pre-commit` or `commit-msg` that is no built-in step (MIS-0090).
+    pub const HOOK_STEP: &str = "CBK-0116";
     /// A key locked by an earlier layer was changed.
     pub const LOCKED: &str = "CBK-0120";
     /// A locked rule was waived.
