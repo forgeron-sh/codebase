@@ -272,6 +272,8 @@ fn problems(text: &str) -> Vec<String> {
     }
     let mut top_level_permissions = false;
     let mut scalar: Option<Scalar> = None;
+    // The column of an open `env:` key: the names of its variables are the file's own.
+    let mut env_column: Option<usize> = None;
     for (at, line) in lines.iter().enumerate() {
         let number = at + 1;
         for problem in context_problems(line) {
@@ -336,7 +338,14 @@ fn problems(text: &str) -> Vec<String> {
         let Some((key, value)) = key_value(content) else {
             continue;
         };
-        if other_case(key) {
+        if env_column.is_some_and(|open| column <= open) {
+            env_column = None;
+        }
+        let in_env = env_column.is_some();
+        if key == "env" && value.is_empty() {
+            env_column = Some(column);
+        }
+        if !in_env && other_case(key) {
             out.push(format!(
                 "line {number}: the key `{key}` is spelled with another case than `{}`",
                 key.to_lowercase()
@@ -652,6 +661,31 @@ const CONDITIONS: &[&str] = &[
 /// environment (no `GITHUB_*` file-command variable reaches it).
 const CORPUS_USER: &str = "sudo -u corpus -H /usr/bin/env -i";
 
+/// The permission changes the committed `replay` job makes after the proof step: the sealed
+/// directory and the sealed copy of the report, which the runner owns.
+const COMMITTED_AFTER_PROOF: &[&str] = &[
+    "install -d -m 0700 \"$RUNNER_TEMP/corpus-sealed\"",
+    "chmod 0400 \"$RUNNER_TEMP/corpus-sealed/corpus.json\"",
+];
+
+/// Whether a line runs `chmod`, `chown`, `chgrp`, `setfacl`, or `install` with a mode, under any
+/// path (`/usr/bin/chmod`) or after `sudo`.
+fn permission_change(line: &str) -> bool {
+    let words: Vec<&str> = line
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
+        .filter(|w| !w.is_empty())
+        .collect();
+    let install = words.iter().position(|w| *w == "install");
+    words
+        .iter()
+        .any(|w| ["chmod", "chown", "chgrp", "setfacl"].contains(w))
+        || install.is_some_and(|at| {
+            words.iter().skip(at + 1).any(|w| {
+                *w == "--mode" || (w.starts_with('-') && !w.starts_with("--") && w.contains('m'))
+            })
+        })
+}
+
 /// MIS-0058 fix round 1 (review B2): the corpus runs as the user `corpus`, with no sudo and no
 /// group but its own, never as the runner, which writes the file commands of the later steps.
 /// A step before the replay proves it cannot use sudo nor write those files or their directory;
@@ -720,6 +754,19 @@ fn isolation_problems(text: &str, jobs: &[(String, Vec<&str>)]) -> Vec<String> {
             "the replay job has no step, before the replay, with the proof that the corpus user cannot reach the runner (no sudo, no group, the file commands closed)"
                 .to_owned(),
         );
+    }
+    // MIS-0063 J2 (NB-0112 N1): from the proof on, no step changes a mode, an owner, a group or
+    // an ACL but the committed ones: a late `chmod` could reopen the file commands or
+    // `$RUNNER_TEMP` to the corpus user after the proof.
+    if let Some(proof) = proof {
+        for line in steps.iter().skip(proof).flat_map(|step| step.lines()) {
+            if permission_change(line) && !COMMITTED_AFTER_PROOF.contains(&line.trim()) {
+                out.push(format!(
+                    "the replay job changes a mode, an owner, a group or an ACL after the proof (`{}`)",
+                    line.trim()
+                ));
+            }
+        }
     }
     let seal = steps.iter().position(|s| s.contains("        id: seal\n"));
     let kill = steps
@@ -1512,4 +1559,69 @@ fn the_report_job_runs_the_harness_only_to_check_the_report() {
         );
         fails_with(&edited, "the report job runs the corpus or its tools");
     }
+}
+
+/// MIS-0063 J2 (NB-0112 N8): the names of variables under `env:` are the file's own, whatever
+/// they are called; the case rule still holds for every key outside `env:`.
+#[test]
+fn an_env_variable_named_like_a_keyword_is_accepted_but_a_key_is_not() {
+    for name in ["PATH", "NAME", "ID", "RUN"] {
+        let found = problems(&with_env(&format!("{name}: value")));
+        assert!(found.is_empty(), "{name}: {found:#?}");
+    }
+    let text = committed();
+    let bound = "    timeout-minutes: 360\n";
+    assert!(text.contains(bound));
+    for key in ["PATH", "NAME", "ID", "RUN"] {
+        let job = text.replacen(bound, &format!("{bound}    {key}: value\n"), 1);
+        fails_with(&job, "is spelled with another case");
+    }
+    // A step key after an `env:` block is a step key again.
+    let after = text.replacen(
+        "          CODEBASE_BIN: /opt/corpus/bin/codebase\n        run: |",
+        "          CODEBASE_BIN: /opt/corpus/bin/codebase\n        RUN: |",
+        1,
+    );
+    assert_ne!(after, text);
+    fails_with(&after, "is spelled with another case");
+}
+
+/// MIS-0063 J2 (NB-0112 N1): after the proof, a step of `replay` that changes a mode, an owner,
+/// a group or an ACL could reopen the file commands or `$RUNNER_TEMP`; only the committed ones
+/// pass.
+#[test]
+fn a_permission_change_after_the_proof_fails() {
+    let text = committed();
+    for wanted in COMMITTED_AFTER_PROOF {
+        assert!(text.contains(wanted), "the committed file lacks `{wanted}`");
+    }
+    let anchor = "      # The seal is taken by the runner from its own copy";
+    assert!(text.contains(anchor));
+    for command in [
+        "sudo chmod -R a+w \"$RUNNER_TEMP\"",
+        "chmod 0666 \"$GITHUB_ENV\"",
+        "/usr/bin/chmod o+w \"$GITHUB_PATH\"",
+        "sudo chown corpus \"$RUNNER_TEMP\"",
+        "sudo chgrp corpus \"$GITHUB_ENV\"",
+        "sudo setfacl -m u:corpus:rw \"$GITHUB_ENV\"",
+        "sudo install -m 0666 /dev/null \"$GITHUB_ENV\"",
+        "sudo install -dm 0777 \"$RUNNER_TEMP\"",
+        "sudo install --mode=0777 /dev/null \"$GITHUB_ENV\"",
+    ] {
+        let step = format!(
+            "      - name: Reopen\n        shell: bash\n        run: {command}\n\n{anchor}"
+        );
+        let edited = text.replacen(anchor, &step, 1);
+        fails_with(&edited, "after the proof");
+    }
+    // A committed command with other arguments is not the committed command.
+    let widened = text.replacen(
+        "chmod 0400 \"$RUNNER_TEMP/corpus-sealed/corpus.json\"",
+        "chmod 0666 \"$RUNNER_TEMP/corpus-sealed/corpus.json\"",
+        1,
+    );
+    assert_ne!(widened, text);
+    fails_with(&widened, "after the proof");
+    // Before the proof the job sets up the corpus user's tools: not refused.
+    assert!(problems(&text).is_empty());
 }

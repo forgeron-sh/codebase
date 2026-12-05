@@ -408,6 +408,18 @@ fn check_report_reads_a_report_and_refuses_one_the_schema_does_not_allow() -> Re
     let (code, text) = check(&old.to_string())?;
     assert_eq!(code, 0, "{text}");
     assert!(text.contains("soak: week not counted"), "{text}");
+    // MIS-0063 J2 (NB-0112 N6): a `soak` that is not the one the report's records give is
+    // refused, whether it says the week counts or only words the reasons otherwise.
+    let mut forged = report.clone();
+    assert_eq!(forged["soak"]["counts"], Value::from(false), "{forged}");
+    forged["soak"]["counts"] = Value::from(true);
+    forged["soak"]["reasons"] = Value::from(Vec::<String>::new());
+    let (code, text) = check(&forged.to_string())?;
+    assert_eq!(code, 2, "{text}");
+    assert!(text.contains("soak"), "{text}");
+    let mut reworded = report.clone();
+    reworded["soak"]["reasons"] = Value::from(vec!["something else".to_owned()]);
+    assert_eq!(check(&reworded.to_string())?.0, 2);
     let mut extra = report.clone();
     extra["totals"]["planted"] = Value::from(1);
     assert_eq!(check(&extra.to_string())?.0, 2);

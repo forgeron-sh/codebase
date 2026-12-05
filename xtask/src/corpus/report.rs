@@ -33,7 +33,7 @@ pub(crate) struct Report {
 }
 
 /// Whether a run counts toward the soak.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Soak {
     /// No finding, no error, no blind commit and no late non-reproducible output.
