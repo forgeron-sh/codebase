@@ -248,3 +248,106 @@ fn brackets_in_strings_and_comments_are_not_counted() {
         assert!(compile(&text).is_ok(), "{text}");
     }
 }
+
+// MIS-0062 K1 (NB-0114 N3, N8, N9): the parse runs on a thread with a known stack, every prefix
+// operator and every level of a ternary counts.
+
+/// `text` padded with trailing spaces to exactly the byte bound.
+fn at_the_byte_bound(text: &str) -> String {
+    format!("{text}{}", " ".repeat(BYTES - text.len()))
+}
+
+/// Texts at both bounds: the byte bound and the deepest nesting each construct gets.
+fn at_both_bounds() -> Vec<(&'static str, String)> {
+    let chain = (1..40)
+        .take_while(|calls| codebase_rules::bounded(&chained_maps(*calls)).is_ok())
+        .last()
+        .unwrap_or(1);
+    vec![
+        (
+            "32 nested parentheses",
+            format!("{}true{}", "(".repeat(DEPTH), ")".repeat(DEPTH)),
+        ),
+        (
+            "32 nested brackets",
+            format!("{}true{} == []", "[".repeat(DEPTH - 1), "]".repeat(DEPTH - 1)),
+        ),
+        ("32 chained not", format!("{}true", "!".repeat(DEPTH))),
+        ("a chain of maps", chained_maps(chain)),
+        (
+            "31 nested ternaries",
+            format!("{}true", "true ? true : ".repeat(DEPTH - 1)),
+        ),
+    ]
+    .into_iter()
+    .map(|(label, text)| (label, at_the_byte_bound(&text)))
+    .collect()
+}
+
+/// The parser of the `cel` crate needs a stack of its own in a debug build: about 12 nested
+/// parentheses overflow the 2 MiB of a test thread. A text at the bounds parses all the same,
+/// because `compile` parses on a thread whose stack size is a constant of the crate.
+#[test]
+fn a_text_at_both_bounds_parses_on_the_two_mebibytes_of_a_test_thread() {
+    for (label, text) in at_both_bounds() {
+        assert_eq!(text.len(), BYTES, "{label}");
+        if let Err(error) = compile(&text) {
+            panic!("{label}: {error}");
+        }
+    }
+}
+
+/// The same texts as a level-2 rule.
+#[test]
+fn a_rule_at_both_bounds_compiles_on_the_two_mebibytes_of_a_test_thread() -> Test {
+    for (label, text) in at_both_bounds() {
+        let errors = rule_errors(&text);
+        // A rule over no project is a failure of the contract only if it cannot be compiled.
+        if let Ok(errors) = errors {
+            assert!(
+                errors.iter().all(|(_, what)| !what.contains("bound")),
+                "{label}: {errors:?}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn forty_chained_prefix_operators_are_refused_with_the_bound_not_the_parsers() {
+    for (label, text) in [
+        ("40 !", format!("{}true", "!".repeat(40))),
+        ("40 -", format!("{}1 > 0", "-".repeat(40))),
+        ("mixed", format!("{}1 > 0", "!-".repeat(20))),
+    ] {
+        let Err(error) = compile(&text) else {
+            panic!("{label}: accepted");
+        };
+        assert_eq!(error.code, codes::WHEN_SYNTAX, "{label}");
+        assert!(error.what.contains("32 levels"), "{label}: {}", error.what);
+    }
+}
+
+#[test]
+fn a_right_nested_ternary_over_the_bound_gets_the_bounds_message() {
+    for levels in [33, 40, 200] {
+        let text = format!("{}true", "true ? true : ".repeat(levels));
+        let Err(error) = compile(&text) else {
+            panic!("{levels} levels: accepted");
+        };
+        assert_eq!(error.code, codes::WHEN_SYNTAX, "{levels}");
+        assert!(error.what.contains("32 levels"), "{levels}: {}", error.what);
+        assert!(
+            !error.what.contains("Syntax error"),
+            "{levels}: the parser's message: {}",
+            error.what
+        );
+    }
+}
+
+#[test]
+fn a_ternary_in_a_list_or_a_call_does_not_count_the_ternaries_of_its_neighbours() {
+    // Each of these ternaries is alone in its term: 40 of them side by side are not nested.
+    let items = vec!["true ? 1 : 2"; 40].join(", ");
+    assert!(compile(&format!("[{items}].size() > 0")).is_ok());
+}

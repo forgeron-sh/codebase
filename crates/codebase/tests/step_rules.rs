@@ -199,3 +199,71 @@ fn cbk_0554_is_a_code_of_the_contract_described_once_in_docs_plan() -> Test {
     assert_eq!(described, 1);
     Ok(())
 }
+
+// MIS-0062 K1 (NB-0101 N4 and N6).
+
+#[test]
+fn a_matches_error_prints_no_unicode_escape_for_the_characters_the_author_wrote() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = format!(
+        "{HEAD}[workflows.check]\nsteps = [{{ id = \"t\", targets = [\"test\"], when = \"'a'.matches('(\\\\n')\" }}]\n"
+    );
+    let repo = repository("matches-escape", &contract)?;
+    let output = plan(&repo.0, "linux-x64-gnu")?;
+    assert_eq!(code(&output), 2, "{}", err(&output));
+    let text = err(&output);
+    assert!(text.contains("not a valid regex"), "{text}");
+    assert!(
+        !text.contains("\\u{a}") && !text.contains("\\u{9}"),
+        "a newline is printed as `\\u{{a}}`: {text}"
+    );
+    // The message stays one line each: a newline of the engine's text is written `\n`.
+    assert!(text.contains("\\n"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn an_undeclared_process_variable_never_reaches_when() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let contract = format!(
+        "{HEAD}[env]\npass = [\"DECLARED\"]\n\n[workflows.check]\nsteps = [{{ id = \"t\", targets = [\"test\"], when = \"has(env.DECLARED) && !has(env.UNDECLARED_PROBE)\" }}]\n"
+    );
+    let repo = repository("env-undeclared", &contract)?;
+    let output = Command::new(env!("CARGO_BIN_EXE_codebase"))
+        .args(["plan", "check", "--format", "json", "--platform", "linux-x64-gnu"])
+        .current_dir(&repo.0)
+        .env("DECLARED", "yes")
+        .env("UNDECLARED_PROBE", "a-value-that-must-not-leak")
+        .output()?;
+    let text = out(&output);
+    // Either the name is refused or the process variable is not seen: never read.
+    assert!(
+        !text.contains("a-value-that-must-not-leak") && !err(&output).contains("must-not-leak"),
+        "{text}{}",
+        err(&output)
+    );
+    if code(&output) == 0 {
+        let json: serde_json::Value = serde_json::from_str(&text)?;
+        let step = json
+            .get("steps")
+            .and_then(|steps| steps.get(0))
+            .ok_or("no step in the plan")?;
+        // The `when` saw no `UNDECLARED_PROBE`: it is true, and its inputs name declared names only.
+        assert_eq!(step.get("when_value"), Some(&serde_json::Value::Bool(true)), "{step}");
+        let env = step
+            .get("when_inputs")
+            .and_then(|inputs| inputs.get("env"))
+            .and_then(|env| env.as_array())
+            .ok_or("no env in when_inputs")?;
+        let names: Vec<&str> = env.iter().filter_map(|n| n.as_str()).collect();
+        assert!(names.iter().all(|n| *n == "DECLARED"), "{names:?}");
+        assert!(!names.is_empty(), "the declared name is read");
+    } else {
+        assert!(err(&output).contains("UNDECLARED_PROBE"), "{}", err(&output));
+    }
+    Ok(())
+}
