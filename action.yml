@@ -1,0 +1,159 @@
+name: setup-codebase
+description: Installs the pinned release of codebase with its SHA-256, restores the task cache, and runs a workflow as checks.
+inputs:
+  version:
+    description: A release tag of forgeron-sh/codebase. The default is bumped by hand at each release.
+    default: v0.1.0
+  sha256:
+    description: The expected SHA-256 of the asset, checked instead of the one the release publishes. Optional.
+    default: ""
+  cache:
+    description: Restore the task cache, and save it on a push to the default branch when run is given.
+    default: "true"
+  run:
+    description: The targets of one codebase run, for example check. Empty runs nothing.
+    default: ""
+  report:
+    description: With run, publish the report in the step summary and one check run per step.
+    default: "true"
+  working-directory:
+    description: The directory codebase run starts in.
+    default: .
+  token:
+    description: The token given to the step that runs, as GITHUB_TOKEN. It is never given to the install.
+    default: ${{ github.token }}
+outputs:
+  version:
+    description: The release tag that was installed.
+    value: ${{ steps.install.outputs.version }}
+  cache-hit:
+    description: true when the task cache was restored from an exact key.
+    value: ${{ steps.restore.outputs.cache-hit }}
+  cache-key:
+    description: The key of the task cache, to give to actions/cache/save when run is empty. Empty when cache is false.
+    value: ${{ steps.restore.outputs.cache-primary-key }}
+  home:
+    description: The absolute path of CODEBASE_HOME.
+    value: ${{ steps.install.outputs.home }}
+runs:
+  using: composite
+  steps:
+    # The same checks as the install step of the layer base: the tag is checked before any
+    # download, the download is https only, and the hash is compared before the binary goes
+    # on the PATH. Every input reaches the script through env.
+    - name: Install codebase
+      id: install
+      shell: bash
+      env:
+        CODEBASE_VERSION: ${{ inputs.version }}
+        CODEBASE_SHA256: ${{ inputs.sha256 }}
+      run: |
+        set -euo pipefail
+        if [ "$RUNNER_OS" != Linux ] || [ "$RUNNER_ARCH" != X64 ]; then
+          echo "::error::setup-codebase installs the x86_64 Linux binary of codebase only, and this runner is $RUNNER_OS $RUNNER_ARCH"
+          exit 1
+        fi
+        if [[ ! "$CODEBASE_VERSION" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]]; then
+          echo "::error::the version is not a release tag of codebase: a letter or a digit, then letters, digits and . _ + - only"
+          exit 1
+        fi
+        case "$HOME" in
+          /*) ;;
+          *) echo "::error::HOME is not an absolute path"; exit 1 ;;
+        esac
+        asset=codebase-x86_64-unknown-linux-musl
+        url="https://github.com/forgeron-sh/codebase/releases/download/$CODEBASE_VERSION"
+        work="$(mktemp -d "${RUNNER_TEMP:-/tmp}/codebase-setup.XXXXXX")"
+        files=("$asset")
+        if [ -z "$CODEBASE_SHA256" ]; then
+          files+=("$asset.sha256")
+        fi
+        for file in "${files[@]}"; do
+          curl --proto '=https' --tlsv1.2 --fail --silent --show-error --location --retry 3 --output "$work/$file" "$url/$file"
+        done
+        if [ -n "$CODEBASE_SHA256" ]; then
+          # The hash the workflow gives replaces the one of the release.
+          if [[ ! "$CODEBASE_SHA256" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::the input sha256 is not 64 lower-case hexadecimal digits"
+            exit 1
+          fi
+          expected="$CODEBASE_SHA256"
+        else
+          # One line that is not empty, `<hex>  <asset>` or `<hex> *<asset>` (`sha256sum -b`).
+          lines="$(grep -c . "$work/$asset.sha256" || true)"
+          line="$(grep -m 1 . "$work/$asset.sha256" || true)"
+          pattern="^([0-9a-f]{64}) [ *]$asset\$"
+          if [ "$lines" != 1 ] || [[ ! "$line" =~ $pattern ]]; then
+            echo "::error::$asset.sha256 of the release is not one SHA-256 line of $asset"
+            exit 1
+          fi
+          expected="${BASH_REMATCH[1]}"
+        fi
+        actual="$(sha256sum "$work/$asset" | cut -d ' ' -f 1)"
+        if [ "$actual" != "$expected" ]; then
+          echo "::error::the SHA-256 of $asset ($actual) is not the expected one ($expected)"
+          exit 1
+        fi
+        home="$HOME/.codebase"
+        mkdir -p "$home/bin"
+        install -m 0755 "$work/$asset" "$home/bin/codebase"
+        rm -rf "$work"
+        echo "$home/bin" >> "$GITHUB_PATH"
+        echo "CODEBASE_HOME=$home" >> "$GITHUB_ENV"
+        echo "version=$CODEBASE_VERSION" >> "$GITHUB_OUTPUT"
+        echo "home=$home" >> "$GITHUB_OUTPUT"
+
+    # Only $CODEBASE_HOME/cache is cached, never the downloaded tools or the binary. The path is
+    # under the home of the runner so that it, which is part of the cache version, is the same
+    # on every run.
+    - name: Restore the task cache
+      id: restore
+      if: ${{ inputs.cache == 'true' }}
+      uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+      with:
+        path: ${{ steps.install.outputs.home }}/cache
+        key: codebase-${{ runner.os }}-${{ hashFiles('codebase.lock', 'tools/**') }}-${{ github.sha }}
+        restore-keys: |
+          codebase-${{ runner.os }}-${{ hashFiles('codebase.lock', 'tools/**') }}-
+          codebase-${{ runner.os }}-
+
+    - name: Say how to save the task cache
+      if: ${{ inputs.cache == 'true' && inputs.run == '' }}
+      shell: bash
+      run: |
+        echo "::notice::setup-codebase saves the task cache only after the input run. Add actions/cache/save after your own steps, with the output cache-key (docs/ci.md, The Action)."
+
+    # The token goes to this step only. A target never starts with a dash: the input is the
+    # targets of one codebase run, not its flags.
+    - name: Run codebase
+      id: run
+      if: ${{ inputs.run != '' }}
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        CODEBASE_TARGETS: ${{ inputs.run }}
+        CODEBASE_REPORT: ${{ inputs.report }}
+        GITHUB_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        read -r -a targets <<< "$CODEBASE_TARGETS"
+        for target in "${targets[@]}"; do
+          case "$target" in
+            -*) echo "::error::the input run holds targets only, and one starts with a dash"; exit 1 ;;
+          esac
+        done
+        args=(run "${targets[@]}")
+        if [ "$CODEBASE_REPORT" = true ]; then
+          args+=(--report-md "$GITHUB_STEP_SUMMARY" --checks github)
+        fi
+        codebase "${args[@]}"
+
+    # A pull request, a fork and any other ref only restore: a pull request cannot write a cache
+    # that the default branch or another pull request reads.
+    - name: Save the task cache
+      id: save
+      if: ${{ always() && inputs.cache == 'true' && inputs.run != '' && steps.restore.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+      uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+      with:
+        path: ${{ steps.install.outputs.home }}/cache
+        key: codebase-${{ runner.os }}-${{ hashFiles('codebase.lock', 'tools/**') }}-${{ github.sha }}
