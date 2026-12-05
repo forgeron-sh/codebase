@@ -18,9 +18,9 @@ The first session (cut off by an API limit) did the contract, S1, the tests, K1 
 ## Decisions in the room the mission left
 
 - Spike S1 (first session): the `run` of `[format.check]` is `sh -c '<look for cargo in rustup's directory, exec cargo fmt --check -- --color never>'`, because the PATH of a task holds no `cargo`. `cargo fmt` with no `-p` checks the current package only.
-- The parser reads the standard output, or the standard error when the standard output is empty, not both (NB-0127 N2).
-- The pin in a diagnostic is the toolchain entry's (`1.93.0`), not the tool's own version (NB-0127 N3).
-- A layer sets the engine of `format` in a fragment of the existing rule directory `rules/rust-toolchain-file/rule.toml` (NB-0127 N4).
+- The parser reads the standard output, or the standard error when the standard output is empty, not both (NB-0128 N2).
+- The pin in a diagnostic is the toolchain entry's (`1.93.0`), not the tool's own version (NB-0128 N3).
+- A layer sets the engine of `format` in a fragment of the existing rule directory `rules/rust-toolchain-file/rule.toml` (NB-0128 N4).
 - `codebase-run` depends on `codebase-diagnostic` (no new third-party crate); `set_diagnostics` is used instead of a field on `Seen`, so existing constructions are unchanged.
 - The runner passes `root` as the canonical path of the repository, so an absolute path printed by a tool from a symlinked directory still becomes relative.
 
@@ -33,5 +33,5 @@ The first session (cut off by an API limit) did the contract, S1, the tests, K1 
 ## What I could not do
 
 - `cargo deny check` and `cargo xtask lint-selftest` are not run here (`cargo-deny` is not installed); the nightly workflow runs them. No new dependency was added (`Cargo.lock` gains only the `codebase-diagnostic` edge of `codebase-run`).
-- The Markdown report, the GitHub annotations and checks, and the SARIF output of the diagnostics are left, as the mission says (NB-0127 N1).
+- The Markdown report, the GitHub annotations and checks, and the SARIF output of the diagnostics are left, as the mission says (NB-0128 N1).
 - The workspace tests were not run (DEC-0065); I ran the tests of the crates I touched and of the tests that name the layers' versions.

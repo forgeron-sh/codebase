@@ -9,7 +9,7 @@
 //! MIS-0059 released 1.4.0 (the install step reads the two spellings of `sha256sum`, the
 //! checkout is pinned by its commit). MIS-0091 released 1.5.0 (three rules: `max-file-size`,
 //! `no-conflict-markers`, `no-private-key`, and no change to the files): the tests that follow
-//! the tree name 1.5.0.
+//! the tree name 1.6.0. MIS-0099 released 1.6.0 (the official capabilities).
 //! `tests/fixtures/update/base-1.0.0/` holds the
 //! `layer.toml` and `files/` of `layers/base` at daa7b16^, the last commit with base 1.0.0;
 //! its rules and migrations are those of the tree, which MIS-0044 did not change.
@@ -134,6 +134,11 @@ fn the_tree_releases_base_1_6_0_with_a_changelog() -> Test {
     assert!(
         changelog.starts_with("# Changelog of the layer base\n"),
         "{changelog}"
+    );
+    assert!(changelog.contains("\n## 1.6.0\n"), "{changelog}");
+    assert!(
+        changelog.contains("capability-missing"),
+        "1.6.0 says the capabilities and the rule: {changelog}"
     );
     assert!(changelog.contains("\n## 1.5.0\n"), "{changelog}");
     for rule in ["max-file-size", "no-conflict-markers", "no-private-key"] {

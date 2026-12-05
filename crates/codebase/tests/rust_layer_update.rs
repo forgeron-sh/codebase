@@ -1,6 +1,6 @@
 //! MIS-0053 J2: a repository made from the layers `rust` 1.2.0 and `base` 1.1.0 updates to the
 //! tree's `rust` 1.3.0 (the workflow `check` is a graph with a gate, `clippy` and `test` lose
-//! `outputs`) and the tree's `base`, 1.4.0 since MIS-0059 (`check.yml` has the permission
+//! `outputs`) and the tree's `base`, 1.6.0 since MIS-0099 (`check.yml` has the permission
 //! `checks: write` and the step that runs the workflow as checks, from 1.2.0, the step that
 //! installs `codebase`, from 1.3.0, and the checkout pinned by its commit, from 1.4.0).
 //!

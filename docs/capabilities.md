@@ -1,6 +1,6 @@
 # Capabilities and engines: the model and `codebase capabilities`
 
-A **capability** is a named duty of a project (`format`, `lint`, `secrets`...). An **engine** is a tool that provides capabilities, described as data (DEC-0071, `design/19`). This page is the model as MIS-0093 builds it: the files, the contract sections, how an engine is resolved, and the codes. `codebase capabilities` installs, finds and runs nothing. The engines run through `codebase run <capability>` (MIS-0098, "An engine as a task" below); the rule `capability-missing` is MIS-0099.
+A **capability** is a named duty of a project (`format`, `lint`, `secrets`...). An **engine** is a tool that provides capabilities, described as data (DEC-0071, `design/19`). This page is the model as MIS-0093 builds it: the files, the contract sections, how an engine is resolved, and the codes. `codebase capabilities` installs, finds and runs nothing. The engines run through `codebase run <capability>` (MIS-0098, "An engine as a task" below); the rule `capability-missing` of `codebase check` (MIS-0099) is at the end of this page.
 
 ## Files of a layer
 
@@ -14,7 +14,7 @@ A layer may carry, at the top of its directory, `capabilities/<name>.toml` and `
 | `description` | one sentence |
 | `scope` | `files`, `project` or `repository` |
 | `modes` | a non-empty subset of `check` and `fix` |
-| `selectors` | the projects it can apply to: `kind:`, `lang:`, `tag:`, `path:` selectors or `*` (carried and validated; not yet used to filter) |
+| `selectors` | the projects it applies to: `kind:`, `lang:`, `tag:`, `path:` selectors or `*`, any of them selects; none means every project. A project they do not select is not required to have the capability, in `check` and in `codebase capabilities` (the line is left out) |
 | `speed` | `fast`, `normal` (the default), `slow` or `network` |
 | `result` | `diagnostics`, `diagnostics+edits` or `verdict` |
 | `recommended_engine` | the engine that `engine = "recommended"` resolves to, and that decides when no level names one |
@@ -106,6 +106,14 @@ The columns are the project, the capability, the engine, the level that decided 
 
 The command reads the contract, the layers and the workspace model. It does not need the tools installed, says nothing about whether they are, and writes nothing. Exit 0 whenever the table is printed; 1 for an unknown `--project`; 2 when `codebase.toml` or a file of a layer is invalid; 4 when there is no git repository or no clock.
 
+## The rule `capability-missing`
+
+`codebase check` reports, for each project, each capability its kind requires (`requires_capabilities`) whose line in `codebase capabilities` is `no engine` or `engine does not provide it` (CBK-0326). `ok` and `waived` give nothing; a waiver that is over excuses nothing, and the finding names its date. It is a warning until 2027-03-01 and an error from that date, whatever `[policy] severity_default` says, as the rules of the base layer are; `--strict` fails on the warning. The finding is attached to the project, says which capability, which kind and why (no engine is chosen, or the engine named does not provide it), and its fix names the two ways out: an `engine` in `[capabilities.<name>]`, or a waiver of the project with an owner and an expiry (DEC-0017). A `[[waiver]]` of the rule `capability-missing` removes a finding like any other. `check --staged` keeps the projects of the staged files.
+
+The rule is built in, like `required-files`: it needs no `[[rule]]`, it appears in the count of rules only when a project requires a capability, and `check` runs it with no tool installed (it reads the contract, the layers and the model, as `codebase capabilities` does).
+
+The base layer (1.5.0) defines the capabilities `format`, `lint` and `test`. None recommends an engine yet and no kind of the official layers requires one: a repository opts in with `requires_capabilities` on a kind, and chooses an engine as above. The `rust` layer requires its capabilities with its first engines (MIS-0100).
+
 ## Codes
 
 | Code | Meaning |
@@ -121,5 +129,6 @@ The command reads the contract, the layers and the workspace model. It does not 
 | CBK-0662 | the `pattern` of a `regex` adapter that is not a regex or lacks `path`, `line` or `message`; found when the task is made |
 | CBK-0663 | a `{config}` in a template of an engine that runs |
 | CBK-0664 | the code a diagnostic of an engine is printed with |
+| CBK-0326 | a finding of `check`: a required capability that no engine provides and no waiver excuses |
 
 The shared codes keep their meaning: CBK-0102 unknown key, CBK-0107 and CBK-0108 invalid type or value, CBK-0109 duplicate, CBK-0110 to CBK-0113 waivers, CBK-0115 not an exact version, CBK-0120 and CBK-0121 locked.

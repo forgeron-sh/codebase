@@ -1,10 +1,10 @@
 +++
-id = "NB-0127"
+id = "NB-0128"
 title = "MIS-0098 leftovers: the reports of diagnostics, one stream per parser, a fragment per engine"
 status = "open"
 +++
 
-# NB-0127 MIS-0098 leftovers
+# NB-0128 MIS-0098 leftovers
 
 From `work/runs/MIS-0098/report.md`.
 

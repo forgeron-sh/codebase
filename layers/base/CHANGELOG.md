@@ -2,8 +2,8 @@
 
 ## 1.6.0
 
-- The capability `format` (`capabilities/format.toml`): scope `files`, modes `check` and `fix`, speed `fast`, result `diagnostics+edits`. The layer names no engine for it (the language layers do) and requires it of no kind: a repository adds `format` to `requires_capabilities` of the kinds it chooses (`docs/capabilities.md`).
-- No migration. `codebase update` from 1.5.0 adds the file; nothing changes in a repository that requires no capability.
+- The layer defines the official capabilities `format`, `lint` and `test` (`capabilities/<name>.toml`, MIS-0099). A kind that lists one in `requires_capabilities` is checked by the built-in rule `capability-missing` of `codebase check` (CBK-0326): a warning until 2027-03-01, an error from then, unless an engine provides the capability or the project has a waiver. No capability has a `recommended_engine` yet and no kind of the official layers requires one, so a repository that updates to 1.6.0 sees no new finding. `docs/capabilities.md` says how to choose an engine.
+- No migration: new files only.
 
 ## 1.5.0
 

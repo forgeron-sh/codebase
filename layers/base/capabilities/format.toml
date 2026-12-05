@@ -1,6 +1,6 @@
 schema = 1
 name = "format"
-description = "Source files are formatted in one style."
+description = "Source files are written in one style, by a tool."
 scope = "files"
 modes = ["check", "fix"]
 selectors = ["*"]

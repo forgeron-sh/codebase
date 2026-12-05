@@ -15,10 +15,11 @@ use codebase_contract::{
     Contract, Date, Diagnostic, Levels, ProjectLine, capability_name_problems, check_engine, codes,
     merge, parse, parse_capability, parse_engine, resolve,
 };
-use codebase_model::CONTRACT_FILE;
+use codebase_model::{CONTRACT_FILE, Project, Workspace};
+use codebase_rules::Selector;
 
 use crate::check::{clock, load_everything};
-use crate::extends::{Fragment, LayerFile};
+use crate::extends::{Fragment, LayerFile, Loaded};
 use crate::workspace::{EXIT_CONTRACT, fail, load_model, say};
 
 /// The problems of one file of a layer, with the text they point into.
@@ -179,35 +180,32 @@ fn layer_tables(fragments: &[Fragment]) -> Vec<(String, BTreeMap<String, Capabil
         .collect()
 }
 
-pub(crate) fn run(project: Option<&str>, json: bool, today: Option<Date>) -> ExitCode {
-    let now = match clock(today) {
-        Ok(now) => now,
-        Err(code) => return code,
-    };
-    let (text, loaded) = match load_everything(now) {
-        Ok(loaded) => loaded,
-        Err(code) => return code,
-    };
-    let (_, workspace) = match load_model(&loaded.contract, &text) {
-        Ok(model) => model,
-        Err(code) => return code,
-    };
-    if let Some(wanted) = project
-        && !workspace.projects.iter().any(|p| p.id == wanted)
-    {
-        let ids: Vec<&str> = workspace.projects.iter().map(|p| p.id.as_str()).collect();
-        say(&format!(
-            "error: there is no project `{wanted}`; the projects are: {}",
-            ids.join(", ")
-        ));
-        return ExitCode::from(1);
-    }
+/// Whether `selectors` (the `selectors` of a capability file) include `project`: an empty list
+/// means every project, and a selector that does not parse (it was refused at load) matches
+/// nothing. A capability a project is not selected for is not required of it (MIS-0099).
+fn selected(selectors: &[String], project: &Project) -> bool {
+    selectors.is_empty()
+        || selectors
+            .iter()
+            .filter_map(|text| Selector::parse(text).ok())
+            .any(|selector| selector.matches(project))
+}
+
+/// One line per project, with the capabilities its kind requires and the engine each resolves
+/// to: what `codebase capabilities` prints and what the rule `capability-missing` reads.
+/// `only` keeps one project.
+pub(crate) fn project_lines(
+    loaded: &Loaded,
+    workspace: &Workspace,
+    only: Option<&str>,
+    now: Date,
+) -> Vec<ProjectLine> {
     let layers = layer_tables(&loaded.fragments);
     let mut lines = Vec::new();
     for found in workspace
         .projects
         .iter()
-        .filter(|p| project.is_none_or(|wanted| p.id == wanted))
+        .filter(|p| only.is_none_or(|wanted| p.id == wanted))
     {
         let kind = found
             .kind
@@ -218,6 +216,14 @@ pub(crate) fn run(project: Option<&str>, json: bool, today: Option<Date>) -> Exi
             .unwrap_or_default();
         let mut capabilities = Vec::new();
         for capability in required {
+            let wanted = loaded
+                .model
+                .capabilities
+                .get(capability)
+                .is_none_or(|definition| selected(&definition.selectors, found));
+            if !wanted {
+                continue;
+            }
             let levels = Levels {
                 project: loaded
                     .contract
@@ -244,6 +250,33 @@ pub(crate) fn run(project: Option<&str>, json: bool, today: Option<Date>) -> Exi
             capabilities,
         });
     }
+    lines
+}
+
+pub(crate) fn run(project: Option<&str>, json: bool, today: Option<Date>) -> ExitCode {
+    let now = match clock(today) {
+        Ok(now) => now,
+        Err(code) => return code,
+    };
+    let (text, loaded) = match load_everything(now) {
+        Ok(loaded) => loaded,
+        Err(code) => return code,
+    };
+    let (_, workspace) = match load_model(&loaded.contract, &text) {
+        Ok(model) => model,
+        Err(code) => return code,
+    };
+    if let Some(wanted) = project
+        && !workspace.projects.iter().any(|p| p.id == wanted)
+    {
+        let ids: Vec<&str> = workspace.projects.iter().map(|p| p.id.as_str()).collect();
+        say(&format!(
+            "error: there is no project `{wanted}`; the projects are: {}",
+            ids.join(", ")
+        ));
+        return ExitCode::from(1);
+    }
+    let lines = project_lines(&loaded, &workspace, project, now);
     let report = CapabilitiesReport::new(lines);
     if json {
         crate::print::stdout(&report.to_json());
