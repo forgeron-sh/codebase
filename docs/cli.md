@@ -115,7 +115,7 @@ An expression of a level-2 rule (`expr`) longer than 8192 bytes or nested more t
 
 ## `codebase hook run`, `codebase hooks install | uninstall | status`
 
-The git hooks `commit-msg` and `pre-commit`: one dispatcher per hook, written where `git rev-parse --git-path hooks` says, that runs `codebase hook run <event>`. Install refuses over a hook it does not own (`--mode chain`, `--force`), uninstall restores it, status reports who owns each hook and whether it is stale; `[hooks]` of the contract is a list of built-in steps, any other entry is CBK-0116: `docs/hooks.md`.
+The git hooks `commit-msg` and `pre-commit`: one dispatcher per hook, written where `git rev-parse --git-path hooks` says, that runs `codebase hook run <event>`. Install refuses over a hook it does not own (`--mode chain`, `--force`), uninstall restores it, status reports who owns each hook and whether it is stale; `[hooks]` of the contract is a list of steps (built-in steps, tasks and workflows) or a table with `steps`, `scope`, `fix` and `strict_index`; `codebase hook run [--no-cache] [--json FILE] <event>` runs them through the planner and runner of `codebase run`: `docs/hooks.md`.
 
 ## Tests
 

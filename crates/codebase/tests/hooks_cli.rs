@@ -276,7 +276,7 @@ fn an_entry_that_is_no_step_is_a_contract_error_for_hook_run() -> Test {
     let repo = make_repo("\n[hooks]\npre-commit = [\"codebase check --staged\"]\n")?;
     let output = codebase_in(&repo.0, &["hook", "run", "pre-commit"])?;
     assert_eq!(code(&output), Some(2), "{}", err(&output));
-    assert!(err(&output).contains("CBK-0116"), "{}", err(&output));
+    assert!(err(&output).contains("CBK-0539"), "{}", err(&output));
     assert!(
         err(&output).contains("codebase check --staged"),
         "{}",
@@ -1008,6 +1008,651 @@ mod commit {
         // Found there, so the bad message is refused.
         assert_ne!(code(&output), Some(0), "{}{}", out(&output), err(&output));
         assert!(err(&output).contains("commit-msg"), "{}", err(&output));
+        Ok(())
+    }
+}
+
+// ============================================ MIS-0094: steps that are tasks and workflows
+
+#[cfg(unix)]
+mod steps {
+    use super::*;
+
+    /// A repository of the projects `packages/a` and `packages/b`, with `tasks` and `hooks` in
+    /// its contract, the files of `files` committed.
+    struct Rig {
+        repo: Scratch,
+        log: PathBuf,
+    }
+
+    impl Rig {
+        fn new(
+            label: &str,
+            tasks: &str,
+            hooks: &str,
+            files: &[(&str, &str)],
+        ) -> Result<Self, Box<dyn Error>> {
+            let repo = Scratch::new(label)?;
+            let log = repo.0.join(".git/hook.log");
+            git(&repo.0, &["init", "-q"])?;
+            write(
+                &repo.0,
+                "package.json",
+                "{\"name\":\"fx\",\"private\":true,\"workspaces\":[\"packages/*\"]}\n",
+            )?;
+            for project in ["a", "b"] {
+                write(
+                    &repo.0,
+                    &format!("packages/{project}/package.json"),
+                    &format!("{{\"name\":\"{project}\",\"version\":\"1.0.0\"}}\n"),
+                )?;
+            }
+            let tasks = tasks.replace("LOG", &log.to_string_lossy());
+            write(
+                &repo.0,
+                "codebase.toml",
+                &format!("schema = 1\n\n{tasks}\n{hooks}"),
+            )?;
+            for (path, text) in files {
+                write(&repo.0, path, text)?;
+            }
+            git(&repo.0, &["add", "-A"])?;
+            git(&repo.0, &["commit", "-q", "-m", "chore: fixture"])?;
+            Ok(Self { repo, log })
+        }
+
+        fn dir(&self) -> &Path {
+            &self.repo.0
+        }
+
+        fn hook(&self, args: &[&str]) -> Result<Output, Box<dyn Error>> {
+            let mut all = vec!["hook", "run"];
+            all.extend_from_slice(args);
+            all.push("pre-commit");
+            codebase_in(self.dir(), &all)
+        }
+
+        fn logged(&self) -> String {
+            fs::read_to_string(&self.log).unwrap_or_default()
+        }
+
+        fn scratch_left(&self) -> Result<usize, Box<dyn Error>> {
+            let base = self.dir().join(".git/codebase-hook");
+            Ok(match fs::read_dir(base) {
+                Ok(entries) => entries.count(),
+                Err(_) => 0,
+            })
+        }
+    }
+
+    /// A task `fmt` whose staged variant fails on a file that does not say `good`, and logs the
+    /// number of files it was given.
+    const CHECKING: &str = "[tasks.fmt]\nfor = \"*\"\nrun = \"echo whole\"\nstaged = { glob = \"**/*.txt\", run = \"sh -c 'echo \\\"n=$#\\\" >> LOG; for f in \\\"$@\\\"; do grep -q good -- \\\"$f\\\" || { echo \\\"bad $f\\\"; exit 1; }; done' sh {files}\" }\n";
+
+    fn summary(output: &Output) -> String {
+        out(output)
+            .lines()
+            .find(|line| line.contains(" task") && line.contains(" ok,"))
+            .unwrap_or("")
+            .to_owned()
+    }
+
+    #[test]
+    fn a_task_step_and_a_workflow_step_run_through_the_runner_like_codebase_run() -> Test {
+        let tasks = "[tasks.one]\nfor = \"*\"\nrun = \"sh -c 'echo one >> LOG'\"\n\n[tasks.two]\nfor = \"*\"\nrun = \"sh -c 'echo two >> LOG'\"\n\n[workflows.both]\nsteps = [\"one\", { id = \"two\", needs = [\"one\"] }]\n";
+        let rig = Rig::new(
+            "steps",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [\"both\"]\n",
+            &[("packages/a/x.txt", "x\n"), ("packages/b/x.txt", "x\n")],
+        )?;
+        write(rig.dir(), "packages/a/x.txt", "y\n")?;
+        write(rig.dir(), "packages/b/x.txt", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        let lines = |log: String| log.lines().map(str::to_owned).collect::<Vec<_>>();
+        let ran = lines(rig.logged());
+        assert_eq!(ran.len(), 4, "{ran:?}");
+        assert_eq!(ran.first().map(String::as_str), Some("one"), "{ran:?}");
+        assert_eq!(ran.last().map(String::as_str), Some("two"), "{ran:?}");
+        fs::remove_file(&rig.log)?;
+        let run = codebase_in(rig.dir(), &["run", "both", "--no-cache"])?;
+        assert_eq!(code(&run), Some(0), "{}{}", out(&run), err(&run));
+        assert_eq!(lines(rig.logged()).len(), 4);
+        assert_eq!(
+            summary(&hook),
+            summary(&run),
+            "{}\n{}",
+            out(&hook),
+            out(&run)
+        );
+        assert!(!summary(&hook).is_empty(), "{}", out(&hook));
+        Ok(())
+    }
+
+    #[test]
+    fn a_failing_step_is_exit_1_and_a_bad_step_exit_2_as_for_codebase_run() -> Test {
+        let tasks = "[tasks.bad]\nfor = \"*\"\nrun = \"sh -c 'exit 3'\"\n";
+        let rig = Rig::new(
+            "fail",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [\"bad\"]\n",
+            &[("packages/a/x.txt", "x\n"), ("packages/b/x.txt", "x\n")],
+        )?;
+        write(rig.dir(), "packages/a/x.txt", "y\n")?;
+        write(rig.dir(), "packages/b/x.txt", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        let run = codebase_in(rig.dir(), &["run", "bad", "--no-cache"])?;
+        assert_eq!(code(&hook), Some(1), "{}{}", out(&hook), err(&hook));
+        assert_eq!(code(&run), Some(1));
+        assert_eq!(summary(&hook), summary(&run));
+        // A step that names nothing is a contract error.
+        write(
+            rig.dir(),
+            "codebase.toml",
+            &format!(
+                "{}\n[hooks.pre-commit]\nsteps = [\"nope\"]\n",
+                fs::read_to_string(rig.dir().join("codebase.toml"))?
+                    .split("\n[hooks")
+                    .next()
+                    .unwrap_or("")
+            ),
+        )?;
+        let hook = rig.hook(&[])?;
+        assert_eq!(code(&hook), Some(2), "{}{}", out(&hook), err(&hook));
+        assert!(err(&hook).contains("CBK-0539"), "{}", err(&hook));
+        Ok(())
+    }
+
+    #[test]
+    fn the_built_in_steps_and_the_list_form_are_unchanged_beside_a_task() -> Test {
+        let tasks = "[tasks.one]\nfor = \"*\"\nrun = \"sh -c 'echo one >> LOG'\"\n";
+        let rig = Rig::new(
+            "builtin",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [\"codebase:check\", \"one\"]\n",
+            &[("packages/a/x.txt", "x\n")],
+        )?;
+        write(rig.dir(), "packages/a/x.txt", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&[])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(rig.logged(), "one\n");
+        // The first failing step decides the code; the task after it still runs.
+        write(rig.dir(), "packages/a/.env", "A=1\n")?;
+        let contract = fs::read_to_string(rig.dir().join("codebase.toml"))?;
+        write(
+            rig.dir(),
+            "codebase.toml",
+            &format!(
+                "{contract}\n[kinds.app]\npaths = [\"packages/*\"]\n\n[[rule]]\nid = \"no-env\"\nfor = \"kind:app\"\nseverity = \"error\"\nmessage = \"no env\"\nfix = \"remove\"\nforbids = [\".env\"]\n"
+            ),
+        )?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&[])?;
+        assert_eq!(code(&hook), Some(1), "{}{}", out(&hook), err(&hook));
+        assert!(
+            format!("{}{}", out(&hook), err(&hook)).contains("no-env"),
+            "{}{}",
+            out(&hook),
+            err(&hook)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_when_that_is_false_skips_the_step_and_knows_hook_and_staged() -> Test {
+        let tasks = "[tasks.one]\nfor = \"*\"\nrun = \"sh -c 'echo one >> LOG'\"\n\n[tasks.two]\nfor = \"*\"\nrun = \"sh -c 'echo two >> LOG'\"\n\n[tasks.three]\nfor = \"*\"\nrun = \"sh -c 'echo three >> LOG'\"\n";
+        let rig = Rig::new(
+            "when",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [\n  { id = \"one\", when = \"hook == 'commit-msg'\" },\n  { id = \"two\", when = \"hook == 'pre-commit' && staged.any('**/*.txt')\" },\n  { id = \"three\", when = \"staged.any('**/*.rs')\" },\n]\n",
+            &[("packages/a/x.txt", "x\n")],
+        )?;
+        write(rig.dir(), "packages/a/x.txt", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(rig.logged(), "two\n");
+        Ok(())
+    }
+
+    #[test]
+    fn a_partially_staged_file_is_checked_as_staged_and_a_path_with_a_space_is_one_argument() -> Test
+    {
+        let rig = Rig::new(
+            "partial",
+            CHECKING,
+            "[hooks.pre-commit]\nsteps = [{ id = \"fmt\", scope = \"staged\" }]\n",
+            &[
+                ("packages/a/a.txt", "good\n"),
+                ("packages/a/b c.txt", "good\n"),
+                ("packages/a/-d.txt", "good\n"),
+            ],
+        )?;
+        // Staged: good. Working tree: bad (an unstaged hunk).
+        write(rig.dir(), "packages/a/a.txt", "good\nmore\n")?;
+        write(rig.dir(), "packages/a/b c.txt", "good\nmore\n")?;
+        write(rig.dir(), "packages/a/-d.txt", "good\nmore\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        write(rig.dir(), "packages/a/a.txt", "bad\n")?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(
+            rig.logged(),
+            "n=3\n",
+            "one run, three files, one argument each"
+        );
+        // Staged: bad.
+        git(rig.dir(), &["add", "packages/a/a.txt"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(1), "{}{}", out(&hook), err(&hook));
+        assert!(out(&hook).contains("bad a.txt") || err(&hook).contains("bad a.txt"));
+        Ok(())
+    }
+
+    #[test]
+    fn a_task_without_a_variant_runs_whole_and_the_hook_says_so_once() -> Test {
+        let tasks = "[tasks.whole]\nfor = \"*\"\nrun = \"sh -c 'echo whole >> LOG'\"\n";
+        let rig = Rig::new(
+            "novariant",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [{ id = \"whole\", scope = \"staged\" }]\n",
+            &[("packages/a/a.txt", "x\n"), ("packages/b/b.txt", "x\n")],
+        )?;
+        write(rig.dir(), "packages/a/a.txt", "y\n")?;
+        write(rig.dir(), "packages/b/b.txt", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(
+            rig.logged(),
+            "whole\nwhole\n",
+            "once for each project with a staged file"
+        );
+        let said = out(&hook).matches("has no `staged` variant").count();
+        assert_eq!(said, 1, "{}", out(&hook));
+        Ok(())
+    }
+
+    #[test]
+    fn a_project_without_a_matching_staged_file_is_not_run() -> Test {
+        let rig = Rig::new(
+            "match",
+            CHECKING,
+            "[hooks.pre-commit]\nsteps = [{ id = \"fmt\", scope = \"staged\" }]\n",
+            &[("packages/a/a.txt", "good\n"), ("packages/b/b.md", "x\n")],
+        )?;
+        write(rig.dir(), "packages/b/b.md", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(rig.logged(), "", "nothing matches, nothing runs");
+        Ok(())
+    }
+
+    #[test]
+    fn paths_over_32_kib_run_in_chunks() -> Test {
+        let rig = Rig::new(
+            "chunks",
+            CHECKING,
+            "[hooks.pre-commit]\nsteps = [{ id = \"fmt\", scope = \"staged\" }]\n",
+            &[("packages/a/seed.txt", "good\n")],
+        )?;
+        for n in 0..300 {
+            write(
+                rig.dir(),
+                &format!("packages/a/{}-{n:03}.txt", "f".repeat(150)),
+                "good\n",
+            )?;
+        }
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        let counts: Vec<usize> = rig
+            .logged()
+            .lines()
+            .filter_map(|line| line.strip_prefix("n=")?.parse().ok())
+            .collect();
+        assert!(counts.len() >= 2, "{counts:?}");
+        assert_eq!(counts.iter().sum::<usize>(), 300, "{counts:?}");
+        assert!(
+            counts.iter().all(|n| n * 157 <= 32 * 1024 + 157),
+            "{counts:?}"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn the_snapshot_is_gone_after_success_and_after_failure() -> Test {
+        let rig = Rig::new(
+            "gone",
+            CHECKING,
+            "[hooks.pre-commit]\nsteps = [{ id = \"fmt\", scope = \"staged\" }]\n",
+            &[("packages/a/a.txt", "good\n")],
+        )?;
+        write(rig.dir(), "packages/a/a.txt", "good\nmore\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(rig.scratch_left()?, 0);
+        write(rig.dir(), "packages/a/a.txt", "bad\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(1), "{}{}", out(&hook), err(&hook));
+        assert_eq!(rig.scratch_left()?, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_killed_hook_leaves_no_snapshot_behind() -> Test {
+        let tasks = "[tasks.slow]\nfor = \"*\"\nrun = \"x\"\nstaged = { glob = \"**/*.txt\", run = \"sh -c 'echo started >> LOG; sleep 30' sh {files}\" }\n";
+        let rig = Rig::new(
+            "killed",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [{ id = \"slow\", scope = \"staged\" }]\n",
+            &[("packages/a/a.txt", "x\n")],
+        )?;
+        write(rig.dir(), "packages/a/a.txt", "y\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let mut command = Command::new(env!("CARGO_BIN_EXE_codebase"));
+        git_env(&mut command)
+            .args(["hook", "run", "--no-cache", "pre-commit"])
+            .current_dir(rig.dir())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null());
+        let mut child = command.spawn()?;
+        let start = std::time::Instant::now();
+        while !rig.logged().contains("started") {
+            assert!(start.elapsed().as_secs() < 30, "the task never started");
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(
+            rig.scratch_left()?,
+            1,
+            "the snapshot is there while the hook runs"
+        );
+        Command::new("kill")
+            .args(["-TERM", &child.id().to_string()])
+            .status()?;
+        child.wait()?;
+        // The hook removed it on the signal, or the next run removes what a dead one left.
+        if rig.scratch_left()? != 0 {
+            let next = rig.hook(&["--no-cache"])?;
+            let _ = next;
+            let leftover = rig.scratch_left()?;
+            assert_eq!(
+                leftover, 0,
+                "a run that was killed leaves nothing after the next run"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_staged_run_is_a_hit_the_second_time_and_the_key_follows_the_staged_content() -> Test {
+        let rig = Rig::new(
+            "hit",
+            CHECKING,
+            "[hooks.pre-commit]\nsteps = [{ id = \"fmt\", scope = \"staged\" }]\n",
+            &[
+                ("packages/a/a.txt", "good\n"),
+                ("packages/a/c.txt", "good\n"),
+                ("packages/a/other.txt", "good\n"),
+            ],
+        )?;
+        write(rig.dir(), "packages/a/a.txt", "good\n1\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let first = rig.hook(&[])?;
+        assert_eq!(code(&first), Some(0), "{}{}", out(&first), err(&first));
+        assert_eq!(rig.logged(), "n=1\n");
+        let second = rig.hook(&[])?;
+        assert_eq!(code(&second), Some(0), "{}{}", out(&second), err(&second));
+        assert_eq!(rig.logged(), "n=1\n", "a hit does not run the task again");
+        assert!(out(&second).contains("cached"), "{}", out(&second));
+        // An unstaged change to a file that is not staged: still a hit.
+        write(rig.dir(), "packages/a/other.txt", "good\nedited\n")?;
+        let third = rig.hook(&[])?;
+        assert_eq!(code(&third), Some(0));
+        assert_eq!(
+            rig.logged(),
+            "n=1\n",
+            "an unrelated unstaged file is not in the key"
+        );
+        // Another staged file: a different key.
+        write(rig.dir(), "packages/a/c.txt", "good\n2\n")?;
+        git(rig.dir(), &["add", "packages/a/c.txt"])?;
+        let fourth = rig.hook(&[])?;
+        assert_eq!(code(&fourth), Some(0));
+        assert_eq!(rig.logged(), "n=1\nn=2\n");
+        Ok(())
+    }
+
+    #[test]
+    fn a_whole_project_step_says_when_the_working_tree_differs_and_strict_index_ignores_it() -> Test
+    {
+        let tasks = "[tasks.whole]\nfor = \"*\"\nrun = \"sh -c 'cat a.txt >> LOG'\"\n";
+        let rig = Rig::new(
+            "unstaged",
+            tasks,
+            "[hooks.pre-commit]\nsteps = [\"whole\"]\n",
+            &[("packages/a/a.txt", "one\n")],
+        )?;
+        write(rig.dir(), "packages/a/a.txt", "staged\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        write(rig.dir(), "packages/a/a.txt", "worktree\n")?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert!(
+            out(&hook).contains("whole saw 1 unstaged change(s); the commit may differ"),
+            "{}",
+            out(&hook)
+        );
+        assert_eq!(
+            rig.logged(),
+            "worktree\n",
+            "a whole-project step runs on the working tree"
+        );
+        // strict_index: the whole project is the index.
+        fs::remove_file(&rig.log)?;
+        let contract = fs::read_to_string(rig.dir().join("codebase.toml"))?;
+        write(
+            rig.dir(),
+            "codebase.toml",
+            &contract.replace(
+                "[hooks.pre-commit]\n",
+                "[hooks.pre-commit]\nstrict_index = true\n",
+            ),
+        )?;
+        git(rig.dir(), &["add", "codebase.toml"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(
+            rig.logged(),
+            "staged\n",
+            "strict_index runs on a snapshot of the index"
+        );
+        assert!(!out(&hook).contains("unstaged change"), "{}", out(&hook));
+        assert_eq!(rig.scratch_left()?, 0);
+        Ok(())
+    }
+
+    // ------------------------------------------------------------------ fix = "restage"
+
+    const FIXING: &str = "[tasks.fix]\nfor = \"*\"\nrun = \"echo whole\"\nstaged = { glob = \"**/*.txt\", run = \"sh -c 'for f in \\\"$@\\\"; do sed -i s/foo/bar/ \\\"$f\\\"; done' sh {files}\" }\n";
+    const RESTAGE: &str =
+        "[hooks.pre-commit]\nsteps = [{ id = \"fix\", scope = \"staged\", fix = \"restage\" }]\n";
+
+    #[test]
+    fn a_fix_of_a_file_with_no_unstaged_hunk_is_restaged_and_the_commit_holds_it() -> Test {
+        let rig = Rig::new("restage", FIXING, RESTAGE, &[("packages/a/a.txt", "one\n")])?;
+        write(rig.dir(), "packages/a/a.txt", "foo\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(0), "{}{}", out(&hook), err(&hook));
+        assert_eq!(git(rig.dir(), &["show", ":packages/a/a.txt"])?, "bar\n");
+        assert_eq!(
+            fs::read_to_string(rig.dir().join("packages/a/a.txt"))?,
+            "bar\n"
+        );
+        assert!(
+            out(&hook).contains("restaged packages/a/a.txt"),
+            "{}",
+            out(&hook)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_fix_of_a_file_with_an_unstaged_hunk_fails_with_the_diff_and_writes_nothing() -> Test {
+        let rig = Rig::new(
+            "conflict",
+            FIXING,
+            RESTAGE,
+            &[("packages/a/a.txt", "one\n"), ("packages/a/b.txt", "one\n")],
+        )?;
+        write(rig.dir(), "packages/a/a.txt", "foo\nx\n")?;
+        write(rig.dir(), "packages/a/b.txt", "foo\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        write(rig.dir(), "packages/a/a.txt", "foo\nx\ny\n")?;
+        let before = fs::read(rig.dir().join("packages/a/a.txt"))?;
+        let before_b = fs::read(rig.dir().join("packages/a/b.txt"))?;
+        let staged_before = git(rig.dir(), &["diff", "--cached"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(1), "{}{}", out(&hook), err(&hook));
+        let text = format!("{}{}", out(&hook), err(&hook));
+        assert!(
+            text.contains("-foo") && text.contains("+bar"),
+            "the diff: {text}"
+        );
+        assert!(text.contains("sed -i"), "the exact command: {text}");
+        assert_eq!(fs::read(rig.dir().join("packages/a/a.txt"))?, before);
+        assert_eq!(
+            fs::read(rig.dir().join("packages/a/b.txt"))?,
+            before_b,
+            "nothing is written"
+        );
+        assert_eq!(git(rig.dir(), &["diff", "--cached"])?, staged_before);
+        Ok(())
+    }
+
+    #[test]
+    fn a_fixer_that_deletes_a_file_fails() -> Test {
+        let tasks = "[tasks.fix]\nfor = \"*\"\nrun = \"x\"\nstaged = { glob = \"**/*.txt\", run = \"rm {files}\" }\n";
+        let rig = Rig::new("delete", tasks, RESTAGE, &[("packages/a/a.txt", "one\n")])?;
+        write(rig.dir(), "packages/a/a.txt", "foo\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let hook = rig.hook(&["--no-cache"])?;
+        assert_eq!(code(&hook), Some(1), "{}{}", out(&hook), err(&hook));
+        assert!(format!("{}{}", out(&hook), err(&hook)).contains("deleted or renamed"));
+        assert_eq!(
+            fs::read_to_string(rig.dir().join("packages/a/a.txt"))?,
+            "foo\n"
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_real_commit_holds_the_restaged_fix() -> Test {
+        let rig = Rig::new("realfix", FIXING, RESTAGE, &[("packages/a/a.txt", "one\n")])?;
+        let output = codebase_in(rig.dir(), &["hooks", "install"])?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        write(rig.dir(), "packages/a/a.txt", "foo\n")?;
+        git(rig.dir(), &["add", "-A"])?;
+        let bin = Path::new(env!("CARGO_BIN_EXE_codebase"))
+            .parent()
+            .ok_or("bin")?;
+        let mut command = Command::new("git");
+        git_env(&mut command)
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "fix: foo",
+            ])
+            .current_dir(rig.dir())
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH")?),
+            );
+        let output = command.output()?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert_eq!(git(rig.dir(), &["show", "HEAD:packages/a/a.txt"])?, "bar\n");
+        Ok(())
+    }
+
+    // --------------------------------------------------------------------- NB-0126 N9
+
+    fn put_plain_hook(dir: &Path, event: &str, text: &str, mode: u32) -> Test {
+        use std::os::unix::fs::PermissionsExt;
+        let hooks = hooks_dir(dir)?;
+        fs::create_dir_all(&hooks)?;
+        let path = hooks.join(event);
+        fs::write(&path, text)?;
+        fs::set_permissions(&path, fs::Permissions::from_mode(mode))?;
+        Ok(())
+    }
+
+    #[test]
+    fn chain_over_a_hook_that_is_not_executable_is_refused_and_nothing_moves() -> Test {
+        let repo = make_repo("")?;
+        put_plain_hook(&repo.0, "pre-commit", HAND_MADE_HOOK, 0o644)?;
+        let output = codebase_in(&repo.0, &["hooks", "install", "--mode", "chain"])?;
+        assert_eq!(code(&output), Some(1), "{}{}", out(&output), err(&output));
+        let text = err(&output);
+        assert!(
+            text.contains("pre-commit") && text.contains("chmod +x"),
+            "{text}"
+        );
+        let dir = hooks_dir(&repo.0)?;
+        assert_eq!(fs::read_to_string(dir.join("pre-commit"))?, HAND_MADE_HOOK);
+        assert!(!dir.join("pre-commit.codebase-previous").exists());
+        assert!(!dir.join("commit-msg").exists(), "nothing is written");
+        Ok(())
+    }
+
+    #[test]
+    fn a_previous_hook_that_is_not_executable_is_not_run_by_a_real_commit() -> Test {
+        let repo = make_repo("")?;
+        let output = codebase_in(&repo.0, &["hooks", "install"])?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        let log = repo.0.join(".git/previous.log");
+        put_plain_hook(
+            &repo.0,
+            "pre-commit.codebase-previous",
+            &format!("#!/bin/sh\necho ran >> {}\nexit 1\n", log.display()),
+            0o644,
+        )?;
+        write(&repo.0, "apps/web/a.md", "# a\n")?;
+        git(&repo.0, &["add", "apps/web/a.md"])?;
+        let bin = Path::new(env!("CARGO_BIN_EXE_codebase"))
+            .parent()
+            .ok_or("bin")?;
+        let mut command = Command::new("git");
+        git_env(&mut command)
+            .args([
+                "-c",
+                "commit.gpgsign=false",
+                "commit",
+                "-q",
+                "-m",
+                "docs: add a",
+            ])
+            .current_dir(&repo.0)
+            .env(
+                "PATH",
+                format!("{}:{}", bin.display(), std::env::var("PATH")?),
+            );
+        let output = command.output()?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        assert!(
+            !log.exists(),
+            "git would not run it, so the dispatcher does not"
+        );
         Ok(())
     }
 }

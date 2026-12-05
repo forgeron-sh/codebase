@@ -43,6 +43,11 @@ pub mod codes {
     pub const CACHE_ON: &str = "CBK-0613";
     /// A `[hooks]` entry of `pre-commit` or `commit-msg` that is no built-in step (MIS-0090).
     pub const HOOK_STEP: &str = "CBK-0116";
+    /// A step of a hook with a `scope` or `fix` that is not valid, or one of a workflow
+    /// (MIS-0094).
+    pub const HOOK_SCOPE: &str = "CBK-0117";
+    /// A `staged` variant of a task that cannot run (MIS-0094).
+    pub const STAGED_VARIANT: &str = "CBK-0118";
     /// A key locked by an earlier layer was changed.
     pub const LOCKED: &str = "CBK-0120";
     /// A locked rule was waived.
