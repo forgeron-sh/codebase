@@ -30,7 +30,9 @@ use codebase_status::{
 use codebase_template::{Lock, LockedLayer};
 use codebase_vcs::{GitSource, head_commit};
 
-use crate::check::{Format, Options as CheckOptions, clock, evaluate, load_contract_with_fragments};
+use crate::check::{
+    Format, Options as CheckOptions, clock, evaluate, load_contract_with_fragments,
+};
 use crate::check_update::Latest;
 use crate::layers::Failure;
 use crate::scaffold::LOCK_FILE;

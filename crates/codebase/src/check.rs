@@ -174,7 +174,9 @@ fn run_rules(
             program,
             install,
         }) => {
-            say(&format!("error: rule `{rule}` needs `{program}`, which is not on the PATH"));
+            say(&format!(
+                "error: rule `{rule}` needs `{program}`, which is not on the PATH"
+            ));
             say(&format!("   = fix: {install}"));
             Err(ExitCode::from(EXIT_ENVIRONMENT))
         }
