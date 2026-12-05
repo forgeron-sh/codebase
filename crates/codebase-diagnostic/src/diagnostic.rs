@@ -140,6 +140,20 @@ impl Range {
     /// # Errors
     /// [`DiagnosticError::Range`] says what is wrong.
     pub fn validate(&self) -> Result<(), DiagnosticError> {
+        let bad = |what: &str| Err(DiagnosticError::Range(format!("{self:?}: {what}")));
+        if self.line == 0 || self.column == 0 {
+            return bad("lines and columns start at 1");
+        }
+        if self.end_line == Some(0) || self.end_column == Some(0) {
+            return bad("the end starts at 1 too");
+        }
+        let end_line = self.end_line.unwrap_or(self.line);
+        if end_line < self.line {
+            return bad("the end line is before the start line");
+        }
+        if end_line == self.line && self.end_column.is_some_and(|end| end < self.column) {
+            return bad("the end column is before the start column");
+        }
         Ok(())
     }
 }
@@ -178,7 +192,9 @@ impl Diagnostic {
     /// # Errors
     /// [`DiagnosticError`] when the text is not a valid diagnostic.
     pub fn from_json(text: &str) -> Result<Self, DiagnosticError> {
-        serde_json::from_str(text).map_err(DiagnosticError::Json)
+        let diagnostic: Self = serde_json::from_str(text).map_err(DiagnosticError::Json)?;
+        diagnostic.validate()?;
+        Ok(diagnostic)
     }
 
     /// Checks what the schema cannot say: the ranges (also those of the edits) and the paths.
@@ -186,20 +202,78 @@ impl Diagnostic {
     /// # Errors
     /// [`DiagnosticError`] naming the first problem.
     pub fn validate(&self) -> Result<(), DiagnosticError> {
+        if self.rule.is_empty() {
+            return Err(DiagnosticError::Empty("rule"));
+        }
+        crate::paths::check_relative(&self.path).map_err(DiagnosticError::Path)?;
+        self.range.validate()?;
+        for edit in &self.edits {
+            crate::paths::check_relative(&edit.path).map_err(DiagnosticError::Path)?;
+            edit.range.validate()?;
+        }
         Ok(())
     }
 
-    /// The projection onto a [`Finding`].
+    /// The projection onto a [`Finding`]: the rule of the finding is the capability, `code` is
+    /// `rule_code`, the line is the first line of the range, and the fix is `fix_text` or a
+    /// default sentence. What a `Finding` has no field for (the engine and its version, the
+    /// engine's rule and normalised rule, the end of the range, the number of edits and the
+    /// engine's own text) is written in `detail`, so that nothing is lost. The docs link is
+    /// `docs`, or `docs_base` followed by the capability.
     #[must_use]
     pub fn to_finding(&self, rule_code: &str, why: &str, docs_base: &str) -> Finding {
-        Finding::new(
-            &self.rule,
+        let fix = self.fix_text.clone().unwrap_or_else(|| {
+            format!(
+                "Fix it as the {} rule `{}` says; see the detail.",
+                self.engine, self.rule
+            )
+        });
+        let mut finding = Finding::new(
+            &self.capability,
             rule_code,
             self.severity,
             self.message.clone(),
             why,
-            docs_base,
+            fix,
         )
+        .at(&self.path, Some(self.range.line))
+        .with_detail(self.finding_detail());
+        finding.docs = self
+            .docs
+            .clone()
+            .unwrap_or_else(|| format!("{docs_base}{}", self.capability));
+        finding
+    }
+
+    /// The text of `detail` in a finding.
+    fn finding_detail(&self) -> String {
+        let mut lines = Vec::new();
+        if !self.engine.is_empty() {
+            lines.push(format!("engine: {} {}", self.engine, self.engine_version));
+        }
+        lines.push(format!("rule: {}", self.rule));
+        if let Some(normalized) = &self.normalized_rule {
+            lines.push(format!("normalized-rule: {normalized}"));
+        }
+        let range = &self.range;
+        let mut place = format!("range: {}:{}", range.line, range.column);
+        if range.end_line.is_some() || range.end_column.is_some() {
+            let end_column = range
+                .end_column
+                .map_or_else(|| "?".to_owned(), |column| column.to_string());
+            place.push_str(&format!(
+                "-{}:{end_column}",
+                range.end_line.unwrap_or(range.line)
+            ));
+        }
+        lines.push(place);
+        if !self.edits.is_empty() {
+            lines.push(format!("edits: {}", self.edits.len()));
+        }
+        if let Some(detail) = &self.detail {
+            lines.push(detail.clone());
+        }
+        lines.join("\n")
     }
 }
 
@@ -211,8 +285,15 @@ pub fn stamp(
     engine: &str,
     engine_version: &str,
 ) -> Vec<Diagnostic> {
-    let _ = (capability, engine, engine_version);
     diagnostics
+        .into_iter()
+        .map(|mut diagnostic| {
+            capability.clone_into(&mut diagnostic.capability);
+            engine.clone_into(&mut diagnostic.engine);
+            engine_version.clone_into(&mut diagnostic.engine_version);
+            diagnostic
+        })
+        .collect()
 }
 
 /// The JSON Schema of [`Diagnostic`], as committed in `schema/codebase-diagnostic-1.json`.

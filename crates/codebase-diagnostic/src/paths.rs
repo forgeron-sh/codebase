@@ -58,3 +58,25 @@ fn percent_decode(text: &str) -> String {
     }
     String::from_utf8_lossy(&out).into_owned()
 }
+
+/// Whether `path` is a relative path with `/` separators that stays under the root.
+pub(crate) fn check_relative(path: &str) -> Result<(), String> {
+    let bytes = path.as_bytes();
+    if path.is_empty() {
+        return Err("the path is empty".to_owned());
+    }
+    if path.contains('\\') {
+        return Err(format!(
+            "`{path}` has a backslash: paths are written with `/`"
+        ));
+    }
+    if path.starts_with('/')
+        || (bytes.get(1) == Some(&b':') && bytes.first().is_some_and(u8::is_ascii_alphabetic))
+    {
+        return Err(format!("`{path}` is absolute"));
+    }
+    if path.split('/').any(|part| part == "..") {
+        return Err(format!("`{path}` goes above the root"));
+    }
+    Ok(())
+}

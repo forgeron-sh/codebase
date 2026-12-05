@@ -193,12 +193,32 @@ fn a_diagnostic_is_valid_only_with_valid_ranges_and_relative_paths() {
     ));
 }
 
+/// Every key of every `properties` object in a JSON Schema.
+fn property_names(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Object(map) => {
+            if let Some(Value::Object(properties)) = map.get("properties") {
+                out.extend(properties.keys().cloned());
+            }
+            for child in map.values() {
+                property_names(child, out);
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| property_names(item, out)),
+        _ => {}
+    }
+}
+
 #[test]
 fn no_field_of_the_schema_is_a_byte_offset() -> Test {
     let schema: Value = serde_json::from_str(&codebase_diagnostic::json_schema())?;
-    let text = schema.to_string();
-    for word in ["offset", "byte", "utf16", "utf-16"] {
-        assert!(!text.contains(word), "{word} in the schema");
+    let mut names = Vec::new();
+    property_names(&schema, &mut names);
+    assert!(names.iter().any(|n| n == "end_column"), "{names:?}");
+    for name in &names {
+        for word in ["offset", "byte", "utf16", "utf8"] {
+            assert!(!name.contains(word), "{name}");
+        }
     }
     Ok(())
 }
