@@ -156,7 +156,7 @@ pub struct WaiverEntry {
     pub expires: String,
     pub owner: String,
     /// Present, and true, only when the waiver has expired.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub expired: bool,
 }
 
@@ -220,7 +220,7 @@ impl StatusReport {
     /// The same text on every operating system.
     #[must_use]
     pub fn to_json(&self) -> String {
-        String::new()
+        serde_json::to_string_pretty(self).map_or_else(|_| String::new(), |text| text + "\n")
     }
 
     /// The text form, for a person.
@@ -234,5 +234,6 @@ impl StatusReport {
 /// committed at `schema/codebase-status-1.json`.
 #[must_use]
 pub fn json_schema() -> String {
-    String::new()
+    let schema = schemars::schema_for!(StatusReport);
+    serde_json::to_string_pretty(&schema).map_or_else(|_| String::new(), |text| text + "\n")
 }
