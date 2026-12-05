@@ -14,7 +14,11 @@
 
 #![allow(dead_code, reason = "wired by the next commit of MIS-0122")]
 
+use std::io::{Read, Write};
+use std::net::{Shutdown, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use codebase_run::Millis;
 
@@ -26,56 +30,210 @@ pub(super) struct Spec {
     pub(super) http: Option<String>,
 }
 
+/// How long a connection, and then an answer, may take.
+const STEP: Duration = Duration::from_secs(1);
+
+/// How long a probe attempt may take at most (connect, then the answer).
+pub(super) const ATTEMPT: Millis = 2_000;
+
+/// The time between two rounds of the probes.
+const EVERY: Duration = Duration::from_millis(100);
+
+/// How often the thread looks at whether it must stop.
+const LOOK: Duration = Duration::from_millis(20);
+
 /// A line of output that holds a text, seen by the readers of a task's output.
-pub(super) struct LogWatch;
+pub(super) struct LogWatch {
+    text: String,
+    seen: AtomicBool,
+}
 
 impl LogWatch {
-    pub(super) fn new(_text: &str) -> Self {
-        Self
+    pub(super) fn new(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            seen: AtomicBool::new(false),
+        }
     }
 
     /// One whole line of the task's output, as its bytes (not escaped).
-    pub(super) fn line(&self, _line: &[u8]) {}
+    pub(super) fn line(&self, line: &[u8]) {
+        if self.seen.load(Ordering::Relaxed) {
+            return;
+        }
+        if String::from_utf8_lossy(line).contains(self.text.as_str()) {
+            self.seen.store(true, Ordering::Relaxed);
+        }
+    }
 
     /// Whether a line held the text.
     pub(super) fn seen(&self) -> bool {
-        false
+        self.seen.load(Ordering::Relaxed)
     }
 }
 
 /// Whether `127.0.0.1:port` or `[::1]:port` accepts a connection now.
-pub(super) fn port_open(_port: u16) -> bool {
-    false
+pub(super) fn port_open(port: u16) -> bool {
+    let v4 = SocketAddr::from(([127, 0, 0, 1], port));
+    let v6 = SocketAddr::from(([0, 0, 0, 0, 0, 0, 0, 1], port));
+    [v4, v6]
+        .iter()
+        .any(|address| TcpStream::connect_timeout(address, STEP).is_ok())
+}
+
+/// The parts of an `http://` URL: where to connect, the `Host` header, the request target.
+fn split(url: &str) -> Option<(String, u16, String, String)> {
+    let rest = url.strip_prefix("http://")?;
+    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
+    let (authority, tail) = rest.split_at(end);
+    if authority.is_empty() || authority.contains('@') {
+        return None;
+    }
+    let (host, port) = if let Some(inner) = authority.strip_prefix('[') {
+        let (host, after) = inner.split_once(']')?;
+        let port = match after.strip_prefix(':') {
+            Some(port) => port.parse().ok()?,
+            None if after.is_empty() => 80,
+            None => return None,
+        };
+        (host.to_owned(), port)
+    } else {
+        match authority.split_once(':') {
+            Some((host, port)) => (host.to_owned(), port.parse().ok()?),
+            None => (authority.to_owned(), 80),
+        }
+    };
+    if host.is_empty() {
+        return None;
+    }
+    let tail = tail.split('#').next().unwrap_or_default();
+    let target = if tail.is_empty() || tail.starts_with('?') {
+        format!("/{tail}")
+    } else {
+        tail.to_owned()
+    };
+    Some((host, port, authority.to_owned(), target))
 }
 
 /// Whether the `http://` URL answers a `GET` with a status below 400 now: no redirect is
 /// followed, only the status line is read.
-pub(super) fn http_ok(_url: &str) -> bool {
+pub(super) fn http_ok(url: &str) -> bool {
+    let Some((host, port, authority, target)) = split(url) else {
+        return false;
+    };
+    let Ok(addresses) = (host.as_str(), port).to_socket_addrs() else {
+        return false;
+    };
+    let started = Instant::now();
+    for address in addresses {
+        if started.elapsed() >= STEP {
+            break;
+        }
+        let Ok(mut stream) = TcpStream::connect_timeout(&address, STEP) else {
+            continue;
+        };
+        stream.set_read_timeout(Some(STEP)).ok();
+        stream.set_write_timeout(Some(STEP)).ok();
+        let request = format!(
+            "GET {target} HTTP/1.0\r\nHost: {authority}\r\nUser-Agent: codebase\r\nConnection: close\r\n\r\n"
+        );
+        if stream.write_all(request.as_bytes()).is_err() {
+            continue;
+        }
+        let answer = status_line(&mut stream, started);
+        stream.shutdown(Shutdown::Both).ok();
+        return answer.is_some_and(|status| status < 400);
+    }
     false
 }
 
+/// The status of the first line of an answer, read within the bound of the attempt.
+fn status_line(stream: &mut TcpStream, started: Instant) -> Option<u16> {
+    let mut line: Vec<u8> = Vec::new();
+    let mut byte = [0_u8; 1];
+    while line.len() < 256 && started.elapsed() < Duration::from_millis(ATTEMPT) {
+        match stream.read(&mut byte) {
+            Ok(1) => {
+                let value = byte.first().copied().unwrap_or(b'\n');
+                if value == b'\n' {
+                    break;
+                }
+                line.push(value);
+            }
+            _ => return None,
+        }
+    }
+    let text = String::from_utf8_lossy(&line).into_owned();
+    let mut words = text.trim_end().split(' ');
+    if !words.next()?.starts_with("HTTP/1.") {
+        return None;
+    }
+    words.next()?.parse().ok()
+}
+
 /// The thread that asks the probes, and what it found.
-pub(super) struct Prober;
+pub(super) struct Prober {
+    ready: Arc<AtomicBool>,
+    stop: Arc<AtomicBool>,
+}
 
 impl Prober {
     /// Starts asking; `watch` is the text of a `log` probe, fed by the output readers.
-    pub(super) fn start(_spec: &Spec, _watch: Option<Arc<LogWatch>>) -> Self {
-        Self
+    pub(super) fn start(spec: &Spec, watch: Option<Arc<LogWatch>>) -> Self {
+        let ready = Arc::new(AtomicBool::new(false));
+        let stop = Arc::new(AtomicBool::new(false));
+        let spec = spec.clone();
+        let (done, quit) = (Arc::clone(&ready), Arc::clone(&stop));
+        let started = std::thread::Builder::new()
+            .name("probe".to_owned())
+            .spawn(move || {
+                let mut port = spec.port.is_none();
+                let mut http = spec.http.is_none();
+                while !quit.load(Ordering::Relaxed) {
+                    port = port || spec.port.is_some_and(port_open);
+                    http = http || spec.http.as_deref().is_some_and(http_ok);
+                    let log = spec.log.is_none() || watch.as_ref().is_some_and(|w| w.seen());
+                    if port && http && log {
+                        done.store(true, Ordering::Relaxed);
+                        return;
+                    }
+                    let until = Instant::now() + EVERY;
+                    while Instant::now() < until && !quit.load(Ordering::Relaxed) {
+                        std::thread::sleep(LOOK);
+                    }
+                }
+            });
+        // A thread that cannot be started leaves the service never ready: it times out.
+        drop(started);
+        Self { ready, stop }
     }
 
     /// Whether every probe has held. Never blocks.
     pub(super) fn ready(&self) -> bool {
-        false
+        self.ready.load(Ordering::Relaxed)
+    }
+}
+
+impl Drop for Prober {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
     }
 }
 
 /// The probes as the line `ready (...)` says them: `port 3000, log "listening"`.
-pub(super) fn describe(_spec: &Spec) -> String {
-    String::new()
+pub(super) fn describe(spec: &Spec) -> String {
+    let mut parts = Vec::new();
+    if let Some(port) = spec.port {
+        parts.push(format!("port {port}"));
+    }
+    if let Some(log) = &spec.log {
+        parts.push(format!("log \"{}\"", codebase_store::escape_control(log)));
+    }
+    if let Some(http) = &spec.http {
+        parts.push(format!("http {}", codebase_store::escape_control(http)));
+    }
+    parts.join(", ")
 }
-
-/// How long a probe attempt may take at most (connect, then the answer).
-pub(super) const ATTEMPT: Millis = 2_000;
 
 #[cfg(test)]
 mod tests {
