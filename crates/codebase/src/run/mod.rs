@@ -25,9 +25,11 @@ mod engine;
 mod observe;
 mod output;
 mod prepare;
+mod probe;
 mod process;
 mod remote;
 mod reports;
+mod services;
 mod steps;
 
 use std::io::IsTerminal;
@@ -171,6 +173,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     // The built-in steps first, in the order of `prepare`: they have no project and no
     // `needs`, and nothing needs them; the positions of the tasks follow them.
     let offset = plan.builtins.len();
+    let held = services::held(&plan, &workspace, &targets);
     let mut tasks = Vec::with_capacity(offset + plan.tasks.len());
     for builtin in &plan.builtins {
         tasks.push(Task {
@@ -183,7 +186,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             ..Task::default()
         });
     }
-    for task in &plan.tasks {
+    for (position, task) in plan.tasks.iter().enumerate() {
         let timeout = match &task.timeout {
             Some(text) => Some(parse_duration(text).ok_or_else(|| {
                 crate::print::stderr(&format!(
@@ -194,6 +197,23 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
                 ExitCode::from(EXIT_CONTRACT)
             })?),
             None => None,
+        };
+        let service = ready
+            .tasks
+            .get(offset + position)
+            .and_then(|p| p.service.as_ref());
+        let kind = match service {
+            Some(service) => codebase_run::Kind::Service {
+                held: held.get(position).copied().unwrap_or(false),
+                ready: if service.spec == probe::Spec::default() {
+                    codebase_run::Readiness::AtStart
+                } else {
+                    codebase_run::Readiness::Probe {
+                        timeout: service.timeout,
+                    }
+                },
+            },
+            None => codebase_run::Kind::Ordinary,
         };
         tasks.push(Task {
             project: task.project.clone(),
@@ -207,8 +227,39 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             cpus: task.resources.as_ref().and_then(|r| r.cpus).unwrap_or(1),
             retries: task.retries.unwrap_or(0),
             timeout,
-            ..Task::default()
+            kind,
+            // The terminal is the task's alone (MIS-0123).
+            exclusive: task.interactive == Some(true),
         });
+    }
+    // One task at a time with `--observe`, so that every change is the task's.
+    let jobs = if options.observe {
+        1
+    } else {
+        jobs(options.jobs)
+    };
+    if let Some((id, services, needed)) = services::starved(&plan, jobs) {
+        crate::print::stderr(&crate::tool_common::rendered(
+            &codebase_tools::Diagnostic::new(
+                codebase_run::codes::NO_SLOT,
+                format!(
+                    "`{}` needs {} ({} slots with its own) and `--jobs` is {jobs}",
+                    codebase_store::escape_control(&id),
+                    services
+                        .iter()
+                        .map(|s| format!("`{}`", codebase_store::escape_control(s)))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                    needed
+                ),
+                "a service keeps its slots until the tasks that need it have ended, so the task would wait for a slot for ever",
+                "raise `--jobs` to at least the slots of the services it needs plus its own, or lower their `resources.cpus`",
+                "codebase.toml",
+                "needs",
+                None,
+            ),
+        ));
+        return Err(ExitCode::from(1));
     }
     let mut steps = plan_steps(&plan.steps, &plan);
     // A workflow of strings is reported as checks only when asked (MIS-0060): its steps are
@@ -293,13 +344,9 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         }
         processes.set_cache(cache);
     }
-    // One task at a time, so that every change is the task's (`docs/observe.md`).
-    let jobs = if options.observe {
+    if options.observe {
         processes.say_line("codebase: --observe runs one task at a time\n".to_owned());
-        1
-    } else {
-        jobs(options.jobs)
-    };
+    }
     processes.set_reports(
         plan.builtins
             .iter()
@@ -360,6 +407,8 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let ids: Vec<String> = ready.tasks.iter().map(|t| t.id.clone()).collect();
     let mut ends = processes.take_ends().into_iter();
     let mut tests = processes.take_tests().into_iter();
+    // The builtin steps first, as the tasks of the document.
+    let ready_ms = processes.take_ready_ms();
     let (cache_results, cache_lines) = match processes.take_cache() {
         Some((results, lines)) => (Some(results), lines),
         None => (None, Vec::new()),
@@ -436,6 +485,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         if let Some(results) = &cache_results {
             document.set_cache(results);
         }
+        document.set_ready_ms(&ready_ms);
         if let Some(posted) = &posted {
             document.set_step_posted(posted);
         }

@@ -1070,7 +1070,7 @@ fn the_docs_say_the_cache_is_on_and_document_the_long_running_fields() -> Test {
     for needed in ["`ready_when`", "`interactive`", "`port`", "`log`", "`http`"] {
         assert!(plan.contains(needed), "docs/plan.md lacks {needed}");
     }
-    for needed in ["`ready_when`", "`interactive`", "CBK-0528"] {
+    for needed in ["`ready_when`", "`interactive`", "Long-running tasks"] {
         assert!(run.contains(needed), "docs/run.md lacks {needed}");
     }
     Ok(())

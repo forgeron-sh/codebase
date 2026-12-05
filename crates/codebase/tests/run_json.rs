@@ -57,9 +57,9 @@ fn masked_summary(text: &str) -> Result<String, Box<dyn Error>> {
     Ok(duration.replace_all(&lines, "  <duration>").into_owned())
 }
 
-/// The document with its two varying fields, `duration_ms` and `waited_ms`, set to 0.
+/// The document with its varying fields, `duration_ms`, `waited_ms` and `ready_ms`, set to 0.
 fn masked_json(text: &str) -> Result<String, Box<dyn Error>> {
-    let varying = Regex::new(r#""(duration_ms|waited_ms)": \d+"#)?;
+    let varying = Regex::new(r#""(duration_ms|waited_ms|ready_ms)": \d+"#)?;
     Ok(varying.replace_all(text, r#""$1": 0"#).into_owned())
 }
 
@@ -344,5 +344,41 @@ fn annotate_takes_github_only() -> Test {
     let output = repo.run(&["run", "fine", "--annotate", "gitlab"], &[])?;
     assert_eq!(code(&output), 2, "{}", err(&output));
     assert!(out(&output).is_empty(), "{}", out(&output));
+    Ok(())
+}
+
+/// MIS-0122 P4: a service that was stopped has the state `stopped` and `ready_ms`, the task that
+/// needed it does not; the document is the golden `services.json` once the times are masked, and
+/// validates against the schema.
+#[cfg(unix)]
+#[test]
+fn a_service_is_stopped_and_has_ready_ms_in_the_json() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not available");
+        return Ok(());
+    }
+    let contract = "schema = 1\n\n[tasks.dev]\nfor = \"*\"\npersistent = true\nscript = \"printf 'up\\\\n'; exec sleep 60\"\nready_when = { log = \"up\", timeout = \"30s\" }\n\n[tasks.test]\nfor = \"*\"\nscript = \"echo ran\"\nneeds = [\"dev\"]\n";
+    let repo = RunRepo::new("json-svc", contract, &["a"])?;
+    let file = repo.root.join("run.json");
+    let file_arg = file.to_string_lossy().into_owned();
+    let output = repo.run(
+        &[
+            "run",
+            "--no-cache",
+            "test",
+            "--kill-grace",
+            "1s",
+            "--json",
+            &file_arg,
+        ],
+        &[],
+    )?;
+    assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
+    let text = fs::read_to_string(&file)?;
+    assert_eq!(masked_json(&text)?, expected("services.json")?);
+    let document: Value = serde_json::from_str(&text)?;
+    validate(&document)?;
+    assert!(document["tasks"][0]["ready_ms"].is_u64(), "{document}");
+    assert!(document["tasks"][1].get("ready_ms").is_none());
     Ok(())
 }

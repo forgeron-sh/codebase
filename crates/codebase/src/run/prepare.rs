@@ -1,5 +1,5 @@
 //! What `codebase run` checks and builds before any process starts: the refusals of this
-//! mission (`loose`, `persistent`, a template, shell syntax in `run`), the environment of each
+//! mission (`loose`, a template, shell syntax in `run`), the environment of each
 //! task (the allowlist of `exec --strict`, its `pass` and `hashed` names, its environment
 //! files), its PATH (the tools of the contract, then the system directories, with the code of
 //! `exec`), the program of each command, looked up on that PATH, and the class of each task
@@ -16,7 +16,7 @@ use codebase_broker::{BrokerError, ClassName, Config};
 
 use codebase_model::contract::{BUILTIN_PREFIX, Contract, Env, EnvMode};
 use codebase_plan::{Command as PlanCommand, Plan, Task as PlanTask};
-use codebase_run::{codes, parse_env_file, parse_run};
+use codebase_run::{codes, parse_duration, parse_env_file, parse_run};
 use codebase_store::{escape_control, exec_codes, home_from_env};
 use codebase_tools::{Diagnostic, Platform};
 
@@ -27,6 +27,10 @@ use crate::exec::{
 };
 use crate::tool_common::{load_contract, load_lock, rendered};
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
+
+/// More than one interactive task is selected (MIS-0123, DEC-0080 section 6). The code is in the
+/// range `CBK-0690` to `CBK-0694` of that mission, described in `docs/run.md`.
+pub(super) const INTERACTIVE_MANY: &str = "CBK-0690";
 
 /// One process of a task.
 pub(super) struct Step {
@@ -61,6 +65,71 @@ pub(super) struct Prepared {
     /// Whether PATH and `GOTOOLCHAIN` of the run are set over `env`: every task of the
     /// repository; not a built-in step, which runs with Codebase's own environment.
     pub(super) strict: bool,
+    /// For a persistent task: what says it is ready (MIS-0122).
+    pub(super) service: Option<Service>,
+    /// `interactive = true`: the task has the terminal's standard input, output and error
+    /// (MIS-0123).
+    pub(super) interactive: bool,
+}
+
+/// What a service is ready with, and how long it has.
+pub(super) struct Service {
+    pub(super) spec: super::probe::Spec,
+    /// `ready_when.timeout` in milliseconds.
+    pub(super) timeout: codebase_run::Millis,
+    /// As the contract writes it, or `60s`, for messages.
+    pub(super) timeout_text: String,
+}
+
+/// The service a persistent task is, with its readiness; `None` for any other task. A service
+/// with no `ready_when` is ready as soon as it starts (the spec holds no probe).
+fn service_of(task: &PlanTask) -> Option<Service> {
+    // An interactive task owns the terminal and runs alone: it is run as one task that lasts
+    // until it ends (or Ctrl-C), whether or not it is persistent (MIS-0123); nothing reads its
+    // output for a probe, and nothing runs beside it to wait for its readiness.
+    if task.persistent != Some(true) || task.interactive == Some(true) {
+        return None;
+    }
+    let ready = task.ready_when.as_ref();
+    let text = ready
+        .and_then(|r| r.timeout.clone())
+        .unwrap_or_else(|| codebase_model::contract::READY_TIMEOUT_DEFAULT.to_owned());
+    Some(Service {
+        spec: super::probe::Spec {
+            port: ready
+                .and_then(|r| r.port)
+                .and_then(|port| u16::try_from(port).ok()),
+            log: ready.and_then(|r| r.log.clone()),
+            http: ready.and_then(|r| r.http.clone()),
+        },
+        timeout: parse_duration(&text).unwrap_or(60_000),
+        timeout_text: text,
+    })
+}
+
+/// The plan error of two interactive tasks or more in one run: one terminal cannot be given to
+/// both. `None` when at most one is selected.
+fn interactive_many(plan: &Plan) -> Option<Diagnostic> {
+    let ids: Vec<&PlanTask> = plan
+        .tasks
+        .iter()
+        .filter(|task| task.interactive == Some(true))
+        .collect();
+    let (second, names) = (
+        ids.get(1)?,
+        ids.iter()
+            .map(|task| format!("`{}`", shown(task)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    Some(at_field(
+        INTERACTIVE_MANY,
+        second,
+        "interactive",
+        format!("{} interactive tasks are selected: {names}", ids.len()),
+        "an interactive task owns the terminal's standard input, output and error, so two of them could not share it, and at most one is run at a time",
+        "name one of them as the target, or remove `interactive = true` from the others",
+    ))
 }
 
 /// What the slots of the classes need, when a task names one.
@@ -156,16 +225,6 @@ fn refusals(plan: &Plan, contract: &Contract) -> Vec<Diagnostic> {
                 format!("`{id}` asks for a loose environment: `codebase run` runs tasks with a strict environment only"),
                 "the waiver that must justify a loose environment is not enforced yet, so Codebase does not run loose silently",
                 "remove `mode = \"loose\"` and list the variables the task needs in `env.pass`",
-            ));
-        }
-        if task.persistent == Some(true) {
-            out.push(at_field(
-                codes::PERSISTENT,
-                task,
-                "persistent",
-                format!("`{id}` is persistent: `codebase run` does not run persistent tasks yet"),
-                "a persistent task never ends, and `ready_when`, which says when its dependants may start, is not implemented",
-                "start the task yourself, or remove `persistent = true`",
             ));
         }
         if let Some(Err(why)) = class_name(task) {
@@ -519,6 +578,11 @@ pub(super) fn prepare(
         print(&refused);
         return Err(ExitCode::from(EXIT_CONTRACT));
     }
+    // A plan problem of `run` as the others (exit 1), said before any task starts.
+    if let Some(problem) = interactive_many(plan) {
+        print(&[problem]);
+        return Err(ExitCode::from(1));
+    }
     let files = env_files(plan, contract).map_err(|problems| {
         print(&problems);
         ExitCode::from(EXIT_CONTRACT)
@@ -570,6 +634,8 @@ pub(super) fn prepare(
             timeout: None,
             class: None,
             strict: false,
+            service: None,
+            interactive: false,
         });
     }
     let mut problems = Vec::new();
@@ -597,6 +663,8 @@ pub(super) fn prepare(
                     timeout: task.timeout.clone(),
                     class: class_name(task).and_then(Result::ok),
                     strict: true,
+                    service: service_of(task),
+                    interactive: task.interactive == Some(true),
                 });
             }
             Err(problem) => problems.push(*problem),

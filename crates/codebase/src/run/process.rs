@@ -25,16 +25,16 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use codebase_broker::{Holder, Slot, Taken, try_take};
 use codebase_run::document::Tests;
 use codebase_run::{
-    Admission, AttemptEnd, Event, Executor, Exit, Millis, Stop, Wake, codes, duration_text,
-    escape_output,
+    Admission, AttemptEnd, Event, Executor, Exit, Millis, ReadyAnswer, Stop, Wake, codes,
+    duration_text, escape_output,
 };
 use codebase_store::escape_control;
 use codebase_tools::Diagnostic;
@@ -43,6 +43,7 @@ use super::cache::{Cache, Logs, Restore};
 use super::observe::Observer;
 use super::output::{Activity, Output, Panel, Stream};
 use super::prepare::{Broker, Prepared, Step};
+use super::probe::{LogWatch, Prober, Spec};
 use super::reports::TaskReports;
 use super::steps::Tracker;
 use crate::tool_common::rendered;
@@ -86,6 +87,13 @@ pub(super) struct Handle {
     logs: Option<Arc<Logs>>,
     /// For a task an engine made: the logs of this attempt, to parse (MIS-0098).
     engine_logs: Option<Arc<Logs>>,
+    /// A service with a `log` probe: the text its readers look for (MIS-0122).
+    watch: Option<Arc<LogWatch>>,
+    /// A service with probes: the thread that asks them. Dropped with the handle.
+    prober: Option<Prober>,
+    /// An interactive task after a Ctrl-C: the Ctrl-C reached it from the terminal already, so
+    /// the termination request waits for this time, to let it clean up (MIS-0123).
+    term_at: Option<Instant>,
 }
 
 struct Proc {
@@ -94,6 +102,8 @@ struct Proc {
     /// The exit; the process is reaped then.
     exited: Option<ExitStatus>,
     activity: Arc<Activity>,
+    /// An interactive task's process: the terminal's group is not its own to signal.
+    interactive: bool,
     /// The ticks of `activity` last seen, and since when they have not moved.
     seen: u64,
     quiet_since: Instant,
@@ -138,6 +148,15 @@ pub(super) struct Processes<'a> {
     engines: Vec<bool>,
     /// The logs of the last attempt of each such task, or those a hit restored.
     engine_logs: Vec<Option<Arc<Logs>>>,
+    /// When each task started, on the scheduler's clock, and the time a service took to be
+    /// ready (MIS-0122).
+    started_at: Vec<Millis>,
+    ready_ms: Vec<Option<Millis>>,
+    /// While an interactive task has the terminal (MIS-0123): the lines Codebase would print
+    /// are kept here, and printed when it ends. `None` when the terminal is Codebase's.
+    terminal: Mutex<Option<Vec<String>>>,
+    /// Ctrl-C messages read while the terminal was being handed over, for the next `wait`.
+    pending_interrupts: u32,
 }
 
 impl<'a> Processes<'a> {
@@ -175,7 +194,16 @@ impl<'a> Processes<'a> {
             cache: None,
             engines: vec![false; tasks.len()],
             engine_logs: vec![None; tasks.len()],
+            started_at: vec![0; tasks.len()],
+            ready_ms: vec![None; tasks.len()],
+            terminal: Mutex::new(None),
+            pending_interrupts: 0,
         }
+    }
+
+    /// The time each service took from its start to be ready, one entry per task of the plan.
+    pub(super) fn take_ready_ms(&mut self) -> Vec<Option<Millis>> {
+        std::mem::take(&mut self.ready_ms)
     }
 
     /// Which tasks (by position) an engine made: their logs are kept for the parser.
@@ -330,15 +358,74 @@ impl<'a> Processes<'a> {
         }
     }
 
-    /// One of Codebase's own lines, on standard error.
+    /// One of Codebase's own lines, on standard error; kept until the end of an interactive
+    /// task that has the terminal.
     fn say(&self, text: String) {
-        self.output.own(Stream::Err, text);
+        let mut held = self.terminal.lock().unwrap_or_else(PoisonError::into_inner);
+        match held.as_mut() {
+            Some(lines) => lines.push(text),
+            None => self.output.own(Stream::Err, text),
+        }
+    }
+
+    /// Hands the terminal to the interactive `task`: what other tasks printed is written first
+    /// (the block of steps is taken off the screen for good), then the one line Codebase says
+    /// before it, and the line is written before this returns.
+    fn give_terminal(&mut self, task: usize) {
+        self.draw(true);
+        self.output.end_panel();
+        self.output.own(
+            Stream::Err,
+            format!(
+                "codebase: {}: interactive, the terminal is yours\n",
+                self.id(task)
+            ),
+        );
+        let sender = self.sender.clone();
+        self.output.flush(Box::new(move || {
+            sender.send(Message::Flushed).ok();
+        }));
+        let mut interrupts = 0;
+        loop {
+            match self.receiver.recv() {
+                Ok(Message::Flushed) | Err(_) => break,
+                Ok(message) => {
+                    self.take(message, &mut interrupts);
+                    // A Ctrl-C while waiting for an output nobody reads: stop waiting.
+                    if interrupts > 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        self.pending_interrupts = self.pending_interrupts.saturating_add(interrupts);
+    }
+
+    /// The interactive task is the only one that ran: Codebase's lines kept meanwhile are
+    /// printed now, in order.
+    fn take_back_terminal(&self) {
+        let lines = self
+            .terminal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        for line in lines.into_iter().flatten() {
+            self.output.own(Stream::Err, line);
+        }
+    }
+
+    fn is_interactive(&self, task: usize) -> bool {
+        self.tasks.get(task).is_some_and(|t| t.interactive)
     }
 
     /// Starts the next step of `handle`'s task.
     fn spawn_next(&mut self, handle: &mut Handle) -> Result<(), String> {
-        let task = self.tasks.get(handle.task).ok_or("no such task")?;
+        // A copy of the reference: `task` does not keep `self` borrowed.
+        let tasks = self.tasks;
+        let task = tasks.get(handle.task).ok_or("no such task")?;
         let step = task.steps.get(handle.next_step).ok_or("no step left")?;
+        let interactive = task.interactive;
+        let first = handle.next_step == 0;
         handle.next_step = handle.next_step.saturating_add(1);
         let mut command = Command::new(&step.program);
         command
@@ -352,16 +439,29 @@ impl<'a> Processes<'a> {
                     .iter()
                     .filter(|_| task.strict)
                     .map(|(k, v)| (k, v)),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            );
+        if interactive {
+            // The terminal's own streams, and the terminal's foreground group: no process
+            // group of its own, so that a Ctrl-C reaches the task directly (DEC-0080).
+            command
+                .stdin(Stdio::inherit())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit());
+        } else {
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                // Its own group: a signal reaches the task and its children, not Codebase.
+                command.process_group(0);
+            }
+        }
         raw_argument(&mut command, step);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // Its own group: a signal reaches the task and its children, not Codebase.
-            command.process_group(0);
+        if interactive && first {
+            self.give_terminal(handle.task);
         }
         let mut child = command.spawn().map_err(|error| {
             format!(
@@ -369,9 +469,13 @@ impl<'a> Processes<'a> {
                 escape_control(&step.program.to_string_lossy())
             )
         })?;
+        if interactive && first {
+            *self.terminal.lock().unwrap_or_else(PoisonError::into_inner) = Some(Vec::new());
+        }
         self.next_serial = self.next_serial.saturating_add(1);
         let serial = self.next_serial;
         let prefix = task.id.clone();
+        // An interactive task has no pipe: nothing to read, nothing to wait for.
         let readers = [
             child
                 .stdout
@@ -392,6 +496,7 @@ impl<'a> Processes<'a> {
             let prefix = prefix.clone();
             let output = Arc::clone(self.output);
             let activity = Arc::clone(&activity);
+            let watch = handle.watch.clone();
             let capture: Vec<Arc<Logs>> = handle
                 .logs
                 .iter()
@@ -409,6 +514,7 @@ impl<'a> Processes<'a> {
                             stream,
                             activity: &activity,
                             capture: &capture,
+                            watch: watch.as_deref(),
                         },
                     );
                     sender.send(Message::Eof { serial }).ok();
@@ -422,10 +528,23 @@ impl<'a> Processes<'a> {
             serial,
             exited: None,
             activity,
+            interactive,
             seen: 0,
             quiet_since: Instant::now(),
         });
         Ok(())
+    }
+
+    fn is_service(&self, task: usize) -> bool {
+        self.tasks.get(task).is_some_and(|t| t.service.is_some())
+    }
+
+    /// The time a service has to be ready, as the contract writes it.
+    fn service_timeout(&self, task: usize) -> String {
+        self.tasks
+            .get(task)
+            .and_then(|t| t.service.as_ref())
+            .map_or_else(String::new, |service| service.timeout_text.clone())
     }
 
     fn not_started(&self, task: usize, why: &str) {
@@ -493,9 +612,17 @@ struct Reader<'a> {
     activity: &'a Activity,
     /// With the cache on: where the raw bytes read are also kept (MIS-0055).
     capture: &'a [Arc<Logs>],
+    /// A service's `log` probe: tested on each whole line, before the line is escaped.
+    watch: Option<&'a LogWatch>,
 }
 
 impl Reader<'_> {
+    fn whole(&self, line: &[u8]) {
+        if let Some(watch) = self.watch {
+            watch.line(line);
+        }
+    }
+
     fn line(&self, prefix: &str, bytes: &[u8]) {
         self.output
             .line(self.stream, printed(prefix, bytes), self.activity);
@@ -538,6 +665,7 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, reader: &Reader<'_>)
         {
             let line = pending.get(start..start + end).unwrap_or_default();
             let line = line.strip_suffix(b"\r").unwrap_or(line);
+            reader.whole(line);
             hand(prefix, line, reader);
             start += end + 1;
         }
@@ -550,12 +678,14 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, reader: &Reader<'_>)
             if rest.get(length..) == Some(b"\r".as_slice()) {
                 break;
             }
+            reader.whole(rest.get(..length).unwrap_or_default());
             reader.line(prefix, rest.get(..length).unwrap_or_default());
             start += length;
         }
         pending.drain(..start);
     }
     if !pending.is_empty() {
+        reader.whole(&pending);
         hand(prefix, &pending, reader);
     }
 }
@@ -572,21 +702,25 @@ fn replay(output: &Output, stream: Stream, prefix: &str, bytes: Vec<u8>) {
             stream,
             activity: &activity,
             capture: &[],
+            watch: None,
         },
     );
 }
 
 /// The exit of a process that has exited, reaped; `None` while it runs. On Unix, the rest of its
-/// group is killed first, while its id still holds the group.
+/// group is killed first, while its id still holds the group, when `own_group`: an interactive
+/// task is in the group of the terminal, which is not Codebase's to kill.
 #[cfg(unix)]
-fn exited(child: &mut Child) -> Option<ExitStatus> {
+fn exited(child: &mut Child, own_group: bool) -> Option<ExitStatus> {
     use rustix::process::{Pid, Signal, WaitId, WaitIdOptions, kill_process_group, waitid};
     let pid = Pid::from_child(child);
     let options = WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT;
     match waitid(WaitId::Pid(pid), options) {
         Ok(Some(_)) => {
             // A child that outlives its task would hold its output and run on unseen.
-            kill_process_group(pid, Signal::KILL).ok();
+            if own_group {
+                kill_process_group(pid, Signal::KILL).ok();
+            }
             child.wait().ok()
         }
         Ok(None) => None,
@@ -595,7 +729,7 @@ fn exited(child: &mut Child) -> Option<ExitStatus> {
 }
 
 #[cfg(not(unix))]
-fn exited(child: &mut Child) -> Option<ExitStatus> {
+fn exited(child: &mut Child, _own_group: bool) -> Option<ExitStatus> {
     child.try_wait().ok().flatten()
 }
 
@@ -624,10 +758,22 @@ fn signal_text(_status: ExitStatus) -> String {
 }
 
 /// Sends `signal` to the group of a process that is not reaped yet: its id is still its own.
+/// An interactive task has no group of its own: the signal goes to its process only, and never
+/// to the group of the terminal, which is Codebase's too. A Ctrl-C has reached it from the
+/// terminal already, so the request is a `SIGTERM`, not a second `SIGINT`.
 #[cfg(unix)]
 fn signal_group(proc: &Proc, stop: Option<Stop>) {
-    use rustix::process::{Pid, Signal, kill_process_group};
+    use rustix::process::{Pid, Signal, kill_process, kill_process_group};
     if proc.exited.is_some() {
+        return;
+    }
+    if proc.interactive {
+        let signal = if stop.is_some() {
+            Signal::TERM
+        } else {
+            Signal::KILL
+        };
+        kill_process(Pid::from_child(&proc.child), signal).ok();
         return;
     }
     let signal = match stop {
@@ -677,6 +823,53 @@ fn unix_seconds() -> u64 {
 }
 
 impl Processes<'_> {
+    /// Looks at the process of `handle`'s task: its exit once it and its output are done.
+    fn poll_task(&mut self, handle: &mut Handle) -> Option<Exit> {
+        if handle.term_at.is_some_and(|at| at <= Instant::now()) {
+            handle.term_at = None;
+            if let Some(proc) = &handle.current {
+                signal_group(proc, Some(Stop::Interrupt));
+            }
+        }
+        loop {
+            let proc = handle.current.as_mut()?;
+            if proc.exited.is_none() {
+                let status = exited(&mut proc.child, !proc.interactive)?;
+                proc.exited = Some(status);
+                proc.seen = proc.activity.ticks.load(Ordering::Relaxed);
+                proc.quiet_since = Instant::now();
+            }
+            let status = proc.exited?;
+            let closed = self.eofs.get(&proc.serial).copied().unwrap_or(0) >= 2;
+            if !closed {
+                // A task that ended on its own waits for its readers while they progress or
+                // wait for room; one asked to stop waits DRAIN after its exit at most.
+                let ticks = proc.activity.ticks.load(Ordering::Relaxed);
+                let waiting = proc.activity.waiting.load(Ordering::Relaxed) > 0;
+                if !handle.stopped && (waiting || ticks != proc.seen) {
+                    proc.seen = ticks;
+                    proc.quiet_since = Instant::now();
+                    return None;
+                }
+                if proc.quiet_since.elapsed() < DRAIN {
+                    return None;
+                }
+                proc.activity.abandoned.store(true, Ordering::Relaxed);
+            }
+            self.eofs.remove(&proc.serial);
+            handle.current = None;
+            let steps = self.tasks.get(handle.task).map_or(0, |t| t.steps.len());
+            if status.success() && !handle.stopped && handle.next_step < steps {
+                if let Err(why) = self.spawn_next(handle) {
+                    self.not_started(handle.task, &why);
+                    return Some(Exit::Failure("could not be started".to_owned()));
+                }
+                continue;
+            }
+            return Some(exit_of(status));
+        }
+    }
+
     /// The slot of its class a task takes before an attempt (`docs/resources.md`); every
     /// attempt of a task with no class is granted.
     fn admit_slot(&mut self, task: usize, _attempt: u32) -> Admission {
@@ -805,7 +998,15 @@ impl Executor for Processes<'_> {
             stopped: false,
             logs: self.cache.as_mut().and_then(|cache| cache.logs_for(task)),
             engine_logs: None,
+            watch: None,
+            prober: None,
+            term_at: None,
         };
+        let service = self.tasks.get(task).and_then(|t| t.service.as_ref());
+        let probes = service.map(|service| service.spec.clone());
+        if let Some(text) = probes.as_ref().and_then(|spec| spec.log.as_deref()) {
+            handle.watch = Some(Arc::new(LogWatch::new(text)));
+        }
         if self.engines.get(task).copied().unwrap_or(false) {
             let logs = Arc::new(Logs::default());
             if let Some(slot) = self.engine_logs.get_mut(task) {
@@ -819,51 +1020,39 @@ impl Executor for Processes<'_> {
         if let Some(Some(reports)) = self.reports.get_mut(task) {
             reports.start(attempt, now);
         }
+        if let Some(spec) = probes
+            && spec != Spec::default()
+        {
+            handle.prober = Some(Prober::start(&spec, handle.watch.clone()));
+        }
         Ok(handle)
     }
 
-    fn poll(&mut self, handle: &mut Handle) -> Option<Exit> {
-        loop {
-            let proc = handle.current.as_mut()?;
-            if proc.exited.is_none() {
-                let status = exited(&mut proc.child)?;
-                proc.exited = Some(status);
-                proc.seen = proc.activity.ticks.load(Ordering::Relaxed);
-                proc.quiet_since = Instant::now();
-            }
-            let status = proc.exited?;
-            let closed = self.eofs.get(&proc.serial).copied().unwrap_or(0) >= 2;
-            if !closed {
-                // A task that ended on its own waits for its readers while they progress or
-                // wait for room; one asked to stop waits DRAIN after its exit at most.
-                let ticks = proc.activity.ticks.load(Ordering::Relaxed);
-                let waiting = proc.activity.waiting.load(Ordering::Relaxed) > 0;
-                if !handle.stopped && (waiting || ticks != proc.seen) {
-                    proc.seen = ticks;
-                    proc.quiet_since = Instant::now();
-                    return None;
-                }
-                if proc.quiet_since.elapsed() < DRAIN {
-                    return None;
-                }
-                proc.activity.abandoned.store(true, Ordering::Relaxed);
-            }
-            self.eofs.remove(&proc.serial);
-            handle.current = None;
-            let steps = self.tasks.get(handle.task).map_or(0, |t| t.steps.len());
-            if status.success() && !handle.stopped && handle.next_step < steps {
-                if let Err(why) = self.spawn_next(handle) {
-                    self.not_started(handle.task, &why);
-                    return Some(Exit::Failure("could not be started".to_owned()));
-                }
-                continue;
-            }
-            return Some(exit_of(status));
+    fn ready(&mut self, handle: &mut Handle) -> ReadyAnswer {
+        match &handle.prober {
+            Some(prober) if !prober.ready() => ReadyAnswer::Pending,
+            _ => ReadyAnswer::Ready,
         }
+    }
+
+    fn poll(&mut self, handle: &mut Handle) -> Option<Exit> {
+        let exit = self.poll_task(handle);
+        // The task has ended, with its last process: the terminal is Codebase's again.
+        if exit.is_some() && self.is_interactive(handle.task) {
+            self.take_back_terminal();
+        }
+        exit
     }
 
     fn terminate(&mut self, handle: &mut Handle, why: Stop) {
         handle.stopped = true;
+        if why == Stop::Interrupt && self.is_interactive(handle.task) {
+            // The terminal sent the task its Ctrl-C itself: a second signal now would cut its
+            // cleanup short. The request comes after the grace, for an interrupt that did not
+            // come from the terminal (a `kill` of Codebase alone); a second Ctrl-C kills.
+            handle.term_at = Some(Instant::now() + Duration::from_millis(self.kill_grace));
+            return;
+        }
         if let Some(proc) = &handle.current {
             signal_group(proc, Some(why));
         }
@@ -889,7 +1078,7 @@ impl Executor for Processes<'_> {
         if let Some(until) = until {
             limit = limit.min(Duration::from_millis(until));
         }
-        let mut interrupts = 0;
+        let mut interrupts = std::mem::take(&mut self.pending_interrupts);
         if let Ok(message) = self.receiver.recv_timeout(limit.saturating_sub(now)) {
             self.take(message, &mut interrupts);
             // Control messages only: the lines of the tasks go to the writers, not here.
@@ -916,7 +1105,13 @@ impl Executor for Processes<'_> {
             self.draw(false);
         }
         let line = match event {
-            Event::Started { .. } | Event::StepFinished { .. } => None,
+            Event::Started { task, at, .. } => {
+                if let Some(started) = self.started_at.get_mut(*task) {
+                    *started = *at;
+                }
+                None
+            }
+            Event::StepFinished { .. } => None,
             Event::Finished { task, state, .. } => {
                 // Its processes are reaped: the next task may take its slot.
                 if let Some(slot) = self.slots.get_mut(*task) {
@@ -956,7 +1151,21 @@ impl Executor for Processes<'_> {
                     ends.push(end.clone());
                 }
                 match end {
-                    AttemptEnd::Failed(text) => Some(format!("{}: failed: {text}", self.id(*task))),
+                    AttemptEnd::Failed(text) => {
+                        if self.is_service(*task) {
+                            let diagnostic = Diagnostic::new(
+                                codes::SERVICE_ENDED,
+                                format!("`{}` ended by itself ({text})", self.id(*task)),
+                                "a persistent task is a service that runs until the run stops it, so one that ends has failed, whatever its exit code",
+                                "read what the service printed above; if the task is meant to end, remove `persistent = true`",
+                                "codebase.toml",
+                                "persistent",
+                                None,
+                            );
+                            self.say(rendered(&diagnostic));
+                        }
+                        Some(format!("{}: failed: {text}", self.id(*task)))
+                    }
                     AttemptEnd::NotStarted(why) => {
                         let slot_failed =
                             self.slot_failed.get_mut(*task).is_some_and(std::mem::take);
@@ -987,6 +1196,20 @@ impl Executor for Processes<'_> {
                 }
                 let id = self.id(*task);
                 match why {
+                    Stop::Timeout if self.is_service(*task) => {
+                        let text = self.service_timeout(*task);
+                        let diagnostic = Diagnostic::new(
+                            codes::NOT_READY,
+                            format!("`{id}` was not ready after {text}"),
+                            "the tasks that need a service start when its `ready_when` holds, and it did not hold in time",
+                            "check what the service prints above, that it listens where `ready_when` says, or give `ready_when.timeout` more time",
+                            "codebase.toml",
+                            "ready_when",
+                            None,
+                        );
+                        self.say(rendered(&diagnostic));
+                        Some(format!("{id}: not ready after {text}"))
+                    }
                     Stop::Timeout => Some(format!(
                         "{id}: timed out after {}: terminating",
                         self.tasks
@@ -998,7 +1221,7 @@ impl Executor for Processes<'_> {
                         "{id}: terminating: another task failed (--fail-fast)"
                     )),
                     Stop::Interrupt => None,
-                    Stop::Done => Some(format!("{id}: terminating: nothing needs it any more")),
+                    Stop::Done => Some(format!("{id}: stopped (nothing needs it any more)")),
                 }
             }
             // A process that already exited, whose output was still open, is not said to be
@@ -1018,8 +1241,24 @@ impl Executor for Processes<'_> {
                     )),
                 }
             }
-            // A service is not run by the binary yet (MIS-0122).
-            Event::Ready { .. } => None,
+            Event::Ready { task, at } => {
+                let took = at.saturating_sub(self.started_at.get(*task).copied().unwrap_or(0));
+                if let Some(slot) = self.ready_ms.get_mut(*task) {
+                    *slot = Some(took);
+                }
+                let what = self
+                    .tasks
+                    .get(*task)
+                    .and_then(|t| t.service.as_ref())
+                    .map(|service| super::probe::describe(&service.spec))
+                    .filter(|what| !what.is_empty())
+                    .unwrap_or_else(|| "started".to_owned());
+                Some(format!(
+                    "{}: ready ({what}) after {}",
+                    self.id(*task),
+                    duration_text(took)
+                ))
+            }
             Event::Interrupt { count, .. } => Some(if *count == 1 {
                 "interrupted: stopping the running tasks; Ctrl-C again kills them".to_owned()
             } else {

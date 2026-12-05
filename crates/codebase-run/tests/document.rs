@@ -432,3 +432,41 @@ fn the_cache_of_a_task_is_in_its_entry_only_when_it_was_told() -> Test {
     assert!(errors.is_empty(), "{errors:#?}");
     Ok(())
 }
+
+/// MIS-0122: a stopped service has the state `stopped` (counted in `ok`) and `ready_ms`; the
+/// schema lists both, and a document that has them validates.
+#[test]
+fn a_stopped_service_has_its_state_and_ready_ms_and_validates() -> Test {
+    let schema: Value = serde_json::from_str(&fs::read_to_string(
+        root().join("schema/codebase-run-1.json"),
+    )?)?;
+    let validator = jsonschema::validator_for(&schema)?;
+    let outcome = Outcome {
+        reports: vec![report(State::Stopped, 1, None), report(State::Ok, 1, None)],
+        interrupted: false,
+        events: Vec::new(),
+    };
+    let seen = vec![
+        seen("p#dev", vec![AttemptEnd::Stopped]),
+        seen("p#test", vec![AttemptEnd::Succeeded]),
+    ];
+    let mut doc = document(&[], &seen, &outcome);
+    doc.set_ready_ms(&[Some(1_500), None]);
+    let value: Value = serde_json::from_str(&to_json(&doc))?;
+    assert_eq!(value["tasks"][0]["state"], "stopped");
+    assert_eq!(value["tasks"][0]["ready_ms"], 1_500);
+    assert!(value["tasks"][1].get("ready_ms").is_none());
+    assert_eq!(value["totals"]["ok"], 2);
+    let errors: Vec<String> = validator
+        .iter_errors(&value)
+        .map(|e| e.to_string())
+        .collect();
+    assert!(errors.is_empty(), "{errors:#?}");
+    let listed = schema.to_string();
+    assert!(listed.contains("\"stopped\""), "the schema lacks `stopped`");
+    assert!(
+        listed.contains("\"ready_ms\""),
+        "the schema lacks `ready_ms`"
+    );
+    Ok(())
+}
