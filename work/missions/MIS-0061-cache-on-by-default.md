@@ -2,7 +2,7 @@
 id = "MIS-0061"
 title = "The task cache is on by default; `--no-cache` and the machine configuration turn it off, a repository can only turn it off; the corpus sees `mdx .#format` again"
 initiative = "INI-0004"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0058"]
 decided = ["DEC-0066", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "crates/codebase-contract/src/", "crates/codebase-contract/tests/", "schema/codebase-1.json", "tests/fixtures/", "tests/expect/", "tests/corpus/mdx/overlay/", "docs/cache.md", "docs/corpus.md", "docs/run.md", "docs/ci.md", "docs/store.md", "docs/cli.md", "design/01-vision-scope.md", "design/06-engine.md", "design/12-roadmap.md", "work/initiatives/INI-0004-local-cache-behind-a-gate.md", "work/notebook/", "work/runs/MIS-0061/", "work/flow-log.md"]
@@ -73,3 +73,4 @@ None: the corpus cause is read above; it is confirmed by the dispatch of C1.
 ## Log
 
 - 2026-12-05, thread (coder for the owner's request in chat, 2026-12-05: "si on est bon que les tests passent on active"): contract written from DEC-0066 and NB-0112 N2, lint of `work/prompts/contract.md` passed (touches per milestone, commands exist: `cargo xtask corpus --check-manifests`, `cache_run.rs`, `json_schema.rs`; the corpus dispatch runs on the branch, as MIS-0058's did; no owner input; one kind of change; decisions agree). MIS-0060 is taken by the workflow leftovers on another branch. `ready`.
+- 2026-12-05, coder: K1 to K4 done on `claude/project-thread-v86cn1`, report in `work/runs/MIS-0061/report.md`. CI 47520631156 green on the contract and corpus commit; corpus dispatch 47520601871 on `d81a349` (result below). `review`.

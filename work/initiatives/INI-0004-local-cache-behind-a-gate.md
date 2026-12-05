@@ -44,7 +44,7 @@ Opt-in cache: about 4 to 6 weeks (estimate), three missions. Corpus and harness:
 | MIS-0055 | the store, hits, restore and replay, opt-in | MIS-0054, MIS-0052 | T2 |
 | MIS-0056 | `--summarize`, `cache stats`, `cache gc`, `cache verify`, the cost of hashing | MIS-0055 | T2 |
 | MIS-0057 | the differential corpus of at least 15 repositories and the weekly soak job | MIS-0056 | T2 |
-| (not written) | the cache on by default | the soak passed | |
+| MIS-0061 | the cache on by default, `--no-cache`, machine and repository opt-out (DEC-0066) | MIS-0058 | T2 |
 
 The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` records), DEC-0060 to DEC-0064. Pruning of lockfile entries (`design/06` §4.1), the persistent stat cache (`design/06` §12), `cache_failures`, reflinks and the turbo and moon differential (`design/06` §15, test 4) are not in these missions: each comes with a measurement or a corpus case that asks for it.
 
@@ -55,3 +55,4 @@ The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` rec
 - 2026-12-04, orchestrator: MIS-0057 done. First corpus run (`workflow_dispatch`, run 47443920805 on `main`): clean, 0 false hits, 0 missed affected. The soak counts the weekly scheduled runs from the next one on.
 - 2026-12-05, orchestrator: status `running` (MIS-0054 to MIS-0057 done, MIS-0058 in review). DEC-0066 (owner) supersedes DEC-0064: the cache goes on by default as soon as the tests and the corpus are green, no soak count; a user turns it off (`--no-cache`, machine config), a repository can only turn it off. The mission that does it is the next cache mission after MIS-0058.
 - 2026-12-05: MIS-0058 done (PR 63): `cache verify` never writes through an absolute link, a blind week is not counted, the corpus replays as its own user. Next: the mission that turns the cache on by default (DEC-0066), once the `mdx .#format` blindness is understood (NB-0112 N2).
+- 2026-12-05: MIS-0061 (PR 65) turns the cache on by default (DEC-0066) and fixes the blind `mdx .#format` of the corpus (NB-0112 N2): the overlay ran `prettier --check` beside tests that write into the tree.
