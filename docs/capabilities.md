@@ -1,0 +1,104 @@
+# Capabilities and engines: the model and `codebase capabilities`
+
+A **capability** is a named duty of a project (`format`, `lint`, `secrets`...). An **engine** is a tool that provides capabilities, described as data (DEC-0071, `design/19`). This page is the model as MIS-0093 builds it: the files, the contract sections, how an engine is resolved, and the codes. Nothing here installs, finds or runs a tool: the command templates of an engine are text that is checked and never executed. Running an engine is MIS-0098; the rule `capability-missing` is MIS-0099.
+
+## Files of a layer
+
+A layer may carry, at the top of its directory, `capabilities/<name>.toml` and `engines/<name>.toml`. Both files have `schema = 1`, refuse unknown keys (CBK-0102, with the closest known key) and are named after what they define (CBK-0655). A file of a later layer replaces the file of the same name of an earlier one, as a later layer overrides an earlier one everywhere (DEC-0016). The schemas are `schema/codebase-capability-1.json` and `schema/codebase-engine-1.json`, generated from the Rust types.
+
+### `capabilities/<name>.toml`
+
+| Key | Meaning |
+| --- | --- |
+| `name` | the capability, as the file name: a lowercase word with digits and dashes |
+| `description` | one sentence |
+| `scope` | `files`, `project` or `repository` |
+| `modes` | a non-empty subset of `check` and `fix` |
+| `selectors` | the projects it can apply to: `kind:`, `lang:`, `tag:`, `path:` selectors or `*` (carried and validated; not yet used to filter) |
+| `speed` | `fast`, `normal` (the default), `slow` or `network` |
+| `result` | `diagnostics`, `diagnostics+edits` or `verdict` |
+| `recommended_engine` | the engine that `engine = "recommended"` resolves to, and that decides when no level names one |
+
+### `engines/<name>.toml`
+
+| Key | Meaning |
+| --- | --- |
+| `engine` | the engine, as the file name |
+| `provides` | the capabilities it provides; each is defined by a layer (CBK-0650) |
+| `tool` | the name of a tool manifest (`docs/tools.md`); resolved by name only, never fetched here |
+| `selects` | globs of the files it reads |
+| `speed` | as for a capability |
+| `certified` | `{ min, max }`, exact versions, `min` not above `max` |
+| `[config] render` | the name of the renderer of the common settings (MIS-0100) |
+| `[<capability>.<mode>]` | one table per provided capability and mode (`check`, `fix`), see below |
+
+A provided capability has at least one mode table, and a mode table names a mode the capability allows and a capability the engine provides (CBK-0653, with the closest name). A mode table has `run` (a command template), `files` (`project`, `staged` or `staged-or-project`: how `{files}` is filled), `parse` and `parse_options`.
+
+The template knows `{files}`, `{project}` and `{config}`; `{{` and `}}` are literal braces. Any other placeholder, or a brace that closes nothing, is CBK-0651 with the closest placeholder. `parse` is one of `sarif`, `cargo-json`, `regex`, `json-path`, `unified-diff`; without it the exit code is the verdict. `regex` needs `pattern` (and may take `severity`); `json-path` needs `items`, `path` and `message` (and may take `line`, `column`, `severity`, `rule`); the others take no option. An unknown parser, a missing option or an option the parser does not read is CBK-0652.
+
+## Sections of the contract
+
+```toml
+[kinds.library]
+requires_capabilities = ["format", "lint"]      # every project of the kind must have them
+
+[kinds.library.capabilities.lint]               # a kind may choose an engine
+engine = "clippy"
+
+[capabilities.format]                           # the repository
+engine = "recommended"                          # a name, or the engine the capability recommends
+prefer = "fast"                                 # fast | thorough
+settings = { line_width = 100 }                 # common settings, in the capability's vocabulary
+native = { }                                    # the engine's own settings, passed through
+native_file = "tools/fmt.toml"                  # or a file of the engine's own syntax
+locked = true                                   # a later layer or the repository cannot override it
+
+[project."packages/legacy".capabilities]
+lint = { waive = "generated tree", expires = "2027-02-01", owner = "@elydelva" }
+```
+
+`engine` is one name: a list is CBK-0654 (one engine per capability for now). `settings` and `native` are free tables: they are carried and merged here, and a later mission defines the vocabulary and renders them. A capability name that no layer defines, anywhere in the contract, is CBK-0650 with the closest known name; it is a contract error of every command that loads the contract, exit 2, as the problems of the workflows are (MIS-0035, MIS-0036).
+
+A waiver of a capability follows DEC-0017: `waive`, `expires` and `owner` come together (CBK-0110), `expires` is a date (CBK-0113), not past (CBK-0111, a finding of the run rather than an error of the contract, as for a rule's waiver) and at most `[policy] waiver_max_days` (90 by default) from today (CBK-0112). A waiver of a locked capability is CBK-0121.
+
+## Merging and resolution
+
+Tables merge by key, later over earlier (DEC-0016). A layer sets an engine in a contract fragment (`rules/<name>/rule.toml`, which may carry any table of the contract; the format of a layer does not change). A key of a locked capability that a later text changes is CBK-0120.
+
+The engine of a capability of a project is the first of these that names one:
+
+1. the project's own table, `[project."x".capabilities.<name>]`;
+2. its kind, `[kinds.<kind>.capabilities.<name>]`;
+3. the repository, `[capabilities.<name>]` of `codebase.toml`;
+4. the layers, the last layer of `extends` first (a later layer overrides an earlier one);
+5. the `recommended_engine` of the capability.
+
+`engine = "recommended"` at any level means the `recommended_engine` of the capability; the level that wrote it is the one that decided. The result says which level decided.
+
+## `codebase capabilities [--project <id>] [--json] [--today <date>]`
+
+For each project, one line per capability its kind requires:
+
+```text
+packages/a  format  fmt-a  recommended  ok
+packages/b  lint    -      -            no engine
+packages/c  format  fmt-a  recommended  waived until 2027-02-01
+packages/c  lint    fmt-b  project      engine does not provide it
+```
+
+The columns are the project, the capability, the engine, the level that decided (`layer <source>` names the layer) and the status: `ok`, `no engine`, `waived until <date>` or `engine does not provide it` (the engine is unknown to the layers, or does not list the capability in `provides`). A waiver that is over excuses nothing: the status is the engine's, followed by `(waiver expired <date>)`. `--project` keeps one project; naming none is exit 1. `--json` is `codebase-capabilities/1` (`schema/codebase-capabilities-1.json`): per project, `project`, `kind` and `capabilities`, each with `capability`, `engine`, `decided_by` (`project`, `kind`, `repository`, `layer`, `recommended` or null), `layer`, `status` (`ok`, `no-engine`, `waived`, `engine-does-not-provide`), `waiver` and `waiver_expired`.
+
+The command reads the contract, the layers and the workspace model. It does not need the tools installed, says nothing about whether they are, and writes nothing. Exit 0 whenever the table is printed; 1 for an unknown `--project`; 2 when `codebase.toml` or a file of a layer is invalid; 4 when there is no git repository or no clock.
+
+## Codes
+
+| Code | Meaning |
+| --- | --- |
+| CBK-0650 | a capability that no layer defines (in the contract, in `requires_capabilities`, or in an engine's `provides`) |
+| CBK-0651 | a command template with an unknown placeholder or an unbalanced brace |
+| CBK-0652 | an unknown parser, or its options missing or unknown |
+| CBK-0653 | a mode table the capability does not allow, for a capability the engine does not provide, or a provided capability with no table |
+| CBK-0654 | `engine` written as a list |
+| CBK-0655 | a capability or engine file that is not named after what it defines |
+
+The shared codes keep their meaning: CBK-0102 unknown key, CBK-0107 and CBK-0108 invalid type or value, CBK-0109 duplicate, CBK-0110 to CBK-0113 waivers, CBK-0115 not an exact version, CBK-0120 and CBK-0121 locked.

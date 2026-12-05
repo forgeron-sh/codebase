@@ -1,0 +1,109 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "capability file, schema 1",
+  "description": "A capability: a named duty of a project (`schema = 1`).",
+  "type": "object",
+  "properties": {
+    "description": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "modes": {
+      "description": "A non-empty subset of `check` and `fix`.",
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/Mode"
+      }
+    },
+    "name": {
+      "description": "Lowercase letters, digits and dashes, as the file name.",
+      "type": "string"
+    },
+    "recommended_engine": {
+      "description": "The engine `engine = \"recommended\"` resolves to.",
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "result": {
+      "$ref": "#/$defs/ResultKind"
+    },
+    "schema": {
+      "description": "Must be 1.",
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "scope": {
+      "$ref": "#/$defs/Scope"
+    },
+    "selectors": {
+      "description": "Project selectors (`kind:`, `lang:`, `tag:`, `path:`) the capability can apply to.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "speed": {
+      "description": "Defaults to `normal`.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Speed"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "name",
+    "scope",
+    "modes",
+    "result"
+  ],
+  "$defs": {
+    "Mode": {
+      "description": "What an engine may be asked.",
+      "type": "string",
+      "enum": [
+        "check",
+        "fix"
+      ]
+    },
+    "ResultKind": {
+      "description": "What a run of a capability gives back.",
+      "type": "string",
+      "enum": [
+        "diagnostics",
+        "diagnostics+edits",
+        "verdict"
+      ]
+    },
+    "Scope": {
+      "description": "What a capability applies to.",
+      "type": "string",
+      "enum": [
+        "files",
+        "project",
+        "repository"
+      ]
+    },
+    "Speed": {
+      "description": "How long a run takes, which hooks and `prefer` use to choose.",
+      "type": "string",
+      "enum": [
+        "fast",
+        "normal",
+        "slow",
+        "network"
+      ]
+    }
+  }
+}

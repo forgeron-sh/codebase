@@ -1,10 +1,10 @@
 +++
-id = "NB-0123"
+id = "NB-0125"
 title = "MIS-0091 leftovers: fixtures that the new rules match, bytes read three times, the size has no override"
 status = "open"
 +++
 
-# NB-0123 MIS-0091 leftovers
+# NB-0125 MIS-0091 leftovers
 
 From the coder's report (`work/runs/MIS-0091/report.md`); the mission has not been reviewed.
 

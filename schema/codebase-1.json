@@ -26,6 +26,13 @@
         }
       ]
     },
+    "capabilities": {
+      "description": "The engine and the settings of each capability (DEC-0071, DEC-0072), by capability name.\nCapabilities are defined by the layers (`capabilities/<name>.toml`).",
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/CapabilityChoice"
+      }
+    },
     "ci": {
       "description": "Continuous integration.",
       "anyOf": [
@@ -224,6 +231,58 @@
             "boolean",
             "null"
           ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CapabilityChoice": {
+      "description": "`[capabilities.<name>]` of the repository or of a kind: which engine provides the capability\nand with which settings (DEC-0071, DEC-0072).",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "description": "The name of an engine, or `recommended` (the engine the capability file recommends). A\nlist is refused for now: one engine per capability (CBK-0654).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "locked": {
+          "description": "A locked capability cannot be overridden by a later layer (DEC-0016).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "native": {
+          "description": "The engine's own settings, passed through untouched.",
+          "type": "object",
+          "additionalProperties": true
+        },
+        "native_file": {
+          "description": "A file of the engine's own configuration, passed through untouched.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Prefer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "settings": {
+          "description": "Common settings, in the vocabulary of the capability.",
+          "type": "object",
+          "additionalProperties": true
         }
       },
       "additionalProperties": false
@@ -667,6 +726,13 @@
       "description": "A role of project, found by glob.",
       "type": "object",
       "properties": {
+        "capabilities": {
+          "description": "The engine and settings of a capability for this kind.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/CapabilityChoice"
+          }
+        },
         "description": {
           "type": [
             "string",
@@ -702,6 +768,13 @@
         },
         "requires": {
           "description": "Files every project of this kind has; `?` marks an optional one, `!x` removes `x`.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requires_capabilities": {
+          "description": "Capabilities every project of this kind must have (DEC-0071).",
           "type": "array",
           "items": {
             "type": "string"
@@ -942,10 +1015,25 @@
       },
       "additionalProperties": false
     },
+    "Prefer": {
+      "description": "`prefer`: how to choose when several engines fit.",
+      "type": "string",
+      "enum": [
+        "fast",
+        "thorough"
+      ]
+    },
     "Project": {
       "description": "An override for one project (or a glob of projects).",
       "type": "object",
       "properties": {
+        "capabilities": {
+          "description": "The engine, the settings and the waivers of capabilities for this project.",
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/ProjectCapability"
+          }
+        },
         "depends_on": {
           "description": "Cross-ecosystem edges no manifest can state.",
           "type": "array",
@@ -971,6 +1059,68 @@
           "additionalProperties": {
             "$ref": "#/$defs/Task"
           }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ProjectCapability": {
+      "description": "`[project.\"x\".capabilities.<name>]`: the same as [`CapabilityChoice`] for one project, and\nthe waiver of DEC-0017: `waive`, `expires` and `owner` come together.",
+      "type": "object",
+      "properties": {
+        "engine": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OneOrMany"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expires": {
+          "description": "`YYYY-MM-DD`, at most the policy's longest waiver from today.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "native": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "native_file": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "owner": {
+          "description": "Who answers for it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Prefer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "settings": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "waive": {
+          "description": "Why the project does not have the capability. Needs `expires` and `owner`.",
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "additionalProperties": false

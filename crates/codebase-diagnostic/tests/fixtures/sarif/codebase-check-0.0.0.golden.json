@@ -1,0 +1,17 @@
+[
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "check",
+    "engine": "codebase",
+    "engine_version": "0.0.0",
+    "rule": "no-secrets",
+    "severity": "info",
+    "path": "codebase.toml",
+    "range": {
+      "line": 1,
+      "column": 1
+    },
+    "message": "rule `no-secrets` is a delegate rule, which this version does not evaluate",
+    "docs": "https://docs.codebase.invalid/r/no-secrets"
+  }
+]

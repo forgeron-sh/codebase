@@ -82,7 +82,7 @@ toml_path = { file = "Cargo.toml", path = "lints.workspace", equals = true }
 
 [[deps.rule]]
 id = "pure-core"
-deny = { from = "cargo:codebase-contract | cargo:codebase-model", to = "cargo:codebase-vcs | cargo:codebase-template | cargo:codebase-rules | cargo:codebase-report | cargo:codebase-ecosystems" }
+deny = { from = "cargo:codebase-contract | cargo:codebase-model", to = "cargo:codebase-vcs | cargo:codebase-template | cargo:codebase-rules | cargo:codebase-report | cargo:codebase-ecosystems | cargo:codebase-diagnostic" }
 severity = "error"
 message = "The contract and the model are pure: they read no file and use no other crate of the workspace."
 

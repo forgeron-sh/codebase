@@ -2,7 +2,7 @@
 id = "MIS-0092"
 title = "A pure crate `codebase-diagnostic` holds the diagnostic of an engine, with parsers for SARIF, cargo JSON, regex lines, JSON by path and unified diffs, tested on real tool output"
 initiative = "INI-0015"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0071", "DEC-0073", "DEC-0039", "DEC-0065", "DEC-0009"]
 touches = ["Cargo.toml", "Cargo.lock", "deny.toml", "codebase.toml", "crates/codebase-diagnostic/", "schema/", "docs/diagnostics.md", "design/11-architecture-and-codebase.md", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0092/", "work/flow-log.md"]
@@ -55,3 +55,5 @@ None.
 - A real tool's output cannot be mapped to the type without losing the range or the rule id: record the output and the field, stop (the type is a decision, DEC-0073).
 
 ## Log
+
+- 2026-12-05, coder: no spike. D1 to D4 done, one tests commit and one code commit per milestone (the D1 tests commit also holds the crate skeleton and every captured fixture). Fixtures captured by running rustfmt 1.8.0, clippy 0.1.93, oxlint 1.96.0, biome 2.6.10 and eslint 10.16.0 (by `npx`, exact versions) and `codebase check --format sarif`; none was written by hand. Two tests of mine were fixed after their commit (the schema word check, a hunk header count): named in `work/runs/MIS-0092/report.md`. `cargo deny` is not installed here. Status `review`.

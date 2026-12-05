@@ -67,6 +67,11 @@ fn load_contract(now: Date) -> Result<(Contract, String), ExitCode> {
 pub(crate) fn load_contract_with_fragments(
     now: Date,
 ) -> Result<(Contract, String, Vec<Fragment>), ExitCode> {
+    load_everything(now).map(|(text, loaded)| (loaded.contract, text, loaded.fragments))
+}
+
+/// [`load_contract_with_fragments`], with the contract alone and the capability model too.
+pub(crate) fn load_everything(now: Date) -> Result<(String, crate::extends::Loaded), ExitCode> {
     let file = CONTRACT_FILE;
     let text = match fs::read_to_string(Path::new(file)) {
         Ok(text) => text,
@@ -84,8 +89,7 @@ pub(crate) fn load_contract_with_fragments(
     // The layers, and the workflow problems of the merged contract: the one check every
     // loader of the contract shares (`extends::load`).
     match contract_of(&text, now) {
-        Ok(contract) => crate::extends::load(contract, &text)
-            .map(|(contract, fragments)| (contract, text, fragments)),
+        Ok(contract) => crate::extends::load_full(contract, &text).map(|loaded| (text, loaded)),
         Err(diagnostics) => Err(fail(file, &text, &diagnostics, EXIT_CONTRACT)),
     }
 }

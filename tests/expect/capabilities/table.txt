@@ -1,0 +1,4 @@
+packages/a  format  fmt-a  recommended  ok
+packages/b  lint    -      -            no engine
+packages/c  format  fmt-a  recommended  waived until 2027-02-01
+packages/c  lint    fmt-b  project      engine does not provide it

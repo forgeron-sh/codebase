@@ -199,3 +199,18 @@ pub fn init_repository(dir: &Path) -> Test {
 pub fn parse_toml(text: &str) -> Result<toml::Table, Box<dyn Error>> {
     Ok(text.parse::<toml::Table>()?)
 }
+
+/// Copies the directory `from` to `to`, with everything under it.
+pub fn copy_dir(from: &Path, to: &Path) -> Test {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let target = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_dir(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}

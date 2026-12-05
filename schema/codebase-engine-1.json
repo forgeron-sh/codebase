@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "engine file, schema 1",
+  "description": "An engine adapter: a tool manifest and how to use it as capabilities (`schema = 1`).\n\nBesides the keys below, a table named after each capability of `provides`, holding a table\nper mode: `[format.check]`, `[format.fix]`.",
+  "type": "object",
+  "properties": {
+    "certified": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Certified"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "config": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfigTable"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "engine": {
+      "description": "Lowercase letters, digits and dashes, as the file name.",
+      "type": "string"
+    },
+    "provides": {
+      "description": "The capabilities this engine provides.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "schema": {
+      "description": "Must be 1.",
+      "type": "integer",
+      "format": "uint32",
+      "maximum": 1,
+      "minimum": 1
+    },
+    "selects": {
+      "description": "Globs of the files the engine reads.",
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "speed": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Speed"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "tool": {
+      "description": "The name of a tool manifest (`docs/tools.md`); resolved by name, never fetched here.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": {
+    "type": "object",
+    "properties": {
+      "check": {
+        "$ref": "#/$defs/ModeTable"
+      },
+      "fix": {
+        "$ref": "#/$defs/ModeTable"
+      }
+    },
+    "additionalProperties": false
+  },
+  "required": [
+    "schema",
+    "engine",
+    "provides",
+    "tool"
+  ],
+  "$defs": {
+    "Certified": {
+      "description": "The versions the adapter was certified for.",
+      "type": "object",
+      "properties": {
+        "max": {
+          "type": "string"
+        },
+        "min": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "min",
+        "max"
+      ]
+    },
+    "ConfigTable": {
+      "description": "`[config]`: how the common settings become the engine's own config.",
+      "type": "object",
+      "properties": {
+        "render": {
+          "description": "The name of a config renderer (MIS-0100 fills them).",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "render"
+      ]
+    },
+    "FilesMode": {
+      "description": "Which files `{files}` stands for.",
+      "type": "string",
+      "enum": [
+        "project",
+        "staged",
+        "staged-or-project"
+      ]
+    },
+    "ModeTable": {
+      "description": "How an engine runs one capability in one mode.",
+      "type": "object",
+      "properties": {
+        "files": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilesMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "parse": {
+          "description": "`sarif`, `cargo-json`, `regex`, `json-path` or `unified-diff`; without it the exit\ncode is the verdict.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parse_options": {
+          "description": "What the parser needs (`pattern` for `regex`; `items`, `path` and `message` for\n`json-path`).",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "run": {
+          "description": "A command template: `{files}`, `{project}` and `{config}` are the placeholders.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "run"
+      ]
+    },
+    "Speed": {
+      "description": "How long a run takes, which hooks and `prefer` use to choose.",
+      "type": "string",
+      "enum": [
+        "fast",
+        "normal",
+        "slow",
+        "network"
+      ]
+    }
+  }
+}
