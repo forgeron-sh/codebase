@@ -2,7 +2,7 @@
 id = "INI-0004"
 title = "Local cache behind a gate"
 justified_by = ["DEC-0023", "DEC-0054", "DEC-0055", "DEC-0056", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0064"]
-status = "planned"
+status = "running"
 +++
 
 ## Outcome
@@ -53,3 +53,4 @@ The contracts of the cache missions follow DEC-0054 (one key, `ActionResult` rec
 - 2026-12-03: MIS-0039 (`--affected`) done, before the corpus, as DEC-0055 allows.
 - 2026-12-04, orchestrator, under the owner's delegation: refreshed for what was built since (runner, broker, store and locks, identity, `--affected`, observe) and for its dependency on INI-0012 (DEC-0056). The delivery is cut so that the cache ships opt-in before the soak (DEC-0064, superseding DEC-0024); the key, the store, the environment and what a hit skips are settled by DEC-0060 to DEC-0063 (DEC-0060 supersedes DEC-0022). The corpus is now an entry criterion of the gate only. Missions MIS-0054 to MIS-0057 written, all `blocked` on their `depends_on`.
 - 2026-12-04, orchestrator: MIS-0057 done. First corpus run (`workflow_dispatch`, run 47443920805 on `main`): clean, 0 false hits, 0 missed affected. The soak counts the weekly scheduled runs from the next one on.
+- 2026-12-05, orchestrator: status `running` (MIS-0054 to MIS-0057 done, MIS-0058 in review). DEC-0066 (owner) supersedes DEC-0064: the cache goes on by default as soon as the tests and the corpus are green, no soak count; a user turns it off (`--no-cache`, machine config), a repository can only turn it off. The mission that does it is the next cache mission after MIS-0058.

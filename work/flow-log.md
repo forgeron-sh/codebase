@@ -4,6 +4,8 @@ One row per mission run with `work/FLOW.md`. Minutes are from the coder's launch
 
 MIS-0000 to MIS-0012 ran before the flow (one agent, no independent review) and have no row.
 
+From 2026-12-05 (DEC-0065) there are no lanes: the "Lane" column of new rows says `none`, and "Rounds" counts the fix rounds.
+
 | Mission | Lane | Sessions | Minutes | Blocking found | Rounds | Notes |
 | --- | --- | --- | --- | --- | --- | --- |
 | MIS-0013 | full | 2 | about 31 (coder) + 8 (reviewer), session time | 0 (one owner decision on J2) | 1 | migrations; first mission of the flow. The coder set `review` where the Stop-when clause said `blocked`. Merged after MIS-0014 and MIS-0015, which forced a hand merge of `update.rs` and a renumbering of two error codes |
