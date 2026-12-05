@@ -47,6 +47,7 @@ pub fn merge(base: &Contract, overlay: &Contract) -> Result<Contract, Vec<Diagno
     let overlay_table = to_table(overlay)?;
     let mut errors = locked_keys(base, &base_table, &overlay_table);
     errors.extend(locked_rules(base, overlay));
+    errors.extend(locked_capabilities(base, &base_table, &overlay_table));
     let merged = merge_tables(&base_table, &overlay_table, &mut Vec::new());
     let mut result: Contract = Value::Table(merged)
         .try_into()
@@ -136,6 +137,31 @@ fn locked_rules(base: &Contract, overlay: &Contract) -> Vec<Diagnostic> {
     errors
 }
 
+/// Capabilities marked `locked` that the overlay changes: a key it states that differs.
+fn locked_capabilities(
+    base: &Contract,
+    base_table: &Table,
+    overlay_table: &Table,
+) -> Vec<Diagnostic> {
+    base.capabilities
+        .iter()
+        .filter(|(_, choice)| choice.locked == Some(true))
+        .filter_map(|(name, _)| {
+            let path = format!("capabilities.{name}");
+            let theirs = lookup(overlay_table, &path)?.as_table()?;
+            let ours = lookup(base_table, &path)?.as_table()?;
+            let changed = theirs
+                .iter()
+                .any(|(key, value)| ours.get(key) != Some(value));
+            changed.then(|| {
+                locked_error(format!(
+                    "capability `{name}` is locked by an earlier layer and cannot be overridden"
+                ))
+            })
+        })
+        .collect()
+}
+
 /// A locked rule cannot be waived.
 fn locked_waivers(merged: &Contract) -> Vec<Diagnostic> {
     let mut locked: Vec<&str> = merged
@@ -152,6 +178,30 @@ fn locked_waivers(merged: &Contract) -> Vec<Diagnostic> {
                 .map(|r| r.id.as_str()),
         );
     }
+    let waived_capabilities = merged
+        .project
+        .iter()
+        .flat_map(|(project, over)| {
+            over.capabilities
+                .iter()
+                .filter(|(name, choice)| {
+                    choice.waive.is_some()
+                        && merged
+                            .capabilities
+                            .get(*name)
+                            .is_some_and(|c| c.locked == Some(true))
+                })
+                .map(move |(name, _)| (project, name))
+        })
+        .map(|(project, name)| {
+            Diagnostic::new(
+                codes::LOCKED_WAIVER,
+                format!("capability `{name}` is locked and cannot be waived (project `{project}`)"),
+                "a locked capability cannot be removed, waived or downgraded by a repository (DEC-0016, DEC-0017)",
+                "remove the waiver, or ask the owner of the layer that locks the capability",
+                None,
+            )
+        });
     merged
         .waiver
         .iter()
@@ -166,6 +216,7 @@ fn locked_waivers(merged: &Contract) -> Vec<Diagnostic> {
                 None,
             )
         })
+        .chain(waived_capabilities)
         .collect()
 }
 

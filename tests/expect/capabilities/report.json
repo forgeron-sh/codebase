@@ -1,0 +1,52 @@
+{
+  "schema": "codebase-capabilities/1",
+  "projects": [
+    {
+      "project": "packages/a",
+      "kind": "fmt",
+      "capabilities": [
+        {
+          "capability": "format",
+          "engine": "fmt-a",
+          "decided_by": "recommended",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "project": "packages/b",
+      "kind": "lintonly",
+      "capabilities": [
+        {
+          "capability": "lint",
+          "engine": null,
+          "decided_by": null,
+          "status": "no-engine"
+        }
+      ]
+    },
+    {
+      "project": "packages/c",
+      "kind": "both",
+      "capabilities": [
+        {
+          "capability": "format",
+          "engine": "fmt-a",
+          "decided_by": "recommended",
+          "status": "waived",
+          "waiver": {
+            "reason": "generated tree",
+            "expires": "2027-02-01",
+            "owner": "@elydelva"
+          }
+        },
+        {
+          "capability": "lint",
+          "engine": "fmt-b",
+          "decided_by": "project",
+          "status": "engine-does-not-provide"
+        }
+      ]
+    }
+  ]
+}

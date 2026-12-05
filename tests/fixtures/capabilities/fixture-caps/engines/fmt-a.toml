@@ -1,0 +1,18 @@
+schema = 1
+engine = "fmt-a"
+provides = ["format"]
+tool = "fmt-a"
+selects = ["**/*.txt"]
+speed = "fast"
+certified = { min = "1.0.0", max = "1.9.9" }
+
+[format.check]
+run = "fmt-a --check {files}"
+files = "staged-or-project"
+parse = "unified-diff"
+
+[format.fix]
+run = "fmt-a --config {config} {files}"
+
+[config]
+render = "fmt-a-toml"
