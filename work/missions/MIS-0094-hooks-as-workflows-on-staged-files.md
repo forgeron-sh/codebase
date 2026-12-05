@@ -2,7 +2,7 @@
 id = "MIS-0094"
 title = "A hook's steps are tasks and workflows run by the runner on the staged files, file-wise steps see a snapshot of the index, and a chained hook that git would not run no longer breaks every commit"
 initiative = "INI-0013"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0090"]
 decided = ["DEC-0067", "DEC-0068", "DEC-0056", "DEC-0057", "DEC-0058", "DEC-0060", "DEC-0065"]
 touches = ["crates/codebase/src/hooks.rs", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/src/plan.rs", "crates/codebase/src/exec.rs", "crates/codebase/tests/", "crates/codebase-contract/src/", "crates/codebase-contract/tests/", "crates/codebase-plan/src/", "crates/codebase-plan/tests/", "crates/codebase-run/src/", "crates/codebase-run/tests/", "crates/codebase-rules/src/when.rs", "crates/codebase-rules/tests/when.rs", "crates/codebase-vcs/src/", "crates/codebase-vcs/tests/", "crates/codebase-cache/src/", "crates/codebase-cache/tests/", "Cargo.lock", "schema/codebase-1.json", "tests/fixtures/contract/", "tests/fixtures/run/", "tests/fixtures/plan/", "tests/golden/", "tests/expect/", "docs/hooks.md", "docs/cli.md", "docs/plan.md", "docs/run.md", "docs/cache.md", "design/17-git-hooks-and-secrets.md", "work/initiatives/INI-0013-git-hooks-and-repository-hygiene.md", "work/notebook/", "work/runs/MIS-0094/", "work/flow-log.md"]
@@ -61,3 +61,7 @@ DEC-0067 (accepted 2026-12-05) makes a hook a workflow with a hook context. MIS-
 - The planner or runner needs a change outside `touches` to run a hook's steps: set the mission `blocked` and name the file.
 
 ## Log
+
+- 2026-12-05, coder (second run, the first was cut off by a usage limit and left a WIP commit that did not build): the WIP was made to build (two name clashes, one in `check.rs`), the J1 tests of that commit pass, J2 to J4 tests written in `hooks_cli`, the code finished.
+- S1 passed. In a temporary repository with a `fmt` task that has a `staged` variant: the second run with the same index is a hit; an unstaged change to a file that is not staged is still a hit; staging another file is a miss. The key could not be made stable without a list: the cache selects its inputs from the working tree and refuses a task without inputs (no key), and `crates/codebase/src/cache/` is outside `touches`. So the key holds the command, which carries a digest of the variant, the project and the content of the staged files (read from the snapshot), plus the listed files as they are in the working tree. Consequence: an unstaged edit of a listed file is a miss, never a wrong hit. A path with a glob character leaves the task uncached. A `fix = "restage"` step is never cached (a hit would skip the fix).
+- New codes of the contract family: CBK-0117 (hook `scope` or `fix`), CBK-0118 (`staged` variant); a step that names nothing is CBK-0539 of the workflow family. NB-0126 N1 and N9 fixed.
