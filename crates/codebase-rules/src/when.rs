@@ -39,6 +39,10 @@ pub const WHEN_API: u32 = 1;
 /// [`crate::MAX_ITERATIONS`] is what stops a runaway expression the same way on every machine.
 const DEADLINE: Duration = Duration::from_secs(2);
 
+/// How long all the `when` evaluations of one plan may take together on the wall clock
+/// (MIS-0060): past it the plan stops with [`codes::WHEN_BUDGET`] (`docs/plan.md`).
+pub const PLAN_DEADLINE: Duration = Duration::from_secs(10);
+
 /// The values the caller gathers for every `when` of a run: the same for each instance.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WhenValues {
@@ -273,6 +277,21 @@ impl When {
         values: &WhenValues,
         instance: &WhenInstance<'_>,
     ) -> Result<bool, WhenError> {
+        self.evaluate_until(values, instance, None)
+    }
+
+    /// [`When::evaluate`], stopped at `until` too when it comes before the deadline of one
+    /// evaluation: the total deadline of the `when` of a plan (MIS-0060).
+    ///
+    /// # Errors
+    ///
+    /// As [`When::evaluate`]; past `until`, [`codes::WHEN_BUDGET`].
+    pub fn evaluate_until(
+        &self,
+        values: &WhenValues,
+        instance: &WhenInstance<'_>,
+        until: Option<Instant>,
+    ) -> Result<bool, WhenError> {
         // A name outside the API is an error even where evaluation would never reach it.
         let mut unknown: Option<(String, Option<(usize, usize)>)> = None;
         self.walk(&mut |node, bound| {
@@ -302,10 +321,11 @@ impl When {
         options = options.with_max_iterations(crate::MAX_ITERATIONS);
         let mut env = Env::stdlib();
         env.set_options(options);
+        let own = Instant::now()
+            .checked_add(DEADLINE)
+            .unwrap_or_else(Instant::now);
         let deadline = Deadline {
-            until: Instant::now()
-                .checked_add(DEADLINE)
-                .unwrap_or_else(Instant::now),
+            until: until.map_or(own, |until| until.min(own)),
             polls: AtomicUsize::new(0),
         };
         let mut context = Context::with_env(Arc::new(env));

@@ -1080,7 +1080,7 @@ pub(crate) fn plan(
     mut resolved: Resolved<'_>,
     targets: &[&str],
     keep: Option<&Keep<'_>>,
-    values: &WhenValues,
+    (values, total): (&WhenValues, std::time::Duration),
 ) -> Result<Plan, Vec<Error>> {
     let projects = Projects::new(repository.workspace);
     let (mut graph, mut errors) = checked(&projects, &resolved);
@@ -1090,9 +1090,13 @@ pub(crate) fn plan(
         &resolved.sources,
     ));
     let mut selection = Selection::default();
+    let started = std::time::Instant::now();
     let eval = instances::Eval {
         values,
         affected: keep.map(|keep| keep.affected),
+        until: started.checked_add(total).unwrap_or(started),
+        total,
+        stopped: std::cell::Cell::new(false),
     };
     for text in targets {
         select_target(

@@ -86,3 +86,30 @@ fn a_step_of_256_instances_whose_when_fails_gives_one_error() -> Test {
     assert!(of_when.iter().any(|e| e.what.contains("(`second`)")));
     Ok(())
 }
+
+#[test]
+fn past_the_total_deadline_the_plan_stops_with_cbk_0364_and_the_step() -> Test {
+    let steps = "  { id = \"first\", targets = [\"test\"], when = \"true\" },\n  { id = \"second\", targets = [\"test\"], when = \"true\" },\n";
+    let Err(errors) = with_repository(steps, &|repository| {
+        codebase_plan::plan_with_deadline(
+            repository,
+            &["ci"],
+            &WhenValues::default(),
+            std::time::Duration::ZERO,
+        )
+    })?
+    else {
+        panic!("planned");
+    };
+    assert_eq!(errors.len(), 1, "the plan stops at the first: {errors:#?}");
+    let error = errors.first().ok_or("one error")?;
+    assert_eq!(error.code, "CBK-0364");
+    assert!(error.what.contains("(`first`)"), "{}", error.what);
+    assert!(error.what.contains("total deadline"), "{}", error.what);
+    // The default is the constant `docs/plan.md` names.
+    assert_eq!(
+        codebase_rules::when::PLAN_DEADLINE,
+        std::time::Duration::from_secs(10)
+    );
+    Ok(())
+}
