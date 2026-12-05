@@ -18,7 +18,7 @@ type Test = Result<(), Box<dyn Error>>;
 
 const KINDS: &str = "[kinds.req]\npaths = [\"packages/a\", \"packages/b\", \"packages/c\"]\nrequires_capabilities = [\"format\"]\n\n\
 [kinds.req.capabilities.format]\nengine = \"fmt-ok\"\n\n\
-[project.\"packages/c\".tasks.format]\nrun = \"echo mine\"\n";
+[project.\"packages/c\".tasks.format]\nrun = \"echo mine\"\ninputs = [\"notes.txt\"]\n";
 
 fn explain(dir: &Path, id: &str) -> Result<Value, Box<dyn Error>> {
     let output = codebase(dir, &["explain", "hash", id, "--format", "json"])?;

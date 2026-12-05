@@ -303,6 +303,7 @@ impl<'a> Setup<'a> {
                 }),
                 protected: task.protected.clone(),
             },
+            engine: task.engine.as_ref().and_then(engine_key),
         };
         Gathered {
             components: Some(components),
@@ -695,4 +696,16 @@ mod tests {
         assert!(leaves("a/b.ts", "C:\\x"));
         assert!(!leaves("a.ts", "b/../c"));
     }
+}
+
+/// The `engine` component of the key of a task an engine made: the digests are the ones the
+/// plan holds, 64 hex digits each.
+fn engine_key(info: &codebase_plan::EngineInfo) -> Option<codebase_cache::key::EngineKey> {
+    Some(codebase_cache::key::EngineKey {
+        capability: info.capability.clone(),
+        engine: info.engine.clone(),
+        mode: info.mode.clone(),
+        file: Sum::from_hex(&info.file_digest)?,
+        settings: Sum::from_hex(&info.settings_digest)?,
+    })
 }
