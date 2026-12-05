@@ -2,7 +2,7 @@
 id = "MIS-0093"
 title = "The contract and the layers can declare capabilities, requirements and engine adapters as data, resolved per project and listed by `codebase capabilities`, with nothing run"
 initiative = "INI-0015"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0071", "DEC-0072", "DEC-0016", "DEC-0017", "DEC-0019", "DEC-0065"]
 touches = ["crates/codebase-contract/", "crates/codebase-template/", "crates/codebase/src/capabilities.rs", "crates/codebase/src/main.rs", "crates/codebase/src/layers.rs", "crates/codebase/src/extends.rs", "crates/codebase/tests/", "schema/", "docs/capabilities.md", "docs/cli.md", "tests/", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0093/", "work/flow-log.md"]
@@ -54,3 +54,5 @@ None.
 - A contract that works today fails to parse with the new keys: record it, stop (every golden of an existing contract must stay byte for byte).
 
 ## Log
+
+- 2026-12-05, coder: J1 to J4 done on `claude/project-thread-y698cf` (PR 78). Contract crate: capability and engine files, `[capabilities.*]`, `requires_capabilities`, waivers, `resolve`; binary: `codebase capabilities`, layer files merged in `extends::load_full`. Layers set an engine through a contract fragment; the last layer of `extends` decides among layers; CBK-0650 to CBK-0655. Report in `work/runs/MIS-0093/report.md`, leftovers in NB-0123. Status `review`.

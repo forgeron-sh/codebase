@@ -52,3 +52,4 @@ A plugin ABI for adapters (INI-0008), the editor and AI surfaces (INI-0016), the
 
 - 2026-12-05, design thread: DEC-0071 to DEC-0073 accepted by the owner's delegation; MIS-0092 and MIS-0093 written `ready`. TypeScript engines set by the benchmark.
 - 2026-12-05, design thread: created as `planned` with `design/19` and DEC-0071 to DEC-0074 `proposed`, at the owner's request.
+- 2026-12-05, MIS-0093: the model is in (capability and engine files, `[capabilities.*]`, `requires_capabilities`, resolution by five levels, `codebase capabilities`); in review. MIS-0098 and MIS-0099 can start from it.
