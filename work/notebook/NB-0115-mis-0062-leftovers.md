@@ -13,3 +13,6 @@ Non-blocking findings of the coder of MIS-0062 (`work/runs/MIS-0062/report.md`).
 - N3. The default `version` (`v0.1.0`) is a release that holds no `action.yml` and a binary built before the action existed: the action at a tag installs the release named by its input, not itself. Bumping the default is a manual step of each release (`docs/release.md`).
 - N4. The `sha256` input is validated after the downloads, not before: a bad value is refused with nothing on the `PATH`, but one download of the asset is made first. Moving the check before the loop is a two-line change.
 - N5. `hashFiles('codebase.lock', 'tools/**')` is evaluated from the workspace root, whatever `working-directory` says: a repository whose `codebase.lock` is in a subdirectory gets a key that does not change when its lock does.
+- N6 (review). If the install step fails, the `always()` save step still runs on a default-branch push with an empty `home` (path `/cache`). Guard it with `steps.install.outcome == 'success'`.
+- N7 (review). The `run` input is read with `read -a`: a second line is ignored and whitespace alone gives `codebase run` with no target.
+- N8 (review). The manual save snippet of `docs/ci.md` omits `id: setup` on the action step.
