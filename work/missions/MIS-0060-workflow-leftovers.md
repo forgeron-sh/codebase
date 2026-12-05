@@ -2,7 +2,7 @@
 id = "MIS-0060"
 title = "Workflow leftovers of INI-0012: a CEL expression cannot abort the process, a workflow of strings is published as checks, the small step rules, the notebook reconciled"
 initiative = "INI-0012"
-status = "ready"
+status = "running"
 depends_on = []
 decided = ["DEC-0049", "DEC-0057", "DEC-0058", "DEC-0059", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase-rules/src/", "crates/codebase-rules/tests/", "crates/codebase-model/src/", "crates/codebase-contract/", "crates/codebase-plan/", "crates/codebase-report/", "crates/codebase-github/", "crates/codebase/src/main.rs", "crates/codebase/src/check.rs", "crates/codebase/src/plan.rs", "crates/codebase/src/run/", "crates/codebase/tests/", "tests/fixtures/", "tests/expect/", "docs/plan.md", "docs/run.md", "docs/ci.md", "docs/cli.md", "Cargo.lock", "work/notebook/", "work/runs/MIS-0060/"]
@@ -91,3 +91,4 @@ None.
 ## Log
 
 - 2026-12-05, orchestrator: contract written for the owner's request of 2026-12-05 (clear the open workflow notes of INI-0012), lint of `work/prompts/contract.md` passed (touches per milestone, commands and test files exist or are created here, every check runs on the branch, no owner input, one crate family of the workflow path, decisions agree). Six milestones, over the lint's "about four": J5 and J6 are small and J6 is notes only, and the owner asked for one mission that clears the notes; if the coder's session runs short, J6 may be left to the bookkeeping of the thread, said in the report. Status `ready`.
+- 2026-12-05, coder: started on `claude/project-thread-gaqdd1` from 882d32a (draft PR #64). No spike. Status `running`.
