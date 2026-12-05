@@ -20,6 +20,7 @@ members = [
     "crates/codebase-broker",
     "crates/codebase-observe",
     "crates/codebase-junit",
+    "crates/codebase-diagnostic",
     "crates/codebase-github",
     "crates/codebase",
     "xtask",
@@ -86,6 +87,7 @@ codebase-remote = { path = "crates/codebase-remote" }
 codebase-broker = { path = "crates/codebase-broker" }
 codebase-observe = { path = "crates/codebase-observe" }
 codebase-junit = { path = "crates/codebase-junit" }
+codebase-diagnostic = { path = "crates/codebase-diagnostic" }
 codebase-github = { path = "crates/codebase-github" }
 
 [workspace.lints.rust]

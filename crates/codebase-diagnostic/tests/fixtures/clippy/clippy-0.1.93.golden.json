@@ -1,0 +1,123 @@
+[
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "clippy",
+    "engine_version": "0.1.93",
+    "rule": "unused_variables",
+    "severity": "warning",
+    "path": "src/lib.rs",
+    "range": {
+      "line": 12,
+      "column": 9,
+      "end_line": 12,
+      "end_column": 10
+    },
+    "message": "unused variable: `x`",
+    "fix_text": "if this is intentional, prefix it with an underscore",
+    "detail": "warning: unused variable: `x`\n  --> src/lib.rs:12:9\n   |\n12 |     let x = 5;\n   |         ^ help: if this is intentional, prefix it with an underscore: `_x`\n   |\n   = note: `#[warn(unused_variables)]` (part of `#[warn(unused)]`) on by default\n\n",
+    "edits": [
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "line": 12,
+          "column": 9,
+          "end_line": 12,
+          "end_column": 10
+        },
+        "new_text": "_x"
+      }
+    ]
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "clippy",
+    "engine_version": "0.1.93",
+    "rule": "clippy::needless_return",
+    "severity": "warning",
+    "path": "src/lib.rs",
+    "range": {
+      "line": 4,
+      "column": 5,
+      "end_line": 4,
+      "end_column": 21
+    },
+    "message": "unneeded `return` statement",
+    "fix_text": "remove `return`",
+    "detail": "warning: unneeded `return` statement\n --> src/lib.rs:4:5\n  |\n4 |     return values[0];\n  |     ^^^^^^^^^^^^^^^^\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#needless_return\n  = note: `#[warn(clippy::needless_return)]` on by default\nhelp: remove `return`\n  |\n4 -     return values[0];\n4 +     values[0]\n  |\n\n",
+    "edits": [
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "line": 4,
+          "column": 5,
+          "end_line": 4,
+          "end_column": 21
+        },
+        "new_text": "values[0]"
+      },
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "line": 4,
+          "column": 21,
+          "end_line": 4,
+          "end_column": 22
+        },
+        "new_text": ""
+      }
+    ],
+    "docs": "https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#needless_return"
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "clippy",
+    "engine_version": "0.1.93",
+    "rule": "clippy::ptr_arg",
+    "severity": "warning",
+    "path": "src/lib.rs",
+    "range": {
+      "line": 3,
+      "column": 22,
+      "end_line": 3,
+      "end_column": 31
+    },
+    "message": "writing `&Vec` instead of `&[_]` involves a new object where a slice will do",
+    "fix_text": "change this to",
+    "detail": "warning: writing `&Vec` instead of `&[_]` involves a new object where a slice will do\n --> src/lib.rs:3:22\n  |\n3 | pub fn first(values: &Vec<i32>) -> i32 {\n  |                      ^^^^^^^^^ help: change this to: `&[i32]`\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#ptr_arg\n  = note: `#[warn(clippy::ptr_arg)]` on by default\n\n",
+    "docs": "https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#ptr_arg"
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "lint",
+    "engine": "clippy",
+    "engine_version": "0.1.93",
+    "rule": "clippy::needless_bool",
+    "severity": "warning",
+    "path": "src/lib.rs",
+    "range": {
+      "line": 8,
+      "column": 5,
+      "end_line": 8,
+      "end_column": 38
+    },
+    "message": "this if-then-else expression returns a bool literal",
+    "fix_text": "you can reduce it to",
+    "detail": "warning: this if-then-else expression returns a bool literal\n --> src/lib.rs:8:5\n  |\n8 |     if n == 0 { true } else { false }\n  |     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ help: you can reduce it to: `n == 0`\n  |\n  = help: for further information visit https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#needless_bool\n  = note: `#[warn(clippy::needless_bool)]` on by default\n\n",
+    "edits": [
+      {
+        "path": "src/lib.rs",
+        "range": {
+          "line": 8,
+          "column": 5,
+          "end_line": 8,
+          "end_column": 38
+        },
+        "new_text": "n == 0"
+      }
+    ],
+    "docs": "https://rust-lang.github.io/rust-clippy/rust-1.93.0/index.html#needless_bool"
+  }
+]
