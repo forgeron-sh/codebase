@@ -236,9 +236,9 @@ fn pre_push_and_an_unknown_event_exit_2() -> Test {
 #[test]
 fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
     // `commit-msg` runs `codebase:check` only: a bad message is not looked at.
-    let repo = repo("\n[hooks]\ncommit-msg = [\"codebase:check\"]\n")?;
-    write(&repo.0, "MSG", "added a thing\n")?;
-    let output = codebase_in(&repo.0, &["hook", "run", "commit-msg", "MSG"])?;
+    let only_check = repo("\n[hooks]\ncommit-msg = [\"codebase:check\"]\n")?;
+    write(&only_check.0, "MSG", "added a thing\n")?;
+    let output = codebase_in(&only_check.0, &["hook", "run", "commit-msg", "MSG"])?;
     assert_eq!(code(&output), Some(0), "{}", out(&output));
     // The same with the explicit default of each event.
     let repo = repo_with_hooks_default()?;
@@ -251,6 +251,12 @@ fn the_steps_of_the_contract_are_the_ones_that_run() -> Test {
     git(&both.0, &["add", ".env"])?;
     let output = codebase_in(&both.0, &["hook", "run", "pre-commit"])?;
     assert_eq!(code(&output), Some(1), "{}", out(&output));
+    assert_eq!(
+        out(&output).matches("error[").count(),
+        2,
+        "{}",
+        out(&output)
+    );
     Ok(())
 }
 
@@ -271,4 +277,3 @@ fn an_entry_that_is_no_step_is_a_contract_error_for_hook_run() -> Test {
     );
     Ok(())
 }
-
