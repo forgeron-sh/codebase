@@ -6,7 +6,7 @@ pub type Millis = u64;
 
 /// A task of the plan, as the scheduler sees it. The plan's order is kept: a task comes after
 /// every task it needs.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Task {
     /// The project, for the order of ready tasks.
     pub project: String,
@@ -20,6 +20,47 @@ pub struct Task {
     pub retries: u32,
     /// `timeout`, per attempt.
     pub timeout: Option<Millis>,
+    /// What lasts: an ordinary task ends by itself, a service runs until it is stopped.
+    pub kind: Kind,
+    /// It runs alone: it starts only when nothing else runs, and nothing starts while it runs.
+    pub exclusive: bool,
+}
+
+/// How long a task lasts (DEC-0080).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Kind {
+    /// It ends by itself.
+    #[default]
+    Ordinary,
+    /// It does not end by itself: it is started once, the tasks that need it wait for it to be
+    /// ready, and it is stopped when nothing needs it any more. `retries` and `timeout` are not
+    /// read for it.
+    Service {
+        /// The run was asked for it by name: it runs until Ctrl-C, a failure that stops the
+        /// run, or its own end, even when nothing needs it.
+        held: bool,
+        ready: Readiness,
+    },
+}
+
+/// When a service is ready.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Readiness {
+    /// As soon as it has started.
+    AtStart,
+    /// When [`Executor::ready`] says so; stopped, and timed out, if it does not within
+    /// `timeout` of its start.
+    Probe { timeout: Millis },
+}
+
+/// What [`Executor::ready`] answers for a service that has started.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReadyAnswer {
+    /// Not yet.
+    Pending,
+    Ready,
+    /// It cannot become ready: the text says why. The service ends failed.
+    Failed(String),
 }
 
 /// A step of a workflow as the scheduler sees it (DEC-0057): a node with no process, no slot,
@@ -85,6 +126,8 @@ pub enum Stop {
     FailFast,
     /// Ctrl-C.
     Interrupt,
+    /// A service that nothing needs any more (DEC-0080).
+    Done,
 }
 
 /// What [`Executor::wait`] returns.
@@ -145,6 +188,12 @@ pub trait Executor {
     /// How the attempt ended, or `None` while it runs. Never blocks.
     fn poll(&mut self, handle: &mut Self::Handle) -> Option<Exit>;
 
+    /// Whether a running service is ready, asked where [`Executor::poll`] is until it says
+    /// `Ready` or `Failed`. Never blocks. An executor that knows no service answers `Ready`.
+    fn ready(&mut self, _handle: &mut Self::Handle) -> ReadyAnswer {
+        ReadyAnswer::Ready
+    }
+
     /// Asks the attempt to stop (Unix: `SIGTERM`, or `SIGINT` for an interrupt, to its group).
     fn terminate(&mut self, handle: &mut Self::Handle, why: Stop);
 
@@ -204,6 +253,17 @@ pub enum State {
     Skipped(Skip),
     /// It was running when Ctrl-C or `--fail-fast` stopped it.
     Interrupted,
+    /// A service stopped because nothing needs it any more. It counts as passed.
+    Stopped,
+}
+
+impl State {
+    /// Whether the tasks that need it may start, and a step counts it as success: `Ok`,
+    /// `Flaky` and `Stopped`.
+    #[must_use]
+    pub fn passed(self) -> bool {
+        matches!(self, Self::Ok | Self::Flaky | Self::Stopped)
+    }
 }
 
 /// One step of a run, in the order it happened.
@@ -244,6 +304,11 @@ pub enum Event {
     Finished {
         task: usize,
         state: State,
+        at: Millis,
+    },
+    /// A service is ready: once, after its `Started`.
+    Ready {
+        task: usize,
         at: Millis,
     },
     /// A step has ended, with the report it will have in the outcome (MIS-0052): after the
@@ -287,16 +352,13 @@ pub struct Outcome {
 
 impl Outcome {
     /// The exit status of `codebase run`: 130 interrupted, 1 a task failed, timed out or was
-    /// skipped, 0 every task succeeded (a flaky one included).
+    /// skipped, 0 every task succeeded (a flaky or a stopped one included).
     #[must_use]
     pub fn exit_code(&self) -> u8 {
         if self.interrupted {
             return 130;
         }
-        let all_passed = self
-            .reports
-            .iter()
-            .all(|report| matches!(report.state, State::Ok | State::Flaky));
+        let all_passed = self.reports.iter().all(|report| report.state.passed());
         u8::from(!all_passed)
     }
 }

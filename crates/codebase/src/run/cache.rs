@@ -975,7 +975,7 @@ impl<'a> On<'a> {
             State::Ok | State::Flaky => return not_stored(reason::FLAKY),
             State::Failed => return not_stored(reason::FAILED),
             State::TimedOut => return not_stored(reason::TIMED_OUT),
-            State::Interrupted => return not_stored(reason::INTERRUPTED),
+            State::Interrupted | State::Stopped => return not_stored(reason::INTERRUPTED),
             State::Skipped(_) => return not_stored(reason::NOT_RUN),
         }
         let id = self.id(index);

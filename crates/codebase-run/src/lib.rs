@@ -22,7 +22,7 @@ pub use text::{
     duration_text, escape_output, parse_duration, parse_env_file, summary, summary_steps,
 };
 pub use types::{
-    Admission, AttemptEnd, Blocker, Event, Executor, Exit, Millis, OnFailure, Options, Outcome,
-    PlanError, Report, Skip, State, Step, StepOutcome, StepReport, StepSkip, StepState, Stop, Task,
-    Wake,
+    Admission, AttemptEnd, Blocker, Event, Executor, Exit, Kind, Millis, OnFailure, Options,
+    Outcome, PlanError, Readiness, ReadyAnswer, Report, Skip, State, Step, StepOutcome, StepReport,
+    StepSkip, StepState, Stop, Task, Wake,
 };

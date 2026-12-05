@@ -36,9 +36,10 @@ pub use schema::{
     FIXES, FileContains, FileMatches, ForbidsContent, ForbidsPer, HookEntry, HookEvent, HookSpec,
     HookStep, HookTable, Hooks, Kind, LicenceDependencies, LicenceOverride, Licences, MaxSize,
     Network, OnMissing, OneOrMany, PathCheck, Policy, PolicyTools, Prefer, Project,
-    ProjectCapability, RequireMention, Resources, Rule, SCOPES, SUPPORTED_SCHEMAS, Scalar,
-    Severity, StagedVariant, StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry,
-    Waiver, Workflow, hook_entries, hook_on_missing, hook_steps,
+    ProjectCapability, READY_TIMEOUT_DEFAULT, READY_TIMEOUT_MAX_MS, ReadyProblem, ReadyWhen,
+    RequireMention, Resources, Rule, SCOPES, SUPPORTED_SCHEMAS, Scalar, Severity, StagedVariant,
+    StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+    duration_millis, hook_entries, hook_on_missing, hook_steps,
 };
 pub use validate::ExtraChecks;
 pub use workflow::{

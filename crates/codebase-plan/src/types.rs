@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use codebase_model::contract::{Env, Network, Resources};
+use codebase_model::contract::{Env, Network, ReadyWhen, Resources};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -113,7 +113,9 @@ pub struct Task {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub persistent: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub ready_when: Option<String>,
+    pub ready_when: Option<ReadyWhen>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub interactive: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cache: Option<bool>,
     /// The variant a git hook runs on the staged files (MIS-0094). Not part of the plan's JSON:

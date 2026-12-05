@@ -6,8 +6,9 @@
 use std::cmp::Ordering;
 
 use crate::types::{
-    Admission, AttemptEnd, Blocker, Event, Executor, Exit, Millis, OnFailure, Options, Outcome,
-    PlanError, Report, Skip, State, Step, StepOutcome, StepReport, StepSkip, StepState, Stop, Task,
+    Admission, AttemptEnd, Blocker, Event, Executor, Exit, Kind, Millis, OnFailure, Options,
+    Outcome, PlanError, Readiness, ReadyAnswer, Report, Skip, State, Step, StepOutcome, StepReport,
+    StepSkip, StepState, Stop, Task,
 };
 
 /// A task that has started and not finished.
@@ -24,6 +25,12 @@ struct Running<H> {
     /// When it is killed if it is still running.
     kill_at: Option<Millis>,
     killed: bool,
+    /// A service (DEC-0080): it does not end by itself, and is not retried.
+    service: bool,
+    /// A service that is ready: the tasks that need it may start.
+    ready: bool,
+    /// Why the executor said the service cannot become ready: it ends failed, with this text.
+    failure: Option<String>,
 }
 
 /// A retry of a task whose attempt could not be started, due at `at`: spaced out, so that a
@@ -321,6 +328,9 @@ impl<E: Executor> Scheduler<'_, E> {
         loop {
             self.start_ready();
             self.stop_queued();
+            self.stop_idle_services();
+            self.fail_stuck();
+            self.stop_idle_services();
             if self.running.is_empty() && self.pending.is_empty() && self.queued.is_empty() {
                 break;
             }
@@ -329,6 +339,7 @@ impl<E: Executor> Scheduler<'_, E> {
             for _ in 0..wake.interrupts {
                 self.interrupt();
             }
+            self.check_ready();
             self.timeouts_and_kills();
             self.collect();
             self.start_pending();
@@ -357,15 +368,60 @@ impl<E: Executor> Scheduler<'_, E> {
                     .iter()
                     .all(|s| self.status.get(*s) == Some(&Status::Open))
             })
-            && self.tasks.get(task).is_some_and(|t| {
-                t.needs.iter().all(|need| {
-                    self.places.get(*need) == Some(&Place::Done)
-                        && self
-                            .reports
-                            .get(*need)
-                            .is_some_and(|r| matches!(r.state, State::Ok | State::Flaky))
-                })
-            })
+            && self
+                .tasks
+                .get(task)
+                .is_some_and(|t| t.needs.iter().all(|need| self.satisfied(*need)))
+    }
+
+    /// Whether the tasks that need `task` may start: it ended and passed, or it is a service
+    /// that is ready and not being stopped.
+    fn satisfied(&self, task: usize) -> bool {
+        if self.places.get(task) == Some(&Place::Done) {
+            return self
+                .reports
+                .get(task)
+                .is_some_and(|report| report.state.passed());
+        }
+        self.running
+            .iter()
+            .any(|r| r.task == task && r.service && r.ready && r.stop.is_none())
+    }
+
+    /// The kind of a task: whether it is a service, and held.
+    fn service_of(&self, task: usize) -> Option<(bool, Readiness)> {
+        match self.tasks.get(task).map(|t| t.kind) {
+            Some(Kind::Service { held, ready }) => Some((held, ready)),
+            Some(Kind::Ordinary) | None => None,
+        }
+    }
+
+    fn is_exclusive(&self, task: usize) -> bool {
+        self.tasks.get(task).is_some_and(|t| t.exclusive)
+    }
+
+    /// Whether an exclusive task other than `except` has started and not ended, or waits for
+    /// a retry or for a slot of its class: nothing else starts meanwhile.
+    fn exclusive_active(&self, except: usize) -> bool {
+        self.running
+            .iter()
+            .map(|r| r.task)
+            .chain(self.pending.iter().map(|p| p.task))
+            .chain(self.queued.iter().map(|q| q.task))
+            .any(|task| task != except && self.is_exclusive(task))
+    }
+
+    /// Whether the exclusive task `task` may start: nothing runs, and no attempt waits for a
+    /// retry or for a slot of its class. The services it needs may run: they stop only after
+    /// it has ended.
+    fn alone_for(&self, task: usize) -> bool {
+        let needs = self.tasks.get(task).map(|t| t.needs.as_slice());
+        self.pending.is_empty()
+            && self.queued.iter().all(|q| q.task == task)
+            && self
+                .running
+                .iter()
+                .all(|r| r.service && needs.is_some_and(|needs| needs.contains(&r.task)))
     }
 
     /// Whether `task` waits for a slot of its class and is due to ask again.
@@ -385,10 +441,7 @@ impl<E: Executor> Scheduler<'_, E> {
     fn start_ready(&mut self) {
         self.restore_ready();
         while self.may_start() {
-            let next = (0..self.tasks.len())
-                .filter(|task| self.is_ready(*task) || self.is_due(*task))
-                .min_by(|a, b| self.compare(*a, *b));
-            let Some(task) = next else {
+            let Some(task) = self.pick() else {
                 break;
             };
             let slots = self.slots(task);
@@ -409,6 +462,41 @@ impl<E: Executor> Scheduler<'_, E> {
             let attempt = queued.as_ref().map_or(1, |q| q.attempt);
             self.attempt(task, attempt, slots, queued);
         }
+    }
+
+    /// The next task to start: the first ready (or due) one in the order of the tasks, unless
+    /// an exclusive task is active (nothing starts beside it), or an exclusive task before it
+    /// is waiting for everything to end (nothing passes it, as for a slot). The one exception
+    /// is a task that needs a running service: it is what lets the service stop, and the
+    /// exclusive task would wait for ever behind it.
+    fn pick(&self) -> Option<usize> {
+        let mut candidates: Vec<usize> = (0..self.tasks.len())
+            .filter(|task| self.is_ready(*task) || self.is_due(*task))
+            .collect();
+        candidates.sort_by(|a, b| self.compare(*a, *b));
+        let mut held_back = false;
+        for task in candidates {
+            if self.exclusive_active(task) {
+                return None;
+            }
+            if self.is_exclusive(task) && !self.alone_for(task) {
+                held_back = true;
+                continue;
+            }
+            if held_back && !self.needs_running_service(task) {
+                return None;
+            }
+            return Some(task);
+        }
+        None
+    }
+
+    fn needs_running_service(&self, task: usize) -> bool {
+        self.tasks.get(task).is_some_and(|t| {
+            t.needs
+                .iter()
+                .any(|need| self.running.iter().any(|r| r.service && r.task == *need))
+        })
     }
 
     /// Asks the executor, once for each task and in their order, whether it restores the task
@@ -547,7 +635,12 @@ impl<E: Executor> Scheduler<'_, E> {
         match started {
             Ok(handle) => {
                 self.emit(Event::Started { task, attempt, at });
-                let timeout = self.tasks.get(task).and_then(|t| t.timeout);
+                let service = self.service_of(task);
+                let timeout = match service {
+                    Some((_, Readiness::Probe { timeout })) => Some(timeout),
+                    Some((_, Readiness::AtStart)) => None,
+                    None => self.tasks.get(task).and_then(|t| t.timeout),
+                };
                 let position = self
                     .running
                     .iter()
@@ -564,8 +657,14 @@ impl<E: Executor> Scheduler<'_, E> {
                         stop: None,
                         kill_at: None,
                         killed: false,
+                        service: service.is_some(),
+                        ready: false,
+                        failure: None,
                     },
                 );
+                if let Some((_, Readiness::AtStart)) = service {
+                    self.set_ready(task);
+                }
             }
             Err(why) => {
                 let end = AttemptEnd::NotStarted(why);
@@ -606,6 +705,9 @@ impl<E: Executor> Scheduler<'_, E> {
     /// The next attempt of a task whose attempt `attempt` failed, and the number of attempts,
     /// when it has one left and the run still retries (no Ctrl-C, no `--fail-fast` stop).
     fn retry(&self, task: usize, attempt: u32) -> Option<(u32, u32)> {
+        if self.service_of(task).is_some() {
+            return None;
+        }
         let retries = self.tasks.get(task).map_or(0, |t| t.retries);
         let of = retries.saturating_add(1);
         if attempt >= of || self.interrupts > 0 || self.fail_fast {
@@ -754,11 +856,16 @@ impl<E: Executor> Scheduler<'_, E> {
 
     fn ended(&mut self, running: Running<E::Handle>, exit: Exit) {
         let task = running.task;
-        let end = match (running.stop, exit) {
-            (Some(Stop::Interrupt | Stop::FailFast), _) => AttemptEnd::Stopped,
-            (Some(Stop::Timeout), _) => AttemptEnd::TimedOut,
-            (None, Exit::Success) => AttemptEnd::Succeeded,
-            (None, Exit::Failure(text)) => AttemptEnd::Failed(text),
+        let end = match (running.failure, running.stop, exit) {
+            (Some(text), _, _) => AttemptEnd::Failed(text),
+            (None, Some(Stop::Interrupt | Stop::FailFast | Stop::Done), _) => AttemptEnd::Stopped,
+            (None, Some(Stop::Timeout), _) => AttemptEnd::TimedOut,
+            // A service that ends by itself has failed, whatever its exit code.
+            (None, None, Exit::Success) if running.service => {
+                AttemptEnd::Failed("ended by itself".to_owned())
+            }
+            (None, None, Exit::Success) => AttemptEnd::Succeeded,
+            (None, None, Exit::Failure(text)) => AttemptEnd::Failed(text),
         };
         self.emit(Event::Ended {
             task,
@@ -769,6 +876,7 @@ impl<E: Executor> Scheduler<'_, E> {
         let state = match end {
             AttemptEnd::Succeeded if running.attempt > 1 => State::Flaky,
             AttemptEnd::Succeeded => State::Ok,
+            AttemptEnd::Stopped if running.stop == Some(Stop::Done) => State::Stopped,
             AttemptEnd::Stopped => State::Interrupted,
             AttemptEnd::Failed(_) | AttemptEnd::TimedOut | AttemptEnd::NotStarted(_) => {
                 let state = if end == AttemptEnd::TimedOut {
@@ -807,7 +915,10 @@ impl<E: Executor> Scheduler<'_, E> {
         if let Some(report) = self.reports.get_mut(task) {
             report.state = state;
             report.duration = start.map_or(0, |start| at.saturating_sub(start));
-            if matches!(state, State::Ok | State::Interrupted | State::Skipped(_)) {
+            if matches!(
+                state,
+                State::Ok | State::Stopped | State::Interrupted | State::Skipped(_)
+            ) {
                 report.failure = None;
             }
         }
@@ -838,7 +949,150 @@ impl<E: Executor> Scheduler<'_, E> {
         if self.options.on_failure == OnFailure::FailFast && !self.fail_fast {
             self.fail_fast = true;
             self.stop_all_for_fail_fast();
+        } else if self.options.on_failure == OnFailure::Stop {
+            // A service never ends by itself: nothing would finish the run.
+            self.stop_services(Stop::FailFast);
         }
+    }
+
+    /// Every running service that is not being stopped is asked to stop, and killed after the
+    /// grace.
+    fn stop_services(&mut self, why: Stop) {
+        let now = self.now;
+        let kill_at = now.saturating_add(self.options.kill_grace);
+        let mut events = Vec::new();
+        for running in &mut self.running {
+            if running.service && running.stop.is_none() {
+                running.stop = Some(why);
+                running.kill_at = Some(kill_at);
+                self.executor.terminate(&mut running.handle, why);
+                events.push(Event::Terminate {
+                    task: running.task,
+                    why,
+                    at: now,
+                });
+            }
+        }
+        for event in events {
+            self.emit(event);
+        }
+    }
+
+    /// A service is ready: told once, and its readiness timeout no longer counts.
+    fn set_ready(&mut self, task: usize) {
+        let at = self.now;
+        if let Some(running) = self.running.iter_mut().find(|r| r.task == task) {
+            running.ready = true;
+            running.deadline = None;
+        }
+        self.emit(Event::Ready { task, at });
+    }
+
+    /// Asks the executor whether each service that is not ready yet is.
+    fn check_ready(&mut self) {
+        let now = self.now;
+        let kill_at = now.saturating_add(self.options.kill_grace);
+        let mut ready = Vec::new();
+        let mut events = Vec::new();
+        for running in &mut self.running {
+            if !running.service || running.ready || running.stop.is_some() {
+                continue;
+            }
+            match self.executor.ready(&mut running.handle) {
+                ReadyAnswer::Pending => {}
+                ReadyAnswer::Ready => ready.push(running.task),
+                ReadyAnswer::Failed(text) => {
+                    running.failure = Some(text);
+                    running.stop = Some(Stop::FailFast);
+                    running.kill_at = Some(kill_at);
+                    self.executor.terminate(&mut running.handle, Stop::FailFast);
+                    events.push(Event::Terminate {
+                        task: running.task,
+                        why: Stop::FailFast,
+                        at: now,
+                    });
+                }
+            }
+        }
+        for task in ready {
+            self.set_ready(task);
+        }
+        for event in events {
+            self.emit(event);
+        }
+    }
+
+    /// A service that is not held, and that every task that needs it has ended or been
+    /// skipped (or that no task needs, once it is ready), is asked to stop.
+    fn stop_idle_services(&mut self) {
+        let now = self.now;
+        let kill_at = now.saturating_add(self.options.kill_grace);
+        let idle: Vec<usize> = self
+            .running
+            .iter()
+            .filter(|r| r.service && r.stop.is_none())
+            .filter(|r| self.service_of(r.task).is_some_and(|(held, _)| !held))
+            .filter(|r| {
+                let needed_by = self.dependants.get(r.task).map_or(&[][..], Vec::as_slice);
+                (r.ready || !needed_by.is_empty())
+                    && needed_by
+                        .iter()
+                        .all(|d| self.places.get(*d) == Some(&Place::Done))
+            })
+            .map(|r| r.task)
+            .collect();
+        let mut events = Vec::new();
+        for running in &mut self.running {
+            if idle.contains(&running.task) {
+                running.stop = Some(Stop::Done);
+                running.kill_at = Some(kill_at);
+                self.executor.terminate(&mut running.handle, Stop::Done);
+                events.push(Event::Terminate {
+                    task: running.task,
+                    why: Stop::Done,
+                    at: now,
+                });
+            }
+        }
+        for event in events {
+            self.emit(event);
+        }
+    }
+
+    /// Only services run, and a task that needs one of them is ready but cannot start (the
+    /// services hold every slot): it would wait for ever, so it has failed.
+    fn fail_stuck(&mut self) {
+        if !self.may_start()
+            || !self.pending.is_empty()
+            || !self.queued.is_empty()
+            || self.running.iter().any(|r| !r.service)
+        {
+            return;
+        }
+        let stuck = (0..self.tasks.len()).find(|task| {
+            self.is_ready(*task)
+                && self.tasks.get(*task).is_some_and(|t| {
+                    t.needs
+                        .iter()
+                        .any(|need| self.running.iter().any(|r| r.task == *need))
+                })
+        });
+        let Some(task) = stuck else {
+            return;
+        };
+        let at = self.now;
+        let end = AttemptEnd::NotStarted("every slot is held by the services it needs".to_owned());
+        self.emit(Event::Ended {
+            task,
+            attempt: 1,
+            end: end.clone(),
+            at,
+        });
+        if let Some(report) = self.reports.get_mut(task) {
+            report.attempts = 1;
+            report.failure = Some(end);
+        }
+        self.fail(task, State::Failed);
     }
 
     /// `--fail-fast`: every running task is asked to stop, and killed after the grace.
@@ -880,7 +1134,7 @@ impl<E: Executor> Scheduler<'_, E> {
         if self.steps.is_empty() {
             return;
         }
-        let passed = matches!(state, State::Ok | State::Flaky);
+        let passed = state.passed();
         let dead = matches!(
             state,
             State::Failed
@@ -1048,6 +1302,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 }
                 State::Ok
                 | State::Flaky
+                | State::Stopped
                 | State::Interrupted
                 | State::Skipped(Skip::AfterFailure { .. } | Skip::AfterInterrupt) => None,
             }
@@ -1140,6 +1395,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 | State::Failed
                 | State::TimedOut
                 | State::Interrupted
+                | State::Stopped
                 | State::Skipped(_) => None,
             });
             let by_task = states.iter().find_map(|s| match s {
@@ -1149,6 +1405,7 @@ impl<E: Executor> Scheduler<'_, E> {
                 | State::Failed
                 | State::TimedOut
                 | State::Interrupted
+                | State::Stopped
                 | State::Skipped(_) => None,
             });
             let skip = by_step

@@ -463,8 +463,13 @@ pub struct Task {
     pub resources: Option<Resources>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub persistent: Option<bool>,
+    /// When a persistent task is ready (DEC-0080): a table of probes. Only on a persistent
+    /// task.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub ready_when: Option<String>,
+    pub ready_when: Option<ReadyWhen>,
+    /// The task owns the terminal (DEC-0080).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interactive: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<bool>,
     /// The variant a git hook runs on the staged files (MIS-0094, DEC-0067): the task then runs
@@ -483,6 +488,137 @@ pub struct StagedVariant {
     /// A command line, for Codebase's own parser, with `{files}` as one argument position: it
     /// is replaced by one argument per matching path, never by a shell string.
     pub run: String,
+}
+
+/// How long a persistent task has to be ready when `ready_when.timeout` is absent.
+pub const READY_TIMEOUT_DEFAULT: &str = "60s";
+
+/// The longest `ready_when.timeout`, in milliseconds (`1h`).
+pub const READY_TIMEOUT_MAX_MS: u64 = 3_600_000;
+
+/// When a persistent task is ready (DEC-0080): every probe given must hold.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ReadyWhen {
+    /// A TCP port, 1 to 65535, that accepts a connection on `127.0.0.1` or `::1`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 65535))]
+    pub port: Option<u32>,
+    /// A text that appears in a line of the task's output: a literal substring, not a pattern.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1))]
+    pub log: Option<String>,
+    /// An `http://` URL that answers with a status below 400. No TLS, no user information.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(regex(pattern = "^http://[^/@?#]+"))]
+    pub http: Option<String>,
+    /// A duration, `60s` when absent, at most `1h`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout: Option<String>,
+}
+
+/// What is wrong with one key of a `ready_when`: the key, what, and the fix.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReadyProblem {
+    /// The key of the table at fault, or `ready_when` for the table as a whole.
+    pub key: &'static str,
+    pub what: String,
+    pub fix: String,
+}
+
+impl ReadyWhen {
+    /// The problems of the shape of the table (DEC-0080): no probe, a port out of 1 to 65535,
+    /// an empty `log`, an `http` that is not `http://host...` or has user information, a
+    /// `timeout` that is not a duration or is over `1h`. Empty when it is valid.
+    #[must_use]
+    pub fn problems(&self) -> Vec<ReadyProblem> {
+        let mut out = Vec::new();
+        if self.port.is_none() && self.log.is_none() && self.http.is_none() {
+            out.push(ReadyProblem {
+                key: "ready_when",
+                what: "`ready_when` has none of `port`, `log` and `http`".to_owned(),
+                fix: "give at least one probe, such as `ready_when = { port = 3000 }`".to_owned(),
+            });
+        }
+        if let Some(port) = self.port
+            && !(1..=65535).contains(&port)
+        {
+            out.push(ReadyProblem {
+                key: "port",
+                what: format!("`{port}` is not a port for `ready_when.port`; ports are 1 to 65535"),
+                fix: "write a TCP port from 1 to 65535".to_owned(),
+            });
+        }
+        if self.log.as_deref() == Some("") {
+            out.push(ReadyProblem {
+                key: "log",
+                what: "`ready_when.log` is empty, and an empty text is in every line".to_owned(),
+                fix: "write the text the task prints when it is ready, such as `listening on`"
+                    .to_owned(),
+            });
+        }
+        if let Some(url) = &self.http
+            && let Some(why) = http_problem(url)
+        {
+            out.push(ReadyProblem {
+                key: "http",
+                what: format!("`{url}` is not valid for `ready_when.http`: {why}"),
+                fix: "write an `http://host:port/path` URL with no user information; `https://` is not supported"
+                    .to_owned(),
+            });
+        }
+        if let Some(timeout) = &self.timeout {
+            match duration_millis(timeout) {
+                None => out.push(ReadyProblem {
+                    key: "timeout",
+                    what: format!("`{timeout}` is not a duration for `ready_when.timeout`"),
+                    fix: "write a duration such as `500ms`, `30s`, `5m` or `1h`".to_owned(),
+                }),
+                Some(ms) if ms > READY_TIMEOUT_MAX_MS => out.push(ReadyProblem {
+                    key: "timeout",
+                    what: format!("`{timeout}` is over the `1h` that `ready_when.timeout` allows"),
+                    fix: "write a duration of at most `1h`".to_owned(),
+                }),
+                Some(_) => {}
+            }
+        }
+        out
+    }
+}
+
+/// A duration such as `500ms`, `30s`, `5m`, `1h`, in milliseconds; `None` when it is not one.
+#[must_use]
+pub fn duration_millis(text: &str) -> Option<u64> {
+    let digits = text.chars().take_while(char::is_ascii_digit).count();
+    let number: u64 = text.get(..digits)?.parse().ok()?;
+    let unit = match text.get(digits..)? {
+        "ms" => 1,
+        "s" => 1_000,
+        "m" => 60_000,
+        "h" => 3_600_000,
+        _ => return None,
+    };
+    number.checked_mul(unit)
+}
+
+/// Why `url` is not `http://host...` with no user information, if it is not.
+fn http_problem(url: &str) -> Option<&'static str> {
+    let Some(rest) = url.strip_prefix("http://") else {
+        return Some("it does not start with `http://`");
+    };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    if authority.contains('@') {
+        return Some("it has user information (`user@`), which is never written in a contract");
+    }
+    let host = if let Some(bracketed) = authority.strip_prefix('[') {
+        bracketed.split(']').next().unwrap_or_default()
+    } else {
+        authority.split(':').next().unwrap_or_default()
+    };
+    if host.is_empty() {
+        return Some("it has no host");
+    }
+    None
 }
 
 /// What the scheduler needs to place a task.

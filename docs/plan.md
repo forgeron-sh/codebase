@@ -12,19 +12,29 @@ A `[project."x".tasks.<name>]` applies to the projects its key names (a project 
 
 | Field | Override |
 | --- | --- |
-| `run`, `script`, `timeout`, `retries`, `network`, `persistent`, `ready_when`, `cache` | replaced; setting `run` clears an inherited `script`, and the reverse |
+| `run`, `script`, `timeout`, `retries`, `network`, `persistent`, `interactive`, `cache` | replaced; setting `run` clears an inherited `script`, and the reverse |
 | `inputs` | added after the inherited ones; a first entry `"!replace"` drops the inherited ones (and is dropped itself) |
-| `outputs`, `reports`, `needs`, `protected`, `env`, `resources` | replaced whole |
+| `outputs`, `reports`, `needs`, `protected`, `env`, `resources`, `ready_when` | replaced whole |
 
 For a project the selector did not match, the table defines a task for that project alone.
 
 When a layer and the repository both write the same `[project."x".tasks.<name>]`, one with `run` and the other with `script`, the text merged last (the repository, after the layers in the order of `extends`) sets the command and clears the other, as it sets any scalar. In `[tasks.<name>]` itself the two are not resolved: a `run` from one text and a `script` from another is CBK-0523.
 
-A resolved task has: its id `<project>#<name>`, its command (`run` or `script`, the text as written: it is not parsed, and `{{ ... }}` is not evaluated), `cwd` (the project's directory), `inputs` and `outputs` (as written, not expanded), `needs` (as task ids), `env` (the task's additions over `[env]`), `timeout`, `retries`, `network`, `protected`, `resources`, `persistent`, `ready_when` and `cache` as the contract states them (no default is filled in), `defined` (the tables that define it) and `provenance`: for each field a contract states, the file, the layer when it comes from one, and the line. A scalar has the one place that set it; a list or a table has every place that added to it.
+A resolved task has: its id `<project>#<name>`, its command (`run` or `script`, the text as written: it is not parsed, and `{{ ... }}` is not evaluated), `cwd` (the project's directory), `inputs` and `outputs` (as written, not expanded), `needs` (as task ids), `env` (the task's additions over `[env]`), `timeout`, `retries`, `network`, `protected`, `resources`, `persistent`, `ready_when`, `interactive` and `cache` as the contract states them (no default is filled in), `defined` (the tables that define it) and `provenance`: for each field a contract states, the file, the layer when it comes from one, and the line. A scalar has the one place that set it; a list or a table has every place that added to it.
 
 A task with `reports = ["junit:<glob>", ...]` (MIS-0041; the JUnit reports `codebase run` reads after each attempt, `docs/run.md`) has them in the plan as written, resolved and overridden as `outputs` is, with their provenance; a task without `reports` has no `reports` field, so the plan of a contract that writes none is unchanged.
 
 A task may also be made by an engine (MIS-0098, `docs/capabilities.md`, "An engine as a task"): a capability a kind requires, whose engine has a `check` table over the project, is the task `<project>#<capability>`, unless the contract writes a task of that name. It has `defined` and `provenance` of the engine file and its layer, and in the JSON an `engine` object (the capability, the engine, the mode, the tool, the parser and its options, the digests of the engine file and of the settings); a task no engine made has no `engine` field. A task that cannot be made says CBK-0660, CBK-0662 or CBK-0663 (`docs/capabilities.md`).
+
+## Long-running tasks: `persistent`, `ready_when`, `interactive`
+
+DEC-0080 gives three fields to a task that does not end by itself or that takes the terminal. This version reads, merges and checks them; `codebase run` does not act on them yet (`docs/run.md`).
+
+- `persistent = true`: the task is a service. It is never cached, has no `retries` and no `timeout`.
+- `ready_when`: a table, only on a persistent task, that says when the service is ready. `port` is a TCP port from 1 to 65535, `log` a non-empty text that appears in a line of the task's output (a literal substring), `http` an `http://` URL with a host and no user information (no TLS), `timeout` a duration of at most `1h` (`60s` when absent). At least one of `port`, `log` and `http`. The string `ready_when = "listening"` of earlier versions never did anything and is now a contract error that names the table form (CBK-0108). A table of `[tasks.<name>]` written by a layer and by the repository is merged by key (DEC-0016, as `resources`); a `[project."x".tasks.<name>]` replaces it whole.
+- `interactive = true`: the task owns the terminal. A boolean, replaced like the other scalars; the plan shows it as written and fills no default.
+
+The shape of `ready_when` (no probe, a port or a timeout out of range, an empty `log`, a bad `http`) is checked by the contract crate where the text is read (CBK-0108, with the line), and again by the plan on the merged tasks (CBK-0681). The rules between tasks are plan errors, exit 1, found for every task of the plan that is built, not only for the selected ones, once each `needs` entry is resolved (a `^name` or a `selector#name` is checked for every task it reaches); CBK-0680 to CBK-0684 are described below.
 
 ## `needs` and targets
 
@@ -205,7 +215,7 @@ apps/app#test  needs apps/app#build, packages/lib#build
 | --- | --- |
 | 0 | the plan was printed |
 | 1 | a plan error below (a `matrix` of more than 256 instances, CBK-0705, or one that leaves none, CBK-0706, included), or a manifest that cannot be read |
-| 2 | `codebase.toml` or a layer of `extends` is invalid or cannot be read, a workflow problem of CBK-0539 included, and a `matrix` or a `when` that is not valid (CBK-0573 to CBK-0579); a `when` that cannot be evaluated (CBK-0362 to CBK-0364); a usage error (`--affected` without `--base`, or the reverse); `--base` names no commit (CBK-0702) |
+| 2 | `codebase.toml` or a layer of `extends` is invalid or cannot be read, a workflow problem of CBK-0539 included, and a `matrix` or a `when` that is not valid (CBK-0573 to CBK-0579), a `ready_when` the contract refuses (CBK-0108); a `when` that cannot be evaluated (CBK-0362 to CBK-0364); a usage error (`--affected` without `--base`, or the reverse); `--base` names no commit (CBK-0702) |
 | 4 | the environment: no `git`, not a repository, no clock; with `--affected`, a shallow clone without the base or its merge base (CBK-0701), unrelated histories (CBK-0703), a change `git` cannot read (CBK-0704) |
 
 ## Affected tasks
@@ -277,6 +287,11 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 - CBK-0524: a `[project."x".tasks.<name>]` whose key names no project.
 - CBK-0525: two `[project."x".tasks.<name>]` tables (a glob and a path, say) apply to the same task of one project.
 - CBK-0526: a `[project."x".tasks.<name>]` has a `for`, which belongs to `[tasks.<name>]`.
+- CBK-0680: `ready_when` on a task that is not `persistent = true`. A task that ends by itself is ready when it has passed. Fix: add `persistent = true`, or remove `ready_when`.
+- CBK-0681: a `ready_when` that is not valid on the merged task: none of `port`, `log` and `http`, a port outside 1 to 65535, an empty `log`, an `http` that does not start with `http://`, has no host or has user information, a `timeout` that is not a duration or is over `1h`. One error for each problem. Fix: give at least one probe with a value in range.
+- CBK-0682: a task `needs` a persistent task that has no `ready_when`. Such a service is ready as soon as it starts, and a task that waits for it would race it, which Codebase does not hide. Fix: give the service a `ready_when`, or remove the `needs` entry.
+- CBK-0683: a persistent task has `retries` or `timeout`. A service does not end by itself, so a timeout would kill it and a retry would restart it; the time it has to be ready is `ready_when.timeout`. Fix: remove them.
+- CBK-0684: an `interactive = true` task that needs, directly or through other tasks, a persistent task. The service would write to the terminal the interactive task owns. The message names the services. Fix: remove `interactive`, or the `needs` path to the service, and run the service in another terminal.
 - CBK-0701: `--affected` in a shallow clone (`git rev-parse --is-shallow-repository`) that does not have the revision of `--base`, or that has it and `HEAD` but not their merge base, because the history is cut. The message says which. What changed cannot be known, and neither "nothing" nor "everything" would be true, so it is an error, exit 4, never a fallback. Fix: fetch the history, `fetch-depth: 0` in the `actions/checkout` step of GitHub Actions, or `git fetch --unshallow` (or fetch the revision with enough depth, `git fetch --deepen=<n> origin <rev>`).
 - CBK-0702: `--base` names no commit of a repository that is not shallow (`git rev-parse --verify <rev>^{commit}` fails: a typo, a branch never fetched; a revision that starts with `-` names none). Exit 2, the revision quoted with its control characters escaped. Fix: correct the revision, or fetch it.
 - CBK-0703: the revision of `--base` and `HEAD` have no common ancestor in a repository that is not shallow (unrelated histories): the change is read from their merge base, and there is none. Exit 4. Fix: give a revision of the history of `HEAD`.
@@ -286,7 +301,7 @@ Each error has a code, what, why, fix, a docs link and, when there is one, where
 
 ## Limits
 
-Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent` and `ready_when` are carried, not acted on. There is no toolchain identity, no key and no cache in the plan (`codebase run --cache` computes the keys when the tasks are ready): the key of each task is printed by `codebase explain hash` (`docs/cache.md`), which reads the plan and the files, and `codebase plan` prints what it printed. `--affected` is described above ("Affected tasks"). `matrix` and `when` of the steps (`design/06` section 14, as DEC-0058 settles them) are expanded and evaluated here, from the values the binary gives (`docs/plan.md`, "`matrix` and `when`"): at most 4 axes of 64 values, 256 instances of a step. The plan reads no environment, no `git` and no clock itself.
+Inputs and outputs are carried as text: globs are not expanded, `^:outputs` and `@file:` sets are not resolved. `persistent`, `ready_when` and `interactive` are carried and checked (above), not acted on: `codebase run` does not run them yet. There is no toolchain identity, no key and no cache in the plan (`codebase run` computes the keys when the tasks are ready; the cache is on by default, DEC-0066, and `--no-cache` or `[cache] enabled = false` turn it off): the key of each task is printed by `codebase explain hash` (`docs/cache.md`), which reads the plan and the files, and `codebase plan` prints what it printed. `--affected` is described above ("Affected tasks"). `matrix` and `when` of the steps (`design/06` section 14, as DEC-0058 settles them) are expanded and evaluated here, from the values the binary gives (`docs/plan.md`, "`matrix` and `when`"): at most 4 axes of 64 values, 256 instances of a step. The plan reads no environment, no `git` and no clock itself.
 
 When a layer and the repository state the same list, the merge of the layers (`design/02` section 6) drops the entries of both that start with `!`: an exclusion such as `"!src/gen/**"` in `inputs` is then lost. The `"!replace"` of an override is read from the text where it is written, so it applies all the same.
 

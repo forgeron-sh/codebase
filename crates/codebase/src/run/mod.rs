@@ -180,6 +180,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             cpus: 1,
             retries: 0,
             timeout: None,
+            ..Task::default()
         });
     }
     for task in &plan.tasks {
@@ -206,6 +207,7 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             cpus: task.resources.as_ref().and_then(|r| r.cpus).unwrap_or(1),
             retries: task.retries.unwrap_or(0),
             timeout,
+            ..Task::default()
         });
     }
     let mut steps = plan_steps(&plan.steps, &plan);

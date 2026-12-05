@@ -179,6 +179,7 @@ fn definition(task: &Task) -> Task {
     task.reports.clear();
     task.persistent = None;
     task.ready_when = None;
+    task.interactive = None;
     task.cache = None;
     task
 }

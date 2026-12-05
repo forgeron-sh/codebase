@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use codebase_model::contract::{
-    Contract, Env, Network, Resources, StagedVariant, Task as Declared,
+    Contract, Env, Network, ReadyWhen, Resources, StagedVariant, Task as Declared,
 };
 use codebase_model::{Project, glob_matches};
 use codebase_rules::Selector;
@@ -46,7 +46,8 @@ struct Fields {
     protected: Vec<String>,
     resources: Option<Resources>,
     persistent: Option<bool>,
-    ready_when: Option<String>,
+    ready_when: Option<ReadyWhen>,
+    interactive: Option<bool>,
     cache: Option<bool>,
     staged: Option<StagedVariant>,
     defined: Vec<Origin>,
@@ -55,7 +56,7 @@ struct Fields {
 }
 
 /// The fields whose value is one value: the last text that states it sets it.
-const SCALARS: [&str; 8] = [
+const SCALARS: [&str; 9] = [
     "run",
     "script",
     "timeout",
@@ -63,6 +64,7 @@ const SCALARS: [&str; 8] = [
     "network",
     "persistent",
     "ready_when",
+    "interactive",
     "cache",
 ];
 
@@ -146,6 +148,7 @@ impl Fields {
             resources: task.resources.clone(),
             persistent: task.persistent,
             ready_when: task.ready_when.clone(),
+            interactive: task.interactive,
             cache: task.cache,
             staged: task.staged.clone(),
             defined: sources.origins(scope, None),
@@ -202,6 +205,10 @@ impl Fields {
         if over.ready_when.is_some() {
             self.ready_when.clone_from(&over.ready_when);
             self.take(&over, "ready_when");
+        }
+        if over.interactive.is_some() {
+            self.interactive = over.interactive;
+            self.take(&over, "interactive");
         }
         if over.cache.is_some() {
             self.cache = over.cache;
@@ -306,6 +313,7 @@ impl Fields {
                 resources: self.resources,
                 persistent: self.persistent,
                 ready_when: self.ready_when,
+                interactive: self.interactive,
                 cache: self.cache,
                 staged: self.staged,
                 defined: self.defined,
@@ -532,6 +540,7 @@ fn engine_draft(project: &str, name: &str, task: &EngineTask) -> Draft {
             resources: None,
             persistent: None,
             ready_when: None,
+            interactive: None,
             cache: None,
             defined: vec![task.origin.clone()],
             provenance,

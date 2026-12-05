@@ -263,6 +263,10 @@ pub enum StateName {
     Skipped,
     /// It was running when Ctrl-C or `--fail-fast` stopped it.
     Interrupted,
+    /// A service stopped because nothing needs it any more. Not in the committed schema yet:
+    /// the schema changes with the run of services (MIS-0122).
+    #[schemars(skip)]
+    Stopped,
 }
 
 /// How one attempt ended.
@@ -483,6 +487,7 @@ fn state_name(state: State) -> StateName {
         State::TimedOut => StateName::TimedOut,
         State::Skipped(_) => StateName::Skipped,
         State::Interrupted => StateName::Interrupted,
+        State::Stopped => StateName::Stopped,
     }
 }
 
@@ -600,7 +605,7 @@ pub fn document_steps(
     let mut tasks = Vec::with_capacity(outcome.reports.len());
     for (index, report) in outcome.reports.iter().enumerate() {
         match report.state {
-            State::Ok => totals.ok += 1,
+            State::Ok | State::Stopped => totals.ok += 1,
             State::Flaky => totals.flaky += 1,
             State::Failed => totals.failed += 1,
             State::TimedOut => totals.timed_out += 1,
@@ -614,7 +619,12 @@ pub fn document_steps(
             }),
             State::Skipped(Skip::AfterFailure { by }) => Some(Skipped::AfterFailure { by: id(by) }),
             State::Skipped(Skip::AfterInterrupt) => Some(Skipped::AfterInterrupt),
-            State::Ok | State::Flaky | State::Failed | State::TimedOut | State::Interrupted => None,
+            State::Ok
+            | State::Stopped
+            | State::Flaky
+            | State::Failed
+            | State::TimedOut
+            | State::Interrupted => None,
         };
         let entry = seen.get(index);
         let ends = entry

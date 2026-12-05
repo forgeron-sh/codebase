@@ -1,0 +1,33 @@
+schema = 1
+
+# CBK-0680: ready_when on a task that is not persistent.
+[project."packages/a".tasks.plain]
+run = "x"
+ready_when = { port = 3000 }
+
+# CBK-0682 (web needs it) and nothing else: no ready_when.
+[project."packages/a".tasks.bare]
+run = "x"
+persistent = true
+
+[project."packages/b".tasks.web]
+run = "y"
+needs = ["packages/a#bare"]
+
+# CBK-0683: retries and timeout on a persistent task.
+[project."packages/a".tasks.svc]
+run = "x"
+persistent = true
+ready_when = { port = 3001 }
+retries = 1
+timeout = "1m"
+
+# CBK-0684, through `up`.
+[project."packages/a".tasks.up]
+run = "x"
+needs = ["svc"]
+
+[project."packages/b".tasks.shell]
+run = "sh"
+interactive = true
+needs = ["packages/a#up"]

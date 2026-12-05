@@ -48,8 +48,9 @@ resources = { memory = "1GiB" }
 [project."apps/web".tasks.test]
 run = "playwright test"
 needs = ["^build", "packages/tools#build"]
-persistent = false
-ready_when = "listening"
+persistent = true
+ready_when = { port = 3000, timeout = "10s" }
+interactive = false
 
 # Not matched by any `for`: a task of packages/legacy alone.
 [project."packages/legacy".tasks.lint]

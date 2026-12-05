@@ -93,8 +93,43 @@ fn every_section_of_the_schema_parses() -> Test {
 }
 
 #[test]
+fn ready_when_is_a_table_of_probes_and_interactive_a_boolean() -> Test {
+    let contract = valid("ready-when")?;
+    let ready = |name: &str| contract.tasks.get(name).and_then(|t| t.ready_when.as_ref());
+    assert_eq!(ready("api").and_then(|r| r.port), Some(8080));
+    assert_eq!(
+        ready("logged").and_then(|r| r.log.as_deref()),
+        Some("listening on")
+    );
+    assert_eq!(
+        ready("health").and_then(|r| r.http.as_deref()),
+        Some("http://localhost:3000/health")
+    );
+    let all = ready("all").ok_or("all")?;
+    assert_eq!(all.port, Some(65535));
+    assert_eq!(all.timeout.as_deref(), Some("1h"));
+    assert_eq!(ready("api").and_then(|r| r.timeout.as_deref()), None);
+    assert_eq!(
+        contract.tasks.get("all").and_then(|t| t.interactive),
+        Some(true)
+    );
+    assert_eq!(contract.tasks.get("api").and_then(|t| t.interactive), None);
+    assert_eq!(
+        contract.tasks.get("shell").and_then(|t| t.interactive),
+        Some(true)
+    );
+    Ok(())
+}
+
+#[test]
 fn valid_contracts_also_pass_the_dated_check() -> Test {
-    for name in ["minimal", "forgeron", "fonderie", "all-sections"] {
+    for name in [
+        "minimal",
+        "forgeron",
+        "fonderie",
+        "all-sections",
+        "ready-when",
+    ] {
         let src = read("valid", name)?;
         check(&src, today()?).map_err(|d| format!("{name}: {d:?}"))?;
     }
@@ -317,6 +352,56 @@ const TABLE: &[Expect] = &[
         column: Some(1),
         what: &["`run`", "`script`"],
         ..expect("task-run-and-script", "CBK-0114", Via::Parse, 5)
+    },
+    Expect {
+        what: &["`ready_when`", "port", "log", "http"],
+        ..expect("ready-when-no-probe", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`ready_when`", "port", "log", "http"],
+        ..expect("ready-when-empty-table", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`0`", "ready_when.port", "1 to 65535"],
+        ..expect("ready-when-port-zero", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`65536`", "ready_when.port"],
+        ..expect("ready-when-port-too-big", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when.log", "empty"],
+        ..expect("ready-when-empty-log", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["https://localhost:3000", "ready_when.http"],
+        fix: &["http://"],
+        ..expect("ready-when-https", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when.http", "user"],
+        ..expect("ready-when-userinfo", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when.http", "host"],
+        ..expect("ready-when-no-host", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`2h`", "ready_when.timeout", "1h"],
+        ..expect("ready-when-timeout-too-long", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["`soon`", "ready_when.timeout"],
+        ..expect("ready-when-bad-timeout", "CBK-0108", Via::Parse, 6)
+    },
+    Expect {
+        what: &["unknown key `probe`", "ready_when"],
+        ..expect("ready-when-unknown-key", "CBK-0102", Via::Parse, 6)
+    },
+    Expect {
+        what: &["ready_when", "table"],
+        fix: &["port", "log", "http"],
+        ..expect("ready-when-string-form", "CBK-0108", Via::Parse, 6)
     },
     Expect {
         column: Some(8),

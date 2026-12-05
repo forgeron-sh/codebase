@@ -235,6 +235,7 @@ fn tasks(ids: &[&str]) -> Vec<Task> {
                 cpus: 1,
                 retries: 0,
                 timeout: None,
+                ..Task::default()
             }
         })
         .collect()
@@ -273,6 +274,7 @@ fn finished_at(outcome: &Outcome, task: usize) -> Option<Millis> {
         | Event::Retry { .. }
         | Event::Terminate { .. }
         | Event::Kill { .. }
+        | Event::Ready { .. }
         | Event::Interrupt { .. }
         | Event::Finished { .. }
         | Event::StepFinished { .. } => None,

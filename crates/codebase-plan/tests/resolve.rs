@@ -129,6 +129,65 @@ fn an_override_replaces_scalars_and_run_clears_script() -> Test {
 }
 
 #[test]
+fn ready_when_and_interactive_are_resolved_with_their_provenance() -> Test {
+    let tasks = resolve_overrides()?;
+    let web = task(&tasks, "apps/web#test")?;
+    let ready = web.ready_when.as_ref().ok_or("no ready_when")?;
+    assert_eq!(ready.port, Some(3000));
+    assert_eq!(ready.timeout.as_deref(), Some("10s"));
+    assert_eq!(ready.log, None);
+    assert_eq!(web.interactive, Some(false));
+    for field in ["ready_when", "interactive"] {
+        assert!(web.provenance.contains_key(field), "{field}");
+    }
+    // A contract that does not state them leaves them absent: nothing is filled in.
+    let ui = task(&tasks, "packages/ui#build")?;
+    assert_eq!(ui.ready_when, None);
+    assert_eq!(ui.interactive, None);
+    assert!(!ui.provenance.contains_key("ready_when"));
+    Ok(())
+}
+
+/// `ready_when` is replaced as a whole by the table of a project override (as `resources`):
+/// the port of `[tasks.t]` does not survive the `log` of `[project."packages/a".tasks.t]`.
+/// Between two texts of `[tasks.t]` the contract merge goes by key (DEC-0016), as it does for
+/// `resources`. `interactive` is a scalar override.
+#[test]
+fn a_project_override_replaces_the_ready_when_table_whole() -> Test {
+    let layer = "schema = 1\n\n[tasks.t]\nfor = \"*\"\nrun = \"x\"\npersistent = true\n\
+        ready_when = { port = 3000, timeout = \"5s\" }\ninteractive = true\n";
+    let own = format!(
+        "{KINDS}[project.\"packages/a\".tasks.t]\nready_when = {{ log = \"ready\" }}\n\
+        interactive = false\n"
+    );
+    let tasks = resolve_texts(Some(layer), &own)?.map_err(|e| format!("{e:#?}"))?;
+    let a = task(&tasks, "packages/a#t")?;
+    let ready = a.ready_when.as_ref().ok_or("no ready_when")?;
+    assert_eq!(ready.log.as_deref(), Some("ready"));
+    assert_eq!(ready.port, None);
+    assert_eq!(ready.timeout, None);
+    assert_eq!(a.interactive, Some(false));
+    let origin = |field: &str| {
+        a.provenance
+            .get(field)
+            .map(|o| o.iter().map(ToString::to_string).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        origin("ready_when"),
+        Some(vec!["codebase.toml:7".to_owned()])
+    );
+    assert_eq!(
+        origin("interactive"),
+        Some(vec!["codebase.toml:8".to_owned()])
+    );
+    // The other project keeps the table of the layer.
+    let b = task(&tasks, "packages/b#t")?;
+    assert_eq!(b.ready_when.as_ref().and_then(|r| r.port), Some(3000));
+    assert_eq!(b.interactive, Some(true));
+    Ok(())
+}
+
+#[test]
 fn inputs_are_concatenated_unless_replaced_and_other_lists_are_replaced() -> Test {
     let tasks = resolve_overrides()?;
     let ui = task(&tasks, "packages/ui#build")?;

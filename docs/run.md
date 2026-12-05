@@ -1,6 +1,6 @@
 # Running the tasks: `codebase run`
 
-`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]] [--cache [--summarize] | --no-cache]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is a local cache, off unless asked for (`--cache`, or `[cache] enabled = true` in the configuration): with it a task whose key was stored does not run, its outputs are restored and its logs replayed (`docs/cache.md`); without it every task runs every time, and nothing in the output changes.
+`codebase run <target>... [--jobs N] [--continue] [--fail-fast] [--kill-grace <duration>] [--platform <id>] [--affected --base <rev>] [--json <file>] [--annotate github] [--plain] [--report-md <file>] [--checks github] [--observe [--observe-report <file>]] [--cache [--summarize] | --no-cache]` runs the tasks of the plan of the targets (`docs/plan.md`) on this machine: in the order of the graph, in parallel up to a bound, each in its own process group with a strict environment and the PATH of `codebase exec` (`docs/exec.md`), with a timeout, retries, Ctrl-C, and a summary (`design/06` sections 3 and 11). There is a local cache, on by default (DEC-0066; `--no-cache`, or `[cache] enabled = false` in the configuration, turn it off): a task whose key was stored does not run, its outputs are restored and its logs replayed (`docs/cache.md`); with the cache off every task runs every time, and nothing in the output changes.
 
 It runs at the root of the repository. The targets are read as `codebase plan` reads them, and the plan is built and checked first: a plan error stops everything before any process starts, with the message and the exit code of `codebase plan`. Then every check below is made for every task, each problem is said, and only when there is none does a task start.
 
@@ -227,12 +227,13 @@ A task whose key is stored is asked for before the scheduler looks at slots: it 
 
 | Field | In this version |
 | --- | --- |
-| `persistent = true` | refused (CBK-0528): `ready_when` is not implemented |
+| `persistent = true` | read and checked by the plan (`docs/plan.md`, CBK-0680 to CBK-0684); `run` refuses it (CBK-0528) until MIS-0122 lands |
 | `cache`, `inputs`, `outputs` | read by the local cache, which is on by default (`docs/cache.md`): `cache = false` keeps a task out of it; with the cache off they change nothing |
 | `protected` | not enforced yet: nothing is restored before a task |
 | `network` | not enforced yet: there is no sandbox |
 | `resources.memory` | not enforced yet: `resources.cpus` and `resources.class` count (`docs/resources.md`), declared memory does not |
-| `ready_when` | not enforced yet |
+| `ready_when` | a table, read and checked by the plan (`docs/plan.md`); not enforced: `run` refuses the persistent task it belongs to (CBK-0528) until MIS-0122 lands |
+| `interactive` | read and checked by the plan (`docs/plan.md`); not enforced yet: the task runs as any other until MIS-0123 lands |
 | `reports` | read after each attempt into the run JSON ("Reports", above); the state of a task and the exit code never depend on them |
 
 Nobody should read the contract as stronger than this.
@@ -258,7 +259,7 @@ timed out   packages/a#slow  1 attempt  0.2s
 5 tasks: 1 ok, 1 flaky, 1 failed, 1 timed out, 1 skipped, 0 interrupted
 ```
 
-The built-in steps of a workflow come first, then the tasks. The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
+The built-in steps of a workflow come first, then the tasks. The state (`ok`, `flaky`, `failed`, `timed out`, `skipped`, `interrupted`, `stopped`), the id, the attempts and how the last failed one ended, or why the task did not start, then the duration from the start of the first attempt to the end of the last, rounded to 100 ms. The duration ends each line and is the only field that changes from run to run, but for the wait of a task that waited for a slot of its class: `1 attempt, waited 4.1s for slot heavy`, and `not started: interrupted while waiting for slot heavy` for one skipped while it waited (`docs/resources.md`). An interrupted run ends with `interrupted: Ctrl-C stopped the run`.
 
 ## Exit codes
 

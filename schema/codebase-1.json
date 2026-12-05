@@ -1185,6 +1185,46 @@
       },
       "additionalProperties": false
     },
+    "ReadyWhen": {
+      "description": "When a persistent task is ready (DEC-0080): every probe given must hold.",
+      "type": "object",
+      "properties": {
+        "http": {
+          "description": "An `http://` URL that answers with a status below 400. No TLS, no user information.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^http://[^/@?#]+"
+        },
+        "log": {
+          "description": "A text that appears in a line of the task's output: a literal substring, not a pattern.",
+          "type": [
+            "string",
+            "null"
+          ],
+          "minLength": 1
+        },
+        "port": {
+          "description": "A TCP port, 1 to 65535, that accepts a connection on `127.0.0.1` or `::1`.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "maximum": 65535,
+          "minimum": 1
+        },
+        "timeout": {
+          "description": "A duration, `60s` when absent, at most `1h`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "RequireMention": {
       "description": "A file must mention a property of each project.",
       "type": "object",
@@ -1602,6 +1642,13 @@
             "type": "string"
           }
         },
+        "interactive": {
+          "description": "The task owns the terminal (DEC-0080).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
         "needs": {
           "type": "array",
           "items": {
@@ -1637,9 +1684,14 @@
           }
         },
         "ready_when": {
-          "type": [
-            "string",
-            "null"
+          "description": "When a persistent task is ready (DEC-0080): a table of probes. Only on a persistent\ntask.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReadyWhen"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "reports": {

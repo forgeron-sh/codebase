@@ -325,22 +325,31 @@ fn every_code_of_the_plan_follows_the_last_and_is_described_once_in_docs_plan() 
             .unwrap_or_default()
     };
     // The plan's codes from CBK-0517, the first free code after CBK-0516 (MIS-0023), then
-    // those of `--affected` from CBK-0701, the first of the `07xx` range of `design/10`
-    // section 4 (MIS-0039); each range without a gap.
-    let plan_codes = codebase_plan::codes::ALL
+    // those of the long-running checks from CBK-0680 (MIS-0120), then those of `--affected`
+    // from CBK-0701, the first of the `07xx` range of `design/10` section 4 (MIS-0039); each
+    // range without a gap.
+    let first = codebase_plan::codes::ALL
+        .iter()
+        .take_while(|code| number(code) < 600)
+        .count();
+    let second = codebase_plan::codes::ALL
         .iter()
         .take_while(|code| number(code) < 700)
-        .count();
+        .count()
+        - first;
     assert_eq!(
         codebase_plan::codes::ALL.first().copied(),
         Some("CBK-0517"),
         "the first free code after CBK-0516 (MIS-0023)"
     );
+    assert_eq!(second, 5, "CBK-0680 to CBK-0684 (MIS-0120)");
     for (index, code) in codebase_plan::codes::ALL.iter().enumerate() {
-        let expected = if index < plan_codes {
+        let expected = if index < first {
             517 + index
+        } else if index < first + second {
+            680 + index - first
         } else {
-            701 + index - plan_codes
+            701 + index - first - second
         };
         assert_eq!(number(code), expected, "{code}");
     }
@@ -947,6 +956,122 @@ fn a_refused_reports_entry_is_a_contract_error() -> Test {
                 err(&output)
             );
         }
+    }
+    Ok(())
+}
+
+// ------------------------------------------------- MIS-0120: long-running tasks
+
+#[test]
+fn a_plan_with_a_service_shows_ready_when_and_interactive_and_passes_the_checks() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("long-running")?;
+    let output = plan(&repo.0, &["web", "shell", "--format", "json"])?;
+    assert_eq!(code(&output), 0, "stderr: {}", err(&output));
+    let json: Value = serde_json::from_str(&out(&output))?;
+    let tasks = json
+        .get("tasks")
+        .and_then(Value::as_array)
+        .ok_or("no tasks")?;
+    let task = |id: &str| -> Result<&Value, Box<dyn Error>> {
+        tasks
+            .iter()
+            .find(|t| t.get("id").and_then(Value::as_str) == Some(id))
+            .ok_or_else(|| format!("no task {id}").into())
+    };
+    let dev = task("packages/a#dev")?;
+    assert_eq!(dev.get("persistent"), Some(&Value::Bool(true)));
+    assert_eq!(
+        dev.get("ready_when"),
+        Some(&serde_json::json!({ "port": 3000, "log": "listening", "timeout": "30s" }))
+    );
+    assert_eq!(
+        task("packages/b#shell")?.get("interactive"),
+        Some(&Value::Bool(true))
+    );
+    // Not stated: absent.
+    assert!(task("packages/b#web")?.get("interactive").is_none());
+    assert!(valid(&out(&output))?);
+    Ok(())
+}
+
+#[test]
+fn the_long_running_checks_exit_1_with_a_code_the_task_and_the_fix() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("long-running-bad")?;
+    // Only `up` is asked for: every task of the plan is checked all the same.
+    let output = plan(&repo.0, &["up"])?;
+    assert_eq!(code(&output), 1, "stderr: {}", err(&output));
+    assert!(out(&output).is_empty());
+    let stderr = err(&output);
+    for (code, task) in [
+        ("CBK-0680", "packages/a#plain"),
+        ("CBK-0682", "packages/b#web"),
+        ("CBK-0683", "packages/a#svc"),
+        ("CBK-0684", "packages/b#shell"),
+    ] {
+        let line = stderr
+            .lines()
+            .find(|l| l.starts_with(&format!("error[{code}]")))
+            .ok_or_else(|| format!("no {code} in {stderr}"))?;
+        assert!(line.contains(&format!("`{task}`")), "{line}");
+        assert_eq!(
+            stderr.matches(&format!("error[{code}]")).count(),
+            1,
+            "{stderr}"
+        );
+    }
+    assert!(stderr.contains("fix: "), "{stderr}");
+    assert!(stderr.ends_with("error: 4 problems\n"), "{stderr}");
+    Ok(())
+}
+
+#[test]
+fn a_ready_when_the_contract_refuses_exits_2_and_the_string_form_names_the_table() -> Test {
+    if !has_git() {
+        eprintln!("skipped: git is not on the PATH");
+        return Ok(());
+    }
+    let repo = repository("long-running")?;
+    let contract = repo.0.join("codebase.toml");
+    let text = fs::read_to_string(&contract)?;
+    fs::write(
+        &contract,
+        text.replace(
+            r#"{ port = 3000, log = "listening", timeout = "30s" }"#,
+            r#""listening""#,
+        ),
+    )?;
+    let output = codebase(&repo.0, &["plan", "web"])?;
+    assert_eq!(code(&output), 2, "stderr: {}", err(&output));
+    let stderr = err(&output);
+    assert!(stderr.contains("CBK-0108"), "{stderr}");
+    assert!(stderr.contains("table"), "{stderr}");
+    assert!(stderr.contains("port"), "{stderr}");
+    Ok(())
+}
+
+/// MIS-0120 R4: the docs say that the cache is on by default and document the new fields.
+#[test]
+fn the_docs_say_the_cache_is_on_and_document_the_long_running_fields() -> Test {
+    let run = fs::read_to_string(root().join("docs/run.md"))?;
+    let plan = fs::read_to_string(root().join("docs/plan.md"))?;
+    for (name, doc) in [("docs/run.md", &run), ("docs/plan.md", &plan)] {
+        assert!(!doc.contains("off unless"), "{name} says the cache is off");
+    }
+    assert!(run.contains("on by default (DEC-0066"), "docs/run.md");
+    assert!(plan.contains("`--no-cache` or `[cache] enabled = false`"));
+    for needed in ["`ready_when`", "`interactive`", "`port`", "`log`", "`http`"] {
+        assert!(plan.contains(needed), "docs/plan.md lacks {needed}");
+    }
+    for needed in ["`ready_when`", "`interactive`", "CBK-0528"] {
+        assert!(run.contains(needed), "docs/run.md lacks {needed}");
     }
     Ok(())
 }

@@ -428,6 +428,23 @@ impl Checker<'_, '_, '_> {
                     location,
                 );
             }
+            if let Some(ready) = &task.ready_when {
+                for problem in ready.problems() {
+                    let mut at = path.clone();
+                    at.push(key("ready_when"));
+                    if problem.key != "ready_when" {
+                        at.push(key(problem.key));
+                    }
+                    let location = self.at_value(&at);
+                    self.push(
+                        codes::INVALID_VALUE,
+                        format!("{} (`{shown}`)", problem.what),
+                        "`ready_when` says when a persistent task is ready, with a probe the scheduler can run (DEC-0080)",
+                        problem.fix,
+                        location,
+                    );
+                }
+            }
             if let Some(env) = &task.env {
                 let mut env_path = path.clone();
                 env_path.push(key("env"));
