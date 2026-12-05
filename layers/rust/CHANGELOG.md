@@ -1,5 +1,11 @@
 # Changelog of the layer rust
 
+## 1.4.0
+
+- The engine `rustfmt` (`engines/rustfmt.toml`) provides the capability `format` of `base` 1.6.0: `cargo fmt --check` in the directory of the project, which checks that package only and writes nothing; its output (a unified diff) is read into one diagnostic per hunk. The layer sets it as the engine of `format` (a fragment of the layer), so a kind that requires `format` gets `<project>#format` as a task (`codebase run format`) and `codebase capabilities` says `rustfmt`.
+- The layer requires `format` of no kind and the workflow `check` still runs the task `fmt`: replacing it comes with `codebase fix`.
+- No migration. `codebase update` from 1.3.0 adds the engine file and the fragment.
+
 ## 1.3.0
 
 - The workflow `check` is a graph (DEC-0057): `codebase:check`, `fmt`, `clippy` and `test` have no order between them and run together, and a gate `checks` (`targets = []`) needs the four, so it is the one step to require. Because the workflow now has a step written as a table, `codebase run check` reports it as checks: a line per step, `--report-md` and `--checks github` (`docs/run.md`, `docs/ci.md`). A workflow of strings only is not reported as checks.

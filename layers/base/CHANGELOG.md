@@ -1,5 +1,10 @@
 # Changelog of the layer base
 
+## 1.6.0
+
+- The capability `format` (`capabilities/format.toml`): scope `files`, modes `check` and `fix`, speed `fast`, result `diagnostics+edits`. The layer names no engine for it (the language layers do) and requires it of no kind: a repository adds `format` to `requires_capabilities` of the kinds it chooses (`docs/capabilities.md`).
+- No migration. `codebase update` from 1.5.0 adds the file; nothing changes in a repository that requires no capability.
+
 ## 1.5.0
 
 - Three rules for the files of every project, each a warning that becomes an error on 2027-03-01 like the other rules of the layer, each with a fix text and pass and fail fixtures: `max-file-size` (a file over 500 KiB, 512000 bytes; `*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock` and `*.snap` are left out), `no-conflict-markers` (a block that starts with a line `<<<<<<< `, has a line that is only `=======` and ends with a line that starts `>>>>>>> `; a lone `=======`, the underline of a Markdown or reStructuredText heading, is not a conflict) and `no-private-key` (the header of an RSA, EC, DSA, OpenSSH, PGP or encrypted private key, or a plain `PRIVATE KEY`). A finding names the file and, for the last two, the line; it never carries the text that matched.

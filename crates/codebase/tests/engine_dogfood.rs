@@ -41,7 +41,7 @@ fn the_official_files_are_there_and_say_what_the_mission_says() -> Test {
 
 #[test]
 fn the_layers_moved_and_their_changelogs_say_so() -> Test {
-    for (layer, version) in [("base", "1.5.0"), ("rust", "1.4.0")] {
+    for (layer, version) in [("base", "1.6.0"), ("rust", "1.4.0")] {
         let text = fs::read_to_string(repo_root().join(format!("layers/{layer}/layer.toml")))?;
         assert!(
             text.contains(&format!("version = \"{version}\"")),
