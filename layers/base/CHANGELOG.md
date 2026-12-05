@@ -1,5 +1,10 @@
 # Changelog of the layer base
 
+## 1.5.0
+
+- The layer defines the official capabilities `format`, `lint` and `test` (`capabilities/<name>.toml`, MIS-0099). A kind that lists one in `requires_capabilities` is checked by the built-in rule `capability-missing` of `codebase check` (CBK-0326): a warning until 2027-03-01, an error from then, unless an engine provides the capability or the project has a waiver. No capability has a `recommended_engine` yet and no kind of the official layers requires one, so a repository that updates to 1.5.0 sees no new finding. `docs/capabilities.md` says how to choose an engine.
+- No migration: new files only.
+
 ## 1.4.0
 
 - The generated `.github/workflows/check.yml` pins `actions/checkout` by its commit, with the tag as a comment: `actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2` (the commit of the tag `v4.2.2`, checked with `git ls-remote`).

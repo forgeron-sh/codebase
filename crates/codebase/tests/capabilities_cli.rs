@@ -523,7 +523,7 @@ fn this_repository_is_strict_clean_and_requires_nothing_yet() -> Test {
     });
     assert!(
         none,
-        "the official layers carry no capability here (MIS-0099)"
+        "no kind of the official layers requires a capability yet (the rust layer does with its first engines, MIS-0100)"
     );
     Ok(())
 }

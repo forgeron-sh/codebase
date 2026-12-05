@@ -1,0 +1,8 @@
+schema = 1
+name = "lint"
+description = "Source files follow the rules of a linter."
+scope = "project"
+modes = ["check"]
+selectors = ["*"]
+speed = "normal"
+result = "diagnostics"

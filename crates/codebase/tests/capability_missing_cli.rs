@@ -67,8 +67,9 @@ fn check(dir: &Path, today: &str, args: &[&str]) -> Result<std::process::Output,
 
 fn findings(output: &std::process::Output) -> Result<Vec<Value>, Box<dyn Error>> {
     let value: Value = serde_json::from_str(&out(output))?;
-    Ok(value["findings"]
-        .as_array()
+    Ok(value
+        .get("findings")
+        .and_then(Value::as_array)
         .map(|all| {
             all.iter()
                 .filter(|f| f["rule"] == "capability-missing")
