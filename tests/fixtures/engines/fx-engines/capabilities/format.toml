@@ -1,0 +1,8 @@
+schema = 1
+name = "format"
+description = "Source files are formatted in one style."
+scope = "files"
+modes = ["check", "fix"]
+selectors = ["*"]
+speed = "fast"
+result = "diagnostics+edits"

@@ -1,0 +1,8 @@
+schema = 1
+engine = "fmt-staged"
+provides = ["format"]
+tool = "rust"
+
+[format.check]
+run = "sh -c 'echo staged'"
+files = "staged"
