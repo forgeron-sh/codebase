@@ -869,3 +869,138 @@ fn publish_running_code_of_the_repository_fails() {
         );
     }
 }
+
+/// A new step `Run` before `Create the release`, with `extra` lines after its name (indented as
+/// the keys of a step) and `script` as its `run` block.
+fn with_publish_step(extra: &str, script: &str) -> String {
+    let before = "      - name: Create the release\n";
+    replaced(
+        before,
+        &format!("      - name: Run\n{extra}        run: |\n          {script}\n\n{before}"),
+    )
+}
+
+/// The edits of the second MIS-0045 review that passed the denylist of `publish` (NB-0111 N1),
+/// and the other ways a script runs code that is not a command of the allowlist. Each passes the
+/// denylist; the allowlist refuses each.
+const BYPASSES: [&str; 14] = [
+    "\"dist/$ASSET\" --version",
+    "chmod +x \"dist/$ASSET\" && \"dist/$ASSET\" check",
+    "/usr/bin/git clone \"https://github.com/$GITHUB_REPOSITORY\" r && /bin/bash r/script.sh",
+    "perl -e 'print 1'",
+    "ruby -e 'puts 1'",
+    "pwsh -c 'echo 1'",
+    "awk 'BEGIN{system(\"id\")}'",
+    "find . -exec id \\;",
+    ". dist/x",
+    "echo \"$(perl -e 'print 1')\"",
+    "echo `id`",
+    "echo dist >> \"$GITHUB_PATH\"",
+    "ls | xargs id",
+    "test -f x && { id; }",
+];
+
+#[test]
+fn publish_runs_only_the_commands_of_its_allowlist() {
+    for script in BYPASSES {
+        fails_with(&with_publish_step("", script), "`publish` runs code");
+        fails_with(
+            &with_publish_step("        shell: bash\n", script),
+            "`publish` runs code",
+        );
+    }
+}
+
+/// The bypasses that the denylist of the first fix round already refused stay refused.
+#[test]
+fn publish_still_refuses_what_the_denylist_refused() {
+    for script in [
+        "env sh -c id",
+        "ls | xargs bash -c id",
+        "command bash -c id",
+        "busybox sh -c id",
+        "G=gh; $G api /user",
+        "gh release create \"$TAG\" && gh api /user",
+    ] {
+        fails_with(&with_publish_step("", script), "`publish` runs code");
+    }
+}
+
+/// Every command of the allowlist passes, in the forms the committed file uses.
+#[test]
+fn publish_accepts_the_commands_of_its_allowlist() {
+    for script in [
+        "set -euo pipefail",
+        "ls -A | wc -l | grep -qx 2",
+        "test -f \"$ASSET\" && [ -f \"$ASSET.sha256\" ]",
+        "sha256sum --check --strict \"$ASSET.sha256\" # checked",
+        "cut -d ' ' -f 1 \"$ASSET.sha256\"; printf '%s\\n' \"$ASSET\"; echo \"a;b|c\"",
+    ] {
+        let text = with_publish_step("", script);
+        assert_eq!(problems(&text), Vec::<String>::new(), "{script}");
+    }
+}
+
+/// A step of `publish` runs under `bash` only: `shell:` absent or `bash`.
+#[test]
+fn publish_with_another_shell_fails() {
+    for shell in [
+        "python {0}",
+        "sh",
+        "pwsh",
+        "bash --rcfile x {0}",
+        "perl {0}",
+    ] {
+        fails_with(
+            &with_publish_step(&format!("        shell: {shell}\n"), "ls"),
+            "`publish` runs a step with the shell",
+        );
+    }
+}
+
+/// What changes the commands a step of `publish` runs without being one: the environment
+/// (`BASH_ENV`, `PATH`, at any level), the defaults or the container of the job, and where the
+/// artifact is downloaded.
+#[test]
+fn publish_with_another_environment_fails() {
+    for env in ["BASH_ENV: dist/x", "PATH: dist", "ENV: dist/x"] {
+        fails_with(
+            &with_publish_step(&format!("        env:\n          {env}\n"), "ls"),
+            "`publish` sets the environment",
+        );
+        fails_with(
+            &replaced(
+                "  ASSET: codebase-x86_64-unknown-linux-musl\n",
+                &format!("  ASSET: codebase-x86_64-unknown-linux-musl\n  {env}\n"),
+            ),
+            "a top-level env",
+        );
+    }
+    for job in [
+        "    defaults:\n      run:\n        shell: python {0}\n",
+        "    container: ubuntu:24.04\n",
+        "    env:\n      PATH: dist\n",
+        "    services:\n      x:\n        image: ubuntu:24.04\n",
+    ] {
+        fails_with(
+            &replaced(
+                "    timeout-minutes: 15\n",
+                &format!("    timeout-minutes: 15\n{job}"),
+            ),
+            "`publish` has a key",
+        );
+    }
+    fails_with(
+        &with_publish_step("        if: always()\n", "ls"),
+        "`publish` has a step key",
+    );
+    for with in [
+        "          path: /usr/local/bin\n",
+        "          path: dist\n          merge-multiple: true\n",
+    ] {
+        fails_with(
+            &replaced("          path: dist\n", with),
+            "`publish` downloads the artifact elsewhere",
+        );
+    }
+}
