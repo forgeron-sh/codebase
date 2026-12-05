@@ -590,6 +590,69 @@ fn is_graph(workflow: &Workflow) -> bool {
         .any(|step| !step.is_text() || !step.needs().is_empty())
 }
 
+/// The steps of the workflows of strings among the targets of `plan` (MIS-0060, DEC-0057 3):
+/// each workflow once, in the order of the targets, each step once (a string written twice is
+/// one step), in the order written, with the tasks the plan selected for it. The plan writes
+/// what each string selects in `workflow_steps` of its tasks and built-in steps, when it
+/// selects the targets of the workflow ([`select_target`]); this reads that selection, so a
+/// string's check holds exactly the tasks the plan selected for it, and a task two strings
+/// select is in both. A step none of whose tasks is in the plan (`--affected`) has no task.
+/// Nothing of this is in the plan's JSON: the run reports these steps as checks only when asked.
+#[must_use]
+pub fn string_steps(plan: &Plan, contract: &Contract) -> Vec<PlanStep> {
+    let mut seen: BTreeSet<&str> = BTreeSet::new();
+    let mut out = Vec::new();
+    for target in &plan.targets {
+        let Some(workflow) = contract.workflows.get(target) else {
+            continue;
+        };
+        if is_graph(workflow) || !seen.insert(target.as_str()) {
+            continue;
+        }
+        let mut ids: BTreeSet<&str> = BTreeSet::new();
+        for (index, entry) in workflow.steps.iter().enumerate() {
+            let text = entry.id();
+            if !ids.insert(text) {
+                continue;
+            }
+            let of = |steps: &[WorkflowStep]| {
+                steps
+                    .iter()
+                    .any(|step| &step.workflow == target && step.step == text)
+            };
+            let tasks: Vec<String> = plan
+                .builtins
+                .iter()
+                .filter(|builtin| of(&builtin.workflow_steps))
+                .map(|builtin| builtin.id.clone())
+                .chain(
+                    plan.tasks
+                        .iter()
+                        .filter(|task| of(&task.workflow_steps))
+                        .map(|task| task.id.clone()),
+                )
+                .collect();
+            out.push(PlanStep {
+                workflow: target.clone(),
+                id: text.to_owned(),
+                position: u32::try_from(index + 1).unwrap_or(u32::MAX),
+                targets: vec![text.to_owned()],
+                needs: Vec::new(),
+                gate: false,
+                not_affected: tasks.is_empty(),
+                tasks,
+                matrix: BTreeMap::new(),
+                when: None,
+                when_value: None,
+                when_inputs: None,
+                reason: None,
+                origin: None,
+            });
+        }
+    }
+    out
+}
+
 /// The steps in an order where each comes after the steps it needs, ties by position; steps
 /// that need an id the workflow lacks (reported already) or that are on a cycle (reported
 /// already) are put last, in their order.

@@ -8,7 +8,8 @@ use codebase_report::steps::{
     End, Ended, Instance, Status, TaskEnd, TaskLine, Why, done_of, end_line, start_line,
 };
 use codebase_run::{
-    AttemptEnd, Blocker, Event, Millis, State, Step as PlanStep, StepReport, StepSkip, StepState,
+    AttemptEnd, Blocker, Event, Millis, Outcome, State, Step as PlanStep, StepReport, StepSkip,
+    StepState,
 };
 
 /// What is known of a task.
@@ -201,29 +202,17 @@ impl Tracker {
     }
 
     fn finish_step(&mut self, index: usize, report: &StepReport) {
-        let end = match report.state {
-            StepState::Success => End::Success,
-            StepState::Failure => End::Failure,
-            StepState::TimedOut => End::TimedOut,
-            StepState::Cancelled => End::Cancelled,
-            StepState::Skipped(skip) => End::Skipped(match skip {
-                StepSkip::When => Why::When,
-                StepSkip::NotAffected => Why::NotAffected,
-                StepSkip::Platform => {
-                    Why::Platform(self.platforms.get(index).cloned().unwrap_or_default())
-                }
-                StepSkip::AfterFailure => Why::AfterFailure,
-                StepSkip::Blocked(Blocker::Step(by)) => Why::Blocked(
-                    self.steps
-                        .get(by)
-                        .map(|step| step.id.clone())
-                        .unwrap_or_default(),
-                ),
-                StepSkip::Blocked(Blocker::Task(by)) => {
-                    Why::Blocked(self.ids.get(by).cloned().unwrap_or_default())
-                }
-            }),
-        };
+        let end = end_of(
+            report.state,
+            || self.platforms.get(index).cloned().unwrap_or_default(),
+            |by| {
+                self.steps
+                    .get(by)
+                    .map(|step| step.id.clone())
+                    .unwrap_or_default()
+            },
+            &self.ids,
+        );
         let tasks: Vec<TaskLine> = report
             .tasks
             .iter()
@@ -279,4 +268,98 @@ impl Tracker {
             })
             .collect()
     }
+}
+
+/// How a step ended, in the words of the model: `platform` gives the platform of the instance,
+/// `step` the id of the step at a position.
+fn end_of(
+    state: StepState,
+    platform: impl FnOnce() -> String,
+    step: impl FnOnce(usize) -> String,
+    ids: &[String],
+) -> End {
+    match state {
+        StepState::Success => End::Success,
+        StepState::Failure => End::Failure,
+        StepState::TimedOut => End::TimedOut,
+        StepState::Cancelled => End::Cancelled,
+        StepState::Skipped(skip) => End::Skipped(match skip {
+            StepSkip::When => Why::When,
+            StepSkip::NotAffected => Why::NotAffected,
+            StepSkip::Platform => Why::Platform(platform()),
+            StepSkip::AfterFailure => Why::AfterFailure,
+            StepSkip::Blocked(Blocker::Step(by)) => Why::Blocked(step(by)),
+            StepSkip::Blocked(Blocker::Task(by)) => {
+                Why::Blocked(ids.get(by).cloned().unwrap_or_default())
+            }
+        }),
+    }
+}
+
+/// The line of a task in a check, from its report in the outcome of the run.
+fn line_of_report(task: usize, outcome: &Outcome, ids: &[String]) -> TaskLine {
+    let report = outcome.reports.get(task);
+    let state = match report.map(|r| r.state) {
+        Some(State::Ok) | None => TaskEnd::Ok,
+        Some(State::Flaky) => TaskEnd::Flaky,
+        Some(State::Failed) => TaskEnd::Failed,
+        Some(State::TimedOut) => TaskEnd::TimedOut,
+        Some(State::Skipped(_)) => TaskEnd::Skipped,
+        Some(State::Interrupted) => TaskEnd::Interrupted,
+    };
+    let how = match report.and_then(|r| r.failure.as_ref()) {
+        Some(AttemptEnd::Failed(text)) => text.clone(),
+        Some(AttemptEnd::TimedOut) => "timed out".to_owned(),
+        Some(AttemptEnd::NotStarted(_)) => "could not be started".to_owned(),
+        Some(AttemptEnd::Succeeded | AttemptEnd::Stopped) | None => String::new(),
+    };
+    TaskLine {
+        id: ids.get(task).cloned().unwrap_or_default(),
+        state,
+        attempts: report.map_or(0, |r| r.attempts),
+        duration_ms: report.map_or(0, |r| r.duration),
+        how: if matches!(state, TaskEnd::Failed | TaskEnd::TimedOut) {
+            how
+        } else {
+            String::new()
+        },
+    }
+}
+
+/// The instances of the steps of the workflows of strings (MIS-0060), once the run has ended:
+/// each step as the scheduler reported it, its tasks as the outcome has them. They have no
+/// `needs`, no `matrix` and no `when`, and are never in the live block, the final block or the
+/// run JSON: only `--report-md` and `--checks github` report them.
+pub(super) fn string_instances(
+    reports: &[StepReport],
+    outcome: &Outcome,
+    ids: &[String],
+) -> Vec<Instance> {
+    let ended: Vec<Ended> = reports
+        .iter()
+        .map(|report| Ended {
+            workflow: report.workflow.clone(),
+            id: report.id.clone(),
+            gate: report.gate,
+            needs: Vec::new(),
+            end: end_of(report.state, String::new, |_| String::new(), ids),
+            flaky: report.flaky,
+            duration_ms: report.duration,
+            tasks: report
+                .tasks
+                .iter()
+                .map(|task| line_of_report(*task, outcome, ids))
+                .collect(),
+        })
+        .collect();
+    ended
+        .iter()
+        .enumerate()
+        .map(|(index, step)| Instance {
+            workflow: step.workflow.clone(),
+            id: step.id.clone(),
+            status: Status::Done(done_of(index, &ended)),
+            tasks: step.tasks.clone(),
+        })
+        .collect()
 }

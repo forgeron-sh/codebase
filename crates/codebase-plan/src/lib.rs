@@ -26,6 +26,7 @@ pub use affected::{
     project_dependencies, reached_projects,
 };
 pub use checks::when_problems;
+pub use graph::string_steps;
 pub use codebase_rules::when::WhenValues;
 pub use types::{
     Affected, Builtin, Command, CycleStep, Edge, Error, Origin, Plan, PlanStep, Reason, ReasonKind,

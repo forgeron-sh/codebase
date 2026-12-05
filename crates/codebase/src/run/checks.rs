@@ -87,9 +87,9 @@ pub(super) fn post(instances: &[Instance]) -> Posted {
     }
 }
 
-/// The line said when `--checks github` is given and no target of the run is a workflow with
-/// steps.
+/// The line said when `--checks github` is given and no target of the run is a workflow (a
+/// workflow of strings is posted too since MIS-0060).
 pub(super) fn nothing() -> String {
-    "codebase: --checks github posts nothing: no target of the run is a workflow with steps; see docs/ci.md\n"
+    "codebase: --checks github posts nothing: no target of the run is a workflow; see docs/ci.md\n"
         .to_owned()
 }

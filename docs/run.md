@@ -116,7 +116,7 @@ A step with a `matrix` or a `when` (`design/06` section 14, DEC-0058) runs as it
 
 ## A workflow as checks
 
-When a target is a workflow with at least one step written as a table or one `needs`, the run is reported as checks (DEC-0059, MIS-0052): one line per step instance, `<mark> <workflow> / <step>  <phrase>`, as the checks of a pull request read. A run of tasks, and a workflow of strings only, print exactly what they printed before, because the plan has no step graph for them (a step written as a string has no `needs` and no state of its own: the reporting needs the steps of the plan, `docs/plan.md`; a workflow of strings only is therefore not reported as checks, and `--report-md` and `--checks github` do nothing for it). The marks and the phrases:
+When a target is a workflow with at least one step written as a table or one `needs`, the run is reported as checks (DEC-0059, MIS-0052): one line per step instance, `<mark> <workflow> / <step>  <phrase>`, as the checks of a pull request read. A run of tasks, and a workflow of strings only, print exactly what they printed before: no live block, no transition line, no final block, and no `steps` in the run JSON, because the plan has no step graph for them (`docs/plan.md`). A workflow of strings is still reported where it is asked to be (MIS-0060): with `--report-md` and `--checks github`, each string step is one check, named `<workflow> / <step text>`, whose tasks are the tasks that string selects in the plan (a task two strings select is in both), with the states, words and limits below; its terminal output and its JSON stay those of a run without the flags. The marks and the phrases:
 
 | Mark | Phrase |
 | --- | --- |
@@ -294,6 +294,6 @@ The reports and the run's JSON (MIS-0041) have the codes `CBK-0560` to `CBK-0565
 - The cache is off by default and keeps successes only (`docs/cache.md`); no sandbox, no memory accounting, no persistent tasks: above. Resource classes and their limits: `docs/resources.md`.
 - A process that outlives Codebase when Codebase is killed is not stopped (no `PR_SET_PDEATHSIG`, no job object: they need `unsafe`).
 - Reports: JUnit XML only; a report left by an earlier run within the same second as the start of an attempt is read as that attempt's; no quarantine of flaky tests and no history of them across runs.
-- Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan, so it is not reported as checks.
+- Live mode is for Unix terminals; a Windows run prints the transition lines. A workflow of strings only has no steps in the plan: it has no live block, no final block and no `steps` in the run JSON, and is reported as checks by `--report-md` and `--checks github` only.
 - Workflows: no nesting of workflows and no conditions on the outcome of a step (DEC-0057 11); `codebase:check` runs with Codebase's own environment, not the strict one (above).
 - Windows: no grace before a kill, a Ctrl-C reaches the tasks through the console rather than from Codebase, and children left by a task that exited are not ended. The Windows and macOS behaviours are checked by CI only.
