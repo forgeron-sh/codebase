@@ -25,9 +25,9 @@ use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::Read;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use codebase_broker::{Holder, Slot, Taken, try_take};
@@ -99,6 +99,8 @@ struct Proc {
     /// The exit; the process is reaped then.
     exited: Option<ExitStatus>,
     activity: Arc<Activity>,
+    /// An interactive task's process: the terminal's group is not its own to signal.
+    interactive: bool,
     /// The ticks of `activity` last seen, and since when they have not moved.
     seen: u64,
     quiet_since: Instant,
@@ -147,6 +149,11 @@ pub(super) struct Processes<'a> {
     /// ready (MIS-0122).
     started_at: Vec<Millis>,
     ready_ms: Vec<Option<Millis>>,
+    /// While an interactive task has the terminal (MIS-0123): the lines Codebase would print
+    /// are kept here, and printed when it ends. `None` when the terminal is Codebase's.
+    terminal: Mutex<Option<Vec<String>>>,
+    /// Ctrl-C messages read while the terminal was being handed over, for the next `wait`.
+    pending_interrupts: u32,
 }
 
 impl<'a> Processes<'a> {
@@ -186,6 +193,8 @@ impl<'a> Processes<'a> {
             engine_logs: vec![None; tasks.len()],
             started_at: vec![0; tasks.len()],
             ready_ms: vec![None; tasks.len()],
+            terminal: Mutex::new(None),
+            pending_interrupts: 0,
         }
     }
 
@@ -346,15 +355,74 @@ impl<'a> Processes<'a> {
         }
     }
 
-    /// One of Codebase's own lines, on standard error.
+    /// One of Codebase's own lines, on standard error; kept until the end of an interactive
+    /// task that has the terminal.
     fn say(&self, text: String) {
-        self.output.own(Stream::Err, text);
+        let mut held = self.terminal.lock().unwrap_or_else(PoisonError::into_inner);
+        match held.as_mut() {
+            Some(lines) => lines.push(text),
+            None => self.output.own(Stream::Err, text),
+        }
+    }
+
+    /// Hands the terminal to the interactive `task`: what other tasks printed is written first
+    /// (the block of steps is taken off the screen for good), then the one line Codebase says
+    /// before it, and the line is written before this returns.
+    fn give_terminal(&mut self, task: usize) {
+        self.draw(true);
+        self.output.end_panel();
+        self.output.own(
+            Stream::Err,
+            format!(
+                "codebase: {}: interactive, the terminal is yours\n",
+                self.id(task)
+            ),
+        );
+        let sender = self.sender.clone();
+        self.output.flush(Box::new(move || {
+            sender.send(Message::Flushed).ok();
+        }));
+        let mut interrupts = 0;
+        loop {
+            match self.receiver.recv() {
+                Ok(Message::Flushed) | Err(_) => break,
+                Ok(message) => {
+                    self.take(message, &mut interrupts);
+                    // A Ctrl-C while waiting for an output nobody reads: stop waiting.
+                    if interrupts > 0 {
+                        break;
+                    }
+                }
+            }
+        }
+        self.pending_interrupts = self.pending_interrupts.saturating_add(interrupts);
+    }
+
+    /// The interactive task is the only one that ran: Codebase's lines kept meanwhile are
+    /// printed now, in order.
+    fn take_back_terminal(&self) {
+        let lines = self
+            .terminal
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        for line in lines.into_iter().flatten() {
+            self.output.own(Stream::Err, line);
+        }
+    }
+
+    fn is_interactive(&self, task: usize) -> bool {
+        self.tasks.get(task).is_some_and(|t| t.interactive)
     }
 
     /// Starts the next step of `handle`'s task.
     fn spawn_next(&mut self, handle: &mut Handle) -> Result<(), String> {
-        let task = self.tasks.get(handle.task).ok_or("no such task")?;
+        // A copy of the reference: `task` does not keep `self` borrowed.
+        let tasks = self.tasks;
+        let task = tasks.get(handle.task).ok_or("no such task")?;
         let step = task.steps.get(handle.next_step).ok_or("no step left")?;
+        let interactive = task.interactive;
+        let first = handle.next_step == 0;
         handle.next_step = handle.next_step.saturating_add(1);
         let mut command = Command::new(&step.program);
         command
@@ -368,16 +436,29 @@ impl<'a> Processes<'a> {
                     .iter()
                     .filter(|_| task.strict)
                     .map(|(k, v)| (k, v)),
-            )
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+            );
+        if interactive {
+            // The terminal's own streams, and the terminal's foreground group: no process
+            // group of its own, so that a Ctrl-C reaches the task directly (DEC-0080).
+            command
+                .stdin(Stdio::inherit())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit());
+        } else {
+            command
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped());
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::CommandExt;
+                // Its own group: a signal reaches the task and its children, not Codebase.
+                command.process_group(0);
+            }
+        }
         raw_argument(&mut command, step);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // Its own group: a signal reaches the task and its children, not Codebase.
-            command.process_group(0);
+        if interactive && first {
+            self.give_terminal(handle.task);
         }
         let mut child = command.spawn().map_err(|error| {
             format!(
@@ -385,9 +466,13 @@ impl<'a> Processes<'a> {
                 escape_control(&step.program.to_string_lossy())
             )
         })?;
+        if interactive && first {
+            *self.terminal.lock().unwrap_or_else(PoisonError::into_inner) = Some(Vec::new());
+        }
         self.next_serial = self.next_serial.saturating_add(1);
         let serial = self.next_serial;
         let prefix = task.id.clone();
+        // An interactive task has no pipe: nothing to read, nothing to wait for.
         let readers = [
             child
                 .stdout
@@ -440,6 +525,7 @@ impl<'a> Processes<'a> {
             serial,
             exited: None,
             activity,
+            interactive,
             seen: 0,
             quiet_since: Instant::now(),
         });
@@ -719,6 +805,47 @@ fn unix_seconds() -> u64 {
 }
 
 impl Processes<'_> {
+    /// Looks at the process of `handle`'s task: its exit once it and its output are done.
+    fn poll_task(&mut self, handle: &mut Handle) -> Option<Exit> {
+        loop {
+            let proc = handle.current.as_mut()?;
+            if proc.exited.is_none() {
+                let status = exited(&mut proc.child)?;
+                proc.exited = Some(status);
+                proc.seen = proc.activity.ticks.load(Ordering::Relaxed);
+                proc.quiet_since = Instant::now();
+            }
+            let status = proc.exited?;
+            let closed = self.eofs.get(&proc.serial).copied().unwrap_or(0) >= 2;
+            if !closed {
+                // A task that ended on its own waits for its readers while they progress or
+                // wait for room; one asked to stop waits DRAIN after its exit at most.
+                let ticks = proc.activity.ticks.load(Ordering::Relaxed);
+                let waiting = proc.activity.waiting.load(Ordering::Relaxed) > 0;
+                if !handle.stopped && (waiting || ticks != proc.seen) {
+                    proc.seen = ticks;
+                    proc.quiet_since = Instant::now();
+                    return None;
+                }
+                if proc.quiet_since.elapsed() < DRAIN {
+                    return None;
+                }
+                proc.activity.abandoned.store(true, Ordering::Relaxed);
+            }
+            self.eofs.remove(&proc.serial);
+            handle.current = None;
+            let steps = self.tasks.get(handle.task).map_or(0, |t| t.steps.len());
+            if status.success() && !handle.stopped && handle.next_step < steps {
+                if let Err(why) = self.spawn_next(handle) {
+                    self.not_started(handle.task, &why);
+                    return Some(Exit::Failure("could not be started".to_owned()));
+                }
+                continue;
+            }
+            return Some(exit_of(status));
+        }
+    }
+
     /// The slot of its class a task takes before an attempt (`docs/resources.md`); every
     /// attempt of a task with no class is granted.
     fn admit_slot(&mut self, task: usize, _attempt: u32) -> Admission {
@@ -884,43 +1011,12 @@ impl Executor for Processes<'_> {
     }
 
     fn poll(&mut self, handle: &mut Handle) -> Option<Exit> {
-        loop {
-            let proc = handle.current.as_mut()?;
-            if proc.exited.is_none() {
-                let status = exited(&mut proc.child)?;
-                proc.exited = Some(status);
-                proc.seen = proc.activity.ticks.load(Ordering::Relaxed);
-                proc.quiet_since = Instant::now();
-            }
-            let status = proc.exited?;
-            let closed = self.eofs.get(&proc.serial).copied().unwrap_or(0) >= 2;
-            if !closed {
-                // A task that ended on its own waits for its readers while they progress or
-                // wait for room; one asked to stop waits DRAIN after its exit at most.
-                let ticks = proc.activity.ticks.load(Ordering::Relaxed);
-                let waiting = proc.activity.waiting.load(Ordering::Relaxed) > 0;
-                if !handle.stopped && (waiting || ticks != proc.seen) {
-                    proc.seen = ticks;
-                    proc.quiet_since = Instant::now();
-                    return None;
-                }
-                if proc.quiet_since.elapsed() < DRAIN {
-                    return None;
-                }
-                proc.activity.abandoned.store(true, Ordering::Relaxed);
-            }
-            self.eofs.remove(&proc.serial);
-            handle.current = None;
-            let steps = self.tasks.get(handle.task).map_or(0, |t| t.steps.len());
-            if status.success() && !handle.stopped && handle.next_step < steps {
-                if let Err(why) = self.spawn_next(handle) {
-                    self.not_started(handle.task, &why);
-                    return Some(Exit::Failure("could not be started".to_owned()));
-                }
-                continue;
-            }
-            return Some(exit_of(status));
+        let exit = self.poll_task(handle);
+        // The task has ended, with its last process: the terminal is Codebase's again.
+        if exit.is_some() && self.is_interactive(handle.task) {
+            self.take_back_terminal();
         }
+        exit
     }
 
     fn terminate(&mut self, handle: &mut Handle, why: Stop) {
@@ -950,7 +1046,7 @@ impl Executor for Processes<'_> {
         if let Some(until) = until {
             limit = limit.min(Duration::from_millis(until));
         }
-        let mut interrupts = 0;
+        let mut interrupts = std::mem::take(&mut self.pending_interrupts);
         if let Ok(message) = self.receiver.recv_timeout(limit.saturating_sub(now)) {
             self.take(message, &mut interrupts);
             // Control messages only: the lines of the tasks go to the writers, not here.
