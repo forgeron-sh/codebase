@@ -25,6 +25,7 @@ mod engine;
 mod observe;
 mod output;
 mod prepare;
+mod probe;
 mod process;
 mod remote;
 mod reports;
