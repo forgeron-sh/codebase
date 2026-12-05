@@ -140,6 +140,7 @@ fn findings_of(
         now: today,
         staged: None,
         commit_message: message.as_deref(),
+        capabilities: &[],
     };
     let evaluation = evaluate(&input).map_err(|failure| match failure {
         Failure::Contract(d) => format!(

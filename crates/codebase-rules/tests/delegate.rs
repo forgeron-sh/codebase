@@ -126,6 +126,7 @@ fn evaluate_with_host(
         now: today()?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     Ok(evaluate_with(&input, host))
 }

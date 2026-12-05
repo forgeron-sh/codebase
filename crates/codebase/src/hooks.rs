@@ -54,10 +54,20 @@ pub(crate) fn run(event: &str, args: &[String], options: &RunOptions) -> ExitCod
         Ok(now) => now,
         Err(code) => return code,
     };
-    let (contract, text, fragments) = match check::load_contract_with_fragments(now) {
+    let (text, loaded) = match check::load_everything(now) {
         Ok(loaded) => loaded,
         Err(code) => return code,
     };
+    let contract = loaded.contract.clone();
+    let fragments: Vec<crate::extends::Fragment> = loaded
+        .fragments
+        .iter()
+        .map(|fragment| crate::extends::Fragment {
+            layer: fragment.layer.clone(),
+            path: fragment.path.clone(),
+            text: fragment.text.clone(),
+        })
+        .collect();
     let problems = hook_diagnostics(&contract);
     if !problems.is_empty() {
         return crate::workspace::fail(
@@ -108,14 +118,14 @@ pub(crate) fn run(event: &str, args: &[String], options: &RunOptions) -> ExitCod
                             today: None,
                         },
                         now,
-                        &contract,
+                        &loaded,
                         &text,
                     ),
                     HookStep::CommitMsg => check::commit_message_with(
                         message_file.map_or("", String::as_str),
                         Format::Text,
                         now,
-                        &contract,
+                        &loaded,
                         &text,
                     ),
                 });
