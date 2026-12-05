@@ -650,8 +650,8 @@ impl Contract {
 }
 
 /// A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,
-/// `file_contains`, `file_matches`, `json_path`, `toml_path`, `codeowners`, `commit_msg`),
-/// `expr` and `delegate`.
+/// `file_contains`, `file_matches`, `max_size`, `forbids_content`, `json_path`, `toml_path`,
+/// `codeowners`, `commit_msg`), `expr` and `delegate`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
@@ -692,6 +692,12 @@ pub struct Rule {
     /// last character.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub file_matches: Option<FileMatches>,
+    /// Level 1. A file of the selected projects is over a size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_size: Option<MaxSize>,
+    /// Level 1. A file of the selected projects has a text that matches an expression anywhere.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forbids_content: Option<ForbidsContent>,
     /// Level 1. A value of a JSON file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub json_path: Option<PathCheck>,
@@ -737,6 +743,46 @@ pub struct FileMatches {
     pub file: String,
     /// A regular expression (Rust `regex` syntax).
     pub pattern: String,
+}
+
+/// A file must not be over a size.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaxSize {
+    /// The largest size of a file, in bytes: a file of exactly this size is accepted.
+    pub bytes: u64,
+    /// Which files are measured, relative to the project (`/x` is relative to the root of the
+    /// repository). A glob that starts with `!` leaves out the files it matches. Without a
+    /// glob that does not start with `!`, every file of the project is measured.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+}
+
+/// What `forbids_content` reports: one finding for each file.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ForbidsPer {
+    /// A finding for each file that has a match, at the line of the first one.
+    #[default]
+    File,
+}
+
+/// A file must not have a text that matches a regular expression anywhere in it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ForbidsContent {
+    /// A regular expression (Rust `regex` syntax) that may match anywhere in the file, not
+    /// from its first to its last character. `^` and `$` are the ends of the file unless the
+    /// expression starts with `(?m)`.
+    pub regex: String,
+    /// Which files are read, relative to the project (`/x` is relative to the root of the
+    /// repository). A glob that starts with `!` leaves out the files it matches. Without a
+    /// glob that does not start with `!`, every file of the project is read.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub paths: Vec<String>,
+    /// One finding for each file (the only value).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub per: Option<ForbidsPer>,
 }
 
 /// A value an expected JSON or TOML value is compared with.
