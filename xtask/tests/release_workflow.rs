@@ -1,14 +1,19 @@
-//! Milestone J3 acceptance check (MIS-0045): `.github/workflows/release.yml`, the workflow that
-//! builds and publishes a release of `codebase` when the owner pushes a tag (`docs/release.md`).
+//! Milestone J3 acceptance check (MIS-0045), and J1 of MIS-0059: `.github/workflows/release.yml`,
+//! the workflow that builds and publishes a release of `codebase` when the owner pushes a tag
+//! (`docs/release.md`).
 //!
 //! It runs on a pushed tag `v*` only; the top-level permissions are `contents: read`; there are
 //! two jobs: `build` (`contents: read`, the checkout keeps no credential, `cargo build --locked`
 //! for `x86_64-unknown-linux-musl`) and `publish` (`contents: write`, the only job that can
-//! write, which checks nothing out, uses no action but `actions/download-artifact`, and runs no
-//! code that is not the runner's: no `git`, `cargo`, interpreter or path of the tree); the
-//! token of the run appears once, as `GH_TOKEN` of the publish step, and no secret anywhere; every action is pinned by a 40-hex
-//! commit; every job is bounded by a timeout; the asset is the one the install step of the
-//! layer `base` downloads (`codebase-x86_64-unknown-linux-musl` and its `.sha256`).
+//! write, which checks nothing out and uses no action but `actions/download-artifact` into
+//! `dist`). The scripts of `publish` run only an allowlist of commands (`set`, `test`, `[`,
+//! `ls`, `wc`, `sha256sum`, `grep`, `cut`, `printf`, `echo`, `gh release create`), under `bash`,
+//! with no command substitution or redirection; its job and steps have only the keys of an
+//! allowlist, and set no environment but `GH_TOKEN` and `TAG` (MIS-0059, NB-0111 N1). The
+//! token of the run appears once, as `GH_TOKEN` of the publish step, and no secret anywhere;
+//! every action is pinned by a 40-hex commit; every job is bounded by a timeout; the asset is
+//! the one the install step of the layer `base` downloads (`codebase-x86_64-unknown-linux-musl`
+//! and its `.sha256`).
 //!
 //! No YAML dependency: the file must be in a small block-style subset (unquoted keys, no flow
 //! collection, anchor, alias, tag, merge key, folded scalar or tab), which the reader below
@@ -319,31 +324,200 @@ fn token_mentions(leaves: &[Leaf]) -> Vec<String> {
     out
 }
 
-/// Why a script of `publish` may run code that is not the runner's (the repository's, or one
-/// it downloads): a program that fetches or interprets code, a path run as a command
-/// (`./script`), or `gh` for anything but `gh release create`. `None` for a script that does
-/// none of these.
+/// The commands a script of `publish` may run: none of them runs, reads as code, or downloads
+/// another program, and `gh` only creates the release (NB-0111 N1).
+const ALLOWED: [&str; 10] = [
+    "set",
+    "test",
+    "[",
+    "ls",
+    "wc",
+    "sha256sum",
+    "grep",
+    "cut",
+    "printf",
+    "echo",
+];
+
+/// What a script of `publish` may not hold anywhere, quoted or not: a command substitution, a
+/// process substitution, a redirection to a file, a here-document, or a write to the files that
+/// change the next steps (`$GITHUB_ENV`, `$GITHUB_PATH`).
+const REFUSED: [&str; 8] = [
+    "`",
+    "$(",
+    "<(",
+    ">(",
+    ">",
+    "<<",
+    "GITHUB_ENV",
+    "GITHUB_PATH",
+];
+
+/// The simple commands of a script, in order: the text between two separators (a new line,
+/// `;`, `&`, `|`, `(`, `)`, `{`, `}`) outside quotes, without its comments.
+fn commands(script: &str) -> Vec<String> {
+    let joined = script.replace("\\\n", "");
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let (mut single, mut double, mut escaped, mut comment) = (false, false, false, false);
+    for c in joined.chars() {
+        if comment {
+            if c == '\n' {
+                comment = false;
+                out.push(std::mem::take(&mut current));
+            }
+            continue;
+        }
+        if escaped {
+            escaped = false;
+            current.push(c);
+            continue;
+        }
+        match c {
+            '\\' if !single => {
+                escaped = true;
+                current.push(c);
+            }
+            '\'' if !double => {
+                single = !single;
+                current.push(c);
+            }
+            '"' if !single => {
+                double = !double;
+                current.push(c);
+            }
+            '#' if !single && !double && current.chars().last().is_none_or(char::is_whitespace) => {
+                comment = true;
+            }
+            '\n' | ';' | '&' | '|' | '(' | ')' | '{' | '}' if !single && !double => {
+                out.push(std::mem::take(&mut current));
+            }
+            _ => current.push(c),
+        }
+    }
+    out.push(current);
+    out.into_iter()
+        .map(|command| command.trim().to_owned())
+        .filter(|command| !command.is_empty())
+        .collect()
+}
+
+/// Why a script of `publish` may run code that is not one of the commands of its allowlist:
+/// a command outside `ALLOWED` (a path, a variable, an interpreter, a program that runs another),
+/// `gh` for anything but `gh release create`, or a construct of `REFUSED`. `None` for a script
+/// that runs only the allowlist.
 fn foreign_code(script: &str) -> Option<String> {
-    const DENIED: [&str; 18] = [
-        "git", "cargo", "make", "sh", "bash", "zsh", "dash", "python", "python3", "node", "npm",
-        "npx", "curl", "wget", "source", "eval", "exec", "docker",
-    ];
-    let words: Vec<&str> = script
-        .split(|c: char| !(key_char(c) || c == '.' || c == '/'))
-        .filter(|word| !word.is_empty())
-        .collect();
-    for (at, word) in words.iter().enumerate() {
-        if DENIED.contains(word) {
-            return Some(format!("`{word}`"));
-        }
-        if word.starts_with("./") || word.starts_with("../") {
-            return Some(format!("the path `{word}`"));
-        }
-        if *word == "gh" && words.get(at + 1..at + 3) != Some(&["release", "create"][..]) {
-            return Some("`gh` for something else than `gh release create`".to_owned());
+    if let Some(refused) = REFUSED.iter().find(|refused| script.contains(*refused)) {
+        return Some(format!("`{refused}`"));
+    }
+    for command in commands(script) {
+        let words: Vec<&str> = command.split_whitespace().collect();
+        let first = words.first().copied().unwrap_or_default();
+        if first == "gh" {
+            if words.get(1..3) != Some(&["release", "create"][..]) {
+                return Some("`gh` for something else than `gh release create`".to_owned());
+            }
+        } else if !ALLOWED.contains(&first) {
+            return Some(format!("`{first}`, which is not in the allowlist"));
         }
     }
     None
+}
+
+/// The keys a job of `publish` and its steps may have, the environment a step may set, and the
+/// one action it may use, with its inputs.
+const PUBLISH_KEYS: [&str; 6] = [
+    "name",
+    "needs",
+    "runs-on",
+    "timeout-minutes",
+    "permissions",
+    "steps",
+];
+const STEP_KEYS: [&str; 7] = [
+    "name",
+    "uses",
+    "with",
+    "run",
+    "shell",
+    "env",
+    "working-directory",
+];
+const STEP_ENV: [&str; 2] = ["GH_TOKEN", "TAG"];
+const TOP_ENV: [&str; 5] = [
+    "CARGO_TERM_COLOR",
+    "CARGO_INCREMENTAL",
+    "CARGO_NET_RETRY",
+    "RUSTUP_MAX_RETRIES",
+    "ASSET",
+];
+
+/// The problems of `publish` beyond its scripts: a key of the job or of a step outside its
+/// allowlist (`defaults`, `container`, `env`, `services`, `if`...), a shell other than `bash`,
+/// an environment a step sets other than `GH_TOKEN` and `TAG`, a top-level environment other
+/// than the one of the committed file, and a download elsewhere than `dist`.
+fn publish_problems(leaves: &[Leaf]) -> Vec<String> {
+    let mut out = Vec::new();
+    for leaf in leaves {
+        let segments: Vec<&str> = leaf.path.split('.').collect();
+        if let ["env", key, ..] = segments.as_slice()
+            && !TOP_ENV.contains(key)
+        {
+            out.push(format!("a top-level env `{key}`"));
+        }
+        let ["jobs", "publish", rest @ ..] = segments.as_slice() else {
+            continue;
+        };
+        let Some(key) = rest.first() else {
+            continue;
+        };
+        if !PUBLISH_KEYS.contains(key) {
+            out.push(format!("`publish` has a key `{key}`"));
+            continue;
+        }
+        let ["steps", _, step_key, inner @ ..] = rest else {
+            continue;
+        };
+        if !STEP_KEYS.contains(step_key) {
+            out.push(format!(
+                "`publish` has a step key `{step_key}`: {}",
+                leaf.path
+            ));
+            continue;
+        }
+        match (*step_key, inner) {
+            ("shell", []) if leaf.value != "bash" => out.push(format!(
+                "`publish` runs a step with the shell `{}`, not `bash`",
+                leaf.value
+            )),
+            ("env", [name, ..]) if !STEP_ENV.contains(name) => {
+                out.push(format!("`publish` sets the environment `{name}`"));
+            }
+            ("working-directory", []) if leaf.value != "dist" => out.push(format!(
+                "`publish` runs a step elsewhere than `dist`: {}",
+                leaf.value
+            )),
+            ("with", [input]) => {
+                let expected = match *input {
+                    "name" => "release",
+                    "path" => "dist",
+                    _ => "",
+                };
+                if leaf.value != expected {
+                    out.push(format!(
+                        "`publish` downloads the artifact elsewhere or otherwise: {}={}",
+                        leaf.path, leaf.value
+                    ));
+                }
+            }
+            ("with", [_, ..]) => out.push(format!(
+                "`publish` downloads the artifact elsewhere or otherwise: {}",
+                leaf.path
+            )),
+            _ => {}
+        }
+    }
+    out
 }
 
 /// Every problem of the text of a release workflow.
@@ -459,10 +633,11 @@ fn problems(text: &str) -> Vec<String> {
             && let Some(why) = foreign_code(value)
         {
             out.push(format!(
-                "`publish` runs code it did not get from the runner: {path} ({why})"
+                "`publish` runs code outside its allowlist: {path} ({why})"
             ));
         }
     }
+    out.extend(publish_problems(&leaves));
     let checkouts: Vec<&str> = under(&leaves, "jobs.build.steps")
         .into_iter()
         .filter(|(path, value)| path.ends_with(".uses") && value.starts_with("actions/checkout@"))
@@ -866,6 +1041,141 @@ fn publish_running_code_of_the_repository_fails() {
         fails_with(
             &replaced(before, &format!("      - uses: {action}\n\n{before}")),
             "`publish` uses an action",
+        );
+    }
+}
+
+/// A new step `Run` before `Create the release`, with `extra` lines after its name (indented as
+/// the keys of a step) and `script` as its `run` block.
+fn with_publish_step(extra: &str, script: &str) -> String {
+    let before = "      - name: Create the release\n";
+    replaced(
+        before,
+        &format!("      - name: Run\n{extra}        run: |\n          {script}\n\n{before}"),
+    )
+}
+
+/// The edits of the second MIS-0045 review that passed the denylist of `publish` (NB-0111 N1),
+/// and the other ways a script runs code that is not a command of the allowlist. Each passes the
+/// denylist; the allowlist refuses each.
+const BYPASSES: [&str; 14] = [
+    "\"dist/$ASSET\" --version",
+    "chmod +x \"dist/$ASSET\" && \"dist/$ASSET\" check",
+    "/usr/bin/git clone \"https://github.com/$GITHUB_REPOSITORY\" r && /bin/bash r/script.sh",
+    "perl -e 'print 1'",
+    "ruby -e 'puts 1'",
+    "pwsh -c 'echo 1'",
+    "awk 'BEGIN{system(\"id\")}'",
+    "find . -exec id \\;",
+    ". dist/x",
+    "echo \"$(perl -e 'print 1')\"",
+    "echo `id`",
+    "echo dist >> \"$GITHUB_PATH\"",
+    "ls | xargs id",
+    "test -f x && { id; }",
+];
+
+#[test]
+fn publish_runs_only_the_commands_of_its_allowlist() {
+    for script in BYPASSES {
+        fails_with(&with_publish_step("", script), "`publish` runs code");
+        fails_with(
+            &with_publish_step("        shell: bash\n", script),
+            "`publish` runs code",
+        );
+    }
+}
+
+/// The bypasses that the denylist of the first fix round already refused stay refused.
+#[test]
+fn publish_still_refuses_what_the_denylist_refused() {
+    for script in [
+        "env sh -c id",
+        "ls | xargs bash -c id",
+        "command bash -c id",
+        "busybox sh -c id",
+        "G=gh; $G api /user",
+        "gh release create \"$TAG\" && gh api /user",
+    ] {
+        fails_with(&with_publish_step("", script), "`publish` runs code");
+    }
+}
+
+/// Every command of the allowlist passes, in the forms the committed file uses.
+#[test]
+fn publish_accepts_the_commands_of_its_allowlist() {
+    for script in [
+        "set -euo pipefail",
+        "ls -A | wc -l | grep -qx 2",
+        "test -f \"$ASSET\" && [ -f \"$ASSET.sha256\" ]",
+        "sha256sum --check --strict \"$ASSET.sha256\" # checked",
+        "cut -d ' ' -f 1 \"$ASSET.sha256\"; printf '%s\\n' \"$ASSET\"; echo \"a;b|c\"",
+    ] {
+        let text = with_publish_step("", script);
+        assert_eq!(problems(&text), Vec::<String>::new(), "{script}");
+    }
+}
+
+/// A step of `publish` runs under `bash` only: `shell:` absent or `bash`.
+#[test]
+fn publish_with_another_shell_fails() {
+    for shell in [
+        "python {0}",
+        "sh",
+        "pwsh",
+        "bash --rcfile x {0}",
+        "perl {0}",
+    ] {
+        fails_with(
+            &with_publish_step(&format!("        shell: {shell}\n"), "ls"),
+            "`publish` runs a step with the shell",
+        );
+    }
+}
+
+/// What changes the commands a step of `publish` runs without being one: the environment
+/// (`BASH_ENV`, `PATH`, at any level), the defaults or the container of the job, and where the
+/// artifact is downloaded.
+#[test]
+fn publish_with_another_environment_fails() {
+    for env in ["BASH_ENV: dist/x", "PATH: dist", "ENV: dist/x"] {
+        fails_with(
+            &with_publish_step(&format!("        env:\n          {env}\n"), "ls"),
+            "`publish` sets the environment",
+        );
+        fails_with(
+            &replaced(
+                "  ASSET: codebase-x86_64-unknown-linux-musl\n",
+                &format!("  ASSET: codebase-x86_64-unknown-linux-musl\n  {env}\n"),
+            ),
+            "a top-level env",
+        );
+    }
+    for job in [
+        "    defaults:\n      run:\n        shell: python {0}\n",
+        "    container: ubuntu:24.04\n",
+        "    env:\n      PATH: dist\n",
+        "    services:\n      x:\n        image: ubuntu:24.04\n",
+    ] {
+        fails_with(
+            &replaced(
+                "    timeout-minutes: 15\n",
+                &format!("    timeout-minutes: 15\n{job}"),
+            ),
+            "`publish` has a key",
+        );
+    }
+    fails_with(
+        &with_publish_step("        if: always()\n", "ls"),
+        "`publish` has a step key",
+    );
+    for with in [
+        "          path: /usr/local/bin\n",
+        "          path: dist\n          merge-multiple: true\n",
+    ] {
+        fails_with(
+            &replaced("          path: dist\n", with),
+            "`publish` downloads the artifact elsewhere",
         );
     }
 }

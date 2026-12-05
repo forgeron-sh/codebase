@@ -26,3 +26,4 @@ About 1 week (estimate).
 MIS-0043 (tasks, ecosystem and `check` workflow in the `rust` layer), MIS-0044 (README, licence and socle of the `base` layer), MIS-0045 (a contract that any machine can replay, and the install step of the generated CI).
 
 - 2026-12-05, orchestrator: MIS-0043, MIS-0044 and MIS-0045 done; `v0.1.0` released, a repository read from it passes `codebase check` on a fresh clone and installs the binary. Set `done`.
+- 2026-12-05, MIS-0059 done: release and install leftovers of MIS-0045 (NB-0110 N4, NB-0111 N1 N4 N6 N7), base 1.4.0. The allowlist of `publish` still has gaps (NB-0113 N1).

@@ -12,7 +12,8 @@ name: release
 # reads the repository (`contents: read`, no credential kept by the checkout), builds, tests the
 # binary on the tree and uploads the two files as an artifact; `publish` runs no code of the
 # repository and checks nothing out, it downloads the artifact and creates the release with the
-# `gh` of the runner (`contents: write`, the token of the run, never printed). Every action is
+# `gh` of the runner (`contents: write`, the token of the run, never printed); its scripts run
+# only the commands of an allowlist, under `bash`, with a fixed environment. Every action is
 # pinned by its commit.
 on:
   push:
@@ -120,19 +121,19 @@ jobs:
           name: release
           path: dist
 
-      # The files are checked again where they are published: the two files, the line names the
-      # asset, the hash is the one of the asset.
+      # The files are checked again where they are published: the two files and nothing else,
+      # the line names the asset, the hash is the one of the asset. Every command of `publish`
+      # is one of a short allowlist, under `bash` (`xtask/tests/release_workflow.rs`): no `cd`,
+      # no `find`, no `if`, a failing command ends the step (`set -e`).
       - name: Check the files
         shell: bash
+        working-directory: dist
         run: |
           set -euo pipefail
-          cd dist
           ls -l
-          files="$(find . -mindepth 1 -printf '%P\n' | sort | tr '\n' ' ')"
-          if [ "$files" != "$ASSET $ASSET.sha256 " ]; then
-            echo "::error::the artifact holds $files, not the asset and its SHA-256"
-            exit 1
-          fi
+          ls -A | wc -l | grep -qx 2
+          test -f "$ASSET"
+          test -f "$ASSET.sha256"
           grep -Eq "^[0-9a-f]{64}  $ASSET\$" "$ASSET.sha256"
           sha256sum --check --strict "$ASSET.sha256"
 

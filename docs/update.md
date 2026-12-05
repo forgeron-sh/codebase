@@ -8,7 +8,7 @@ The transcripts below are the three scenarios of the shop (`tests/update_shop.rs
 
 ```text
 $ codebase check-update
-base 1.3.0 → 1.4.0 available (minor).
+base 1.4.0 → 1.5.0 available (minor).
 ts 1.0.0 → 2.0.0 available (breaking).
 ```
 
@@ -27,8 +27,8 @@ codebase update --to base@v2.0.0 --to ts@v2.0.0 --to rust@v2.0.0
 ### Scenario 1: you changed nothing the layers changed
 
 ```text
-Updating 3 layers: base 1.3.0 → 1.4.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
-created   .github/dependabot.yml (new in base 1.4.0)
+Updating 3 layers: base 1.4.0 → 1.5.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
+created   .github/dependabot.yml (new in base 1.5.0)
 updated   .github/workflows/check.yml (no local changes)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -65,8 +65,8 @@ The update ends with `codebase check`, whose findings follow the listing. `codeb
 The shop runs its CI on its own runner (a local change of the managed workflow) and has its own `scripts.check` in `package.json` (a local change of a key that `base` patches). Both are committed. Version 1.4.0 of `base` changes the same line of the workflow and the same key:
 
 ```text
-Updating 3 layers: base 1.3.0 → 1.4.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
-created   .github/dependabot.yml (new in base 1.4.0)
+Updating 3 layers: base 1.4.0 → 1.5.0, ts 1.0.0 → 2.0.0, rust 1.3.0 → 1.3.0
+created   .github/dependabot.yml (new in base 1.5.0)
 conflict  .github/workflows/check.yml (both changed lines 10-15)
 updated   .gitignore (no local changes)
 kept      apps/.gitkeep (seeded: yours since creation)
@@ -117,6 +117,7 @@ merged    codebase.toml (local + upstream, no conflict)
 - `outputs` that the layer generated are removed; an `outputs` you added to `[tasks.clippy]` is yours and is listed as `kept      tasks.clippy.outputs of codebase.toml: yours, no layer patches it any more`.
 - `base` 1.2.0 changes the managed `.github/workflows/check.yml` of a repository that has the layer `rust`: the job gets `checks: write` and a step `codebase run check --report-md "$GITHUB_STEP_SUMMARY" --checks github`. Without the layer `rust` the file does not change. A local change of the file is merged with it, or conflicts as in the scenario above.
 - `base` 1.3.0 (MIS-0045) replaces the comment above `codebase check --strict` with a step `Install codebase`, with or without the layer `rust`. Its version follows the tag the layers are read at: a repository read from `gh:forgeron-sh/codebase//layers/base@v1.2.0` and updated to `@v1.3.0` installs the release `v1.3.0` (`docs/release.md`). From a `git:` or `path:` policy, which pins no release, the step fails and says what to answer (`codebase_install` in `.codebase/answers.toml`: `none`, or the command that installs `codebase`).
+- `base` 1.4.0 (MIS-0059) pins `actions/checkout` of the managed `check.yml` by its commit (`@11bd719... # v4.2.2`), makes the install step read the two spellings of `sha256sum` and refuse a checksum file of more than one line, and names a bad tag in its error. `codebase update` does not warn about the install step: a repository whose layers are not read from `gh:forgeron-sh/codebase…@<tag>` (a `git:` or `path:` policy) and that keeps the default `codebase_install` gets a `check.yml` whose step `Install codebase` fails, so its CI is red until the layers are read from a release tag or `codebase_install` is answered (`none`, or the command). A line printed by `update` needs `crates/codebase/src/update.rs`, outside the contract of MIS-0059; this paragraph and the CHANGELOG of `base` say it.
 
 A workflow written only as strings is not reported as checks (`codebase run` has no step graph for it), so a repository that keeps such a `steps` after the update runs `codebase run check` as it always did: the added step of `check.yml` runs the workflow, writes nothing to the step summary, posts no check run, and says so on standard error (`codebase: --checks github posts nothing: ...`). Give the workflow a step written as a table, such as the gate above, to have the report.
 
@@ -153,7 +154,7 @@ tsconfig.base.json
 (`tsconfig.base.json` is listed because a migration wrote it: the agent may leave it as it is.) The agent resolves the two conflicts, keeping the local runner and the local script next to what upstream added, and runs `codebase update --continue`:
 
 ```text
-✓ updated to base 1.4.0, ts 2.0.0, rust 1.3.0 · codebase check: conform
+✓ updated to base 1.5.0, ts 2.0.0, rust 1.3.0 · codebase check: conform
 ```
 
 `.codebase/update/` is gone, the lock pins v2.0.0, and `codebase check-update` says `Up to date.` An agent that also edits a file the guide does not list (`README.md`), or that leaves a marker (`.github/workflows/check.yml:10`), is refused with exit `1` and the update stays pending: fix it, or `--abort`.
