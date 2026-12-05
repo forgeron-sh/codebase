@@ -1,0 +1,13 @@
+schema = 1
+
+# A conflict block: a line that starts with `<<<<<<< `, then a line that is only `=======`,
+# then a line that starts with `>>>>>>> `. A lone `=======` is also the underline of a Markdown
+# or reStructuredText heading, so it is not enough. (`|||||||` lines of diff3 sit in between.)
+[[rule]]
+id = "no-conflict-markers"
+for = "*"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A merge conflict was committed with its markers."
+fix = "Resolve the conflict in the file, remove the lines `<<<<<<<`, `=======` and `>>>>>>>`, and commit again."
+forbids_content = { regex = '(?m)^<<<<<<< [^\n]*\n(?:[^\n]*\n)*?=======\r?\n(?:[^\n]*\n)*?>>>>>>> ' }
