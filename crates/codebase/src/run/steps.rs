@@ -363,3 +363,94 @@ pub(super) fn string_instances(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{Duration, Instant};
+
+    use codebase_run::Skip;
+
+    use super::*;
+
+    /// MIS-0062 K3 (NB-0102 N5): 4000 steps in a chain, the first one failing, take their events
+    /// in well under a second in release and under two in debug. Before, each event looked at
+    /// every step and rebuilt every instance: 15.8 s.
+    #[test]
+    fn the_tracker_takes_4000_chained_steps_in_under_two_seconds() {
+        let count = 4_000;
+        let steps: Vec<PlanStep> = (0..count)
+            .map(|n| PlanStep {
+                workflow: "w".to_owned(),
+                id: format!("s{n}"),
+                gate: false,
+                tasks: vec![n],
+                needs: if n == 0 { vec![] } else { vec![n - 1] },
+                skip: None,
+            })
+            .collect();
+        let ids: Vec<String> = (0..count).map(|n| format!("p#t{n}")).collect();
+        let mut tracker = Tracker::new(steps, vec![String::new(); count], ids, true);
+        let started = Instant::now();
+        let mut lines = 0;
+        let mut at = 0;
+        let mut step = |tracker: &mut Tracker, n: usize, state: State, step: StepState| {
+            at += 1;
+            let events = [
+                Event::Finished { task: n, state, at },
+                Event::StepFinished {
+                    step: n,
+                    report: StepReport {
+                        workflow: "w".to_owned(),
+                        id: format!("s{n}"),
+                        gate: false,
+                        tasks: vec![n],
+                        state: step,
+                        flaky: false,
+                        duration: None,
+                    },
+                    at,
+                },
+            ];
+            let mut lines = 0;
+            for event in &events {
+                lines += tracker.event(event).len();
+            }
+            lines
+        };
+        // The first step fails: its task starts, ends and finishes.
+        for event in [
+            Event::Started {
+                task: 0,
+                attempt: 1,
+                at: 0,
+            },
+            Event::Ended {
+                task: 0,
+                attempt: 1,
+                end: AttemptEnd::Failed("exit 1".to_owned()),
+                at: 1,
+            },
+        ] {
+            lines += tracker.event(&event).len();
+        }
+        lines += step(&mut tracker, 0, State::Failed, StepState::Failure);
+        for n in 1..count {
+            lines += step(
+                &mut tracker,
+                n,
+                State::Skipped(Skip::BlockedByStep { step: n - 1 }),
+                StepState::Skipped(StepSkip::Blocked(Blocker::Step(n - 1))),
+            );
+        }
+        let model = tracker.instances();
+        let took = started.elapsed();
+        assert_eq!(model.len(), count);
+        assert!(lines >= count, "{lines} transition lines");
+        let last = codebase_report::steps::phrase(&model[count - 1], 0);
+        assert_eq!(
+            last,
+            format!("skipped: blocked by s{} (s0 failure)", count - 2)
+        );
+        assert!(took < Duration::from_secs(2), "{took:?}");
+    }
+}

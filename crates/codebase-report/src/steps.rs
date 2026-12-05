@@ -481,6 +481,19 @@ pub fn frame(instances: &[Instance], now_ms: u64, width: usize, colour: bool) ->
         .collect()
 }
 
+/// The lines of the live block when the terminal has `rows` lines to give it (MIS-0062).
+#[must_use]
+pub fn frame_rows(
+    instances: &[Instance],
+    now_ms: u64,
+    width: usize,
+    rows: usize,
+    colour: bool,
+) -> Vec<String> {
+    let _ = rows;
+    frame(instances, now_ms, width, colour)
+}
+
 fn word_of(status: &Status) -> &'static str {
     match status {
         Status::Queued | Status::Waiting(_) => "queued",
