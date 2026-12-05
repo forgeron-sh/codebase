@@ -43,6 +43,11 @@ fn copy_dir(from: &Path, to: &Path) -> Test {
 
 /// A directory that stands for `https://github.com/` (see `replayable_source.rs`).
 fn fake_github(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
+    fake_github_at(scratch, TAG)
+}
+
+/// The same, tagged `tag`.
+fn fake_github_at(scratch: &Scratch, tag: &str) -> Result<PathBuf, Box<dyn Error>> {
     let github = scratch.0.join("github");
     let repo = github.join("forgeron-sh/codebase.git");
     fs::create_dir_all(&repo)?;
@@ -52,7 +57,7 @@ fn fake_github(scratch: &Scratch) -> Result<PathBuf, Box<dyn Error>> {
     }
     stage_all(&repo)?;
     git(&repo, &["commit", "-q", "-m", "release"])?;
-    git(&repo, &["tag", TAG])?;
+    git(&repo, &["tag", tag])?;
     Ok(github)
 }
 
@@ -79,10 +84,20 @@ fn workflow_from_gh(
     shape: &str,
     answers: Option<&str>,
 ) -> Result<String, Box<dyn Error>> {
-    let github = fake_github(scratch)?;
+    workflow_from_gh_at(scratch, shape, answers, TAG)
+}
+
+/// The same, with the policy read at `tag`.
+fn workflow_from_gh_at(
+    scratch: &Scratch,
+    shape: &str,
+    answers: Option<&str>,
+    tag: &str,
+) -> Result<String, Box<dyn Error>> {
+    let github = fake_github_at(scratch, tag)?;
     let work = scratch.0.join("work");
     fs::create_dir_all(&work)?;
-    let policy = format!("gh:forgeron-sh/codebase@{TAG}");
+    let policy = format!("gh:forgeron-sh/codebase@{tag}");
     let file = scratch.0.join("answers.toml");
     let file_text = file.to_string_lossy().into_owned();
     let mut args = vec!["new", "demo", "--shape", shape, "--policy", &policy];
@@ -278,6 +293,40 @@ fn a_path_policy_pins_no_version_and_the_step_says_so() -> Test {
     assert!(text.contains("::error::"), "{text}");
     assert!(text.contains("codebase_install"), "{text}");
     assert!(text.contains("exit 1"), "{text}");
+    Ok(())
+}
+
+/// A tag that is not one the step can download (a character outside letters, digits and
+/// `._+-`, or a first character that is not a letter or a digit) gets a step that fails and
+/// names the tag and the rule, not the message of a policy with no release tag (NB-0111 N6).
+/// The characters that could end the message or start an expression (`'`, `$`, `{`, `}`,
+/// `\`) are shown as `?`.
+#[test]
+fn a_bad_tag_gets_a_message_that_names_it_and_the_rule() -> Test {
+    for (tag, shown) in [
+        ("v9.9.9,rc", "v9.9.9,rc"),
+        ("v9.9.9!", "v9.9.9!"),
+        ("_v9", "_v9"),
+    ] {
+        let scratch = Scratch::new("ci-install-bad-tag")?;
+        let workflow = workflow_from_gh_at(&scratch, "simple", None, tag)?;
+        let step = install_step(&workflow).ok_or_else(|| format!("no step: {workflow}"))?;
+        let text = step.join("\n");
+        assert!(version_of(&step).is_none(), "{text}");
+        assert!(!text.contains(RELEASES), "{text}");
+        assert!(
+            text.contains(&format!(
+                "::error::the layers are read at the tag \"{shown}\" of forgeron-sh/codebase, which is not a release tag of codebase:"
+            )),
+            "{tag}: {text}"
+        );
+        assert!(
+            text.contains("a letter or a digit, then letters, digits and . _ + - only"),
+            "{text}"
+        );
+        assert!(!text.contains("no layer is read from"), "{text}");
+        assert!(text.contains("exit 1"), "{text}");
+    }
     Ok(())
 }
 
@@ -515,6 +564,67 @@ cp "$file" "$out"
             assert!(!output.status.success(), "{checksum:?}");
             assert!(added.is_empty(), "{checksum:?}: {added}");
         }
+        Ok(())
+    }
+
+    /// `sha256sum -b` writes `<hex> *<name>`: accepted, as `<hex>  <name>` is (NB-0111 N4).
+    #[test]
+    fn the_binary_spelling_of_sha256sum_is_accepted() -> Test {
+        let scratch = Scratch::new("ci-install-run-binary-mode")?;
+        let release = Release {
+            binary: BINARY.as_bytes(),
+            checksum: format!("{} *{ASSET}\n", sha256(BINARY.as_bytes())),
+        };
+        let (output, added, _) = run_step(&scratch, &release)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(added.lines().count(), 1, "{added}");
+        Ok(())
+    }
+
+    /// A checksum file of more than one line that is not empty is refused, even when its first
+    /// line is right; another name, in either spelling, is refused (NB-0111 N4).
+    #[test]
+    fn a_checksum_file_of_two_lines_or_of_another_name_is_refused() -> Test {
+        let sum = sha256(BINARY.as_bytes());
+        for checksum in [
+            format!("{sum}  {ASSET}\n{sum}  {ASSET}\n"),
+            format!("{sum}  {ASSET}\n{sum}  other-file\n"),
+            format!("{sum}  {ASSET}\nnot a line\n"),
+            format!("{sum} *other-file\n"),
+            format!("{sum}  *{ASSET}\n"),
+            format!("{sum}\t{ASSET}\n"),
+        ] {
+            let scratch = Scratch::new("ci-install-run-two-lines")?;
+            let release = Release {
+                binary: BINARY.as_bytes(),
+                checksum: checksum.clone(),
+            };
+            let (output, added, _) = run_step(&scratch, &release)?;
+            assert!(!output.status.success(), "{checksum:?}");
+            assert!(added.is_empty(), "{checksum:?}: {added}");
+            let printed = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                printed.contains("is not one SHA-256 line of"),
+                "{checksum:?}: {printed}"
+            );
+        }
+        // Empty lines around the one line are not lines.
+        let scratch = Scratch::new("ci-install-run-blank-lines")?;
+        let release = Release {
+            binary: BINARY.as_bytes(),
+            checksum: format!("\n{sum}  {ASSET}\n\n"),
+        };
+        let (output, added, _) = run_step(&scratch, &release)?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(added.lines().count(), 1, "{added}");
         Ok(())
     }
 
