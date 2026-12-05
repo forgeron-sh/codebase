@@ -88,14 +88,64 @@ impl Expr {
 /// (MIS-0060). Longer is a contract error before the parser sees it.
 pub const MAX_EXPR_BYTES: usize = 8192;
 
-/// The deepest nesting of an expression that is parsed (MIS-0060): each open parenthesis,
-/// bracket or brace, each link of a chain of field reads, calls and indexes
-/// (`a.map(...).map(...)` counts one per call) and each arithmetic or comparison operator of a
-/// term (`1 + 1 + 1`) is a level; `&&`, `||`, `?`, `:` and `,` start a new term. The parser and
-/// the evaluator recurse once per level, so this bounds their stack; it also bounds a chain of
-/// `map` calls that doubles a string at each call (4 MiB at the bound), which one
-/// evaluation's deadline cannot stop since it does not interrupt one allocation.
-pub const MAX_EXPR_DEPTH: usize = 24;
+/// The deepest nesting of an expression that is parsed (MIS-0060). The depth of a place of
+/// the text is the number of brackets open there (parentheses, brackets, braces) plus the
+/// weight of the current term of each: a term weighs one for each link of a chain of field
+/// reads, calls and indexes (`a.map(...).map(...)` counts one per call), one for each
+/// arithmetic or comparison operator, and, for each bracket closed in it, one plus the
+/// heaviest term that bracket held; `&&`, `||`, `?`, `:` and `,` start a new term. The parser
+/// and the evaluator recurse at most once per level, so this bounds their stack. Counting what
+/// a closed bracket held also bounds what one term can build: a string or a list doubled by
+/// `+` at each call of a chain of `map` grows at most about 7,000 times its first size (a
+/// chain of 9 such calls at the bound, 34 would ask for 16 GiB), which one evaluation's deadline
+/// cannot stop since it does not interrupt one allocation.
+pub const MAX_EXPR_DEPTH: usize = 32;
+
+/// An open bracket (the first for the whole text): the weight of its current term, and the
+/// heaviest term it held.
+#[derive(Clone, Copy, Default)]
+struct Frame {
+    term: usize,
+    peak: usize,
+}
+
+/// The open brackets of the text read so far.
+struct Frames(Vec<Frame>);
+
+impl Frames {
+    /// The current term weighs `by` more.
+    fn add(&mut self, by: usize) {
+        if let Some(frame) = self.0.last_mut() {
+            frame.term = frame.term.saturating_add(by);
+            frame.peak = frame.peak.max(frame.term);
+        }
+    }
+
+    /// A new term starts.
+    fn reset(&mut self) {
+        if let Some(frame) = self.0.last_mut() {
+            frame.term = 0;
+        }
+    }
+
+    fn open(&mut self) {
+        self.0.push(Frame::default());
+    }
+
+    /// The bracket closes: the term around it weighs one more and what it held.
+    fn close(&mut self) {
+        if self.0.len() > 1
+            && let Some(closed) = self.0.pop()
+        {
+            self.add(closed.peak.saturating_add(1));
+        }
+    }
+
+    fn depth(&self) -> usize {
+        self.0.len().saturating_sub(1)
+            + self.0.iter().map(|frame| frame.term).sum::<usize>()
+    }
+}
 
 /// Whether `text` is within [`MAX_EXPR_BYTES`] and [`MAX_EXPR_DEPTH`], read without the parser:
 /// the strings (quoted, triple-quoted, raw) and `//` comments are skipped. The error names the
@@ -112,129 +162,60 @@ pub fn bounded(text: &str) -> Result<(), String> {
         ));
     }
     let bytes = text.as_bytes();
-    let at = |index: usize| -> (usize, usize) {
-        let before = text.get(..index).unwrap_or_default();
-        let line = before.matches('\n').count() + 1;
-        let column = before
-            .rsplit('\n')
-            .next()
-            .map_or(0, |last| last.chars().count())
-            + 1;
-        (line, column)
-    };
     let ident = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    // One counter per open bracket (the first for the whole text): the levels of its current
-    // term.
-    let mut frames: Vec<usize> = vec![0];
-    // Whether the last thing read ends an operand, so that `[` is an index and not a list.
+    let mut frames = Frames(vec![Frame::default()]);
+    // Whether the last thing read ends an operand, so that `[` is an index and not a list, and
+    // `-` or `!` a binary operator and not a unary one.
     let mut operand = false;
     let mut index = 0;
     while let Some(&byte) = bytes.get(index) {
         let next = bytes.get(index + 1).copied();
-        let mut deeper = false;
+        let mut step = 1;
         match byte {
             b'\'' | b'"' => {
-                // A prefix `r`, `R`, `rb`, `br` (any case) makes the string raw.
-                let start = bytes
-                    .get(..index)
-                    .unwrap_or_default()
-                    .iter()
-                    .rposition(|b| !ident(*b))
-                    .map_or(0, |p| p + 1);
-                let prefix = text.get(start..index).unwrap_or_default().to_ascii_lowercase();
-                let raw = matches!(prefix.as_str(), "r" | "rb" | "br");
-                let triple = next == Some(byte) && bytes.get(index + 2) == Some(&byte);
-                let quote_len = if triple { 3 } else { 1 };
-                let mut at_byte = index + quote_len;
-                loop {
-                    match bytes.get(at_byte) {
-                        None => {
-                            at_byte = bytes.len();
-                            break;
-                        }
-                        Some(b'\\') if !raw => at_byte += 2,
-                        Some(&b) if b == byte => {
-                            if !triple {
-                                at_byte += 1;
-                                break;
-                            }
-                            if bytes.get(at_byte + 1) == Some(&byte)
-                                && bytes.get(at_byte + 2) == Some(&byte)
-                            {
-                                at_byte += 3;
-                                break;
-                            }
-                            at_byte += 1;
-                        }
-                        Some(_) => at_byte += 1,
-                    }
-                }
-                index = at_byte;
+                step = string_end(bytes, index).saturating_sub(index);
                 operand = true;
-                continue;
             }
             b'/' if next == Some(b'/') => {
-                index = bytes
+                step = bytes
                     .get(index..)
                     .unwrap_or_default()
                     .iter()
                     .position(|b| *b == b'\n')
-                    .map_or(bytes.len(), |p| index + p);
-                continue;
+                    .unwrap_or(bytes.len() - index);
             }
             b'(' | b'[' | b'{' => {
-                if byte == b'[' && operand
-                    && let Some(term) = frames.last_mut()
-                {
-                    *term += 1;
+                if byte == b'[' && operand {
+                    frames.add(1);
                 }
-                frames.push(0);
+                frames.open();
                 operand = false;
-                deeper = true;
             }
             b')' | b']' | b'}' => {
-                if frames.len() > 1 {
-                    frames.pop();
-                }
+                frames.close();
                 operand = true;
             }
-            b'.' if !next.is_some_and(|b| b.is_ascii_digit()) && !operand_is_number(bytes, index) => {
-                if let Some(term) = frames.last_mut() {
-                    *term += 1;
-                }
+            b'.' if !next.is_some_and(|b| b.is_ascii_digit()) => {
+                frames.add(1);
                 operand = false;
-                deeper = true;
             }
             b',' | b'?' | b':' => {
-                if let Some(term) = frames.last_mut() {
-                    *term = 0;
-                }
+                frames.reset();
                 operand = false;
             }
             b'&' | b'|' if next == Some(byte) => {
-                if let Some(term) = frames.last_mut() {
-                    *term = 0;
-                }
+                frames.reset();
                 operand = false;
-                index += 2;
-                continue;
+                step = 2;
             }
             b'+' | b'*' | b'/' | b'%' | b'<' | b'>' | b'=' | b'!' | b'-' => {
-                // A binary operator, written after an operand; `!` and `-` before one are
-                // unary, `!=`, `<=`, `>=` and `==` are one operator.
+                // After an operand, a binary operator; before one, `!` and `-` are unary.
                 if operand {
-                    if let Some(term) = frames.last_mut() {
-                        *term += 1;
-                    }
-                    deeper = true;
+                    frames.add(1);
                 }
                 operand = false;
                 if matches!(byte, b'!' | b'<' | b'>' | b'=') && next == Some(b'=') {
-                    index += 2;
-                    if deeper {
-                        check_depth(&frames, index, &at)?;
-                    }
-                    continue;
+                    step = 2;
                 }
             }
             b if ident(b) => {
@@ -244,57 +225,68 @@ pub fn bounded(text: &str) -> Result<(), String> {
                     .iter()
                     .position(|b| !ident(*b))
                     .map_or(bytes.len(), |p| index + p);
-                let word = text.get(index..end).unwrap_or_default();
-                // A string's prefix is read with its string.
-                let prefix = matches!(bytes.get(end), Some(b'\'' | b'"'));
-                if word == "in" && operand {
-                    if let Some(term) = frames.last_mut() {
-                        *term += 1;
-                    }
+                step = end.saturating_sub(index).max(1);
+                if text.get(index..end) == Some("in") && operand {
+                    frames.add(1);
                     operand = false;
-                    check_depth(&frames, index, &at)?;
-                } else if !prefix {
+                } else if !matches!(bytes.get(end), Some(b'\'' | b'"')) {
+                    // A name or a number; a string's prefix (`r`, `b`) is read with it.
                     operand = true;
                 }
-                index = if prefix { end } else { end.max(index + 1) };
-                continue;
             }
             _ => {}
         }
-        if deeper {
-            check_depth(&frames, index, &at)?;
+        if frames.depth() > MAX_EXPR_DEPTH {
+            let before = text.get(..index).unwrap_or_default();
+            let line = before.matches('\n').count() + 1;
+            let column = before
+                .rsplit('\n')
+                .next()
+                .map_or(0, |last| last.chars().count())
+                + 1;
+            return Err(format!(
+                "{line}:{column}: the expression nests more than {MAX_EXPR_DEPTH} levels deep (brackets, chained calls and operators), over the bound of the depth of an expression"
+            ));
         }
-        index += 1;
+        index += step.max(1);
     }
     Ok(())
 }
 
-/// Whether the `.` at `index` is the point of a number (`1.5`, `1.`): the digits before it are
-/// a number, not the end of a name.
-fn operand_is_number(bytes: &[u8], index: usize) -> bool {
-    let before = bytes.get(..index).unwrap_or_default();
-    let digits = before
+/// The index just after the string that starts at `start` (a quote): a prefix `r`, `R`, `rb`
+/// or `br` (any case) right before it makes it raw, three quotes make it triple-quoted.
+fn string_end(bytes: &[u8], start: usize) -> usize {
+    let Some(&quote) = bytes.get(start) else {
+        return bytes.len();
+    };
+    let ident = |b: &u8| b.is_ascii_alphanumeric() || *b == b'_';
+    let before = bytes.get(..start).unwrap_or_default();
+    let prefix_start = before.iter().rposition(|b| !ident(b)).map_or(0, |p| p + 1);
+    let prefix: Vec<u8> = before
+        .get(prefix_start..)
+        .unwrap_or_default()
         .iter()
-        .rev()
-        .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_')
-        .collect::<Vec<_>>();
-    !digits.is_empty() && digits.iter().all(|b| b.is_ascii_digit())
-}
-
-/// The depth now: the open brackets and the levels of the term of each.
-fn check_depth(
-    frames: &[usize],
-    index: usize,
-    at: &dyn Fn(usize) -> (usize, usize),
-) -> Result<(), String> {
-    let depth = frames.len().saturating_sub(1) + frames.iter().sum::<usize>();
-    if depth > MAX_EXPR_DEPTH {
-        let (line, column) = at(index);
-        return Err(format!(
-            "{line}:{column}: the expression nests more than {MAX_EXPR_DEPTH} levels deep (parentheses, brackets, braces, chained calls and operators), over the bound of the depth of an expression"
-        ));
+        .map(u8::to_ascii_lowercase)
+        .collect();
+    let raw = matches!(prefix.as_slice(), b"r" | b"rb" | b"br");
+    let triple = bytes.get(start + 1) == Some(&quote) && bytes.get(start + 2) == Some(&quote);
+    let mut at = start + if triple { 3 } else { 1 };
+    loop {
+        match bytes.get(at) {
+            None => return bytes.len(),
+            Some(b'\\') if !raw => at += 2,
+            Some(&b) if b == quote => {
+                if !triple {
+                    return at + 1;
+                }
+                if bytes.get(at + 1) == Some(&quote) && bytes.get(at + 2) == Some(&quote) {
+                    return at + 3;
+                }
+                at += 1;
+            }
+            Some(_) => at += 1,
+        }
     }
-    Ok(())
 }
 
 /// Compiles an expression. The error says where the syntax is wrong, as `line:column: what`.

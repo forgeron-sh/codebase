@@ -1,5 +1,5 @@
 //! MIS-0060 J1: no CEL text aborts the process. A `when` and a level-2 rule are refused before
-//! they are parsed when the text is longer than 8192 bytes or nests more than 24 levels deep, with
+//! they are parsed when the text is longer than 8192 bytes or nests more than 32 levels deep, with
 //! the syntax code of each (`CBK-0578` for a `when`, `CBK-0303` for a rule) and a message that
 //! names the bound and its value. Before MIS-0060 the first three texts below aborted the test
 //! process (a stack overflow, an allocation failure). The chained `map` at the depth bound ends
@@ -22,7 +22,7 @@ type Test = Result<(), Box<dyn Error>>;
 
 /// The bounds `docs/plan.md` and `docs/cli.md` name.
 const BYTES: usize = 8192;
-const DEPTH: usize = 24;
+const DEPTH: usize = 32;
 
 /// `['a']` and `count` calls of `.map(s, s + s)`, each doubling the string, then a test.
 fn chained_maps(count: usize) -> String {
@@ -35,14 +35,14 @@ fn hostile() -> Vec<(&'static str, String, &'static str)> {
         (
             "80 nested parentheses",
             format!("{}true{}", "(".repeat(80), ")".repeat(80)),
-            "24 levels",
+            "32 levels",
         ),
         (
             "100 nested brackets",
             format!("{}true{} == []", "[".repeat(100), "]".repeat(100)),
-            "24 levels",
+            "32 levels",
         ),
-        ("34 chained maps", chained_maps(34), "24 levels"),
+        ("34 chained maps", chained_maps(34), "32 levels"),
         (
             "one byte over the length bound",
             format!("true{}", " ".repeat(BYTES - 3)),
@@ -127,10 +127,17 @@ fn on_a_main_thread_stack<T: Send + 'static>(
 
 #[test]
 fn the_chained_map_at_the_depth_bound_ends_within_the_deadline() -> Test {
-    // `['a']` then 22 calls: 22 links, the parenthesis of the last call and its `+` make 24.
-    let at_bound = chained_maps(DEPTH - 2);
-    let over = chained_maps(DEPTH - 1);
-    assert!(compile(&over).is_err(), "one more call passes the bound");
+    assert_eq!(codebase_rules::MAX_EXPR_DEPTH, DEPTH);
+    assert_eq!(codebase_rules::MAX_EXPR_BYTES, BYTES);
+    // The longest chain of `map` calls within the bound: 9, each call weighing 3 (the link,
+    // the bracket and the `+` it holds).
+    let calls = (1..40)
+        .take_while(|calls| codebase_rules::bounded(&chained_maps(*calls)).is_ok())
+        .last()
+        .ok_or("no chain is within the bound")?;
+    assert_eq!(calls, 9);
+    assert!(compile(&chained_maps(calls + 1)).is_err(), "one more call passes the bound");
+    let at_bound = chained_maps(calls);
     let (result, elapsed) = on_a_main_thread_stack(move || {
         let started = Instant::now();
         let result = compile(&at_bound).map(|when| {
@@ -153,6 +160,20 @@ fn the_chained_map_at_the_depth_bound_ends_within_the_deadline() -> Test {
     }
     assert!(elapsed < Duration::from_secs(5), "{elapsed:?}");
     Ok(())
+}
+
+/// A term may not multiply what it builds past the bound by spreading its operators over the
+/// calls of a chain: what a closed bracket held counts in the term around it.
+#[test]
+fn a_chain_of_calls_that_each_multiply_a_string_is_refused() {
+    // 16 times per call, 8 calls: 4 GiB, within the depth of each bracket alone.
+    let body = vec!["s"; 16].join(" + ");
+    let text = format!("['a']{}.size() > 0", format!(".map(s, {body})").repeat(8));
+    let Err(error) = compile(&text) else {
+        panic!("accepted");
+    };
+    assert_eq!(error.code, codes::WHEN_SYNTAX);
+    assert!(error.what.contains("32 levels"), "{}", error.what);
 }
 
 fn root() -> PathBuf {

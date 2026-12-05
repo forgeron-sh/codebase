@@ -1,5 +1,5 @@
 //! MIS-0060 J1 at the command line: no CEL text aborts `codebase`. A `when` and a level-2 rule
-//! longer than 8192 bytes or nested more than 24 levels deep are contract errors (exit 2) with
+//! longer than 8192 bytes or nested more than 32 levels deep are contract errors (exit 2) with
 //! their syntax code, `CBK-0578` for a `when` and `CBK-0303` for a rule, through `codebase check`,
 //! and for the `when` through `codebase plan` too; never a signal. Before MIS-0060 the first
 //! three texts ended the process with a stack overflow or an allocation failure (NB-0101 N1).
@@ -115,7 +115,7 @@ fn a_when_at_the_depth_bound_is_planned_within_the_deadline() -> Test {
     }
     let contract = format!(
         "{HEAD}[workflows.check]\nsteps = [{{ id = \"t\", targets = [\"test\"], when = \"{}\" }}]\n",
-        chained_maps(22)
+        chained_maps(9)
     );
     let repo = repository("cel-at-bound", &contract)?;
     let started = Instant::now();
