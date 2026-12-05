@@ -57,6 +57,39 @@ fn assert_install_step_fails_first(text: &str) -> Test {
     Ok(())
 }
 
+/// MIS-0110 J1: with the layer `rust` the toolchain of `rust-toolchain.toml` is installed once,
+/// by one step whose `run` is `rustup toolchain install`, after the checkout and before the step
+/// that runs the tasks in parallel (each `cargo` would otherwise install it at the same moment
+/// and the installs race on `~/.rustup/downloads`).
+fn assert_toolchain_installed_once_before_the_tasks(text: &str) -> Test {
+    let runs = text
+        .lines()
+        .filter(|line| line.trim_start().strip_prefix("run: ") == Some("rustup toolchain install"))
+        .count();
+    assert_eq!(runs, 1, "one step installs the toolchain: {text}");
+    let checkout = text.find("actions/checkout@").ok_or("checkout")?;
+    let install = text
+        .find("run: rustup toolchain install")
+        .ok_or("install")?;
+    let run = text.find("- run: codebase run check").ok_or("run")?;
+    assert!(checkout < install, "after the checkout: {text}");
+    assert!(install < run, "before `codebase run check`: {text}");
+    // The step has a name, and no third-party action, no `rustup default`, no version.
+    let before_install = &text[..install];
+    let step_head = before_install.lines().last().unwrap_or_default();
+    assert!(
+        step_head.trim_start().starts_with("- name: "),
+        "the step has a name: {text}"
+    );
+    assert!(!text.contains("rustup default"), "{text}");
+    assert!(!text.contains("rustup toolchain install "), "{text}");
+    assert!(
+        !text.contains("dtolnay") && !text.contains("actions-rs"),
+        "{text}"
+    );
+    Ok(())
+}
+
 #[test]
 fn with_the_rust_layer_the_job_writes_checks_and_runs_the_workflow_as_checks() -> Test {
     let text = render("rust-workspace", "check-yml-rust")?;
@@ -69,6 +102,7 @@ fn with_the_rust_layer_the_job_writes_checks_and_runs_the_workflow_as_checks() -
     assert!(strict < run, "the run step comes after `check --strict`");
     assert!(!text.contains("--cache"), "{text}");
     assert_install_step_fails_first(&text)?;
+    assert_toolchain_installed_once_before_the_tasks(&text)?;
     Ok(())
 }
 
@@ -78,6 +112,7 @@ fn without_the_rust_layer_the_file_has_no_run_step_and_no_checks_permission() ->
     assert_eq!(text, golden("check-without-rust.yml")?);
     assert!(!text.contains("codebase run"), "{text}");
     assert!(!text.contains("checks: write"), "{text}");
+    assert!(!text.contains("rustup"), "no toolchain step: {text}");
     assert_install_step_fails_first(&text)?;
     Ok(())
 }

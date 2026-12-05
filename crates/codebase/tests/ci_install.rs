@@ -184,6 +184,22 @@ fn the_default_step_installs_the_release_the_layers_are_read_at() -> Test {
             !text.contains("secrets.") && !text.contains("token"),
             "no token: {text}"
         );
+        // MIS-0110 J1: the toolchain is installed once, by the layer `rust`'s composition only,
+        // after the checkout and before the step that runs the tasks in parallel.
+        let toolchain = workflow.matches("run: rustup toolchain install\n").count();
+        if shape == "rust-workspace" {
+            assert_eq!(toolchain, 1, "{shape}: {workflow}");
+            let checkout = position(&workflow, "actions/checkout@")
+                .ok_or_else(|| format!("{shape}: no checkout: {workflow}"))?;
+            let rustup = position(&workflow, "run: rustup toolchain install")
+                .ok_or_else(|| format!("{shape}: no toolchain step: {workflow}"))?;
+            let tasks = position(&workflow, "- run: codebase run check")
+                .ok_or_else(|| format!("{shape}: no tasks step: {workflow}"))?;
+            assert!(checkout < rustup && rustup < tasks, "{shape}: {workflow}");
+        } else {
+            assert_eq!(toolchain, 0, "{shape}: {workflow}");
+            assert!(!workflow.contains("rustup"), "{shape}: {workflow}");
+        }
     }
     Ok(())
 }
