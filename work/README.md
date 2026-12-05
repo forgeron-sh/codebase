@@ -20,7 +20,7 @@ The repository moved from its own flow (DEC-0065) to Nanofactory v0.2; DEC-0075 
 
 - **Initiatives are deliveries, same number:** INI-0001 = DLV-0001, ..., INI-0016 = DLV-0016, in `deliveries/`. Reports, missions, decisions and `design/` still say `INI-nnnn` in their prose: read it as `DLV-nnnn`. `initiatives/` is now for Nanofactory initiatives (measured outcomes) and is empty.
 - **Missions** are folders `missions/MIS-nnnn-slug/` holding `mission.md` and the former `runs/MIS-nnnn/` files. A path `work/missions/MIS-nnnn-slug.md` or `work/runs/MIS-nnnn/x.md` in older prose is now `work/missions/MIS-nnnn-slug/mission.md` or `work/missions/MIS-nnnn-slug/x.md`.
-- **Notebook notes** that were `open` are tickets in `triage` in `tickets.md`, numbered with the note's number (NB-0120 = TSK-0120, or DEF, RSK, DBT); their `Source` names the note. The two notes numbered NB-0116 became TSK-0116 (MIS-0062) and TSK-0127 (MIS-0067); the two notes numbered NB-0127, written on `main` during the migration, became TSK-0128 (MIS-0094) and TSK-0129 (MIS-0099).
+- **Notebook notes** that were `open` are tickets in `triage` in `tickets.md`, numbered with the note's number (NB-0120 = TSK-0120, or DEF, RSK, DBT); their `Source` names the note. The two notes numbered NB-0116 became TSK-0116 (MIS-0062) and TSK-0127 (MIS-0067); the two notes numbered NB-0127, written on `main` during the migration, became TSK-0128 (MIS-0094) and TSK-0129 (MIS-0099), and NB-0128 (MIS-0098) became TSK-0130. From then on a note is a ticket with a number of its own.
 - **Flow log** is `log.md`; rows from now on use the table at its end.
 - **Vision** is the Identity section of `product.md`.
 

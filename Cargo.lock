@@ -325,6 +325,7 @@ dependencies = [
  "codebase-broker",
  "codebase-cache",
  "codebase-contract",
+ "codebase-diagnostic",
  "codebase-ecosystems",
  "codebase-fetch",
  "codebase-github",
@@ -501,6 +502,7 @@ dependencies = [
 name = "codebase-run"
 version = "0.0.0"
 dependencies = [
+ "codebase-diagnostic",
  "jsonschema",
  "schemars",
  "serde",

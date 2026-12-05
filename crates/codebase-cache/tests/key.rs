@@ -13,8 +13,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use codebase_cache::key::{
-    Command, Components, EnvHashed, InputFile, Link, Mutation, Named, Options, Segment, Sum,
-    preimage, preimage_with,
+    Command, Components, EngineKey, EnvHashed, InputFile, Link, Mutation, Named, Options, Segment,
+    Sum, preimage, preimage_with,
 };
 use serde::Deserialize;
 
@@ -211,6 +211,7 @@ fn random(rng: &mut Rng) -> Components {
             network: if rng.chance(2) { None } else { Some(word(rng)) },
             protected: many(rng, word),
         },
+        engine: None,
     }
 }
 
@@ -473,4 +474,59 @@ fn empty_absent_unset_and_reordered_are_told_apart_or_equal_as_they_should() {
     let mut swapped = files.clone();
     swapped.env_files.reverse();
     assert_ne!(preimage(&files), preimage(&swapped));
+}
+
+// ---- MIS-0098: the component `engine` ---------------------------------------------------------
+
+fn engine_key(file: u8, settings: u8) -> EngineKey {
+    EngineKey {
+        capability: "format".to_owned(),
+        engine: "rustfmt".to_owned(),
+        mode: "check".to_owned(),
+        file: Sum([file; 32]),
+        settings: Sum([settings; 32]),
+    }
+}
+
+#[test]
+fn a_task_with_no_engine_has_the_preimage_it_had_and_one_with_an_engine_adds_to_it() {
+    let mut rng = Rng(42);
+    for _ in 0..200 {
+        let plain = random(&mut rng);
+        let mut with = plain.clone();
+        with.engine = Some(engine_key(1, 2));
+        let (p, w) = (preimage(&plain), preimage(&with));
+        assert!(
+            w.starts_with(&p),
+            "the engine is written after every other component"
+        );
+        assert!(w.len() > p.len());
+        assert_eq!(codebase_cache::key::decode(&p), Some(plain.normalised()));
+        assert_eq!(codebase_cache::key::decode(&w), Some(with.normalised()));
+        let parts = codebase_cache::key::parts(&plain);
+        assert!(parts.iter().all(|part| part.name != "engine"));
+        let parts = codebase_cache::key::parts(&with);
+        assert_eq!(parts.last().map(|part| part.name), Some("engine"));
+    }
+}
+
+#[test]
+fn every_field_of_the_engine_changes_the_preimage() {
+    let mut base = random(&mut Rng(9));
+    base.engine = Some(engine_key(1, 2));
+    let mut seen = vec![preimage(&base)];
+    let mut change = |edit: &dyn Fn(&mut EngineKey)| {
+        let mut other = base.clone();
+        if let Some(engine) = other.engine.as_mut() {
+            edit(engine);
+        }
+        let bytes = preimage(&other);
+        assert!(!seen.contains(&bytes));
+        seen.push(bytes);
+    };
+    change(&|e| e.capability = "lint".to_owned());
+    change(&|e| e.engine = "clippy".to_owned());
+    change(&|e| e.mode = "fix".to_owned());
+    change(&|e| e.file = Sum([9; 32]));
+    change(&|e| e.settings = Sum([9; 32]));
 }

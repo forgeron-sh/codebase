@@ -105,3 +105,4 @@ States: `triage`, `backlog`, `shaping`, `planned`, `in_progress`, `done`, `wont_
 | TSK-0126 | MIS-0090 leftovers: the double contract load, two decisions of the coder, what the hooks do not do yet | triage |  | NB-0126 |  |
 | TSK-0128 | MIS-0094 leftovers: the staged cache key, scratch cleanup, what the hook does not do yet | triage |  | NB-0127 (`NB-0127-mis-0094-leftovers.md`) |  |
 | TSK-0129 | MIS-0099 leftovers: fix text, the date constant, the layer requirements, unknown engine | triage |  | NB-0127 (`NB-0127-mis-0099-leftovers.md`) |  |
+| TSK-0130 | MIS-0098 leftovers: the reports of diagnostics, one stream per parser, a fragment per engine | triage |  | NB-0128 (`NB-0128-mis-0098-leftovers.md`) |  |

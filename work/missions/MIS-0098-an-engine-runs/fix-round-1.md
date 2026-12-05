@@ -1,0 +1,3 @@
+# MIS-0098 fix round 1
+
+B1 of the review: `crates/codebase/tests/rust_layer_update.rs` still named `rust` 1.3.0 and `base` 1.5.0, while the tree is now `rust` 1.4.0 and `base` 1.6.0 (the coder's report did not list this file among the tests it changed). Checks first: `cargo test -p codebase --test rust_layer_update` failed two tests on the head (the tree's version and the update listing and lock). Fix: the test file only, versions and test name (no assertion weakened: the same assertions with the tree's versions). After the fix the four tests of the file pass. The CI `check` job on the new head is the gate.

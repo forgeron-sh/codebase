@@ -59,6 +59,7 @@ pub(crate) fn with_repository(
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     Ok(run(&repository))
 }

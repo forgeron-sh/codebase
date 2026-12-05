@@ -174,6 +174,60 @@
         "to"
       ]
     },
+    "EngineInfo": {
+      "description": "The engine behind a task: what the key of the task holds besides its command (`docs/cache.md`,\ncomponent `engine`) and what the run needs to read its output (`docs/run.md`).",
+      "type": "object",
+      "properties": {
+        "capability": {
+          "description": "The capability the task is named after.",
+          "type": "string"
+        },
+        "engine": {
+          "type": "string"
+        },
+        "file_digest": {
+          "description": "SHA-256 of the engine file as the merge of the layers left it, 64 lower-case hex digits.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "mode": {
+          "description": "`check`.",
+          "type": "string"
+        },
+        "parse": {
+          "description": "The parser of the output, as the adapter names it; absent when the exit code is the\nverdict.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parse_options": {
+          "description": "The options of the parser, as the adapter writes them.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "settings_digest": {
+          "description": "SHA-256 of the canonical JSON of the settings of the capability for the project; of\nnothing at all when it has none.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "tool": {
+          "description": "The entry of the toolchain the engine runs with.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "engine",
+        "mode",
+        "tool",
+        "file_digest",
+        "settings_digest"
+      ]
+    },
     "Env": {
       "description": "The environment of tasks.",
       "type": "object",
@@ -546,6 +600,17 @@
           "items": {
             "$ref": "#/$defs/Origin"
           }
+        },
+        "engine": {
+          "description": "For a task an engine produced (MIS-0098): which engine, and the digests the key holds;\nabsent for every task a `[tasks]` table wrote.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "env": {
           "description": "The task's additions over `[env]`.",

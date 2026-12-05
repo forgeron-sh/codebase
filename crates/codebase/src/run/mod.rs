@@ -21,6 +21,7 @@
 
 mod cache;
 mod checks;
+mod engine;
 mod observe;
 mod output;
 mod prepare;
@@ -325,6 +326,13 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         ));
     }
     steps.extend(plan_steps(&strings, &plan));
+    processes.set_engines(
+        plan.builtins
+            .iter()
+            .map(|_| false)
+            .chain(plan.tasks.iter().map(|task| task.engine.is_some()))
+            .collect(),
+    );
     let scheduling = codebase_run::Options {
         jobs,
         on_failure: options.on_failure,
@@ -357,6 +365,14 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     for line in cache_lines {
         processes.say_line(line);
     }
+    // What the engines said, read from the logs of the last attempt (or of the hit).
+    let said = engine::report(
+        &plan,
+        &contract,
+        &ready.root,
+        offset,
+        processes.take_engine_logs(),
+    );
     let seen: Vec<Seen> = plan
         .builtins
         .iter()
@@ -421,6 +437,11 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         if let Some(posted) = &posted {
             document.set_step_posted(posted);
         }
+        if said.diagnostics.iter().any(|found| !found.is_empty()) {
+            let mut all = vec![Vec::new(); offset];
+            all.extend(said.diagnostics.iter().cloned());
+            document.set_diagnostics(all);
+        }
         write_json(&mut processes, file, &document);
     }
     if let Some(file) = &options.report_md
@@ -433,6 +454,10 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
         && let Some(results) = &cache_results
     {
         text.push_str(&cache::summarize(&ids, results));
+    }
+    if !said.text.is_empty() {
+        text.push('\n');
+        text.push_str(&said.text);
     }
     if options.annotate {
         text.push_str(&annotations(&ids, &tasks, &seen, &outcome));

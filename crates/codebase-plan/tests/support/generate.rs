@@ -634,6 +634,7 @@ impl Side {
             contract: &self.contract,
             sources,
             workspace: &self.workspace,
+            engines: &[],
         }
     }
 }

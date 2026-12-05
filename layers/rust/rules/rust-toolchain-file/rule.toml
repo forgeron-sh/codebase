@@ -1,5 +1,11 @@
 schema = 1
 
+# The engine of the capability `format` for the repositories of this layer (MIS-0098): a fragment
+# of a layer may carry any table of the contract. The layer requires `format` of no kind; a
+# repository does, for the kinds it chooses.
+[capabilities.format]
+engine = "rustfmt"
+
 [[rule]]
 id = "rust-toolchain-file"
 for = "path:."

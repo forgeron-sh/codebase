@@ -1,6 +1,6 @@
 # Capabilities and engines: the model and `codebase capabilities`
 
-A **capability** is a named duty of a project (`format`, `lint`, `secrets`...). An **engine** is a tool that provides capabilities, described as data (DEC-0071, `design/19`). This page is the model as MIS-0093 builds it: the files, the contract sections, how an engine is resolved, and the codes. Nothing here installs, finds or runs a tool: the command templates of an engine are text that is checked and never executed. Running an engine is MIS-0098. The rule `capability-missing` of `codebase check` (MIS-0099) is at the end of this page.
+A **capability** is a named duty of a project (`format`, `lint`, `secrets`...). An **engine** is a tool that provides capabilities, described as data (DEC-0071, `design/19`). This page is the model as MIS-0093 builds it: the files, the contract sections, how an engine is resolved, and the codes. `codebase capabilities` installs, finds and runs nothing. The engines run through `codebase run <capability>` (MIS-0098, "An engine as a task" below); the rule `capability-missing` of `codebase check` (MIS-0099) is at the end of this page.
 
 ## Files of a layer
 
@@ -25,7 +25,7 @@ A layer may carry, at the top of its directory, `capabilities/<name>.toml` and `
 | --- | --- |
 | `engine` | the engine, as the file name |
 | `provides` | the capabilities it provides; each is defined by a layer (CBK-0650) |
-| `tool` | the name of a tool manifest (`docs/tools.md`); resolved by name only, never fetched here |
+| `tool` | the entry of `[toolchain]` the engine runs with: `node`, `bun`, `rust`, `go`, `python`, or a name of `[toolchain.tools]`; checked by name when a task is made (CBK-0660), never fetched |
 | `selects` | globs of the files it reads |
 | `speed` | as for a capability |
 | `certified` | `{ min, max }`, exact versions, `min` not above `max` |
@@ -75,6 +75,22 @@ The engine of a capability of a project is the first of these that names one:
 
 `engine = "recommended"` at any level means the `recommended_engine` of the capability; the level that wrote it is the one that decided. The result says which level decided.
 
+## An engine as a task
+
+For each project and each capability its kind requires (`requires_capabilities`) whose engine resolves (`codebase capabilities` says `ok`), when the engine has a `check` table whose `files` is absent or `project`, the plan has one task, named after the capability: `crates/x#format`. `codebase plan format`, `codebase run format`, `codebase explain hash format` and `--affected` see it like any task. A `[tasks.<capability>]` or `[project."x".tasks.<capability>]` of the contract replaces it: the explicit task wins and is the only one, with no message. A `staged` or `staged-or-project` table makes no task here (the hooks do, MIS-0094). A plan of a repository whose kinds require nothing is what it was.
+
+The task runs the `run` template of `<capability>.check` with `{project}` the project's path from the root (`.` for the root project) and `{files}` `.`, in the project's directory, with the environment, slots, cache and summary of any task. Its `inputs` are the `selects` of the engine, there is no `outputs`, and `cache` is on. A task whose `tool` is `rust` passes `CARGO_HOME` and `RUSTUP_HOME`, as the `fmt` task of the layer `rust` does. `defined` and `provenance` of the resolved task say the engine file and its layer produced it. A `{config}` in a template is refused when the task is made (CBK-0663: rendering a config is MIS-0100). Nothing is installed and no file of the repository is written by the task.
+
+The key of the task has the component `engine` (`docs/cache.md`).
+
+### What a run reports
+
+After each attempt of such a task (and after a cache hit, from the replayed log, not from a stored copy), the standard output of the task, or its standard error when the standard output is empty, is read by the parser the table names (`parse`, `parse_options`; a table with no `parse` has no diagnostics and the exit code is the verdict). The runner adds `root`, the repository root, so that an absolute path becomes relative, and, for `sarif`, `fallback_path` (`codebase.toml`). Each diagnostic is stamped with the capability, the engine and the pin of the tool (`rust-toolchain.toml`'s channel, or the version of the entry). The diagnostics are printed after the summary as findings, grouped by task (code CBK-0664, the engine, its version and the rule in the detail), and are written in the run JSON as the list `diagnostics` of the task (`docs/run.md`). The report never changes what a task is: the exit code of the run is the tasks'.
+
+### The first engine
+
+`layers/base/capabilities/format.toml` defines `format` (scope `files`, modes `check` and `fix`, speed `fast`, result `diagnostics+edits`, no recommended engine). `layers/rust/engines/rustfmt.toml` provides it with `tool = "rust"`, `selects = ["**/*.rs"]`, and `[format.check]` running `cargo fmt --check -- --color never` in the project's directory (which checks that package only, not the workspace or its path dependencies), looked for in the places rustup and Homebrew use, as the PATH of a task holds no `cargo`; `parse = "unified-diff"`, one diagnostic per hunk. The rust layer sets it as the engine of `format` in a fragment (`rules/rust-toolchain-file/rule.toml`). There is no `fix` table: fixing is MIS-0102. The layers require `format` of no kind (MIS-0099); this repository requires it of `kind:library` and `kind:binary`.
+
 ## `codebase capabilities [--project <id>] [--json] [--today <date>]`
 
 For each project, one line per capability its kind requires:
@@ -108,6 +124,11 @@ The base layer (1.5.0) defines the capabilities `format`, `lint` and `test`. Non
 | CBK-0653 | a mode table the capability does not allow, for a capability the engine does not provide, or a provided capability with no table |
 | CBK-0654 | `engine` written as a list |
 | CBK-0655 | a capability or engine file that is not named after what it defines |
+| CBK-0660 | the `tool` of an engine that `[toolchain]` and `[toolchain.tools]` do not hold; the plan names the engine, the tool and the entries there are |
+| CBK-0661 | the output of an engine task that its parser could not read; names the engine, the parser and the pin of the tool, and changes nothing of the exit code |
+| CBK-0662 | the `pattern` of a `regex` adapter that is not a regex or lacks `path`, `line` or `message`; found when the task is made |
+| CBK-0663 | a `{config}` in a template of an engine that runs |
+| CBK-0664 | the code a diagnostic of an engine is printed with |
 | CBK-0326 | a finding of `check`: a required capability that no engine provides and no waiver excuses |
 
 The shared codes keep their meaning: CBK-0102 unknown key, CBK-0107 and CBK-0108 invalid type or value, CBK-0109 duplicate, CBK-0110 to CBK-0113 waivers, CBK-0115 not an exact version, CBK-0120 and CBK-0121 locked.

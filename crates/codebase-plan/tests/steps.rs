@@ -70,6 +70,7 @@ fn ten_steps_of_two_hundred_tasks_plan_without_an_edge_between_tasks() -> Test {
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     let started = Instant::now();
     let planned = plan(&repository, &["check"]).map_err(|e| format!("{e:?}"))?;
@@ -126,6 +127,7 @@ fn the_steps_come_after_the_steps_they_need() -> Test {
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     let planned = plan(&repository, &["w"]).map_err(|e| format!("{e:?}"))?;
     let ids: Vec<&str> = planned.steps.iter().map(|s| s.id.as_str()).collect();

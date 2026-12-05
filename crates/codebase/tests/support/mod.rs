@@ -3,6 +3,7 @@
 
 #![allow(dead_code)]
 
+pub mod engines;
 pub mod pending;
 pub mod shop;
 pub mod shop_update;

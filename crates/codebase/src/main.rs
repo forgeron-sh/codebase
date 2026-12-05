@@ -7,6 +7,7 @@ mod capabilities;
 mod check;
 mod check_update;
 mod doctor;
+mod engine_tasks;
 mod exec;
 mod explain;
 mod extends;

@@ -163,6 +163,19 @@ pub struct Options {
     pub protected: Vec<String>,
 }
 
+/// The component `engine` of the key of a task an engine made (MIS-0098): the capability, the
+/// engine, the mode, the digest of the engine file as the merge of the layers left it and the
+/// digest of the settings of the capability for the project. It is written after `options` and
+/// only when there is one, so that the key of a task with no engine is the key it always was.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct EngineKey {
+    pub capability: String,
+    pub engine: String,
+    pub mode: String,
+    pub file: Sum,
+    pub settings: Sum,
+}
+
 /// The components of a task key, in the order of DEC-0060 4. Lists are given in any order: the
 /// encoding sorts them, except `env_files`, whose order is the order the files are applied.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -186,6 +199,8 @@ pub struct Components {
     pub global: Vec<Named>,
     pub outputs_decl: Vec<String>,
     pub options: Options,
+    /// Only for a task an engine made; `None` for every other.
+    pub engine: Option<EngineKey>,
 }
 
 /// The ways the encoder is broken on purpose by the tests of the golden corpus: each must make
@@ -319,7 +334,7 @@ impl Reader<'_> {
             },
             _ => return None,
         };
-        Some(Components {
+        let mut components = Components {
             platform,
             project,
             task,
@@ -365,7 +380,18 @@ impl Reader<'_> {
                 },
                 protected: self.list(Self::text)?,
             },
-        })
+            engine: None,
+        };
+        if !self.bytes.is_empty() {
+            components.engine = Some(EngineKey {
+                capability: self.text()?,
+                engine: self.text()?,
+                mode: self.text()?,
+                file: self.sum()?,
+                settings: self.sum()?,
+            });
+        }
+        Some(components)
     }
 }
 
@@ -487,6 +513,7 @@ impl Writer {
         for (_, write) in PARTS {
             write(self, c);
         }
+        self.engine(c);
     }
 
     fn platform(&mut self, c: &Components) {
@@ -584,6 +611,17 @@ impl Writer {
         self.present(c.options.network.as_ref(), |w, network| w.text(network));
         self.sorted(&c.options.protected, Clone::clone, |w, path| w.text(path));
     }
+
+    /// Nothing for a task with no engine.
+    fn engine(&mut self, c: &Components) {
+        if let Some(engine) = &c.engine {
+            self.text(&engine.capability);
+            self.text(&engine.engine);
+            self.text(&engine.mode);
+            self.sum(&engine.file);
+            self.sum(&engine.settings);
+        }
+    }
 }
 
 /// An entry of the list of files of a project: a file or a link.
@@ -656,7 +694,7 @@ pub fn header() -> Vec<u8> {
 /// [`header`] then the bytes of each.
 #[must_use]
 pub fn parts(components: &Components) -> Vec<Part> {
-    PARTS
+    let mut parts: Vec<Part> = PARTS
         .iter()
         .map(|(name, write)| {
             let mut out = Writer {
@@ -670,7 +708,20 @@ pub fn parts(components: &Components) -> Vec<Part> {
                 bytes: out.bytes,
             }
         })
-        .collect()
+        .collect();
+    if components.engine.is_some() {
+        let mut out = Writer {
+            bytes: Vec::new(),
+            mutation: None,
+        };
+        out.engine(components);
+        parts.push(Part {
+            name: "engine",
+            count: None,
+            bytes: out.bytes,
+        });
+    }
+    parts
 }
 
 /// The length of the list a component is, `None` for the others.

@@ -138,6 +138,7 @@ fn affected(
         contract: &head_side.contract,
         sources: &head_sources,
         workspace: &head_side.workspace,
+        engines: &[],
     };
     let base = match everything {
         Some(why) => Base::Everything(why),
@@ -145,6 +146,7 @@ fn affected(
             contract: &base_side.contract,
             sources: &base_sources,
             workspace: &base_side.workspace,
+            engines: &[],
         }),
     };
     let change = Change {
@@ -416,6 +418,7 @@ fn the_changed_paths_are_sorted_and_unique() -> Test {
         contract: &side.contract,
         sources: &sources,
         workspace: &side.workspace,
+        engines: &[],
     };
     let changed = [
         "b/x".to_owned(),
