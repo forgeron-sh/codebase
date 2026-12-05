@@ -204,7 +204,9 @@ fn graph_steps(
         let mode = mode_of(entry);
         let targets = entry.targets();
         let workflow = match targets.as_slice() {
-            [one] if contract.workflows.contains_key(*one) && !contract.tasks.contains_key(*one) => {
+            [one]
+                if contract.workflows.contains_key(*one) && !contract.tasks.contains_key(*one) =>
+            {
                 contract.workflows.get(*one)
             }
             _ => None,
@@ -220,7 +222,12 @@ fn graph_steps(
             let needs: Vec<String> = table
                 .needs
                 .iter()
-                .flat_map(|need| expanded.get(need).cloned().unwrap_or_else(|| vec![need.clone()]))
+                .flat_map(|need| {
+                    expanded
+                        .get(need)
+                        .cloned()
+                        .unwrap_or_else(|| vec![need.clone()])
+                })
                 .collect();
             modes.insert(table.id.clone(), mode);
             out.push(StepEntry::Table(StepTable { needs, ..table }));
@@ -233,7 +240,12 @@ fn graph_steps(
         };
         let outer: Vec<String> = outer_needs
             .iter()
-            .flat_map(|need| expanded.get(need).cloned().unwrap_or_else(|| vec![need.clone()]))
+            .flat_map(|need| {
+                expanded
+                    .get(need)
+                    .cloned()
+                    .unwrap_or_else(|| vec![need.clone()])
+            })
             .collect();
         let mut ids = Vec::new();
         for inner in &workflow.steps {
@@ -274,7 +286,7 @@ fn graph_steps(
     (out, modes)
 }
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn run_stretch(
     event: HookEvent,
     position: usize,
@@ -288,7 +300,9 @@ fn run_stretch(
     let root = match std::env::current_dir() {
         Ok(root) => root,
         Err(error) => {
-            say(&format!("error: cannot find the current directory: {error}"));
+            say(&format!(
+                "error: cannot find the current directory: {error}"
+            ));
             return ExitCode::from(EXIT_ENVIRONMENT);
         }
     };
@@ -341,7 +355,11 @@ fn run_stretch(
     let fixed = hook.restage(code == ExitCode::SUCCESS);
     // The scratch directory is removed with the last reference to the hook.
     drop(hook);
-    if code == ExitCode::SUCCESS { fixed } else { code }
+    if code == ExitCode::SUCCESS {
+        fixed
+    } else {
+        code
+    }
 }
 
 // ------------------------------------------------------------------ staged scope
@@ -370,7 +388,6 @@ struct RunState {
     fixes: Vec<FixJob>,
     /// The tasks without a `staged` variant, said once.
     said: BTreeSet<String>,
-    specs: usize,
 }
 
 /// A step with `fix = "restage"` that ran on a snapshot.
@@ -582,10 +599,7 @@ impl Hook {
                     }
                     (Scope::Project | Scope::All, _) => None,
                 };
-                if on_files.is_none()
-                    && mode.scope != Scope::All
-                    && mine.is_empty()
-                {
+                if on_files.is_none() && mode.scope != Scope::All && mine.is_empty() {
                     dropped.insert(id.clone());
                     continue;
                 }
@@ -656,15 +670,25 @@ impl Hook {
             .iter()
             .filter_map(|path| under(&task.cwd, path).map(str::to_owned))
             .collect();
-        let number = {
-            let mut state = self
-                .state
-                .lock()
-                .map_err(|_| Self::environment("the hook state is not usable".to_owned()))?;
-            state.specs += 1;
-            state.specs
+        // The key of the cache is the command, and the command names the spec by a digest of
+        // what the task runs on: the variant, the project and the staged content of the files
+        // (S1). The list of paths is in it only through those digests.
+        let digest = {
+            let mut hash = codebase_cache::key::Hasher::new();
+            hash.update(variant.run.as_bytes());
+            hash.update(&[0]);
+            hash.update(task.cwd.as_bytes());
+            for path in &relative {
+                let content = fs::read(snapshot.join(&task.cwd).join(path))
+                    .map_err(|e| Self::environment(e.to_string()))?;
+                hash.update(&[0]);
+                hash.update(path.as_bytes());
+                hash.update(&[0]);
+                hash.update(&codebase_cache::key::Sum::of(&content).0);
+            }
+            hash.finish().hex()
         };
-        let spec = scratch.join(format!("spec-{number}.json"));
+        let spec = scratch.join(format!("spec-{digest}.json"));
         let document = serde_json::json!({
             "run": variant.run,
             "snapshot": snapshot.display().to_string(),
@@ -673,16 +697,25 @@ impl Hook {
         });
         fs::write(&spec, document.to_string()).map_err(|e| Self::environment(e.to_string()))?;
         let exe = std::env::current_exe().map_err(|e| Self::environment(e.to_string()))?;
-        let command = quoted(&exe.to_string_lossy())
-            .zip(quoted(&spec.to_string_lossy()))
-            .ok_or_else(|| {
-                Self::environment(
-                    "the path of `codebase` or of the scratch area of the hook has a quote or a new line in it".to_owned(),
-                )
-            })?;
-        task.command = codebase_plan::Command::Run(format!("{} hook exec {}", command.0, command.1));
-        // The key of the cache reads the working tree, which is not what this task runs on.
-        task.cache = Some(false);
+        let command = quoted(&exe.to_string_lossy()).ok_or_else(|| {
+            Self::environment("the path of `codebase` has a quote or a new line in it".to_owned())
+        })?;
+        task.command = codebase_plan::Command::Run(format!("{command} hook exec {digest}"));
+        // What the task runs on is the snapshot, in the digest. The key also reads the listed
+        // files in the working tree (the cache reads nothing else): a file with an unstaged
+        // change is a different key, which is a miss and never a wrong hit. A path the matcher
+        // would read as a pattern leaves the task uncached.
+        // A step that fixes files is never cached: a hit would skip the fix.
+        if mode.restage
+            || relative.iter().any(|path| {
+                path.contains(['*', '?', '[', ']', '{', '}', '\\']) || path.starts_with('!')
+            })
+        {
+            task.cache = Some(false);
+            task.inputs.clear();
+        } else {
+            task.inputs.clone_from(&relative);
+        }
         if mode.restage
             && let Ok(mut state) = self.state.lock()
         {
@@ -780,7 +813,7 @@ impl Hook {
                     .files
                     .iter()
                     .filter_map(|path| under(&job.project, path))
-                    .map(|path| quote_for_shell(path))
+                    .map(quote_for_shell)
                     .collect();
                 let command = job.run.replace("{files}", &shown.join(" "));
                 let go = if job.project == "." {
@@ -846,13 +879,29 @@ fn quote_for_shell(text: &str) -> String {
     }
 }
 
-/// `codebase hook exec SPEC`: what a task that runs on the staged files is. It runs the
+/// `codebase hook exec DIGEST`: what a task that runs on the staged files is. It runs the
 /// variant of the task in the snapshot, in the directory of the project, once for each chunk
 /// of the files (the argument `{files}` is replaced by one argument per path, never split by a
 /// shell). Standard output and error are the command's own; the exit code is the first that
 /// is not 0.
-pub(crate) fn exec(spec: &Path) -> ExitCode {
-    let text = match fs::read_to_string(spec) {
+pub(crate) fn exec(digest: &str) -> ExitCode {
+    let found = (|| -> Option<PathBuf> {
+        if digest.is_empty() || !digest.chars().all(|c| c.is_ascii_hexdigit()) {
+            return None;
+        }
+        let base = codebase_vcs::git_path(Path::new("."), "codebase-hook").ok()?;
+        fs::read_dir(base).ok()?.flatten().find_map(|run| {
+            let spec = run.path().join(format!("spec-{digest}.json"));
+            spec.is_file().then_some(spec)
+        })
+    })();
+    let Some(spec) = found else {
+        say(&format!(
+            "error: `codebase hook exec {digest}` is run by a hook, which writes its spec first"
+        ));
+        return ExitCode::from(EXIT_USAGE);
+    };
+    let text = match fs::read_to_string(&spec) {
         Ok(text) => text,
         Err(error) => {
             say(&format!("error: cannot read `{}`: {error}", spec.display()));
@@ -882,7 +931,10 @@ pub(crate) fn exec(spec: &Path) -> ExitCode {
     let segments = match codebase_run::parse_run(field("run")) {
         Ok(segments) => segments,
         Err(error) => {
-            say(&format!("error: the `staged.run` of the task: {}", error.what));
+            say(&format!(
+                "error: the `staged.run` of the task: {}",
+                error.what
+            ));
             return ExitCode::from(EXIT_USAGE);
         }
     };
@@ -892,7 +944,9 @@ pub(crate) fn exec(spec: &Path) -> ExitCode {
             .iter()
             .any(|word| word != "{files}" && word.contains("{files}"))
         {
-            say("error: `{files}` of `staged.run` must be a word of its own: it becomes one argument per path");
+            say(
+                "error: `{files}` of `staged.run` must be a word of its own: it becomes one argument per path",
+            );
             return ExitCode::from(EXIT_USAGE);
         }
         let uses_files = segment.argv.iter().any(|word| word == "{files}");
@@ -972,7 +1026,7 @@ fn dispatcher(event: HookEvent, on_missing: OnMissing) -> String {
          {when_missing}fi\n\
          case $0 in */*) dir=${{0%/*}} ;; *) dir=. ;; esac\n\
          previous=\"$dir/$hook.{PREVIOUS}\"\n\
-         if [ -f \"$previous\" ]; then\n\
+         if [ -x \"$previous\" ]; then\n\
          \x20 \"$previous\" \"$@\" || {{ code=$?; [ \"$status\" -ne 0 ] || status=$code; }}\n\
          fi\n\
          exit \"$status\"\n",
@@ -1186,6 +1240,20 @@ fn refuse(lines: &[String]) -> ExitCode {
     ExitCode::from(EXIT_REFUSED)
 }
 
+/// Whether git would run the file (a file that is not executable is skipped by git, with a
+/// hint). Always true where there is no execute bit.
+fn is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::metadata(path).is_ok_and(|meta| meta.permissions().mode() & 0o111 != 0)
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
+}
+
 /// Writes `text` as an executable file, whole or not at all.
 fn write_executable(path: &Path, text: &str) -> Result<(), String> {
     let temporary = beside(path, "codebase-tmp");
@@ -1256,6 +1324,18 @@ pub(crate) fn install(options: &InstallOptions) -> ExitCode {
                 );
                 continue;
             };
+            if wanted == PREVIOUS && !is_executable(&entry.path) {
+                lines.push(format!(
+                    "error: `{}` is not executable: git does not run it, so chaining it would change what a commit does",
+                    entry.path.display()
+                ));
+                lines.push(format!(
+                    "   = fix: `chmod +x {}` and run the install again, or `codebase hooks install --force` to replace it and keep `{}`",
+                    entry.path.display(),
+                    beside(&entry.path, BACKUP).display()
+                ));
+                continue;
+            }
             let target = beside(&entry.path, wanted);
             if target.exists() {
                 lines.push(format!(

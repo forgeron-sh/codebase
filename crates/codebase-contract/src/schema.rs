@@ -989,10 +989,18 @@ pub struct Waiver {
 #[serde(deny_unknown_fields)]
 pub struct Hooks {
     /// Steps of the `pre-commit` hook. Absent or empty: `codebase:check`.
-    #[serde(default, rename = "pre-commit", skip_serializing_if = "HookSpec::is_empty")]
+    #[serde(
+        default,
+        rename = "pre-commit",
+        skip_serializing_if = "HookSpec::is_empty"
+    )]
     pub pre_commit: HookSpec,
     /// Steps of the `commit-msg` hook. Absent or empty: `codebase:commit-msg`.
-    #[serde(default, rename = "commit-msg", skip_serializing_if = "HookSpec::is_empty")]
+    #[serde(
+        default,
+        rename = "commit-msg",
+        skip_serializing_if = "HookSpec::is_empty"
+    )]
     pub commit_msg: HookSpec,
     /// Not read before MIS-0095: the entries are kept as they are written.
     #[serde(default, rename = "pre-push", skip_serializing_if = "Vec::is_empty")]
@@ -1042,7 +1050,13 @@ impl HookSpec {
     /// `strict_index = true`: whole-project steps run on a snapshot of the whole index.
     #[must_use]
     pub fn strict_index(&self) -> bool {
-        matches!(self, Self::Table(HookTable { strict_index: Some(true), .. }))
+        matches!(
+            self,
+            Self::Table(HookTable {
+                strict_index: Some(true),
+                ..
+            })
+        )
     }
 }
 

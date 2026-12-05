@@ -204,7 +204,9 @@ pub(crate) fn when_values(
         platform_id: platform.id().to_owned(),
         platform_os: platform.os().to_owned(),
         platform_arch: platform.arch().to_owned(),
-        hook: hook.map(|hook| hook.event_name().to_owned()).unwrap_or_default(),
+        hook: hook
+            .map(|hook| hook.event_name().to_owned())
+            .unwrap_or_default(),
         staged: hook.map(|hook| hook.staged.clone()).unwrap_or_default(),
     })
 }

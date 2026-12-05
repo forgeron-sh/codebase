@@ -103,9 +103,8 @@ fn a_fix_needs_the_staged_scope() -> Test {
 
 #[test]
 fn scope_and_fix_are_refused_in_a_workflow() -> Test {
-    let source = format!(
-        "{TASKS}[workflows.other]\nsteps = [{{ id = \"fmt\", scope = \"staged\" }}]\n"
-    );
+    let source =
+        format!("{TASKS}[workflows.other]\nsteps = [{{ id = \"fmt\", scope = \"staged\" }}]\n");
     let diagnostics = parse(&source).err().ok_or("accepted")?;
     let found = diagnostics
         .iter()
@@ -138,18 +137,25 @@ fn needs_ids_and_cycles_use_the_workflow_codes() -> Test {
     let diagnostics = refused(
         "[hooks.pre-commit]\nsteps = [{ id = \"a\", targets = [\"fmt\"], needs = [\"b\"] }, { id = \"b\", targets = [\"lint\"], needs = [\"a\"] }]\n",
     )?;
-    assert!(diagnostics.iter().any(|d| d.code == codes::STEP_CYCLE), "{diagnostics:?}");
+    assert!(
+        diagnostics.iter().any(|d| d.code == codes::STEP_CYCLE),
+        "{diagnostics:?}"
+    );
     let diagnostics = refused(
         "[hooks.pre-commit]\nsteps = [{ id = \"a\", targets = [\"fmt\"], needs = [\"zzz\"] }]\n",
     )?;
     assert!(
-        diagnostics.iter().any(|d| d.code == codes::STEP_UNKNOWN_NEED),
+        diagnostics
+            .iter()
+            .any(|d| d.code == codes::STEP_UNKNOWN_NEED),
         "{diagnostics:?}"
     );
-    let diagnostics = refused(
-        "[hooks.pre-commit]\nsteps = [{ id = \"a b\", targets = [\"fmt\"] }]\n",
-    )?;
-    assert!(diagnostics.iter().any(|d| d.code == codes::STEP_ID), "{diagnostics:?}");
+    let diagnostics =
+        refused("[hooks.pre-commit]\nsteps = [{ id = \"a b\", targets = [\"fmt\"] }]\n")?;
+    assert!(
+        diagnostics.iter().any(|d| d.code == codes::STEP_ID),
+        "{diagnostics:?}"
+    );
     Ok(())
 }
 
@@ -179,12 +185,18 @@ fn a_staged_variant_needs_a_glob_in_the_project_and_files() -> Test {
         "{ glob = \"*.rs\", run = \"\" }",
     ] {
         let source = format!("schema = 1\n\n[tasks.fmt]\nrun = \"x\"\nstaged = {variant}\n");
-        let diagnostics = parse(&source).err().ok_or_else(|| format!("accepted {variant}"))?;
+        let diagnostics = parse(&source)
+            .err()
+            .ok_or_else(|| format!("accepted {variant}"))?;
         let found = diagnostics
             .iter()
             .find(|d| d.code == codes::STAGED_VARIANT)
             .ok_or_else(|| format!("{variant}: {diagnostics:?}"))?;
-        assert_eq!(found.location.as_ref().map(|l| l.line), Some(5), "{found:?}");
+        assert_eq!(
+            found.location.as_ref().map(|l| l.line),
+            Some(5),
+            "{found:?}"
+        );
     }
     let source = "schema = 1\n\n[tasks.fmt]\nrun = \"x\"\nstaged = { glob = \"*.rs\", run = \"x\", extra = 1 }\n";
     let diagnostics = parse(source).err().ok_or("accepted")?;

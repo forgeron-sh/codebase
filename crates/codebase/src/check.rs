@@ -208,14 +208,7 @@ pub(crate) fn evaluate_loaded(
     contract: &Contract,
     text: &str,
 ) -> Result<Evaluation, ExitCode> {
-    let mut evaluation = run_rules(
-        contract,
-        text,
-        now,
-        options.staged,
-        None,
-        options.delegates,
-    )?;
+    let mut evaluation = run_rules(contract, text, now, options.staged, None, options.delegates)?;
     // The tool entries of the lock are checked by `codebase-tools`; a waiver does not apply.
     if let Some(found) = crate::tool_check::findings(Path::new("."), contract) {
         evaluation.rules += 1;
@@ -243,12 +236,7 @@ pub(crate) fn run_ci(options: &Options, ci: &Ci) -> ExitCode {
 }
 
 /// [`run`] over a contract that is already loaded (a hook, MIS-0094).
-pub(crate) fn run_with(
-    options: &Options,
-    now: Date,
-    contract: &Contract,
-    text: &str,
-) -> ExitCode {
+pub(crate) fn run_with(options: &Options, now: Date, contract: &Contract, text: &str) -> ExitCode {
     match evaluate_loaded(options, now, contract, text) {
         Ok(evaluation) => finish(options, &Ci::default(), &evaluation),
         Err(code) => code,

@@ -173,10 +173,9 @@ fn command() -> Command {
                         .hide(true)
                         .about("Internal: run a task of a hook on the staged files, in a snapshot of the index")
                         .arg(
-                            Arg::new("spec")
-                                .value_name("SPEC")
-                                .required(true)
-                                .value_parser(clap::value_parser!(std::path::PathBuf)),
+                            Arg::new("digest")
+                                .value_name("DIGEST")
+                                .required(true),
                         ),
                 ),
         )
@@ -962,8 +961,8 @@ fn main() -> ExitCode {
                 },
             ),
             Some(("exec", exec_matches)) => exec_matches
-                .get_one::<std::path::PathBuf>("spec")
-                .map_or(ExitCode::from(2), |spec| hooks::exec(spec)),
+                .get_one::<String>("digest")
+                .map_or(ExitCode::from(2), |digest| hooks::exec(digest)),
             Some(_) | None => ExitCode::from(2),
         },
         Some(("hooks", hooks_matches)) => match hooks_matches.subcommand() {

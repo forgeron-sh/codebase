@@ -670,7 +670,12 @@ pub fn hook_problems(contract: &Contract, whole: bool) -> Vec<HookProblem> {
         let label = format!("hook `{}`", event.name());
         let wf = format!("hooks.{}", event.name());
         let mut matrix_found = Vec::new();
-        let mut problem = |code: &'static str, step: usize, key: Option<&'static str>, what: String, why: &str, fix: String| {
+        let mut problem = |code: &'static str,
+                           step: usize,
+                           key: Option<&'static str>,
+                           what: String,
+                           why: &str,
+                           fix: String| {
             out.push(HookProblem {
                 code,
                 event,
@@ -773,9 +778,13 @@ pub fn hook_problems(contract: &Contract, whole: bool) -> Vec<HookProblem> {
                         codes::WORKFLOW,
                         index,
                         None,
-                        format!("{at} names `{target}`, which is no task and no workflow of the contract"),
+                        format!(
+                            "{at} names `{target}`, which is no task and no workflow of the contract"
+                        ),
                         "a step of a hook is a reference to a task or a workflow, never a new command",
-                        format!("define `[tasks.{named}]` or `[workflows.{named}]`, or write the name of one that exists"),
+                        format!(
+                            "define `[tasks.{named}]` or `[workflows.{named}]`, or write the name of one that exists"
+                        ),
                     );
                 }
             }

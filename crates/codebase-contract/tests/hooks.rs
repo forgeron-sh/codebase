@@ -133,7 +133,11 @@ fn a_codebase_entry_that_is_no_built_in_step_is_cbk_0116() -> Test {
             .iter()
             .find(|d| d.code == codes::HOOK_STEP)
             .ok_or_else(|| format!("{entry:?}: {diagnostics:?}"))?;
-        assert_eq!(found.location.as_ref().map(|l| l.line), Some(4), "{found:?}");
+        assert_eq!(
+            found.location.as_ref().map(|l| l.line),
+            Some(4),
+            "{found:?}"
+        );
         assert!(found.fix.contains("codebase:check"), "{found:?}");
     }
     Ok(())
@@ -211,8 +215,17 @@ fn the_fixtures_use_the_built_in_form() -> Test {
         let text = fs::read_to_string(&path)?;
         let parsed = parse(&text).map_err(|d| format!("{name}: {d:?}"))?;
         let hooks = parsed.hooks.as_ref().ok_or("no hooks")?;
-        for entry in hooks.pre_commit.steps().iter().chain(&hooks.commit_msg.steps()) {
-            assert!(entry.id().starts_with("codebase:"), "{name}: {}", entry.id());
+        for entry in hooks
+            .pre_commit
+            .steps()
+            .iter()
+            .chain(&hooks.commit_msg.steps())
+        {
+            assert!(
+                entry.id().starts_with("codebase:"),
+                "{name}: {}",
+                entry.id()
+            );
         }
         assert!(!hooks.commit_msg.is_empty(), "{name}");
     }

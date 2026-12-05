@@ -10,9 +10,7 @@ use crate::diagnostic::{Diagnostic, Location, codes};
 use crate::glob;
 use crate::locate::{Locator, Seg, render_path};
 use crate::parse::{Container, unknown_key};
-use crate::schema::{
-    Contract, Env, OneOrMany, StepEntry, Task, ToolSpec, ToolchainEntry,
-};
+use crate::schema::{Contract, Env, OneOrMany, StepEntry, Task, ToolSpec, ToolchainEntry};
 
 /// DEC-0017: a waiver lasts 90 days at most, unless the policy of the rule says otherwise.
 const DEFAULT_WAIVER_DAYS: u32 = 90;
@@ -459,7 +457,9 @@ impl Checker<'_, '_, '_> {
         {
             problem(
                 "glob",
-                format!("`{shown}.staged.glob` is `{glob}`, which is not a glob inside the project"),
+                format!(
+                    "`{shown}.staged.glob` is `{glob}`, which is not a glob inside the project"
+                ),
                 "the variant is for the staged files of a project that match its glob, relative to the project",
                 "write a glob such as `**/*.rs`",
             );
@@ -618,7 +618,10 @@ impl Checker<'_, '_, '_> {
                 let StepEntry::Table(table) = entry else {
                     continue;
                 };
-                for (field, present) in [("scope", table.scope.is_some()), ("fix", table.fix.is_some())] {
+                for (field, present) in [
+                    ("scope", table.scope.is_some()),
+                    ("fix", table.fix.is_some()),
+                ] {
                     if !present {
                         continue;
                     }
