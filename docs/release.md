@@ -44,6 +44,10 @@ The question `codebase_install` of the layer `base` (not asked, recorded in `.co
 
 The version follows the tag of the layers: `codebase update --to base@vX.Y.Z` rewrites `extends` and the step pins the new tag.
 
+## The Action
+
+The composite action `forgeron-sh/codebase` (`action.yml`, MIS-0062) installs a release with the same checks as the step above, and restores and saves the task cache: see "The Action" in `docs/ci.md`. It exists at a tag only once a tag is pushed from a commit that holds `action.yml`, and its default `version` names a release that exists: after pushing a tag, bump the default of the input `version` by hand in a later commit. The generated `check.yml` of the layer `base` does not use it yet (a later mission: it needs the tag of a release that holds `action.yml`).
+
 ## What the checksum proves, and what it does not
 
 The SHA-256 comes from the same release as the binary. It proves that the binary was not damaged or cut on its way, and that it is the file the release holds; it does not prove who built it. Anyone who can replace the assets of the release can replace both files. Provenance (a signature, a build attestation) is not part of this release yet (NB-0018 says the same of the tools `codebase` installs).
