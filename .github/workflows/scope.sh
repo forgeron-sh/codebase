@@ -4,8 +4,9 @@
 #
 # A run is `reduced` only when a commit B is found such that:
 #   1. B is the commit under test or one of its ancestors;
-#   2. a `ci` run on B (its head_sha) concluded `success` with every `check (...)` job
-#      `success` (a reduced run, whose `check` jobs are skipped, never counts);
+#   2. a `ci` run on B (its head_sha) concluded `success` with every `check (...)` job and
+#      the `checks-report` job (when the run has one) `success` (a reduced run, whose `check`
+#      jobs are skipped, never counts);
 #   3. `git diff --name-only B <commit under test>` lists only ignored paths (none included);
 #   4. for a `pull_request` event, the base of B's run equals the current base, or differs
 #      from it only in ignored paths. B's run states its base in the name of a step of each
@@ -153,12 +154,17 @@ while read -r id sha conclusion; do
         echo "scope:   rejected: the jobs of run ${id} cannot be read"
         continue
     }
-    checks="$(jq -r '[.jobs[] | select(.name | startswith("check ("))]
-        | if length == 0 then "none"
-          elif all(.conclusion == "success") then "success"
-          else "not-success" end' <<< "$jobs")" || checks="unreadable"
+    # Every `check (...)` job and the `checks-report` job (absent from older runs) must be
+    # `success`, and at least one `check (...)` job must exist.
+    checks="$(jq -r '[.jobs[] | select(.name | startswith("check ("))] as $c
+        | [.jobs[] | select(.name == "checks-report" or (.name | startswith("check (")))] as $all
+        | if ($c | length) == 0 then "none"
+          elif ($all | all(.conclusion == "success")) then "success"
+          else "not-success (" + ([$all[] | select(.conclusion != "success")
+              | "\(.name): \(.conclusion)"] | join(", ")) + ")" end' <<< "$jobs")" \
+        || checks="unreadable"
     if [ "$checks" != "success" ]; then
-        echo "scope:   rejected: the check jobs of run ${id} are ${checks}"
+        echo "scope:   rejected: the check and checks-report jobs of run ${id} are ${checks}"
         continue
     fi
 
@@ -182,7 +188,7 @@ while read -r id sha conclusion; do
         fi
     fi
 
-    echo "scope: B ${sha}, run ${id}: success, every check job success"
+    echo "scope: B ${sha}, run ${id}: success, every check job and checks-report success"
     mode=reduced
     exit 0
 done <<< "$candidates"
