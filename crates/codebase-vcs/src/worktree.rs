@@ -14,7 +14,7 @@ pub struct CommittedFile {
     pub executable: bool,
 }
 
-fn run(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
+pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
     git(dir)
         .args(args)
         .stdin(Stdio::null())
@@ -34,7 +34,7 @@ fn run(dir: &Path, args: &[&str]) -> Result<Output, GitError> {
         })
 }
 
-fn failed(what: &str, output: &Output) -> GitError {
+pub(crate) fn failed(what: &str, output: &Output) -> GitError {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let first = stderr.lines().next().unwrap_or("git failed").trim();
     GitError {
