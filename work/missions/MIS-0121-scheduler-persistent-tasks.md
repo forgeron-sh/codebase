@@ -2,7 +2,7 @@
 id = "MIS-0121"
 title = "The scheduler runs persistent tasks: dependants wait for readiness, a service is stopped when nothing needs it, a failure stops the services, an exclusive task runs alone"
 initiative = "INI-0017"
-status = "ready"
+status = "review"
 depends_on = []
 decided = ["DEC-0080", "DEC-0057", "DEC-0065"]
 touches = ["crates/codebase-run/", "crates/codebase/src/run/", "docs/run.md", "work/initiatives/INI-0017-long-running-tasks.md", "work/notebook/", "work/runs/MIS-0121/", "work/flow-log.md"]
@@ -58,3 +58,4 @@ None.
 
 ## Log
 
+- 2026-12-05 coder: S1 to S4 built on branch `mis-0121` (types, tests, scheduler). Status `review`. See `work/runs/MIS-0121/report.md`; the schema of the run JSON is untouched (`StateName::Stopped` is skipped in it until MIS-0122).
