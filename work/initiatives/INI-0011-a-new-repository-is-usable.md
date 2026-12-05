@@ -27,3 +27,4 @@ MIS-0043 (tasks, ecosystem and `check` workflow in the `rust` layer), MIS-0044 (
 
 - 2026-12-05, orchestrator: MIS-0043, MIS-0044 and MIS-0045 done; `v0.1.0` released, a repository read from it passes `codebase check` on a fresh clone and installs the binary. Set `done`.
 - 2026-12-05, MIS-0059 done: release and install leftovers of MIS-0045 (NB-0110 N4, NB-0111 N1 N4 N6 N7), base 1.4.0. The allowlist of `publish` still has gaps (NB-0113 N1).
+- 2026-12-05, MIS-0110: the first CI run of a repository made at v0.2.0 failed (forgeron-sh/minifactory PR #161): the parallel tasks of `codebase run check` each installed the toolchain of `rust-toolchain.toml` and the installs raced. `base` 1.6.0 installs it once before the tasks. The outcome held on render only until then; the post-merge proof is the first CI run of a new Rust repository after the next release.
