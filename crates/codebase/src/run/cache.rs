@@ -41,7 +41,7 @@ use codebase_tools::Platform;
 
 use super::output::Stream;
 use crate::cache::capture::{self, Failure};
-use crate::cache::gather::{Gathered, Setup};
+use crate::cache::gather::{Gathered, Layout, Setup};
 use crate::cache::outputs::{Limits, TaskOutputs, overlapping};
 use crate::cache::restore::{self, Effect, LOG_LIMIT, Refusal};
 use crate::cache::tree::{DiskTree, Tree};
@@ -209,6 +209,9 @@ struct On<'a> {
     outputs: Vec<Option<TaskOutputs>>,
     keys: HashMap<String, Option<Sum>>,
     tree: Option<DiskTree>,
+    /// What the projects and the listing of `tree` say that every key shares: made with the
+    /// listing, let go with it.
+    layout: Option<Layout<'a>>,
     /// The digests of the files of this worktree (MIS-0067): loaded when the run starts, kept
     /// here while no tree holds them, saved when the run ends if something changed. Where it
     /// is saved, unless a test turned it off.
@@ -443,6 +446,7 @@ impl<'a> Cache<'a> {
                 outputs,
                 keys: HashMap::new(),
                 tree: None,
+                layout: None,
                 stats,
                 stats_file,
                 listed_last: None,
@@ -553,7 +557,7 @@ impl<'a> Cache<'a> {
     }
 }
 
-impl On<'_> {
+impl<'a> On<'a> {
     /// What this run did, as `cache stats` counts it.
     fn counters(&self, results: &[Option<CacheResult>]) -> RunStats {
         let count = |status: CacheStatus| {
@@ -610,10 +614,14 @@ impl On<'_> {
         let Some(tree) = self.tree.as_ref() else {
             return Err("the files of the repository are not listed".to_owned());
         };
-        let setup = Setup::new(
+        let workspace = self.workspace;
+        let layout = self
+            .layout
+            .get_or_insert_with(|| Layout::new(workspace, tree.files()));
+        let setup = Setup::with_layout(
             self.platform,
             self.contract,
-            self.workspace,
+            std::borrow::Cow::Borrowed(&*layout),
             tree,
             self.toolchain,
             &self.inherited,
@@ -838,6 +846,7 @@ impl On<'_> {
         let Some(tree) = self.tree.take() else {
             return;
         };
+        self.layout = None;
         let (stats, listed, (trusted, hashed)) = tree.into_parts();
         self.stat_counts = (
             self.stat_counts.0.saturating_add(trusted),

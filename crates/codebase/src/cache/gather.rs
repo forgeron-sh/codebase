@@ -2,6 +2,7 @@
 //! model and the files of a [`Tree`]. Pure: the environment, the tree and the toolchain
 //! identity are given, nothing is read from the process.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 
@@ -89,6 +90,63 @@ fn no_key(code: &str, kind: &str, reason: String) -> NoKey {
     }
 }
 
+/// What the workspace and the listing of the files say that every task of the plan shares:
+/// the projects, the edges between them, the files each project owns, the lockfiles and the
+/// global files. Made once for a listing (MIS-0067: a run that keeps its listing across hits
+/// keeps this too, instead of walking every file for each key).
+#[derive(Clone)]
+pub(crate) struct Layout<'a> {
+    projects: HashMap<&'a str, &'a Project>,
+    dependencies: HashMap<&'a str, BTreeSet<&'a str>>,
+    /// The files of each project, those it owns (the deepest project that holds them).
+    owned: HashMap<&'a str, Vec<String>>,
+    /// The files that are a lockfile of an ecosystem, by ecosystem.
+    lockfiles: HashMap<&'static str, Vec<String>>,
+    /// `codebase.lock` and the manifests of `tools/`, as listed.
+    global: Vec<String>,
+}
+
+impl<'a> Layout<'a> {
+    /// The layout of `files`, the paths git lists, in `workspace`.
+    pub(crate) fn new(workspace: &'a Workspace, files: &[String]) -> Self {
+        let owners = Owners::new(workspace);
+        let mut owned: HashMap<&'a str, Vec<String>> = HashMap::new();
+        let mut global = Vec::new();
+        for path in files {
+            if let Some(owner) = owners.owner(path) {
+                owned.entry(owner).or_default().push(path.clone());
+            }
+            if path == LOCK_FILE || is_tool_manifest(path) {
+                global.push(path.clone());
+            }
+        }
+        let mut lockfiles: HashMap<&'static str, Vec<String>> = HashMap::new();
+        for project in &workspace.projects {
+            for manifest in &project.manifests {
+                for name in lockfile_names(&manifest.ecosystem) {
+                    lockfiles.entry(name).or_default();
+                }
+            }
+        }
+        for path in files {
+            if let Some(found) = lockfiles.get_mut(file_name(path)) {
+                found.push(path.clone());
+            }
+        }
+        Self {
+            projects: workspace
+                .projects
+                .iter()
+                .map(|p| (p.id.as_str(), p))
+                .collect(),
+            dependencies: project_dependencies(&[workspace]),
+            owned,
+            lockfiles,
+            global,
+        }
+    }
+}
+
 /// What every task of the plan shares.
 pub(crate) struct Setup<'a> {
     pub(crate) platform: Platform,
@@ -97,14 +155,7 @@ pub(crate) struct Setup<'a> {
     pub(crate) toolchain: Sum,
     pub(crate) inherited: &'a Environment,
     pub(crate) system: System,
-    projects: HashMap<&'a str, &'a Project>,
-    dependencies: HashMap<&'a str, BTreeSet<&'a str>>,
-    /// The files of each project, those it owns (the deepest project that holds them).
-    owned: HashMap<&'a str, Vec<&'a str>>,
-    /// The files that are a lockfile of an ecosystem, by ecosystem.
-    lockfiles: HashMap<&'static str, Vec<&'a str>>,
-    /// `codebase.lock` and the manifests of `tools/`, as listed.
-    global: Vec<&'a str>,
+    layout: Cow<'a, Layout<'a>>,
     lists: RefCell<HashMap<String, Result<Sum, String>>>,
 }
 
@@ -118,30 +169,28 @@ impl<'a> Setup<'a> {
         inherited: &'a Environment,
         system: System,
     ) -> Self {
-        let owners = Owners::new(workspace);
-        let mut owned: HashMap<&str, Vec<&str>> = HashMap::new();
-        let mut global = Vec::new();
-        for path in tree.files() {
-            if let Some(owner) = owners.owner(path) {
-                owned.entry(owner).or_default().push(path.as_str());
-            }
-            if path == LOCK_FILE || is_tool_manifest(path) {
-                global.push(path.as_str());
-            }
-        }
-        let mut lockfiles: HashMap<&'static str, Vec<&str>> = HashMap::new();
-        for project in &workspace.projects {
-            for manifest in &project.manifests {
-                for name in lockfile_names(&manifest.ecosystem) {
-                    lockfiles.entry(name).or_default();
-                }
-            }
-        }
-        for path in tree.files() {
-            if let Some(found) = lockfiles.get_mut(file_name(path)) {
-                found.push(path.as_str());
-            }
-        }
+        let layout = Layout::new(workspace, tree.files());
+        Self::with_layout(
+            platform,
+            contract,
+            Cow::Owned(layout),
+            tree,
+            toolchain,
+            inherited,
+            system,
+        )
+    }
+
+    /// As [`new`](Self::new), with the layout of the listing of `tree` made already.
+    pub(crate) fn with_layout(
+        platform: Platform,
+        contract: &'a Contract,
+        layout: Cow<'a, Layout<'a>>,
+        tree: &'a dyn Tree,
+        toolchain: Sum,
+        inherited: &'a Environment,
+        system: System,
+    ) -> Self {
         Self {
             platform,
             contract,
@@ -149,15 +198,7 @@ impl<'a> Setup<'a> {
             toolchain,
             inherited,
             system,
-            projects: workspace
-                .projects
-                .iter()
-                .map(|p| (p.id.as_str(), p))
-                .collect(),
-            dependencies: project_dependencies(&[workspace]),
-            owned,
-            lockfiles,
-            global,
+            layout,
             lists: RefCell::new(HashMap::new()),
         }
     }
@@ -416,10 +457,10 @@ impl<'a> Setup<'a> {
 
     /// `dep_projects`, `manifests`, `lockfiles` and `global`.
     fn project_files(&self, task: &Task) -> Result<ProjectFiles, NoKey> {
-        let project = self.projects.get(task.project.as_str()).copied();
+        let project = self.layout.projects.get(task.project.as_str()).copied();
         let mut dep_projects = Vec::new();
         if let Some(project) = project {
-            for reached in reached_projects(&self.dependencies, project.id.as_str()) {
+            for reached in reached_projects(&self.layout.dependencies, project.id.as_str()) {
                 let digest = self.file_list(reached).map_err(|why| {
                     no_key(
                         codes::UNREADABLE,
@@ -441,7 +482,14 @@ impl<'a> Setup<'a> {
             for manifest in &project.manifests {
                 paths.insert(manifest.path.as_str());
                 for name in lockfile_names(&manifest.ecosystem) {
-                    locks.extend(self.lockfiles.get(name).into_iter().flatten().copied());
+                    locks.extend(
+                        self.layout
+                            .lockfiles
+                            .get(name)
+                            .into_iter()
+                            .flatten()
+                            .map(String::as_str),
+                    );
                 }
             }
             for path in paths {
@@ -452,7 +500,7 @@ impl<'a> Setup<'a> {
             }
         }
         let mut global = Vec::new();
-        for path in &self.global {
+        for path in &self.layout.global {
             global.extend(self.named(path)?);
         }
         Ok(ProjectFiles {
@@ -485,16 +533,16 @@ impl<'a> Setup<'a> {
         }
         let mut entries = Vec::new();
         let mut failed = None;
-        for path in self.owned.get(project).into_iter().flatten() {
+        for path in self.layout.owned.get(project).into_iter().flatten() {
             match self.tree.stat(path) {
                 Stat::Missing => {}
                 Stat::File { executable, digest } => entries.push(FileEntry::File(InputFile {
-                    path: (*path).to_owned(),
+                    path: path.clone(),
                     executable,
                     digest,
                 })),
                 Stat::Link { target } => entries.push(FileEntry::Link(Link {
-                    path: (*path).to_owned(),
+                    path: path.clone(),
                     target,
                 })),
                 Stat::Submodule => {
