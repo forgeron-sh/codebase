@@ -84,6 +84,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(600);
 mod reason {
     pub(super) const BUILTIN: &str = "a built-in step is never cached";
     pub(super) const NO_CACHE: &str = "the task says `cache = false`";
+    pub(super) const INTERACTIVE: &str = "an interactive task is never cached";
     pub(super) const PERSISTENT: &str = "a persistent task is never cached";
     pub(super) const NEEDS_PERSISTENT: &str = "the task needs a persistent task";
     pub(super) const FAILED: &str = "the task failed";
@@ -399,6 +400,8 @@ impl<'a> Cache<'a> {
             let index = inputs.offset + position;
             let why = if task.cache == Some(false) {
                 Some(reason::NO_CACHE.to_owned())
+            } else if task.interactive == Some(true) {
+                Some(reason::INTERACTIVE.to_owned())
             } else if task.persistent == Some(true) {
                 Some(reason::PERSISTENT.to_owned())
             } else if task.needs.iter().any(|need| {

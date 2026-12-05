@@ -28,6 +28,10 @@ use crate::exec::{
 use crate::tool_common::{load_contract, load_lock, rendered};
 use crate::workspace::{EXIT_CONTRACT, EXIT_ENVIRONMENT};
 
+/// More than one interactive task is selected (MIS-0123, DEC-0080 section 6). The code is in the
+/// range `CBK-0690` to `CBK-0694` of that mission, described in `docs/run.md`.
+pub(super) const INTERACTIVE_MANY: &str = "CBK-0690";
+
 /// One process of a task.
 pub(super) struct Step {
     pub(super) program: PathBuf,
@@ -63,6 +67,9 @@ pub(super) struct Prepared {
     pub(super) strict: bool,
     /// For a persistent task: what says it is ready (MIS-0122).
     pub(super) service: Option<Service>,
+    /// `interactive = true`: the task has the terminal's standard input, output and error
+    /// (MIS-0123).
+    pub(super) interactive: bool,
 }
 
 /// What a service is ready with, and how long it has.
@@ -95,6 +102,31 @@ fn service_of(task: &PlanTask) -> Option<Service> {
         timeout: parse_duration(&text).unwrap_or(60_000),
         timeout_text: text,
     })
+}
+
+/// The plan error of two interactive tasks or more in one run: one terminal cannot be given to
+/// both. `None` when at most one is selected.
+fn interactive_many(plan: &Plan) -> Option<Diagnostic> {
+    let ids: Vec<&PlanTask> = plan
+        .tasks
+        .iter()
+        .filter(|task| task.interactive == Some(true))
+        .collect();
+    let (second, names) = (
+        ids.get(1)?,
+        ids.iter()
+            .map(|task| format!("`{}`", shown(task)))
+            .collect::<Vec<_>>()
+            .join(", "),
+    );
+    Some(at_field(
+        INTERACTIVE_MANY,
+        second,
+        "interactive",
+        format!("{} interactive tasks are selected: {names}", ids.len()),
+        "an interactive task owns the terminal's standard input, output and error, so two of them could not share it, and at most one is run at a time",
+        "name one of them as the target, or remove `interactive = true` from the others",
+    ))
 }
 
 /// What the slots of the classes need, when a task names one.
@@ -543,6 +575,11 @@ pub(super) fn prepare(
         print(&refused);
         return Err(ExitCode::from(EXIT_CONTRACT));
     }
+    // A plan problem of `run` as the others (exit 1), said before any task starts.
+    if let Some(problem) = interactive_many(plan) {
+        print(&[problem]);
+        return Err(ExitCode::from(1));
+    }
     let files = env_files(plan, contract).map_err(|problems| {
         print(&problems);
         ExitCode::from(EXIT_CONTRACT)
@@ -595,6 +632,7 @@ pub(super) fn prepare(
             class: None,
             strict: false,
             service: None,
+            interactive: false,
         });
     }
     let mut problems = Vec::new();
@@ -623,6 +661,7 @@ pub(super) fn prepare(
                     class: class_name(task).and_then(Result::ok),
                     strict: true,
                     service: service_of(task),
+                    interactive: task.interactive == Some(true),
                 });
             }
             Err(problem) => problems.push(*problem),

@@ -228,6 +228,8 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             retries: task.retries.unwrap_or(0),
             timeout,
             kind,
+            // The terminal is the task's alone (MIS-0123).
+            exclusive: task.interactive == Some(true),
             ..Task::default()
         });
     }
