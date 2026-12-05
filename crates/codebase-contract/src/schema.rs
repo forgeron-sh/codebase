@@ -83,6 +83,69 @@ pub struct Contract {
     /// nothing here turns it on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<CacheSettings>,
+    /// The engine and the settings of each capability (DEC-0071, DEC-0072), by capability name.
+    /// Capabilities are defined by the layers (`capabilities/<name>.toml`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capabilities: BTreeMap<String, CapabilityChoice>,
+}
+
+/// `prefer`: how to choose when several engines fit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Prefer {
+    Fast,
+    Thorough,
+}
+
+/// `[capabilities.<name>]` of the repository or of a kind: which engine provides the capability
+/// and with which settings (DEC-0071, DEC-0072).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CapabilityChoice {
+    /// The name of an engine, or `recommended` (the engine the capability file recommends). A
+    /// list is refused for now: one engine per capability (CBK-0654).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<OneOrMany>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefer: Option<Prefer>,
+    /// Common settings, in the vocabulary of the capability.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, serde_json::Value>,
+    /// The engine's own settings, passed through untouched.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub native: BTreeMap<String, serde_json::Value>,
+    /// A file of the engine's own configuration, passed through untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_file: Option<String>,
+    /// A locked capability cannot be overridden by a later layer (DEC-0016).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+}
+
+/// `[project."x".capabilities.<name>]`: the same as [`CapabilityChoice`] for one project, and
+/// the waiver of DEC-0017: `waive`, `expires` and `owner` come together.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectCapability {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<OneOrMany>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prefer: Option<Prefer>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub settings: BTreeMap<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub native: BTreeMap<String, serde_json::Value>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_file: Option<String>,
+    /// Why the project does not have the capability. Needs `expires` and `owner`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waive: Option<String>,
+    /// `YYYY-MM-DD`, at most the policy's longest waiver from today.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires: Option<String>,
+    /// Who answers for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owner: Option<String>,
 }
 
 /// `[cache]`: a repository may turn the local task cache off, never on (DEC-0066).
@@ -117,6 +180,12 @@ pub struct Kind {
     /// The project must not be a member of the native workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outside_workspace: Option<bool>,
+    /// Capabilities every project of this kind must have (DEC-0071).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub requires_capabilities: Vec<String>,
+    /// The engine and settings of a capability for this kind.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capabilities: BTreeMap<String, CapabilityChoice>,
 }
 
 /// An override for one project (or a glob of projects).
@@ -133,6 +202,9 @@ pub struct Project {
     pub depends_on: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub tasks: BTreeMap<String, Task>,
+    /// The engine, the settings and the waivers of capabilities for this project.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub capabilities: BTreeMap<String, ProjectCapability>,
 }
 
 /// Rules on project edges.

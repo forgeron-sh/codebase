@@ -4,27 +4,40 @@
 //! values or diagnostics; it reads no file, no clock and no environment. Where a date is
 //! needed (a waiver that has expired) the caller passes it in.
 
+mod capability;
 mod date;
 mod diagnostic;
 mod glob;
 mod locate;
 mod merge;
 mod parse;
+mod resolve;
 mod schema;
 mod suggest;
 mod validate;
 mod workflow;
 
+pub use capability::{
+    CapabilityFile, Certified, ConfigTable, EngineFile, FILE_SCHEMA, FilesMode, Mode, ModeTable,
+    PARSERS, PLACEHOLDERS, ResultKind, Scope, Speed, capability_json_schema,
+    capability_name_problems, check_engine, engine_json_schema, parse_capability, parse_engine,
+    unknown_capability,
+};
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
+pub use resolve::{
+    CapabilitiesReport, CapabilityLine, CapabilityModel, Level, Levels, ProjectLine, RECOMMENDED,
+    REPORT_SCHEMA, Resolution, Say, Status, WaiverInfo, capabilities_json_schema, resolve,
+};
 pub use schema::{
-    Agents, CacheSettings, Ci, Classify, Codeowners, CommitMsg, Contract, Delegate, Deps, DepsRule,
-    Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches,
-    HookEvent, HookStep, Hooks, Kind, LicenceDependencies, LicenceOverride, Licences, Network,
-    OnMissing, OneOrMany, PathCheck, Policy, PolicyTools, Project, RequireMention, Resources, Rule,
-    SUPPORTED_SCHEMAS, Scalar, Severity, StepEntry, StepTable, Task, ToolSpec, Toolchain,
-    ToolchainEntry, Waiver, Workflow, hook_on_missing, hook_steps,
+    Agents, CacheSettings, CapabilityChoice, Ci, Classify, Codeowners, CommitMsg, Contract,
+    Delegate, Deps, DepsRule, Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions,
+    FileContains, FileMatches, HookEvent, HookStep, Hooks, Kind, LicenceDependencies,
+    LicenceOverride, Licences, Network, OnMissing, OneOrMany, PathCheck, Policy, PolicyTools,
+    Prefer, Project, ProjectCapability, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar,
+    Severity, StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+    hook_on_missing, hook_steps,
 };
 pub use validate::ExtraChecks;
 pub use workflow::{

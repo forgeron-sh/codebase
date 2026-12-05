@@ -74,7 +74,7 @@ pub(crate) fn analyse(
     Err(diagnostics)
 }
 
-fn syntax(src: &str, error: &TomlError) -> Diagnostic {
+pub(crate) fn syntax(src: &str, error: &TomlError) -> Diagnostic {
     let message = error.message().lines().next().unwrap_or("syntax error");
     Diagnostic::new(
         codes::SYNTAX,
@@ -104,7 +104,7 @@ fn kind_of(value: &DeValue<'_>) -> &'static str {
 }
 
 /// `schema` is required, an integer, and one this version reads (design/02 section 7).
-fn check_schema(src: &str, locator: &Locator<'_, '_>) -> Option<Diagnostic> {
+pub(crate) fn check_schema(src: &str, locator: &Locator<'_, '_>) -> Option<Diagnostic> {
     let Some(node) = locator.node(&[Seg::key("schema")]) else {
         return Some(Diagnostic::new(
             codes::MISSING_SCHEMA,
@@ -182,7 +182,7 @@ impl<'m> Unknown<'m> {
     }
 }
 
-fn from_serde(src: &str, locator: &Locator<'_, '_>, error: &TomlError) -> Diagnostic {
+pub(crate) fn from_serde(src: &str, locator: &Locator<'_, '_>, error: &TomlError) -> Diagnostic {
     let message = error.message();
     let span = error.span();
     let location = span.as_ref().map(|s| Location::of_span(src, s));

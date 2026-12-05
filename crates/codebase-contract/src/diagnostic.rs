@@ -87,6 +87,22 @@ pub mod codes {
     /// A `when` that reads a name of `env` that `[env]` does not declare, or indexes `env`
     /// with anything but a literal string.
     pub const WHEN_ENV: &str = "CBK-0579";
+    /// A capability that no layer defines: named by the contract, `requires_capabilities` or an
+    /// engine's `provides` (MIS-0093, `docs/capabilities.md`).
+    pub const CAPABILITY_UNKNOWN: &str = "CBK-0650";
+    /// A command template with a placeholder other than `{files}`, `{project}` and `{config}`,
+    /// or with a brace that closes nothing.
+    pub const ENGINE_PLACEHOLDER: &str = "CBK-0651";
+    /// A parser that is not one of the list, or the options it needs missing or unknown.
+    pub const ENGINE_PARSER: &str = "CBK-0652";
+    /// A mode table the capability does not allow, for a capability the engine does not
+    /// provide, or a provided capability with no mode table.
+    pub const ENGINE_MODE: &str = "CBK-0653";
+    /// `engine` of `[capabilities.*]` written as a list: one engine per capability for now.
+    pub const ENGINE_LIST: &str = "CBK-0654";
+    /// A capability or engine file whose name is not the name of the file, or that two files
+    /// of one layer define.
+    pub const CAPABILITY_FILE: &str = "CBK-0655";
     /// The codes of `matrix` and `when`, in order (MIS-0051).
     pub const MATRIX: [&str; 7] = [
         MATRIX_AXIS,

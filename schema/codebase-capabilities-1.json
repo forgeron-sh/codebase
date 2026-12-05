@@ -1,0 +1,140 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "codebase capabilities --json",
+  "description": "`codebase capabilities --json`.",
+  "type": "object",
+  "properties": {
+    "projects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ProjectLine"
+      }
+    },
+    "schema": {
+      "description": "`codebase-capabilities/1`.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "projects"
+  ],
+  "$defs": {
+    "CapabilityLine": {
+      "description": "One capability of one project, as `codebase capabilities --json` prints it.",
+      "type": "object",
+      "properties": {
+        "capability": {
+          "type": "string"
+        },
+        "decided_by": {
+          "description": "`project`, `kind`, `repository`, `layer` or `recommended`; null without an engine.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "engine": {
+          "description": "The engine, or null when none resolves.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "layer": {
+          "description": "The layer that decided, as `extends` names it, when `decided_by` is `layer`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        },
+        "waiver": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WaiverInfo"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "waiver_expired": {
+          "description": "The date of a waiver that is over, shown because it excuses nothing.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "capability",
+        "status"
+      ]
+    },
+    "ProjectLine": {
+      "description": "One project of the report.",
+      "type": "object",
+      "properties": {
+        "capabilities": {
+          "description": "The capabilities its kind requires, in name order.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/CapabilityLine"
+          }
+        },
+        "kind": {
+          "description": "The kind of the project, or null.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "capabilities"
+      ]
+    },
+    "Status": {
+      "description": "What `codebase capabilities` says about one capability of one project.",
+      "type": "string",
+      "enum": [
+        "ok",
+        "no-engine",
+        "waived",
+        "engine-does-not-provide"
+      ]
+    },
+    "WaiverInfo": {
+      "description": "An active waiver (DEC-0017).",
+      "type": "object",
+      "properties": {
+        "expires": {
+          "description": "`YYYY-MM-DD`.",
+          "type": "string"
+        },
+        "owner": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "reason",
+        "expires",
+        "owner"
+      ]
+    }
+  }
+}
