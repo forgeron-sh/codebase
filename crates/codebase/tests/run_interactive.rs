@@ -12,8 +12,9 @@
 mod run_fixture;
 
 use std::fs;
+use std::process::Stdio;
 
-use run_fixture::{RunRepo, Test, code, err, has_git, out};
+use run_fixture::{RunRepo, Test, code, err, fx, has_git, out};
 use serde_json::Value;
 
 /// The fixture tool's own test: it does nothing unless this binary runs as a fixture task.
@@ -95,5 +96,93 @@ fn an_interactive_task_is_never_cached_and_one_that_needs_it_is() -> Test {
         assert_eq!(lines("count-build"), 1);
         assert_eq!(lines("count-after"), 1);
     }
+    Ok(())
+}
+
+const LINE: &str = "codebase: packages/a#shell: interactive, the terminal is yours";
+
+#[test]
+fn the_output_is_not_prefixed_and_the_task_reads_the_runs_standard_input() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    // The task prints a line, a coloured line (its escape sequences must reach the run's output
+    // as they are, a captured line would have them escaped), what it reads, a line on standard
+    // error, and a last line with no end of line.
+    let contract = "schema = 1\n\n[tasks.shell]\nfor = \"packages/a\"\ninteractive = true\nscript = \"printf 'hello\\\\n'; printf '\\\\033[31mred\\\\033[0m\\\\n'; cat; echo oops >&2; printf 'no-newline'\"\n";
+    let repo = RunRepo::new("ia-io", contract, &["a"])?;
+    let input = repo.root.join("input.txt");
+    fs::write(&input, "typed one\ntyped two\n")?;
+    let output = repo
+        .command(&["run", "shell", "--no-cache"], &[])
+        .stdin(Stdio::from(fs::File::open(&input)?))
+        .output()?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    assert_eq!(code(&output), 0, "{stdout}{stderr}");
+    assert!(
+        stdout.starts_with("hello\n\u{1b}[31mred\u{1b}[0m\ntyped one\ntyped two\nno-newline"),
+        "the bytes of the task did not reach the run's standard output as they are: {stdout:?}"
+    );
+    assert!(
+        !stdout.contains("packages/a#shell |") && !stderr.contains("packages/a#shell |"),
+        "a line is prefixed: {stdout}{stderr}"
+    );
+    assert!(stderr.contains("oops\n"), "{stderr:?}");
+    assert!(!stderr.contains("a#shell | oops"), "{stderr}");
+    assert_eq!(stderr.matches(LINE).count(), 1, "{stderr}");
+    assert!(stdout.contains("ok          packages/a#shell"), "{stdout}");
+    Ok(())
+}
+
+#[test]
+fn nothing_runs_beside_it_and_the_tasks_that_need_it_start_after_it() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let marks = std::env::temp_dir().join(format!("cbr-ia-marks-{}", std::process::id()));
+    fs::create_dir_all(&marks)?;
+    let dir = marks.to_string_lossy().into_owned();
+    // `pre` and `other` are ordinary and short; `post` needs the interactive task; `shell`
+    // lasts long enough for anything allowed beside it to show in the log.
+    let contract = format!(
+        "schema = 1\n\n[tasks.pre]\nfor = \"*\"\nrun = \'\'\'{pre}\'\'\'\n\n[tasks.shell]\nfor = \"packages/a\"\ninteractive = true\nneeds = [\"pre\"]\nrun = \'\'\'{shell}\'\'\'\n\n[tasks.other]\nfor = \"*\"\nrun = \'\'\'{other}\'\'\'\n\n[tasks.post]\nfor = \"packages/a\"\nneeds = [\"shell\"]\nrun = \'\'\'{post}\'\'\'\n",
+        pre = fx(&format!("enter:9:-:{dir},sleep:100,leave:-:{dir}")),
+        shell = fx(&format!("enter:1:shell:{dir},sleep:1500,leave:shell:{dir}")),
+        other = fx(&format!("enter:9:-:{dir},sleep:200,leave:-:{dir}")),
+        post = fx(&format!("enter:9:post:{dir},leave:post:{dir}")),
+    );
+    let repo = RunRepo::new("ia-excl", &contract, &["a", "b"])?;
+    let output = repo.run(&["run", "shell", "post", "other", "--no-cache"], &[])?;
+    let (stdout, stderr) = (out(&output), err(&output));
+    let log = fs::read_to_string(marks.join("log")).unwrap_or_default();
+    let overlaps: Vec<String> = fs::read_dir(&marks)?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".overlap"))
+        .collect();
+    fs::remove_dir_all(&marks).ok();
+    assert_eq!(code(&output), 0, "{stdout}{stderr}");
+    // `enter <name> <running>` and `leave <name>`, in the order they were written.
+    let events: Vec<(&str, &str)> = log
+        .lines()
+        .filter_map(|line| {
+            let mut words = line.split_whitespace();
+            Some((words.next()?, words.next()?))
+        })
+        .collect();
+    let at = |what: (&str, &str)| events.iter().position(|e| *e == what);
+    let enter = at(("enter", "shell")).ok_or(format!("the shell did not start: {log}"))?;
+    let leave = at(("leave", "shell")).ok_or(format!("the shell did not end: {log}"))?;
+    assert_eq!(
+        leave,
+        enter + 1,
+        "something ran beside the interactive task: {log}"
+    );
+    assert!(overlaps.is_empty(), "{overlaps:?}: {log}");
+    let post = at(("enter", "post")).ok_or(format!("post did not run: {log}"))?;
+    assert!(post > leave, "post started before the shell ended: {log}");
+    // The task it needs ran before it.
+    assert!(enter >= 2, "the shell started before `pre` ended: {log}");
+    assert_eq!(stderr.matches(LINE).count(), 1, "{stderr}");
     Ok(())
 }
