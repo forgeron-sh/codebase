@@ -230,7 +230,6 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
             kind,
             // The terminal is the task's alone (MIS-0123).
             exclusive: task.interactive == Some(true),
-            ..Task::default()
         });
     }
     // One task at a time with `--observe`, so that every change is the task's.

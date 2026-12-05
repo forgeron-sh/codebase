@@ -2,7 +2,7 @@
 id = "MIS-0123"
 title = "`codebase run` gives the terminal to an `interactive` task: nothing prefixed, nothing beside it, Ctrl-C goes to the task"
 initiative = "INI-0017"
-status = "ready"
+status = "review"
 depends_on = ["MIS-0121", "MIS-0122"]
 decided = ["DEC-0080", "DEC-0063", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase/src/run/", "crates/codebase/tests/", "docs/run.md", "docs/cache.md", "docs/plan.md", "work/initiatives/INI-0017-long-running-tasks.md", "work/notebook/", "work/runs/MIS-0123/", "work/flow-log.md"]
@@ -55,3 +55,4 @@ None.
 
 ## Log
 
+- 2026-12-05 coder: I1 to I4 built on branch `mis-0123`; manual pty check done (see the report). Status `review`. See `work/runs/MIS-0123/report.md` and `work/notebook/NB-0131-mis-0123-leftovers.md`.

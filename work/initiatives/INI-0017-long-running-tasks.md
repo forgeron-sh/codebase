@@ -42,3 +42,4 @@ MIS-0120 and MIS-0121 run in parallel.
 ## Log
 
 - 2026-12-05, thread "Lancer les dev servers avec codebase run": created with DEC-0080 and the four contracts.
+- 2026-12-05, coder: MIS-0123 built (interactive tasks), status `review`.
