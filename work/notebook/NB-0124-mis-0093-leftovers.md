@@ -1,10 +1,10 @@
 +++
-id = "NB-0123"
+id = "NB-0124"
 title = "MIS-0093 leftovers: where a layer sets an engine, selectors not applied, regex not compiled, kinds not lockable"
 status = "open"
 +++
 
-# NB-0123 MIS-0093 leftovers
+# NB-0124 MIS-0093 leftovers
 
 From `work/runs/MIS-0093/report.md`. None blocks the model; each is a choice the next missions on capabilities (MIS-0098, MIS-0099, MIS-0100) should take knowingly.
 
