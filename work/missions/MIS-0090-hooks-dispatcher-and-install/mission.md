@@ -1,7 +1,7 @@
 +++
 id = "MIS-0090"
 title = "`codebase hooks install` puts one dispatcher in the git hooks directory, coexists with other hook managers, and `commit-msg` and `pre-commit` run Codebase's own checks"
-initiative = "INI-0013"
+delivery = "DLV-0013"
 status = "done"
 depends_on = []
 decided = ["DEC-0067", "DEC-0068", "DEC-0065", "DEC-0039", "DEC-0046"]

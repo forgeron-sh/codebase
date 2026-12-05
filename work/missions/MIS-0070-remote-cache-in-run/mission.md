@@ -1,7 +1,7 @@
 +++
 id = "MIS-0070"
 title = "`codebase run` reads and writes a remote REAPI cache behind the local one, writes only from a trusted ref, and never fails because of it"
-initiative = "INI-0006"
+delivery = "DLV-0006"
 status = "done"
 depends_on = ["MIS-0069", "MIS-0061", "MIS-0067"]
 decided = ["DEC-0026", "DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]

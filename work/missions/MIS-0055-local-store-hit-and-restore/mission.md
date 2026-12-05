@@ -1,7 +1,7 @@
 +++
 id = "MIS-0055"
 title = "The local cache, opt-in: the machine-wide store, hits that skip the process, outputs restored, logs replayed, shared across worktrees"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0054", "MIS-0052"]
 decided = ["DEC-0061", "DEC-0062", "DEC-0063", "DEC-0064", "DEC-0060", "DEC-0054", "DEC-0023", "DEC-0059", "DEC-0039"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0051"
 title = "`matrix` and `when`: step instances over projects, platforms and values, and CEL conditions, expanded and evaluated at plan time"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = ["MIS-0050"]
 decided = ["DEC-0058", "DEC-0057", "DEC-0056", "DEC-0049", "DEC-0046", "DEC-0039", "DEC-0035"]

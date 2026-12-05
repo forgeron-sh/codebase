@@ -1,7 +1,7 @@
 +++
 id = "MIS-0013"
 title = "Migrations as data and their runner"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0048"]

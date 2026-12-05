@@ -1,7 +1,7 @@
 +++
 id = "MIS-0015"
 title = "A pending update: the state file, `--continue`, `--abort` and `--status`"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0012"]
 decided = ["DEC-0014", "DEC-0039", "DEC-0044", "DEC-0046"]

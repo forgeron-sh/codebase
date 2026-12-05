@@ -1,7 +1,7 @@
 +++
 id = "MIS-0060"
 title = "Workflow leftovers of INI-0012: a CEL expression cannot abort the process, a workflow of strings is published as checks, the small step rules, the notebook reconciled"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = []
 decided = ["DEC-0049", "DEC-0057", "DEC-0058", "DEC-0059", "DEC-0039", "DEC-0065"]

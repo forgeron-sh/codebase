@@ -1,7 +1,7 @@
 +++
 id = "MIS-0038"
 title = "Leftovers of NB-0058: the licence check's own reason, build metadata in `latest` of GitHub releases, the empty branch of the step replay, a test that detects arbitrary_precision"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = []
 decided = ["DEC-0004", "DEC-0039"]

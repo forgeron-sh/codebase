@@ -1,7 +1,7 @@
 +++
 id = "MIS-0007"
 title = "The official layers: base, ts, rust, and Codebase certifies itself"
-initiative = "INI-0001"
+delivery = "DLV-0001"
 status = "done"
 depends_on = ["MIS-0003", "MIS-0006"]
 decided = ["DEC-0031", "DEC-0032", "DEC-0033", "DEC-0041"]

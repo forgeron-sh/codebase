@@ -1,5 +1,5 @@
 +++
-id = "INI-0005"
+id = "DLV-0005"
 title = "Public beta"
 justified_by = ["DEC-0005", "DEC-0030"]
 status = "planned"

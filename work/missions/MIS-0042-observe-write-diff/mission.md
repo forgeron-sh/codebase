@@ -1,7 +1,7 @@
 +++
 id = "MIS-0042"
 title = "`codebase run --observe`: the files a task wrote outside its declared outputs, on every system, and a weekly run on Codebase's own `check`"
-initiative = "INI-0010"
+delivery = "DLV-0010"
 status = "done"
 depends_on = []
 decided = ["DEC-0053", "DEC-0025", "DEC-0035", "DEC-0039", "DEC-0046"]

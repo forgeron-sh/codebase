@@ -1,5 +1,5 @@
 +++
-id = "INI-0016"
+id = "DLV-0016"
 title = "Editors and agents: the diagnostics of the engines reach MCP clients, editors and language servers through Codebase"
 justified_by = ["DEC-0074", "DEC-0034", "DEC-0073"]
 status = "planned"

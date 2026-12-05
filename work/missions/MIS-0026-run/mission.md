@@ -1,7 +1,7 @@
 +++
 id = "MIS-0026"
 title = "`codebase run`: the scheduler and the processes, with a strict environment, without a cache"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0025"]
 decided = ["DEC-0006", "DEC-0008", "DEC-0020", "DEC-0021", "DEC-0039"]

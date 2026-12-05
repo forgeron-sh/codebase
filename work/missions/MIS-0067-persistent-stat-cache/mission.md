@@ -1,7 +1,7 @@
 +++
 id = "MIS-0067"
 title = "A warm run does not list and hash the files of the repository again: a persistent stat cache of file digests and a listing kept across hits, with no false hit"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0061"]
 decided = ["DEC-0021", "DEC-0060", "DEC-0061", "DEC-0063", "DEC-0066", "DEC-0065"]

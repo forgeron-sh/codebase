@@ -1,7 +1,7 @@
 +++
 id = "MIS-0041"
 title = "Flaky reporting: task-level flaky in the run JSON and as an annotation, test outcomes read from JUnit XML"
-initiative = "INI-0010"
+delivery = "DLV-0010"
 status = "done"
 depends_on = []
 decided = ["DEC-0053", "DEC-0036", "DEC-0039", "DEC-0033", "DEC-0030"]

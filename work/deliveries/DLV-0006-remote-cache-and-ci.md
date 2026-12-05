@@ -1,5 +1,5 @@
 +++
-id = "INI-0006"
+id = "DLV-0006"
 title = "Remote cache and CI"
 justified_by = ["DEC-0026", "DEC-0027", "DEC-0025"]
 status = "active"

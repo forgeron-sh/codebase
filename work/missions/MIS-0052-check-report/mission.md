@@ -1,7 +1,7 @@
 +++
 id = "MIS-0052"
 title = "Workflow runs as checks: live and final step lines, `--report-md` for the GitHub step summary, `steps` in the run JSON, and `--checks github`"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = ["MIS-0051"]
 decided = ["DEC-0059", "DEC-0057", "DEC-0058", "DEC-0056", "DEC-0053", "DEC-0036", "DEC-0039", "DEC-0033"]

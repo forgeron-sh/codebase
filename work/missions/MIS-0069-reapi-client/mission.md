@@ -1,7 +1,7 @@
 +++
 id = "MIS-0069"
 title = "A REAPI v2 cache client, tested against bazel-remote, that reads and writes the records and blobs of the local store and fails soft"
-initiative = "INI-0006"
+delivery = "DLV-0006"
 status = "done"
 depends_on = ["MIS-0061", "MIS-0067"]
 decided = ["DEC-0054", "DEC-0060", "DEC-0061", "DEC-0066", "DEC-0065"]

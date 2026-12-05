@@ -1,7 +1,7 @@
 +++
 id = "MIS-0032"
 title = "The Bun manifest, its versions read from tags `bun-v<version>`"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0031"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0035", "DEC-0039", "DEC-0046"]

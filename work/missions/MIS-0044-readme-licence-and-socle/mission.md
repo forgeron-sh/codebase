@@ -1,7 +1,7 @@
 +++
 id = "MIS-0044"
 title = "The `base` layer gives a README with a centred logo and badges, a proprietary licence option, and a socle fit for a private repository"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = []
 decided = ["DEC-0030"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0059"
 title = "Release and install leftovers: `publish` runs only an allowlist, the checksum line of `sha256sum -b`, the generated checkout pinned by commit, a clear message for a bad tag"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = ["MIS-0045"]
 decided = ["DEC-0030", "DEC-0046", "DEC-0052"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0093"
 title = "The contract and the layers can declare capabilities, requirements and engine adapters as data, resolved per project and listed by `codebase capabilities`, with nothing run"
-initiative = "INI-0015"
+delivery = "DLV-0015"
 status = "review"
 depends_on = []
 decided = ["DEC-0071", "DEC-0072", "DEC-0016", "DEC-0017", "DEC-0019", "DEC-0065"]

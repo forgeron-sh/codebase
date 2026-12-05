@@ -1,7 +1,7 @@
 +++
 id = "MIS-0049"
 title = "The rust tasks put the directory of the cargo they found on the PATH, so a plain toolchain (Homebrew) finds rustc, cargo-fmt and cargo-clippy"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = ["MIS-0047"]
 decided = ["DEC-0030"]

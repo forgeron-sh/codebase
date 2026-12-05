@@ -1,7 +1,7 @@
 +++
 id = "MIS-0035"
 title = "Hardening the workflows: `codebase check` reports the merged contract's workflow problems, and the leftovers of MIS-0033"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0033"]
 decided = ["DEC-0021", "DEC-0039"]

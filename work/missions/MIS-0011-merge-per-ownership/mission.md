@@ -1,7 +1,7 @@
 +++
 id = "MIS-0011"
 title = "The merge per ownership mode: managed, regions, seeded, patch, and the two-way fallback"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0009", "MIS-0010"]
 decided = ["DEC-0014", "DEC-0048"]

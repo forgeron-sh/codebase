@@ -1,7 +1,7 @@
 +++
 id = "MIS-0057"
 title = "The differential corpus and the soak: 15 pinned repositories replayed with and without the cache every week, the gate that turns the cache on by default"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0056"]
 decided = ["DEC-0064", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0055", "DEC-0030", "DEC-0033", "DEC-0039"]

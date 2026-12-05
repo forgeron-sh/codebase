@@ -1,7 +1,7 @@
 +++
 id = "MIS-0023"
 title = "`codebase exec` with a PATH built by Codebase, the toolchain identity, and `doctor`"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0022"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0020", "DEC-0039"]

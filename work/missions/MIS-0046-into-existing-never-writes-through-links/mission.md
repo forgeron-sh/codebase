@@ -1,7 +1,7 @@
 +++
 id = "MIS-0046"
 title = "`codebase new --into-existing` and `codebase add` never write through a symbolic link or outside the target directory"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = []
 decided = ["DEC-0030"]

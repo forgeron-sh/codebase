@@ -1,7 +1,7 @@
 +++
 id = "MIS-0024"
 title = "Write safety: atomic writes of the lock and the contract, and a lock that is never erased"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0023"]
 decided = ["DEC-0039"]

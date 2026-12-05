@@ -1,7 +1,7 @@
 +++
 id = "MIS-0030"
 title = "The strict environment keeps what Windows needs to start a program"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0020", "DEC-0021", "DEC-0039"]

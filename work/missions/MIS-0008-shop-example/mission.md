@@ -1,7 +1,7 @@
 +++
 id = "MIS-0008"
 title = "Proof on a built example: an online shop"
-initiative = "INI-0001"
+delivery = "DLV-0001"
 status = "done"
 depends_on = ["MIS-0004", "MIS-0007"]
 decided = ["DEC-0002", "DEC-0007", "DEC-0012"]

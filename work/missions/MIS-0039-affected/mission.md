@@ -1,7 +1,7 @@
 +++
 id = "MIS-0039"
 title = "`plan --affected` and `run --affected`: the tasks a change can reach, never fewer, from git subprocesses"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = []
 decided = ["DEC-0046", "DEC-0055", "DEC-0039"]

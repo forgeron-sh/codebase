@@ -1,7 +1,7 @@
 +++
 id = "MIS-0056"
 title = "Why it missed and what the store holds: `--summarize`, `codebase cache stats`, `cache gc` with eviction, `cache verify`, and the cost of hashing"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0055"]
 decided = ["DEC-0061", "DEC-0060", "DEC-0062", "DEC-0063", "DEC-0064", "DEC-0021", "DEC-0023", "DEC-0039"]

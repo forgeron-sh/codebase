@@ -1,7 +1,7 @@
 +++
 id = "MIS-0022"
 title = "The commands: `tool add`, `tool outdated`, `setup`, `install --frozen`"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0021"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]

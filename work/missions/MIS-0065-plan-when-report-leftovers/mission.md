@@ -1,7 +1,7 @@
 +++
 id = "MIS-0065"
 title = "Plan, `when` and report leftovers: the CEL parser has a known stack, a blocked step names the failure behind it, the check report is escaped and its live block is bounded"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = []
 decided = ["DEC-0049", "DEC-0057", "DEC-0058", "DEC-0059", "DEC-0065"]

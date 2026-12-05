@@ -1,5 +1,5 @@
 +++
-id = "INI-0008"
+id = "DLV-0008"
 title = "Sandbox and plugins"
 justified_by = ["DEC-0011", "DEC-0025"]
 status = "planned"

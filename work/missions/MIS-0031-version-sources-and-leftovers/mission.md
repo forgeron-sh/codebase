@@ -1,7 +1,7 @@
 +++
 id = "MIS-0031"
 title = "Every version source resolves `latest`; `setup` never locks what it cannot install"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0029"]
 decided = ["DEC-0019", "DEC-0032", "DEC-0039", "DEC-0046"]

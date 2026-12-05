@@ -1,7 +1,7 @@
 +++
 id = "MIS-0025"
 title = "The task plan: resolved tasks, the graph of a target, cycles with their provenance, `codebase plan`"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0024"]
 decided = ["DEC-0006", "DEC-0008", "DEC-0039"]

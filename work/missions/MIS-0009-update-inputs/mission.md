@@ -1,7 +1,7 @@
 +++
 id = "MIS-0009"
 title = "The three inputs of an update: old render, new render, working tree, and the plan"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0006"]
 decided = ["DEC-0014", "DEC-0015", "DEC-0039", "DEC-0046"]

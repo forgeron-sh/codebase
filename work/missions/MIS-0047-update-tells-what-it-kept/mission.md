@@ -1,7 +1,7 @@
 +++
 id = "MIS-0047"
 title = "`codebase update` says what it kept and remembers it, a fresh Rust repository says what to do first, and the package name is read the way cargo reads it"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = ["MIS-0046"]
 decided = ["DEC-0030"]

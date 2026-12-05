@@ -1,7 +1,7 @@
 +++
 id = "MIS-0005"
 title = "Level-2 rules: CEL expressions"
-initiative = "INI-0001"
+delivery = "DLV-0001"
 status = "done"
 depends_on = ["MIS-0003"]
 decided = ["DEC-0009", "DEC-0010", "DEC-0049"]

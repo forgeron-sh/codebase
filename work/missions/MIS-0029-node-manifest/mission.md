@@ -1,7 +1,7 @@
 +++
 id = "MIS-0029"
 title = "The first real tool manifest: Node.js, checked against its primary source"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0028"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0035", "DEC-0039"]

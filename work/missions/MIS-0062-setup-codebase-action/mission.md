@@ -1,7 +1,7 @@
 +++
 id = "MIS-0062"
 title = "A GitHub Action `forgeron-sh/codebase` installs the pinned release with its SHA-256, restores the task cache, saves it on the default branch only, and runs a workflow as checks"
-initiative = "INI-0006"
+delivery = "DLV-0006"
 status = "done"
 depends_on = ["MIS-0045", "MIS-0059", "MIS-0061"]
 decided = ["DEC-0066", "DEC-0061", "DEC-0059", "DEC-0065", "DEC-0030"]

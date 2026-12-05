@@ -1,7 +1,7 @@
 +++
 id = "MIS-0050"
 title = "Workflow steps as a graph: table steps, `needs` between steps, gates, and the state of each step in the plan, the scheduler and the run JSON"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = []
 decided = ["DEC-0057", "DEC-0056", "DEC-0039", "DEC-0021", "DEC-0055"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0000"
 title = "Rust workspace, lints, CI and the xtask"
-initiative = "INI-0001"
+delivery = "DLV-0001"
 status = "done"
 depends_on = []
 decided = ["DEC-0001", "DEC-0004", "DEC-0035"]

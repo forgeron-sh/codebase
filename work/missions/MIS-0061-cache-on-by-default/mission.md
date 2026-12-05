@@ -1,7 +1,7 @@
 +++
 id = "MIS-0061"
 title = "The task cache is on by default; `--no-cache` and the machine configuration turn it off, a repository can only turn it off; the corpus sees `mdx .#format` again"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0058"]
 decided = ["DEC-0066", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0039", "DEC-0065"]

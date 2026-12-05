@@ -1,7 +1,7 @@
 +++
 id = "MIS-0006"
 title = "Layers, templates, composition, `new` and `add`"
-initiative = "INI-0001"
+delivery = "DLV-0001"
 status = "done"
 depends_on = ["MIS-0001", "MIS-0002"]
 decided = ["DEC-0013", "DEC-0015", "DEC-0016", "DEC-0031", "DEC-0035"]

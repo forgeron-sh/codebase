@@ -1,7 +1,7 @@
 +++
 id = "MIS-0068"
 title = "Review leftovers: `status` evaluates the check in process, a blocked task names the failed step, the Action is tighter and tested from a release, the release checker refuses its known bypasses"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = []
 decided = ["DEC-0057", "DEC-0065"]

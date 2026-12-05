@@ -1,5 +1,5 @@
 +++
-id = "INI-0010"
+id = "DLV-0010"
 title = "CI reporting and observe"
 justified_by = ["DEC-0053", "DEC-0036", "DEC-0025"]
 status = "done"

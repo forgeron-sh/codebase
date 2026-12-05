@@ -1,7 +1,7 @@
 +++
 id = "MIS-0021"
 title = "The tool store: atomic install, per-tool lock, kept downloads, offline"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0020"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]

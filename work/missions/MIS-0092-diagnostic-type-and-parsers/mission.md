@@ -1,7 +1,7 @@
 +++
 id = "MIS-0092"
 title = "A pure crate `codebase-diagnostic` holds the diagnostic of an engine, with parsers for SARIF, cargo JSON, regex lines, JSON by path and unified diffs, tested on real tool output"
-initiative = "INI-0015"
+delivery = "DLV-0015"
 status = "review"
 depends_on = []
 decided = ["DEC-0071", "DEC-0073", "DEC-0039", "DEC-0065", "DEC-0009"]

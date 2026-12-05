@@ -1,7 +1,7 @@
 +++
 id = "MIS-0091"
 title = "The base layer forbids large files, conflict markers and private keys, through two new level 1 primitives, `max_size` and `forbids_content`"
-initiative = "INI-0013"
+delivery = "DLV-0013"
 status = "review"
 depends_on = []
 decided = ["DEC-0009", "DEC-0017", "DEC-0039", "DEC-0065", "DEC-0067"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0020"
 title = "Fetch and verify: download over HTTPS, check against the lock, extract safely"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0019"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]

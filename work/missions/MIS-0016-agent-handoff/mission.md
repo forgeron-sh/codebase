@@ -1,7 +1,7 @@
 +++
 id = "MIS-0016"
 title = "The agent handoff: `GUIDE.md`, the three versions of each conflict, `--handoff`"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0015"]
 decided = ["DEC-0031", "DEC-0039", "DEC-0044"]

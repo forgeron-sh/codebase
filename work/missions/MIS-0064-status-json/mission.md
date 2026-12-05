@@ -1,7 +1,7 @@
 +++
 id = "MIS-0064"
 title = "`codebase status --json` writes the status report of one repository, `codebase-status/1`"
-initiative = "INI-0009"
+delivery = "DLV-0009"
 status = "review"
 depends_on = []
 decided = ["DEC-0036", "DEC-0039", "DEC-0065", "DEC-0014"]

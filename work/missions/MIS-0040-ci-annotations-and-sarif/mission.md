@@ -1,7 +1,7 @@
 +++
 id = "MIS-0040"
 title = "CI reporting: Checks API annotations in batches of 50 with a workflow-command fallback, SARIF within GitHub's limits"
-initiative = "INI-0010"
+delivery = "DLV-0010"
 status = "done"
 depends_on = []
 decided = ["DEC-0053", "DEC-0036", "DEC-0039", "DEC-0033"]

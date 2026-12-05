@@ -1,7 +1,7 @@
 +++
 id = "MIS-0063"
 title = "CI and xtask leftovers: scope counts every job, the corpus and release checkers close their known bypasses, NB-0100 decided"
-initiative = "INI-0010"
+delivery = "DLV-0010"
 status = "done"
 depends_on = []
 decided = ["DEC-0065", "DEC-0066"]

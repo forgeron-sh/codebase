@@ -1,7 +1,7 @@
 +++
 id = "MIS-0054"
 title = "The task key, schema 1, and `codebase explain hash`: canonical encoding, goldens on three systems, the record as an `ActionResult`, no store yet"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0051"]
 decided = ["DEC-0060", "DEC-0062", "DEC-0063", "DEC-0054", "DEC-0055", "DEC-0056", "DEC-0064", "DEC-0023", "DEC-0046", "DEC-0039"]

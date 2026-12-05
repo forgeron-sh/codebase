@@ -1,7 +1,7 @@
 +++
 id = "MIS-0037"
 title = "A faster flow: no full CI for a change of work/ alone, a Rust cache, no check run twice in a job, the review beside the CI"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = []
 decided = ["DEC-0052"]

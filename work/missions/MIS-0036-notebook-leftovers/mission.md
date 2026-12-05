@@ -1,7 +1,7 @@
 +++
 id = "MIS-0036"
 title = "Leftovers of NB-0053 to NB-0056: the tool commands refuse a merged workflow problem, exact step lines across layers, two tests that can fail"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0034", "MIS-0035"]
 decided = ["DEC-0039"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0018"
 title = "The tool manifest: a typed, validated model and the artifact of a platform"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0014"]
 decided = ["DEC-0018", "DEC-0019", "DEC-0039"]

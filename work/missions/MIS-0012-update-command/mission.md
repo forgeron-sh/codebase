@@ -1,7 +1,7 @@
 +++
 id = "MIS-0012"
 title = "The `codebase update` command: clean tree, questions, dry run, conflict styles, lock, answers and check"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0011"]
 decided = ["DEC-0014", "DEC-0015", "DEC-0035", "DEC-0039", "DEC-0046", "DEC-0048"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0033"
 title = "Workflows: `codebase run check` runs the steps of `[workflows.check]` as one graph"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0032"]
 decided = ["DEC-0021", "DEC-0039"]

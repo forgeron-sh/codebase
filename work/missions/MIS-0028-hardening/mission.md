@@ -1,7 +1,7 @@
 +++
 id = "MIS-0028"
 title = "Hardening: the defects the reviews of INI-0003 left in the notebook that can crash or lose data"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0027"]
 decided = ["DEC-0039"]

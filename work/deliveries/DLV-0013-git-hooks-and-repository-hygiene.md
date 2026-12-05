@@ -1,5 +1,5 @@
 +++
-id = "INI-0013"
+id = "DLV-0013"
 title = "Git hooks, secret scanning and repository hygiene: one definition for the laptop and CI"
 justified_by = ["DEC-0067", "DEC-0068", "DEC-0069", "DEC-0033", "DEC-0056"]
 status = "planned"

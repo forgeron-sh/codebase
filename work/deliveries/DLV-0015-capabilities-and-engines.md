@@ -1,5 +1,5 @@
 +++
-id = "INI-0015"
+id = "DLV-0015"
 title = "Capabilities and engines: the contract requires format, lint, static analysis and more, and Codebase installs, runs and reports interchangeable tools"
 justified_by = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0012", "DEC-0019", "DEC-0056"]
 status = "planned"

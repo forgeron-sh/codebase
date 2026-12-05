@@ -1,7 +1,7 @@
 +++
 id = "MIS-0004"
 title = "Delegate rules and report formats"
-initiative = "INI-0001"
+delivery = "DLV-0001"
 status = "done"
 depends_on = ["MIS-0003"]
 decided = ["DEC-0009", "DEC-0012", "DEC-0033"]

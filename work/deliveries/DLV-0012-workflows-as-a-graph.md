@@ -1,5 +1,5 @@
 +++
-id = "INI-0012"
+id = "DLV-0012"
 title = "Workflows as a graph: steps with `needs`, `matrix` and `when`, reported like the checks of a pull request"
 justified_by = ["DEC-0056", "DEC-0057", "DEC-0058", "DEC-0059"]
 status = "done"

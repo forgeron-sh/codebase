@@ -1,5 +1,5 @@
 +++
-id = "INI-0004"
+id = "DLV-0004"
 title = "Local cache behind a gate"
 justified_by = ["DEC-0023", "DEC-0054", "DEC-0055", "DEC-0056", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0064"]
 status = "done"

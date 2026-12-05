@@ -1,7 +1,7 @@
 +++
 id = "MIS-0010"
 title = "Three-way text merge with git-compatible markers, spike TC-04"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0009"]
 decided = ["DEC-0014", "DEC-0046"]

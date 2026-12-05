@@ -1,7 +1,7 @@
 +++
 id = "MIS-0045"
 title = "A contract any machine can replay: layers from a versioned source, and a generated CI that installs `codebase`"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = []
 decided = ["DEC-0030", "DEC-0046"]

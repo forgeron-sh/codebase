@@ -1,7 +1,7 @@
 +++
 id = "MIS-0027"
 title = "The resource broker: machine-wide slots for task classes, shared by every `codebase run` on the machine"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0026"]
 decided = ["DEC-0021", "DEC-0023", "DEC-0039"]

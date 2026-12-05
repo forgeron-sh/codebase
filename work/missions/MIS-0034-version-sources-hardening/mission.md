@@ -1,7 +1,7 @@
 +++
 id = "MIS-0034"
 title = "Hardening the version sources: bounded `git ls-remote`, no silent drop, index memory, template `v`"
-initiative = "INI-0003"
+delivery = "DLV-0003"
 status = "done"
 depends_on = ["MIS-0033"]
 decided = ["DEC-0019", "DEC-0039", "DEC-0046"]

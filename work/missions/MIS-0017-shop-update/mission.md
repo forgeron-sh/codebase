@@ -1,7 +1,7 @@
 +++
 id = "MIS-0017"
 title = "End to end on the shop: clean, conflicting and agent-resolved updates from v1.0.0 to v2.0.0"
-initiative = "INI-0002"
+delivery = "DLV-0002"
 status = "done"
 depends_on = ["MIS-0013", "MIS-0014", "MIS-0016"]
 decided = ["DEC-0014", "DEC-0044"]

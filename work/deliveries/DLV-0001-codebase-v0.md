@@ -1,5 +1,5 @@
 +++
-id = "INI-0001"
+id = "DLV-0001"
 title = "Codebase v0: the contract, the check and the scaffold, proven on a built example, an online shop"
 status = "done"
 justified_by = ["DEC-0002"]

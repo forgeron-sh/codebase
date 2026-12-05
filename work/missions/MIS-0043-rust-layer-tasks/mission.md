@@ -1,7 +1,7 @@
 +++
 id = "MIS-0043"
 title = "The `rust` layer ships the cargo ecosystem, the tasks fmt, clippy, test and deny, and a `check` workflow"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = []
 decided = ["DEC-0030"]

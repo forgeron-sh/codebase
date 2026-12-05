@@ -1,7 +1,7 @@
 +++
 id = "MIS-0053"
 title = "The layers and CI use the graph: `rust` 1.3.0 checks in parallel behind a gate, `base` 1.2.0's `check.yml` publishes the steps, and Codebase's own CI shows them on a pull request"
-initiative = "INI-0012"
+delivery = "DLV-0012"
 status = "done"
 depends_on = ["MIS-0052"]
 decided = ["DEC-0057", "DEC-0058", "DEC-0059", "DEC-0063", "DEC-0064", "DEC-0056", "DEC-0030", "DEC-0039"]

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0048"
 title = "The `base` layer is released as 1.1.0 with its changelog, so repositories made from 1.0.0 can update to the new README, licence choice and socle"
-initiative = "INI-0011"
+delivery = "DLV-0011"
 status = "done"
 depends_on = []
 decided = ["DEC-0030"]

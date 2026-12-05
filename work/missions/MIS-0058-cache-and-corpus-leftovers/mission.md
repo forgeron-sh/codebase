@@ -1,7 +1,7 @@
 +++
 id = "MIS-0058"
 title = "Cache and corpus leftovers: `cache verify` never writes into the working tree, a blind soak week is not clean, the corpus job cannot rewrite its report, the J3 checks close their last bypasses"
-initiative = "INI-0004"
+delivery = "DLV-0004"
 status = "done"
 depends_on = ["MIS-0056", "MIS-0057"]
 decided = ["DEC-0064", "DEC-0060", "DEC-0061", "DEC-0062", "DEC-0063", "DEC-0039", "DEC-0052"]

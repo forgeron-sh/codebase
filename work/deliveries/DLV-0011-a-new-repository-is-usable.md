@@ -1,5 +1,5 @@
 +++
-id = "INI-0011"
+id = "DLV-0011"
 title = "A new repository is usable: tasks, a clear README, a socle, and a contract any machine can replay"
 justified_by = ["DEC-0030", "DEC-0046"]
 status = "done"
