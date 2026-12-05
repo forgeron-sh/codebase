@@ -85,6 +85,7 @@ mod reason {
     pub(super) const BUILTIN: &str = "a built-in step is never cached";
     pub(super) const NO_CACHE: &str = "the task says `cache = false`";
     pub(super) const PERSISTENT: &str = "a persistent task is never cached";
+    pub(super) const NEEDS_PERSISTENT: &str = "the task needs a persistent task";
     pub(super) const FAILED: &str = "the task failed";
     pub(super) const TIMED_OUT: &str = "the task timed out";
     pub(super) const FLAKY: &str = "the task passed only on a retry (flaky)";
@@ -400,6 +401,13 @@ impl<'a> Cache<'a> {
                 Some(reason::NO_CACHE.to_owned())
             } else if task.persistent == Some(true) {
                 Some(reason::PERSISTENT.to_owned())
+            } else if task.needs.iter().any(|need| {
+                inputs
+                    .tasks
+                    .iter()
+                    .any(|other| &other.id == need && other.persistent == Some(true))
+            }) {
+                Some(reason::NEEDS_PERSISTENT.to_owned())
             } else if let Some(mine) = outputs.get(index).and_then(Option::as_ref) {
                 if let Some(pattern) = mine.unreadable().first() {
                     Some(format!(

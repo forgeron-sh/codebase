@@ -1,0 +1,52 @@
+{
+  "schema": "codebase-run/1",
+  "targets": [
+    "test"
+  ],
+  "exit_code": 0,
+  "interrupted": false,
+  "totals": {
+    "tasks": 2,
+    "ok": 2,
+    "flaky": 0,
+    "failed": 0,
+    "timed_out": 0,
+    "skipped": 0,
+    "interrupted": 0
+  },
+  "tasks": [
+    {
+      "id": "packages/a#dev",
+      "project": "packages/a",
+      "task": "dev",
+      "state": "stopped",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "stopped"
+          }
+        }
+      ],
+      "duration_ms": 0,
+      "ready_ms": 0
+    },
+    {
+      "id": "packages/a#test",
+      "project": "packages/a",
+      "task": "test",
+      "state": "ok",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "ok"
+          }
+        }
+      ],
+      "duration_ms": 0
+    }
+  ]
+}

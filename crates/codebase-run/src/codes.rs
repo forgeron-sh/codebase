@@ -3,8 +3,6 @@
 
 /// `[env] mode = "loose"`: `run` does not run a task with the whole environment yet.
 pub const LOOSE_ENV: &str = "CBK-0527";
-/// `persistent = true`: `run` does not run persistent tasks yet.
-pub const PERSISTENT: &str = "CBK-0528";
 /// A command holds a `{{ ... }}` template, which `run` does not evaluate.
 pub const TEMPLATE: &str = "CBK-0529";
 /// A `run` that the shell-less parser refuses: shell syntax, an open quote, an empty command.
@@ -41,10 +39,10 @@ pub const REPORTS_ALL: [&str; 5] = [
     RUN_JSON,
 ];
 
-/// Every code of `docs/run.md` from MIS-0026, in order.
-pub const ALL: [&str; 9] = [
+/// Every code of `docs/run.md` from MIS-0026, in order. `CBK-0528` (a persistent task, refused)
+/// was removed when `run` learned to run services (MIS-0122): its number is not reused.
+pub const ALL: [&str; 8] = [
     LOOSE_ENV,
-    PERSISTENT,
     TEMPLATE,
     RUN_SYNTAX,
     ENV_FILE,
@@ -53,3 +51,14 @@ pub const ALL: [&str; 9] = [
     COMMAND_NOT_STARTED,
     NUL_IN_COMMAND,
 ];
+
+/// A service was not ready within its `ready_when.timeout` (MIS-0122).
+pub const NOT_READY: &str = "CBK-0685";
+/// A service ended by itself while the run went on (MIS-0122).
+pub const SERVICE_ENDED: &str = "CBK-0686";
+/// A task needs services and could never get a slot of `--jobs` (MIS-0122).
+pub const NO_SLOT: &str = "CBK-0687";
+
+/// The codes of the long-running tasks (MIS-0122, DEC-0080), in order, from `CBK-0685`; the
+/// range reserved is `CBK-0685` to `CBK-0689`.
+pub const SERVICES_ALL: [&str; 3] = [NOT_READY, SERVICE_ENDED, NO_SLOT];

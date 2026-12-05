@@ -1,5 +1,5 @@
 //! What `codebase run` checks and builds before any process starts: the refusals of this
-//! mission (`loose`, `persistent`, a template, shell syntax in `run`), the environment of each
+//! mission (`loose`, a template, shell syntax in `run`), the environment of each
 //! task (the allowlist of `exec --strict`, its `pass` and `hashed` names, its environment
 //! files), its PATH (the tools of the contract, then the system directories, with the code of
 //! `exec`), the program of each command, looked up on that PATH, and the class of each task
@@ -16,7 +16,7 @@ use codebase_broker::{BrokerError, ClassName, Config};
 
 use codebase_model::contract::{BUILTIN_PREFIX, Contract, Env, EnvMode};
 use codebase_plan::{Command as PlanCommand, Plan, Task as PlanTask};
-use codebase_run::{codes, parse_env_file, parse_run};
+use codebase_run::{codes, parse_duration, parse_env_file, parse_run};
 use codebase_store::{escape_control, exec_codes, home_from_env};
 use codebase_tools::{Diagnostic, Platform};
 
@@ -61,6 +61,40 @@ pub(super) struct Prepared {
     /// Whether PATH and `GOTOOLCHAIN` of the run are set over `env`: every task of the
     /// repository; not a built-in step, which runs with Codebase's own environment.
     pub(super) strict: bool,
+    /// For a persistent task: what says it is ready (MIS-0122).
+    pub(super) service: Option<Service>,
+}
+
+/// What a service is ready with, and how long it has.
+pub(super) struct Service {
+    pub(super) spec: super::probe::Spec,
+    /// `ready_when.timeout` in milliseconds.
+    pub(super) timeout: codebase_run::Millis,
+    /// As the contract writes it, or `60s`, for messages.
+    pub(super) timeout_text: String,
+}
+
+/// The service a persistent task is, with its readiness; `None` for any other task. A service
+/// with no `ready_when` is ready as soon as it starts (the spec holds no probe).
+fn service_of(task: &PlanTask) -> Option<Service> {
+    if task.persistent != Some(true) {
+        return None;
+    }
+    let ready = task.ready_when.as_ref();
+    let text = ready
+        .and_then(|r| r.timeout.clone())
+        .unwrap_or_else(|| codebase_model::contract::READY_TIMEOUT_DEFAULT.to_owned());
+    Some(Service {
+        spec: super::probe::Spec {
+            port: ready
+                .and_then(|r| r.port)
+                .and_then(|port| u16::try_from(port).ok()),
+            log: ready.and_then(|r| r.log.clone()),
+            http: ready.and_then(|r| r.http.clone()),
+        },
+        timeout: parse_duration(&text).unwrap_or(60_000),
+        timeout_text: text,
+    })
 }
 
 /// What the slots of the classes need, when a task names one.
@@ -156,16 +190,6 @@ fn refusals(plan: &Plan, contract: &Contract) -> Vec<Diagnostic> {
                 format!("`{id}` asks for a loose environment: `codebase run` runs tasks with a strict environment only"),
                 "the waiver that must justify a loose environment is not enforced yet, so Codebase does not run loose silently",
                 "remove `mode = \"loose\"` and list the variables the task needs in `env.pass`",
-            ));
-        }
-        if task.persistent == Some(true) {
-            out.push(at_field(
-                codes::PERSISTENT,
-                task,
-                "persistent",
-                format!("`{id}` is persistent: `codebase run` does not run persistent tasks yet"),
-                "a persistent task never ends, and `ready_when`, which says when its dependants may start, is not implemented",
-                "start the task yourself, or remove `persistent = true`",
             ));
         }
         if let Some(Err(why)) = class_name(task) {
@@ -570,6 +594,7 @@ pub(super) fn prepare(
             timeout: None,
             class: None,
             strict: false,
+            service: None,
         });
     }
     let mut problems = Vec::new();
@@ -597,6 +622,7 @@ pub(super) fn prepare(
                     timeout: task.timeout.clone(),
                     class: class_name(task).and_then(Result::ok),
                     strict: true,
+                    service: service_of(task),
                 });
             }
             Err(problem) => problems.push(*problem),

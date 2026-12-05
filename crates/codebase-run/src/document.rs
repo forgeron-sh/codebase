@@ -56,6 +56,14 @@ impl RunDocument {
         }
     }
 
+    /// Sets `ready_ms` of each task, in the order of `tasks` (MIS-0122): the time a service took
+    /// to be ready, `None` for any other task.
+    pub fn set_ready_ms(&mut self, ready: &[Option<Millis>]) {
+        for (task, ready) in self.tasks.iter_mut().zip(ready) {
+            task.ready_ms = *ready;
+        }
+    }
+
     /// Sets `diagnostics` of each task, in the order of `tasks` (MIS-0098): what the engine of a
     /// task said, parsed. A task with none writes no field.
     pub fn set_diagnostics(&mut self, diagnostics: Vec<Vec<Diagnostic>>) {
@@ -263,9 +271,8 @@ pub enum StateName {
     Skipped,
     /// It was running when Ctrl-C or `--fail-fast` stopped it.
     Interrupted,
-    /// A service stopped because nothing needs it any more. Not in the committed schema yet:
-    /// the schema changes with the run of services (MIS-0122).
-    #[schemars(skip)]
+    /// A service stopped because nothing needs it any more (DEC-0080). It counts as passed,
+    /// and in `totals.ok`.
     Stopped,
 }
 
@@ -341,6 +348,10 @@ pub struct TaskResult {
     /// stopped); absent when it did not wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub waiting_for: Option<String>,
+    /// For a service that became ready: the time from its start to ready; absent for any other
+    /// task (MIS-0122).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ready_ms: Option<Millis>,
     /// The JUnit reports of a task with `reports` and the tests they name; absent for a task
     /// without `reports`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -651,6 +662,7 @@ pub fn document_steps(
             duration_ms: report.duration,
             waited_ms: waited.then_some(report.waited),
             waiting_for: report.waiting_for.clone(),
+            ready_ms: None,
             tests: entry.and_then(|s| s.tests.clone()),
             cache: None,
             diagnostics: Vec::new(),

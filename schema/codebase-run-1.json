@@ -577,6 +577,11 @@
           "description": "It was running when Ctrl-C or `--fail-fast` stopped it.",
           "type": "string",
           "const": "interrupted"
+        },
+        {
+          "description": "A service stopped because nothing needs it any more (DEC-0080). It counts as passed,\nand in `totals.ok`.",
+          "type": "string",
+          "const": "stopped"
         }
       ]
     },
@@ -793,6 +798,15 @@
             "string",
             "null"
           ]
+        },
+        "ready_ms": {
+          "description": "For a service that became ready: the time from its start to ready; absent for any other\ntask (MIS-0122).",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0
         },
         "skipped": {
           "description": "Why it did not start, for a skipped task.",
