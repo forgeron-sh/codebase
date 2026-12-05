@@ -13,6 +13,7 @@
 //! else (a layer that cannot be read, a lock that names no release to compare with).
 
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use codebase_template::{LayerSource, Lock, LockedLayer, TemplateError, codes};
@@ -91,27 +92,34 @@ fn at_a_commit(entry: &LockedLayer, reference: &str) -> Failure {
     .into()
 }
 
-fn check(json: bool) -> Result<ExitCode, Failure> {
-    let root = std::env::current_dir()
-        .map_err(|error| Failure::message(format!("cannot find the current directory: {error}")))?;
-    let fix = "run `codebase check-update` at the root of a repository made by `codebase new`";
-    let lock =
-        Lock::parse(&read_text(&root.join(LOCK_FILE), LOCK_FILE, fix).map_err(Failure::invalid)?)
-            .map_err(|e| Failure::from(e).invalid())?;
+/// The latest version of the layers of a lock, found the way `check-update` finds it. Shared
+/// with `codebase status --latest`, which asks the same question of one layer at a time.
+pub(crate) struct Latest {
+    resolver: Resolver,
+    /// The release tags of each repository already asked, by URL.
+    tags: BTreeMap<String, Vec<String>>,
+}
 
-    let mut resolver = Resolver::new(root.clone());
-    let mut tags: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut layers = Vec::new();
-    for entry in &lock.layers {
+impl Latest {
+    pub(crate) fn new(root: PathBuf) -> Self {
+        Self {
+            resolver: Resolver::new(root),
+            tags: BTreeMap::new(),
+        }
+    }
+
+    /// The layer `entry` against its latest version.
+    pub(crate) fn status(&mut self, entry: &LockedLayer) -> Result<LayerStatus, Failure> {
         let source = LayerSource::parse(&entry.source).map_err(|e| Failure::from(e).invalid())?;
         let target = match source.url() {
             Some(url) => {
-                if !tags.contains_key(&url) {
+                if !self.tags.contains_key(&url) {
                     let found = list_tags(&url)
                         .map_err(|error| unreachable_source(entry, Failure::Git(error)))?;
-                    tags.insert(url.clone(), found.into_iter().map(|t| t.name).collect());
+                    self.tags
+                        .insert(url.clone(), found.into_iter().map(|t| t.name).collect());
                 }
-                let names = tags.get(&url).map(Vec::as_slice).unwrap_or_default();
+                let names = self.tags.get(&url).map(Vec::as_slice).unwrap_or_default();
                 match source.reference() {
                     Some(reference) if is_release_tag(reference) => {
                         with_reference(&source, &latest_tag(&source, names)?)
@@ -128,16 +136,32 @@ fn check(json: bool) -> Result<ExitCode, Failure> {
             }
             None => source.clone(),
         };
-        let latest = resolver
+        let latest = self
+            .resolver
             .resolve(&target)
             .map_err(|failure| unreachable_source(entry, failure))?;
-        layers.push(LayerStatus::new(
+        Ok(LayerStatus::new(
             entry.name.clone(),
             entry.source.clone(),
             entry.version.clone(),
             latest.layer.version().to_owned(),
             latest.pin.tree != entry.tree,
-        ));
+        ))
+    }
+}
+
+fn check(json: bool) -> Result<ExitCode, Failure> {
+    let root = std::env::current_dir()
+        .map_err(|error| Failure::message(format!("cannot find the current directory: {error}")))?;
+    let fix = "run `codebase check-update` at the root of a repository made by `codebase new`";
+    let lock =
+        Lock::parse(&read_text(&root.join(LOCK_FILE), LOCK_FILE, fix).map_err(Failure::invalid)?)
+            .map_err(|e| Failure::from(e).invalid())?;
+
+    let mut latest = Latest::new(root);
+    let mut layers = Vec::new();
+    for entry in &lock.layers {
+        layers.push(latest.status(entry)?);
     }
 
     let report = CheckReport::new(layers);

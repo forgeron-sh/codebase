@@ -1,0 +1,13 @@
+repository: acme/widgets (github)
+commit: 9fceb02d0ae5 on main at 2026-01-01T00:00:00Z
+codebase: 0.0.0, contract schema 1
+conformance: conform, 0 errors, 1 warning, 42 rules evaluated
+layers (1):
+  gh:acme/policy@v1.0.0 1.0.0
+findings (1):
+  warning commit-message x1
+waivers (0)
+toolchains (1):
+  rust 1.93.0
+projects: 2; kinds: app 1, package 1; languages: rust 2
+ci: https://github.com/acme/widgets/actions/runs/42

@@ -1,0 +1,48 @@
+{
+  "schema": "codebase-status/1",
+  "repo": {
+    "forge": "github",
+    "owner": "acme",
+    "name": "widgets",
+    "default_branch": "main",
+    "commit": "<COMMIT>",
+    "at": "2026-01-01T00:00:00Z"
+  },
+  "codebase": {
+    "version": "<VERSION>",
+    "schema": 1
+  },
+  "layers": [],
+  "conformance": {
+    "status": "conform",
+    "errors": 0,
+    "warnings": 1,
+    "rules_evaluated": 3
+  },
+  "findings": [
+    {
+      "rule": "apps-have-licence",
+      "severity": "warning",
+      "project": "apps/web",
+      "count": 1
+    }
+  ],
+  "waivers": [],
+  "toolchains": [
+    {
+      "name": "node",
+      "version": "22.1.0",
+      "tofu": false
+    }
+  ],
+  "projects": {
+    "count": 1,
+    "by_kind": {
+      "app": 1
+    },
+    "by_language": {
+      "javascript": 1
+    }
+  },
+  "ci": {}
+}
