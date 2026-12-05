@@ -2,7 +2,7 @@
 id = "MIS-0122"
 title = "`codebase run api#dev` starts the dev server, waits for `ready_when` before its dependants, prints several servers with prefixes and stops them all on Ctrl-C"
 initiative = "INI-0017"
-status = "review"
+status = "done"
 depends_on = ["MIS-0120", "MIS-0121"]
 decided = ["DEC-0080", "DEC-0063", "DEC-0066", "DEC-0039", "DEC-0065"]
 touches = ["crates/codebase/src/run/", "crates/codebase/src/main.rs", "crates/codebase/tests/", "crates/codebase-run/", "schema/codebase-run-1.json", "tests/expect/", "docs/run.md", "docs/cache.md", "docs/plan.md", "docs/cli.md", "work/initiatives/INI-0017-long-running-tasks.md", "work/notebook/", "work/runs/MIS-0122/", "work/flow-log.md"]
@@ -61,3 +61,4 @@ None.
 ## Log
 
 - 2026-12-05 coder: P1 to P4 built on branch `mis-0122`. Status `review`. See `work/runs/MIS-0122/report.md` and `work/notebook/NB-0130-mis-0122-leftovers.md`.
+- 2026-12-05, reviews: MIS-0122 and MIS-0123 valid (`work/runs/MIS-0122/review.md`, `work/runs/MIS-0123/review.md`); status `done`.

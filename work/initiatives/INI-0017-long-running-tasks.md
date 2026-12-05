@@ -2,7 +2,7 @@
 id = "INI-0017"
 title = "Long-running tasks: `codebase run api#dev` starts the dev servers, waits for them to be ready and shuts them down cleanly"
 justified_by = ["DEC-0080", "DEC-0063", "DEC-0057"]
-status = "planned"
+status = "done"
 +++
 
 ## Outcome
@@ -43,3 +43,4 @@ MIS-0120 and MIS-0121 run in parallel.
 
 - 2026-12-05, thread "Lancer les dev servers avec codebase run": created with DEC-0080 and the four contracts.
 - 2026-12-05, coder: MIS-0123 built (interactive tasks), status `review`.
+- 2026-12-05, all four missions done (MIS-0120 to MIS-0123): `codebase run <project>#<persistent task>` runs a dev server until Ctrl-C, dependants wait for `ready_when`, an `interactive` task owns the terminal.
