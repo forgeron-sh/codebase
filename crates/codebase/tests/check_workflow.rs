@@ -81,3 +81,49 @@ fn without_the_rust_layer_the_file_has_no_run_step_and_no_checks_permission() ->
     assert_install_step_fails_first(&text)?;
     Ok(())
 }
+
+/// MIS-0059 J3 (NB-0111 N7): every action of the generated `check.yml` is pinned by a 40-hex
+/// commit, with its tag as a comment (`actions/checkout@<sha> # v4.2.2`): in the template of
+/// the layer `base`, in the goldens and in the examples that `cargo xtask shop` writes.
+#[test]
+fn every_action_of_the_generated_check_yml_is_pinned_by_a_commit() -> Test {
+    let files = [
+        "layers/base/files/.github/workflows/check.yml.j2",
+        "tests/golden/ci/check-with-rust.yml",
+        "tests/golden/ci/check-without-rust.yml",
+        "tests/golden/ci/check-from-release.yml",
+        "tests/golden/simple/.github/workflows/check.yml",
+        "tests/golden/add-package-core/.github/workflows/check.yml",
+        "examples/shop/.github/workflows/check.yml",
+        "examples/shop-rust/.github/workflows/check.yml",
+    ];
+    for file in files {
+        let text = fs::read_to_string(repo_root().join(file))?;
+        let uses: Vec<&str> = text
+            .lines()
+            .filter_map(|line| {
+                let line = line.trim_start();
+                let line = line.strip_prefix("- ").unwrap_or(line);
+                line.strip_prefix("uses: ")
+            })
+            .collect();
+        assert!(!uses.is_empty(), "{file}: no action");
+        for action in uses {
+            let (pin, comment) = action
+                .split_once(" # ")
+                .ok_or(format!("{file}: `{action}` has no tag as a comment"))?;
+            let (_, sha) = pin
+                .split_once('@')
+                .ok_or(format!("{file}: `{action}` has no version"))?;
+            assert!(
+                sha.len() == 40
+                    && sha
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "{file}: `{action}` is not pinned by a commit"
+            );
+            assert!(comment.starts_with('v'), "{file}: `{action}` names no tag");
+        }
+    }
+    Ok(())
+}
