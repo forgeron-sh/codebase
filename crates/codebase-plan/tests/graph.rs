@@ -89,6 +89,7 @@ impl Fixture {
             contract: &self.contract,
             sources: &sources,
             workspace: &self.workspace,
+            engines: &[],
         };
         plan(&repository, targets)
     }
@@ -211,6 +212,7 @@ fn a_task_that_needs_itself_is_refused() -> Test {
         contract: &fixture.contract,
         sources: &sources,
         workspace: &fixture.workspace,
+        engines: &[],
     };
     let errors = resolve(&repository).err().unwrap_or_default();
     assert_eq!(codes_of(&errors), [codes::CYCLE]);
@@ -345,6 +347,7 @@ fn long_running(tasks: &str) -> Result<Vec<codebase_plan::Error>, Box<dyn Error>
         contract: &fixture.contract,
         sources: &sources,
         workspace: &fixture.workspace,
+        engines: &[],
     };
     Ok(resolve(&repository).err().unwrap_or_default())
 }
@@ -454,6 +457,7 @@ fn a_ready_when_with_no_probe_or_a_value_out_of_range_is_refused_by_the_plan() -
             contract: &contract,
             sources: &sources,
             workspace: &valid.workspace,
+            engines: &[],
         };
         let errors = resolve(&repository).err().unwrap_or_default();
         assert_eq!(

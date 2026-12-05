@@ -113,6 +113,7 @@ fn a_rule_selector_too_deep_is_a_contract_failure_with_the_place() -> Test {
             now: Date::new(2026, 11, 29).ok_or("date")?,
             staged: None,
             commit_message: None,
+            capabilities: &[],
         };
         let Err(Failure::Contract(diagnostics)) = evaluate(&input) else {
             return Err("a contract failure".into());
@@ -143,6 +144,7 @@ fn a_rule_selector_too_deep_is_a_contract_failure_with_the_place() -> Test {
         now: Date::new(2026, 11, 29).ok_or("date")?,
         staged: None,
         commit_message: None,
+        capabilities: &[],
     };
     let Ok(evaluation) = evaluate(&input) else {
         return Err("the rule at the limit is valid".into());

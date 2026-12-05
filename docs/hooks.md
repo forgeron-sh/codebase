@@ -1,6 +1,6 @@
 # Git hooks
 
-`codebase hooks install` writes one dispatcher per git hook, `commit-msg` and `pre-commit`, where git runs hooks from. A `git commit` then runs the same checks as `codebase commit-msg FILE` and `codebase check --staged`, with the same findings and exit codes. The choices are DEC-0067 (a hook is a workflow with a dispatcher in front) and DEC-0068 (one dispatcher, coexisting with other hook managers, never the network); the design is `design/17`. This is the first part of INI-0013 (MIS-0090). Steps that are tasks or workflows, `scope`, `pre-push`, `budget`, `CODEBASE_SKIP` and secrets come with the later missions of the initiative (MIS-0094 to MIS-0097).
+`codebase hooks install` writes one dispatcher per git hook, `commit-msg` and `pre-commit`, where git runs hooks from. A `git commit` then runs the same checks as `codebase commit-msg FILE` and `codebase check --staged`, with the same findings and exit codes. The choices are DEC-0067 (a hook is a workflow with a dispatcher in front) and DEC-0068 (one dispatcher, coexisting with other hook managers, never the network); the design is `design/17`. This is the first part of INI-0013 (MIS-0090). Steps that are tasks or workflows, `scope`, `fix` and the `staged` variant are MIS-0094 (the section "Steps that are tasks and workflows" below). `pre-push`, `budget`, `CODEBASE_SKIP` and secrets come with the later missions of the initiative (MIS-0095 to MIS-0097).
 
 ## The contract
 
@@ -12,13 +12,13 @@ commit-msg = ["codebase:commit-msg"]       # the default of commit-msg
 ```
 
 - Each event is a list of built-in steps. `codebase:check` is `codebase check --staged`; `codebase:commit-msg` is `codebase commit-msg FILE` and belongs to `commit-msg` only (there is no message before the commit is made). When an event is absent, or an empty list, it has the one step that fits it. The steps run in order; each prints what its command prints, and the exit code of the hook is the first that is not 0.
-- Any other entry of `pre-commit` or `commit-msg` is the contract error **CBK-0116**, exit 2 for every command that loads the contract: it names the entry and the event, says that other steps arrive with workflow steps (MIS-0094), and lists the two steps there are. It is placed at the entry's line. `codebase:commit-msg` in `pre-commit` is the same error.
+- An entry that starts with `codebase:` and is not a built-in step for that event (`codebase:fmt`, `codebase:commit-msg` in `pre-commit`) is the contract error **CBK-0116**, exit 2 for every command that loads the contract. Any other entry is a task or a workflow of the contract; one that names neither is **CBK-0539** (the workflow family), placed at the entry's line.
 - `pre-push` is a key of `[hooks]` and is kept as written: its entries are not validated, read or run before MIS-0095.
 - `on_missing` is `warn` (the default) or `fail`: what the dispatcher does when it finds no `codebase`. Any other value is a contract error (CBK-0108). The policy is written into the dispatcher at install time.
 
 ## `codebase hook run <event> [ARGS...]`
 
-What the dispatcher calls: `codebase hook run commit-msg FILE` and `codebase hook run pre-commit`. A `FILE` is required when the event has the `codebase:commit-msg` step (exit 2 otherwise). `pre-push` and any other event exit 2 with a message that names it, and print nothing on standard output. The contract is loaded to read the steps, and a contract that is invalid stops the hook with the diagnostic and exit 2.
+What the dispatcher calls: `codebase hook run commit-msg FILE` and `codebase hook run pre-commit`. A `FILE` is required when the event has the `codebase:commit-msg` step (exit 2 otherwise). `pre-push` and any other event exit 2 with a message that names it, and print nothing on standard output. The contract is loaded to read the steps, and a contract that is invalid stops the hook with the diagnostic and exit 2. The contract is loaded once and handed to the steps (NB-0126 N1). `--no-cache` and `--json FILE` (before the event) are those of `codebase run`.
 
 Exit codes are those of `check` (`docs/cli.md`): 0 conform, 1 a finding that fails, 2 the contract or usage, 3 internal error, 4 environment (no git, a message file that cannot be read).
 
@@ -40,7 +40,7 @@ A hook file is Codebase's when one of its first four lines is the marker `# code
 | other | none of the above |
 
 - `--mode refuse` (the default): install stops, exit 1, naming the file and its owner, and gives the three ways out. Nothing is written or moved, not even the dispatcher of the other event.
-- `--mode chain`: the file is renamed `<name>.codebase-previous`. The dispatcher runs it after Codebase's steps, with the same arguments, and its exit code counts: the exit code of the hook is Codebase's if that failed, else the previous hook's.
+- `--mode chain`: the file is renamed `<name>.codebase-previous`. The dispatcher runs it after Codebase's steps, with the same arguments, and its exit code counts: the exit code of the hook is Codebase's if that failed, else the previous hook's. A file that is not executable is refused (exit 1, nothing moved, the message names the file and `chmod +x`), and the dispatcher runs the previous hook only when it is executable, as git does (NB-0126 N9).
 - `--force`: the file is renamed `<name>.codebase-backup` and replaced. `--force` and `--mode chain` together are a usage error (exit 2). A target that is already there (`.codebase-previous` or `.codebase-backup`) stops the install (exit 1): move the older copy first.
 - `core.hooksPath` ending in `.husky/_`: another tool set it and regenerates the directory. Install stops (exit 1) without `--force`, with either mode, even when husky wrote no file for the event.
 
@@ -67,6 +67,47 @@ It looks for `codebase` on `PATH`, then at `$CODEBASE_HOME/bin/codebase` when th
 
 On Windows the script is run by the `sh` of Git for Windows. The tests check placement and text there, not execution; running a hook on Windows is a post-merge check of the thread.
 
+## Steps that are tasks and workflows (MIS-0094)
+
+```toml
+[tasks.fmt]
+run = "cargo fmt --all --check"
+staged = { glob = "**/*.rs", run = "rustfmt --edition 2024 {files}" }
+
+[hooks.pre-commit]
+strict_index = false                       # true: whole-project steps run on a snapshot of the whole index
+steps = [
+  "codebase:check",
+  { id = "fmt", scope = "staged", fix = "restage" },
+  { id = "lint", needs = ["fmt"], when = "staged.any('**/*.rs')" },
+]
+```
+
+`pre-commit = ["codebase:check", "fmt"]` (the list form) means `steps = [...]` with nothing else set. A step is a built-in step, a task or a workflow of the contract (never a new command), or a table with `id`, `needs`, `matrix`, `when` as in a workflow, plus `scope` and `fix`. The steps run in the order written; a stretch of task and workflow steps between two built-in steps is one run of the planner, the scheduler, the cache and the report of `codebase run`, with the same exit codes (1 a task failed, 2 contract, 4 environment). Only the projects with a staged file run (the tasks of the others have nothing to check).
+
+| Key | Values | Meaning |
+| --- | --- | --- |
+| `scope` | `staged`, `project` (default), `all` | `staged`: the `staged` variant of the task runs once per project with a matching staged file, on a snapshot of the index. `project`: the whole task, on the working tree, for each project with a staged file. `all`: every project the step selects. Not allowed in a workflow's own steps. |
+| `fix` | `restage` | needs `scope = "staged"`; see below. |
+
+Errors: **CBK-0117** a `scope` or `fix` that is not one of those (or `fix` without `scope = "staged"`, or either in a workflow), **CBK-0118** a `staged` variant without a glob inside the project or without `{files}`, **CBK-0539** a step that names no task and no workflow.
+
+`when` knows `hook` (the event) and `staged` (`staged.any(glob)`, `staged.all(glob)`, `staged.count`) beside `ci`, `git`, `platform` and `affected`. It is evaluated once, before the run, from the index. Outside a hook, `hook` is the empty string and `staged` is empty.
+
+### The `staged` variant and `{files}`
+
+`staged = { glob = "**/*.rs", run = "rustfmt --check {files}" }` on a task opts in. `{files}` must be a word of its own: it becomes one argument per staged path that matches the glob, relative to the project, never split by a shell (a path with a space is one argument; a leading `-` is safe only if the command writes `--`). The paths go in chunks of at most 32 KiB of arguments, so the same files make the same commands on every system. The command runs in the project's directory of a snapshot: `git checkout-index` of the matching staged blobs into a scratch directory under the git directory (`codebase-hook/`), removed when the hook ends, on a failure and on a signal; the ones a killed run left are removed by the next. A task without a `staged` variant ignores `scope = "staged"` and runs whole for each project with a staged file; the hook says so once. A partially staged file is therefore checked as it is staged.
+
+A whole-project step runs on the working tree. When the working tree differs from the index under the project it runs in, the hook prints one line, `<step> saw N unstaged change(s); the commit may differ`, and runs. The working tree is never stashed. `strict_index = true` runs whole-project steps on a snapshot of all the tracked files of the index instead.
+
+### The cache (S1)
+
+A staged run is cached like any task. Its key is the command (which names the digest of the variant, the project and the staged content of the files), the listed files as they are in the working tree, and the toolchain. Observed on a temporary repository: the second run with the same index is a hit; an unstaged change to a file that is not staged is still a hit; staging another file is a miss; an unstaged edit of a listed file is a miss (the cache reads the working tree of the files it lists, and a hit there would be wrong), never a wrong hit. A step with `fix = "restage"` is never cached, since a hit would skip the fix.
+
+### `fix = "restage"`
+
+The `staged.run` of the task is expected to write the files. After the run, for each file whose content changed: when the working tree has no unstaged change to it, the fixed content is written to the working tree (atomically, never through a link) and `git add`ed (`restaged <path>`); when it has, nothing is written, the hook prints the unified diff of the fix and the command that applies it, and exits 1. A fix that deletes or renames a file is a failure. A file the fixer did not change is untouched.
+
 ## The cost of an empty hook (S1)
 
 Measured with `work/runs/MIS-0090/s1-empty-hook.sh` on a release build, in this repository (4 cores), 30 runs each, with nothing staged and the message `feat: add a thing`:
@@ -79,12 +120,15 @@ Measured with `work/runs/MIS-0090/s1-empty-hook.sh` on a release build, in this 
 | `commit-msg` through the dispatcher | 59.5 ms | 73.0 ms |
 | `pre-commit` through the dispatcher | 65.1 ms | 77.5 ms |
 
-The `sh` of the dispatcher adds 3 to 9 ms. Process start is about 3 ms and parsing `codebase.toml` alone about 3 ms (`check --contract`); the same hook in a repository whose contract has no `extends` and no file takes about 7 ms. The rest, about 50 ms here, is the layers (`extends`: resolving, hashing and merging `layers/base` and the others), the model of the repository and the rules over it, so the largest contributor is the work on the contract and the model, which grows with the repository. `hook run` reads the contract once for the steps and the command it runs reads it again, about 10 ms of the figure here; handing the loaded contract down is left to the mission that reshapes the steps (MIS-0094). Far under the 300 ms line of `design/17` section 10 and the 1 s stop of MIS-0090.
+The `sh` of the dispatcher adds 3 to 9 ms. Process start is about 3 ms and parsing `codebase.toml` alone about 3 ms (`check --contract`); the same hook in a repository whose contract has no `extends` and no file takes about 7 ms. The rest, about 50 ms here, is the layers (`extends`: resolving, hashing and merging `layers/base` and the others), the model of the repository and the rules over it, so the largest contributor is the work on the contract and the model, which grows with the repository. `hook run` read the contract twice then; MIS-0094 loads it once and hands it down. Far under the 300 ms line of `design/17` section 10 and the 1 s stop of MIS-0090.
 
 ## Errors
 
 | Code | Meaning |
 | --- | --- |
-| CBK-0116 | An entry of `[hooks] pre-commit` or `commit-msg` that is not a built-in step for that event (see above). Exit 2. |
+| CBK-0116 | A `codebase:` entry of `pre-commit` or `commit-msg` that is not a built-in step for that event (see above). Exit 2. |
+| CBK-0117 | A `scope` or `fix` of a hook step that is not allowed. Exit 2. |
+| CBK-0118 | A `staged` variant of a task that is malformed. Exit 2. |
+| CBK-0539 | A step that names no task and no workflow. Exit 2. |
 
 Install, uninstall and status take no other code: a refusal is a message on standard error and exit 1, an environment problem (no git, not a repository, a directory that cannot be written) is exit 4.

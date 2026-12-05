@@ -2,9 +2,9 @@ version = 1
 
 [[layer]]
 name = "base"
-version = "1.5.0"
+version = "1.6.0"
 source = "path:../../layers/base"
-tree = "sha256:f2b30ea050102d7ff83237a0b0422026a93942d90fb10a94e1cb10f2c69a4999"
+tree = "sha256:316187dc92171467215fbacf5011a84d5863baefc98865bf1b8aa87ff241859d"
 
 [[layer]]
 name = "ts"
@@ -14,9 +14,9 @@ tree = "sha256:293926cf51c2d51b8b2052e85a877ddbef36e63039c2ab18310cf2c1fa00de48"
 
 [[layer]]
 name = "rust"
-version = "1.3.0"
+version = "1.4.0"
 source = "path:../../layers/rust"
-tree = "sha256:7a54b4b5f6c636655af4dc4fe9a1544d1d96c60a8dc3317b4c732ec02ce68847"
+tree = "sha256:74ef2acb4b4abafde04b2155767acd27bcd6d282d33ae8fd750f49fd750d1bb8"
 
 [files.".editorconfig"]
 ownership = "regions"

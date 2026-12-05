@@ -79,6 +79,7 @@ fn resolve_overrides() -> Result<Vec<Task>, Box<dyn Error>> {
         contract: &contract,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     resolve(&repository).map_err(|e| format!("{e:#?}").into())
 }
@@ -241,6 +242,7 @@ fn a_task_of_a_layer_carries_the_provenance_of_the_layer() -> Test {
         contract: &merged,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     let tasks = resolve(&repository).map_err(|e| format!("{e:#?}"))?;
     assert_eq!(json(&tasks)?, expected("resolve-layered.json")?);
@@ -282,6 +284,7 @@ fn resolve_texts(
         contract: &merged,
         sources: &sources,
         workspace: &workspace,
+        engines: &[],
     };
     Ok(resolve(&repository))
 }

@@ -26,6 +26,7 @@ codebase-report.workspace = true
 codebase-status.workspace = true
 codebase-plan.workspace = true
 codebase-cache.workspace = true
+codebase-diagnostic.workspace = true
 codebase-remote.workspace = true
 codebase-run.workspace = true
 codebase-junit.workspace = true

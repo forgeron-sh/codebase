@@ -504,7 +504,9 @@ fn no_requirement_is_said_in_a_line_and_an_empty_list_in_json() -> Test {
 }
 
 #[test]
-fn this_repository_is_strict_clean_and_requires_nothing_yet() -> Test {
+fn this_repository_is_strict_clean_and_requires_format_of_libraries_and_binaries() -> Test {
+    // MIS-0098 changes this check: until then the repository required nothing; now `format`
+    // is required of `kind:library` and `kind:binary`, and the rust layer says `rustfmt`.
     let output = codebase(&repo_root(), &["check", "--strict"])?;
     assert_eq!(
         code(&output),
@@ -516,14 +518,110 @@ fn this_repository_is_strict_clean_and_requires_nothing_yet() -> Test {
     let output = codebase(&repo_root(), &["capabilities", "--json"])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     let value: Value = serde_json::from_str(&out(&output))?;
-    let none = value["projects"].as_array().is_none_or(|projects| {
-        projects
-            .iter()
-            .all(|p| p["capabilities"].as_array().is_none_or(Vec::is_empty))
-    });
-    assert!(
-        none,
-        "the official layers carry no capability here (MIS-0099)"
-    );
+    let projects = value["projects"].as_array().ok_or("projects")?;
+    let mut seen = 0;
+    for project in projects {
+        let kind = project["kind"].as_str().unwrap_or_default();
+        let lines = project["capabilities"].as_array().ok_or("capabilities")?;
+        if kind == "library" || kind == "binary" {
+            let line = lines
+                .iter()
+                .find(|l| l["capability"] == "format")
+                .ok_or_else(|| format!("{} has no format line", project["project"]))?;
+            assert_eq!(line["engine"], "rustfmt", "{line}");
+            assert_eq!(line["status"], "ok", "{line}");
+            seen += 1;
+        } else {
+            assert!(lines.is_empty(), "{project}");
+        }
+    }
+    assert!(seen > 10, "the libraries and the binaries: {seen}");
+    Ok(())
+}
+
+// ------------------------------------------------------------------ MIS-0099 K1: selectors
+
+/// A layer that redefines `format` for the projects its `selectors` select (a later layer's file
+/// replaces the earlier one of the same name).
+fn selecting_layer(selectors: &str) -> Vec<(String, String)> {
+    vec![
+        (
+            "layer.toml".to_owned(),
+            "name = \"sel\"\nversion = \"1.0.0\"\nschema = 1\n".to_owned(),
+        ),
+        (
+            "capabilities/format.toml".to_owned(),
+            format!(
+                "schema = 1\nname = \"format\"\nscope = \"files\"\nmodes = [\"check\", \"fix\"]\n{selectors}result = \"diagnostics+edits\"\nrecommended_engine = \"fmt-a\"\n"
+            ),
+        ),
+    ]
+}
+
+const TWO_KINDS: &str = "[kinds.app]\npaths = [\"packages/a\"]\nrequires_capabilities = [\"format\"]\n\n\
+                         [kinds.lib]\npaths = [\"packages/b\", \"packages/c\"]\nrequires_capabilities = [\"format\"]\n";
+
+fn projects_with_format(report: &Value) -> Vec<String> {
+    report["projects"]
+        .as_array()
+        .map(|projects| {
+            projects
+                .iter()
+                .filter(|p| {
+                    p["capabilities"]
+                        .as_array()
+                        .is_some_and(|lines| lines.iter().any(|l| l["capability"] == "format"))
+                })
+                .filter_map(|p| p["project"].as_str().map(str::to_owned))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn a_capability_is_required_only_of_the_projects_its_selectors_select() -> Test {
+    let repo = repository(
+        &["fixture-caps", "sel"],
+        &[("sel", selecting_layer("selectors = [\"kind:app\"]\n"))],
+        TWO_KINDS,
+    )?;
+    let report = json_report(&repo.0)?;
+    assert_eq!(projects_with_format(&report), ["packages/a"]);
+    let text = out(&capabilities(&repo.0, &[])?);
+    assert!(text.contains("packages/a"), "{text}");
+    assert!(!text.contains("packages/b"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_star_or_no_selector_selects_every_project() -> Test {
+    for selectors in ["selectors = [\"*\"]\n", ""] {
+        let repo = repository(
+            &["fixture-caps", "sel"],
+            &[("sel", selecting_layer(selectors))],
+            TWO_KINDS,
+        )?;
+        let report = json_report(&repo.0)?;
+        assert_eq!(
+            projects_with_format(&report),
+            ["packages/a", "packages/b", "packages/c"],
+            "selectors: {selectors:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn several_selectors_are_alternatives() -> Test {
+    let repo = repository(
+        &["fixture-caps", "sel"],
+        &[(
+            "sel",
+            selecting_layer("selectors = [\"kind:app\", \"path:packages/c\"]\n"),
+        )],
+        TWO_KINDS,
+    )?;
+    let report = json_report(&repo.0)?;
+    assert_eq!(projects_with_format(&report), ["packages/a", "packages/c"]);
     Ok(())
 }

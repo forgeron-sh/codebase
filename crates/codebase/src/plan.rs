@@ -19,10 +19,26 @@ use codebase_plan::{Base, Change, Plan, Repository, WhenValues, plan_affected_wi
 use codebase_tools::Platform;
 
 use crate::affected::{Loaded, gather, load_base, sources};
-use crate::check::{clock, load_contract_with_fragments};
+use crate::check::{clock, load_everything};
 use crate::workspace::load_model;
 
 const EXIT_PLAN: u8 = 1;
+
+/// The hook whose steps are being planned, when a git hook runs them (MIS-0094): its contract
+/// is the one that was loaded once, with the workflow of its steps, and its staged files shape
+/// the plan.
+static HOOK: std::sync::Mutex<Option<std::sync::Arc<crate::hooks::Hook>>> =
+    std::sync::Mutex::new(None);
+
+pub(crate) fn set_hook(hook: Option<std::sync::Arc<crate::hooks::Hook>>) {
+    if let Ok(mut slot) = HOOK.lock() {
+        *slot = hook;
+    }
+}
+
+fn current_hook() -> Option<std::sync::Arc<crate::hooks::Hook>> {
+    HOOK.lock().ok().and_then(|slot| slot.clone())
+}
 
 /// How the plan is printed.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -68,28 +84,70 @@ pub(crate) fn build_with_workspace(
     platform: Option<Platform>,
 ) -> Result<(Plan, Contract, Workspace), ExitCode> {
     let now = clock(None)?;
-    let (contract, text, fragments) = load_contract_with_fragments(now)?;
-    let values = when_values(&contract, platform)?;
+    let hook = current_hook();
+    let (loaded_text, loaded) = load_everything(now)?;
+    let crate::extends::Loaded {
+        contract: loaded_contract,
+        fragments: loaded_fragments,
+        model,
+        engine_sources,
+        ..
+    } = loaded;
+    let (contract, text, fragments) = match &hook {
+        // The hook loaded the contract once and hands it down (NB-0126 N1).
+        Some(hook) => (
+            hook.contract.clone(),
+            hook.text.clone(),
+            std::sync::Arc::clone(&hook.fragments),
+        ),
+        None => (
+            loaded_contract,
+            loaded_text,
+            std::sync::Arc::new(loaded_fragments),
+        ),
+    };
+    let values = when_values(&contract, platform, hook.as_deref())?;
     let (_, workspace) = load_model(&contract, &text)?;
-    let head_sources = sources(&fragments, &text);
+    let fragments: &[crate::extends::Fragment] = &fragments;
+    let head_sources = sources(fragments, &text);
+    let root = std::path::Path::new(".");
+    let engines = crate::engine_tasks::specs(
+        &model,
+        &engine_sources,
+        &contract,
+        &workspace,
+        Some(now),
+        root,
+    );
     let repository = Repository {
         contract: &contract,
         sources: &head_sources,
         workspace: &workspace,
+        engines: &engines,
     };
     let planned = match affected {
         None => plan_with(&repository, targets, &values),
         Some(rev) => {
             let change = gather(rev)?;
-            let loaded = load_base(&change.merge_base, &text, &fragments, now)?;
+            let loaded = load_base(&change.merge_base, &text, fragments, now)?;
             let base_sources;
+            let base_engines;
             let base = match &loaded {
                 Loaded::Repository(at) => {
-                    base_sources = sources(&fragments, &at.text);
+                    base_sources = sources(fragments, &at.text);
+                    base_engines = crate::engine_tasks::specs(
+                        &model,
+                        &engine_sources,
+                        &at.contract,
+                        &at.workspace,
+                        Some(now),
+                        root,
+                    );
                     Base::Repository(Repository {
                         contract: &at.contract,
                         sources: &base_sources,
                         workspace: &at.workspace,
+                        engines: &base_engines,
                     })
                 }
                 Loaded::Everything(why) => Base::Everything(why),
@@ -104,7 +162,12 @@ pub(crate) fn build_with_workspace(
         }
     };
     match planned {
-        Ok(plan) => Ok((plan, contract, workspace)),
+        Ok(mut plan) => {
+            if let Some(hook) = &hook {
+                hook.apply(&mut plan)?;
+            }
+            Ok((plan, contract, workspace))
+        }
         Err(errors) => {
             for error in &errors {
                 crate::print::stderr(&error.render());
@@ -141,6 +204,7 @@ fn has_matrix_or_when(contract: &Contract) -> bool {
 pub(crate) fn when_values(
     contract: &Contract,
     platform: Option<Platform>,
+    hook: Option<&crate::hooks::Hook>,
 ) -> Result<WhenValues, ExitCode> {
     if !has_matrix_or_when(contract) {
         return Ok(WhenValues::default());
@@ -169,5 +233,9 @@ pub(crate) fn when_values(
         platform_id: platform.id().to_owned(),
         platform_os: platform.os().to_owned(),
         platform_arch: platform.arch().to_owned(),
+        hook: hook
+            .map(|hook| hook.event_name().to_owned())
+            .unwrap_or_default(),
+        staged: hook.map(|hook| hook.staged.clone()).unwrap_or_default(),
     })
 }

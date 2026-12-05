@@ -37,6 +37,7 @@ The components, in the order of the preimage:
 | `global` | path and digest of `codebase.lock` and of every manifest of `tools/` |
 | `outputs_decl` | the declared output globs, sorted |
 | `options` | `network` (`none`, `any`, or not stated) and `protected` |
+| `engine` | only for a task an engine made (`docs/capabilities.md`, MIS-0098), after `options`: the capability, the engine, the mode (`check`), the SHA-256 of the engine file as the merge of the layers left it (a change of `run`, `parse`, `selects` or `certified` is a miss) and the SHA-256 of the canonical JSON of the settings of the capability for the project (`settings`, `native` and the bytes of `native_file`; of nothing when there are none). The version of the tool is not asked of the tool: it is in `toolchain`. A task with no engine has no such component: its preimage, and so its key, is what it always was |
 
 The files are those `git` lists as tracked, or untracked and not ignored (`design/06` section 8); a tracked file that is gone from the disk is not there. A submodule is listed as one path, and schema 1 does not read its commit, so it cannot be part of a key: see "A task with no key". An input entry is read with the matcher of `--affected` (`input_pattern` of `codebase-plan`): a path relative to the project, `/` for the root, `*`, `**`, `?`, and `!` for an exclusion; an entry that names a directory selects the files under it. The same code decides what a change reaches and what a key reads.
 
@@ -225,7 +226,7 @@ The cache can be shared between machines through a REAPI server such as bazel-re
 - A list is its count as a `u64` little endian, then its items. Every list is sorted by the bytes of its fields, except the words of a command, the processes of a `&&` chain and `env_files`, whose order is the order they are used in.
 - An optional value is a presence byte, `0` or `1`, then the value when present. An unset `hashed` variable is `0`.
 - A command is a tag byte, `0` for a `run` (its processes, each its `NAME=value` pairs then its words) and `1` for a `script` (the shell id, then the text).
-- The preimage is the domain tag `codebase-task-key`, `key_schema`, then the components above in their order. The digest of a component printed by `explain hash` is the SHA-256 of its bytes in the preimage.
+- The preimage is the domain tag `codebase-task-key`, `key_schema`, then the components above in their order; the component `engine`, when the task has one, is the last (the capability, the engine and the mode as strings, then the two digests), and nothing is written for a task without it. The digest of a component printed by `explain hash` is the SHA-256 of its bytes in the preimage.
 - The digest of the list of files of a project is `codebase-file-list`, `key_schema`, then the entries sorted by path, each a tag byte (`0` a file, `1` a link) and its fields.
 
 Two different sets of components never give the same bytes (a property test), and a corpus of encoder outputs, written by an encoder in another language (`tests/fixtures/cache/key-schema-1/`), fails when the encoding changes without a new `key_schema`. The record of a key for a store that speaks REAPI is in `codebase-cache`, module `record` (DEC-0054).

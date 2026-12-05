@@ -37,7 +37,7 @@ About 6 to 8 weeks (estimate), a chain with one fork after MIS-0098.
 | MIS-0092 | the diagnostic type `codebase-diagnostic/1` and the parsers (SARIF, cargo JSON, regex, json-path, unified diff) in a pure crate, tested on real tool output | none | T1 |
 | MIS-0093 | capability and engine files, `requires_capabilities`, `[capabilities.*]`, merge and resolution, `codebase capabilities` | none | T1 |
 | MIS-0098 | an engine runs: adapter to task instances of the graph, cache key with engine, version and config digest, normalised report; `rustfmt` as the first engine of `format` | MIS-0092, MIS-0093 | T1 |
-| MIS-0099 | `capability-missing`, the official capability files, the base and rust layers' requirements | MIS-0093 | T1 |
+| MIS-0099 | `capability-missing`, the official capability files of the base layer; the rust layer's requirements move to MIS-0100, with its first engines | MIS-0093 | T1 |
 | MIS-0100 | config rendering into `.codebase/engines/`, `native` and `native_file`, `codebase explain engine`; `clippy` and `cargo-nextest` as engines | MIS-0098 | T1 |
 | MIS-0101 | TypeScript engines, chosen by the benchmark of `design/19` section 12: `oxlint` (`lint`), `oxfmt` (`format`), `vitest` (`test`); tool manifests from primary sources | MIS-0100 | T1 |
 | MIS-0102 | `codebase fix`, `codebase engine switch`, delegates (dependency-cruiser, `no-secrets`) as engines with identical findings, `recommended` engines in the layers | MIS-0101, MIS-0099 | T1 |
@@ -54,3 +54,5 @@ A plugin ABI for adapters (INI-0008), the editor and AI surfaces (INI-0016), the
 - 2026-12-05, design thread: DEC-0071 to DEC-0073 accepted by the owner's delegation; MIS-0092 and MIS-0093 written `ready`. TypeScript engines set by the benchmark.
 - 2026-12-05, design thread: created as `planned` with `design/19` and DEC-0071 to DEC-0074 `proposed`, at the owner's request.
 - 2026-12-05, MIS-0093: the model is in (capability and engine files, `[capabilities.*]`, `requires_capabilities`, resolution by five levels, `codebase capabilities`); in review. MIS-0098 and MIS-0099 can start from it.
+- 2026-12-05, MIS-0099: `capability-missing` is built in (CBK-0326, a warning until 2027-03-01), `selectors` of a capability are applied, the base layer 1.5.0 defines `format`, `lint`, `test`; in review. The rust layer's `requires_capabilities` waits for the first engines (MIS-0100), since `examples/shop-rust` must stay strict-clean.
+- 2026-12-05, MIS-0098: an engine runs. A required capability whose engine has a `check` table over the project is a task of the plan, keyed by its engine and settings, its output parsed into diagnostics printed after the summary and written in the run JSON; `format` and `rustfmt` are the first official files, and this repository requires `format`. In review. MIS-0100 can build on it.

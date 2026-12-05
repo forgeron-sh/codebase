@@ -128,7 +128,17 @@ impl Logs {
         log.extend_from_slice(bytes);
     }
 
-    fn take(&self) -> Option<(Vec<u8>, Vec<u8>)> {
+    /// Logs already read, as a hit restores them.
+    pub(super) fn of(out: Vec<u8>, err: Vec<u8>) -> Self {
+        Self {
+            out: Mutex::new(out),
+            err: Mutex::new(err),
+            overflow: AtomicBool::new(false),
+        }
+    }
+
+    /// The two logs, or `None` when one went over the bound.
+    pub(super) fn take(&self) -> Option<(Vec<u8>, Vec<u8>)> {
         if self.overflow.load(Ordering::Relaxed) {
             return None;
         }

@@ -24,6 +24,7 @@ fn values() -> WhenValues {
         platform_id: "linux-x64-gnu".to_owned(),
         platform_os: "linux".to_owned(),
         platform_arch: "x64".to_owned(),
+        ..WhenValues::default()
     }
 }
 
@@ -374,5 +375,73 @@ fn a_name_that_is_not_given_is_never_visible() -> Test {
             assert_eq!(run(&text, &v, true), Ok(want), "case {case}: {text}");
         }
     }
+    Ok(())
+}
+
+/// MIS-0094: `hook` and `staged` (`staged.any(glob)`, `staged.all(glob)`, `staged.count`).
+#[test]
+fn hook_and_staged_are_part_of_the_api() -> Test {
+    let hooked = WhenValues {
+        hook: "pre-commit".to_owned(),
+        staged: vec![
+            "a/main.rs".to_owned(),
+            "a/lib.rs".to_owned(),
+            "docs/x.md".to_owned(),
+        ],
+        ..values()
+    };
+    let table: [(&str, bool); 12] = [
+        ("hook == 'pre-commit'", true),
+        ("hook == 'commit-msg'", false),
+        ("staged.count == 3", true),
+        ("staged.count > 3", false),
+        ("staged.any('**/*.rs')", true),
+        ("staged.any('**/*.py')", false),
+        ("staged.all('**/*.rs')", false),
+        ("staged.all('**/*')", true),
+        ("staged.any('docs/**') && hook != ''", true),
+        ("staged.count == 0 || staged.any('a/*.rs')", true),
+        ("!staged.any('zzz/**')", true),
+        ("hook == 'pre-commit' && staged.all('**/*') && ci", true),
+    ];
+    for (text, expected) in table {
+        assert_eq!(run(text, &hooked, false), Ok(expected), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn outside_a_hook_run_hook_is_empty_and_staged_is_empty() {
+    let plain = values();
+    assert_eq!(run("hook == ''", &plain, false), Ok(true));
+    assert_eq!(run("staged.count == 0", &plain, false), Ok(true));
+    assert_eq!(run("staged.any('**/*')", &plain, false), Ok(false));
+    assert_eq!(
+        run("staged.all('**/*')", &plain, false),
+        Ok(false),
+        "all of nothing is false: no file to be the one"
+    );
+}
+
+#[test]
+fn a_name_outside_the_api_is_still_cbk_0362() {
+    for text in ["stage.count == 0", "hooks == ''", "staged.any('*') && nope"] {
+        let error = run(text, &values(), false).err();
+        assert_eq!(
+            error.as_ref().map(|(code, _)| code.as_str()),
+            Some("CBK-0362"),
+            "{text}: {error:?}"
+        );
+    }
+}
+
+#[test]
+fn what_an_expression_reads_includes_hook_and_staged() -> Test {
+    let uses = compile("hook == 'pre-commit' && staged.count > 0")
+        .map_err(|e| e.what)?
+        .uses();
+    assert!(uses.hook && uses.staged, "{uses:?}");
+    let uses = compile("ci").map_err(|e| e.what)?.uses();
+    assert!(!uses.hook && !uses.staged, "{uses:?}");
     Ok(())
 }

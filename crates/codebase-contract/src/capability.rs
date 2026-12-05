@@ -25,7 +25,7 @@ pub const PLACEHOLDERS: &[&str] = &["files", "project", "config"];
 /// The output parsers an engine may name, each with the options it needs and the ones it
 /// may take: `(name, required, optional)`.
 pub const PARSERS: &[(&str, &[&str], &[&str])] = &[
-    ("sarif", &[], &[]),
+    ("sarif", &[], &["fallback_path"]),
     ("cargo-json", &[], &[]),
     ("regex", &["pattern"], &["severity"]),
     (
@@ -33,7 +33,7 @@ pub const PARSERS: &[(&str, &[&str], &[&str])] = &[
         &["items", "path", "message"],
         &["line", "column", "severity", "rule"],
     ),
-    ("unified-diff", &[], &[]),
+    ("unified-diff", &[], &["rule", "severity"]),
 ];
 
 /// What a capability applies to.

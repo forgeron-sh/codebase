@@ -24,6 +24,8 @@ A resolved task has: its id `<project>#<name>`, its command (`run` or `script`, 
 
 A task with `reports = ["junit:<glob>", ...]` (MIS-0041; the JUnit reports `codebase run` reads after each attempt, `docs/run.md`) has them in the plan as written, resolved and overridden as `outputs` is, with their provenance; a task without `reports` has no `reports` field, so the plan of a contract that writes none is unchanged.
 
+A task may also be made by an engine (MIS-0098, `docs/capabilities.md`, "An engine as a task"): a capability a kind requires, whose engine has a `check` table over the project, is the task `<project>#<capability>`, unless the contract writes a task of that name. It has `defined` and `provenance` of the engine file and its layer, and in the JSON an `engine` object (the capability, the engine, the mode, the tool, the parser and its options, the digests of the engine file and of the settings); a task no engine made has no `engine` field. A task that cannot be made says CBK-0660, CBK-0662 or CBK-0663 (`docs/capabilities.md`).
+
 ## Long-running tasks: `persistent`, `ready_when`, `interactive`
 
 DEC-0080 gives three fields to a task that does not end by itself or that takes the terminal. This version reads, merges and checks them; `codebase run` does not act on them yet (`docs/run.md`).

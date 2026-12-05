@@ -5,14 +5,16 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use codebase_model::contract::{Contract, Env, Network, ReadyWhen, Resources, Task as Declared};
+use codebase_model::contract::{
+    Contract, Env, Network, ReadyWhen, Resources, StagedVariant, Task as Declared,
+};
 use codebase_model::{Project, glob_matches};
 use codebase_rules::Selector;
 
 use crate::Repository;
 use crate::codes;
 use crate::sources::{REPLACE, Scope, Sources};
-use crate::types::{Command, Error, Origin, Task};
+use crate::types::{Command, EngineTask, Error, Origin, Task};
 
 /// A task resolved but for its `needs`, which are still as written.
 pub(crate) struct Draft {
@@ -47,6 +49,7 @@ struct Fields {
     ready_when: Option<ReadyWhen>,
     interactive: Option<bool>,
     cache: Option<bool>,
+    staged: Option<StagedVariant>,
     defined: Vec<Origin>,
     provenance: BTreeMap<String, Vec<Origin>>,
     needs_scope: Scope,
@@ -147,6 +150,7 @@ impl Fields {
             ready_when: task.ready_when.clone(),
             interactive: task.interactive,
             cache: task.cache,
+            staged: task.staged.clone(),
             defined: sources.origins(scope, None),
             provenance,
             needs_scope: scope.clone(),
@@ -209,6 +213,9 @@ impl Fields {
         if over.cache.is_some() {
             self.cache = over.cache;
             self.take(&over, "cache");
+        }
+        if over.staged.is_some() {
+            self.staged.clone_from(&over.staged);
         }
         if Self::states(&over, "inputs", !over.inputs.is_empty()) {
             let marked = replaces_inputs || over.inputs.first().is_some_and(|i| i == REPLACE);
@@ -308,11 +315,13 @@ impl Fields {
                 ready_when: self.ready_when,
                 interactive: self.interactive,
                 cache: self.cache,
+                staged: self.staged,
                 defined: self.defined,
                 provenance: self.provenance,
                 matrix: BTreeMap::new(),
                 workflow_steps: Vec::new(),
                 affected_by: Vec::new(),
+                engine: None,
             },
             needs: self.needs,
             needs_scope: self.needs_scope,
@@ -469,16 +478,79 @@ pub(crate) fn tasks<'a>(repository: &Repository<'a>) -> Resolved<'a> {
         }
     }
 
-    let drafts = fields
+    let mut drafts: BTreeMap<(String, String), Draft> = fields
         .into_iter()
         .map(|((project, name), f)| {
             let draft = f.into_draft(&project, &name, &mut errors);
             ((project, name), draft)
         })
         .collect();
+    // The tasks of the engines (MIS-0098): a task of the contract with the same name for the
+    // project replaces it, and says nothing.
+    for spec in repository.engines {
+        let key = (spec.project.clone(), spec.capability.clone());
+        if drafts.contains_key(&key) {
+            continue;
+        }
+        match &spec.outcome {
+            Ok(task) => {
+                drafts.insert(key, engine_draft(&spec.project, &spec.capability, task));
+            }
+            Err(error) => errors.push(error.clone()),
+        }
+    }
     Resolved {
         drafts,
         errors,
         sources,
+    }
+}
+
+/// The draft of a task an engine makes: the command of its `check` table, the `selects` as
+/// inputs, and the engine file as where it was defined.
+fn engine_draft(project: &str, name: &str, task: &EngineTask) -> Draft {
+    let mut provenance = BTreeMap::new();
+    provenance.insert("run".to_owned(), vec![task.origin.clone()]);
+    if !task.inputs.is_empty() {
+        provenance.insert("inputs".to_owned(), vec![task.origin.clone()]);
+    }
+    let env = (!task.pass.is_empty()).then(|| Env {
+        pass: task.pass.clone(),
+        ..Env::default()
+    });
+    if env.is_some() {
+        provenance.insert("env".to_owned(), vec![task.origin.clone()]);
+    }
+    Draft {
+        task: Task {
+            id: format!("{project}#{name}"),
+            project: project.to_owned(),
+            name: name.to_owned(),
+            command: Command::Run(task.run.clone()),
+            cwd: project.to_owned(),
+            inputs: task.inputs.clone(),
+            outputs: Vec::new(),
+            reports: Vec::new(),
+            needs: Vec::new(),
+            env,
+            timeout: None,
+            retries: None,
+            network: None,
+            protected: Vec::new(),
+            resources: None,
+            persistent: None,
+            ready_when: None,
+            interactive: None,
+            cache: None,
+            defined: vec![task.origin.clone()],
+            provenance,
+            matrix: BTreeMap::new(),
+            workflow_steps: Vec::new(),
+            affected_by: Vec::new(),
+            engine: Some(task.info.clone()),
+            staged: None,
+        },
+        needs: Vec::new(),
+        needs_scope: Scope::Inherited(name.to_owned()),
     }
 }

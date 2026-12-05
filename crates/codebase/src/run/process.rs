@@ -84,6 +84,8 @@ pub(super) struct Handle {
     stopped: bool,
     /// With the cache on, where the two logs of the task are kept as they are read.
     logs: Option<Arc<Logs>>,
+    /// For a task an engine made: the logs of this attempt, to parse (MIS-0098).
+    engine_logs: Option<Arc<Logs>>,
 }
 
 struct Proc {
@@ -132,6 +134,10 @@ pub(super) struct Processes<'a> {
     last_panel: Option<Instant>,
     /// The local task cache (MIS-0055), when the run uses it or says why it does not.
     cache: Option<Cache<'a>>,
+    /// The tasks an engine made, by position (MIS-0098): which they are.
+    engines: Vec<bool>,
+    /// The logs of the last attempt of each such task, or those a hit restored.
+    engine_logs: Vec<Option<Arc<Logs>>>,
 }
 
 impl<'a> Processes<'a> {
@@ -167,7 +173,23 @@ impl<'a> Processes<'a> {
             tracker: None,
             last_panel: None,
             cache: None,
+            engines: vec![false; tasks.len()],
+            engine_logs: vec![None; tasks.len()],
         }
+    }
+
+    /// Which tasks (by position) an engine made: their logs are kept for the parser.
+    pub(super) fn set_engines(&mut self, engines: Vec<bool>) {
+        self.engines = engines;
+    }
+
+    /// The logs of each task an engine made: `None` for any other task and for one that did not
+    /// run, `Some(None)` when a log went over the bound.
+    pub(super) fn take_engine_logs(&mut self) -> super::engine::Logs {
+        std::mem::take(&mut self.engine_logs)
+            .into_iter()
+            .map(|logs| logs.map(|logs| logs.take()))
+            .collect()
     }
 
     /// The run uses the local task cache (or says why it does not, for the JSON).
@@ -370,7 +392,12 @@ impl<'a> Processes<'a> {
             let prefix = prefix.clone();
             let output = Arc::clone(self.output);
             let activity = Arc::clone(&activity);
-            let capture = handle.logs.clone();
+            let capture: Vec<Arc<Logs>> = handle
+                .logs
+                .iter()
+                .chain(handle.engine_logs.iter())
+                .cloned()
+                .collect();
             let started = std::thread::Builder::new()
                 .name(format!("output-{serial}"))
                 .spawn(move || {
@@ -381,7 +408,7 @@ impl<'a> Processes<'a> {
                             output: &output,
                             stream,
                             activity: &activity,
-                            capture: capture.as_deref(),
+                            capture: &capture,
                         },
                     );
                     sender.send(Message::Eof { serial }).ok();
@@ -465,7 +492,7 @@ struct Reader<'a> {
     stream: Stream,
     activity: &'a Activity,
     /// With the cache on: where the raw bytes read are also kept (MIS-0055).
-    capture: Option<&'a Logs>,
+    capture: &'a [Arc<Logs>],
 }
 
 impl Reader<'_> {
@@ -500,7 +527,7 @@ fn read_lines(mut pipe: Box<dyn Read + Send>, prefix: &str, reader: &Reader<'_>)
             Ok(read) => read,
         };
         reader.activity.ticks.fetch_add(1, Ordering::Relaxed);
-        if let Some(logs) = reader.capture {
+        for logs in reader.capture {
             logs.push(reader.stream, buffer.get(..read).unwrap_or_default());
         }
         pending.extend(buffer.iter().take(read));
@@ -544,7 +571,7 @@ fn replay(output: &Output, stream: Stream, prefix: &str, bytes: Vec<u8>) {
             output,
             stream,
             activity: &activity,
-            capture: None,
+            capture: &[],
         },
     );
 }
@@ -753,6 +780,11 @@ impl Executor for Processes<'_> {
             return false;
         };
         let prefix = self.id(task).to_owned();
+        if self.engines.get(task).copied().unwrap_or(false)
+            && let Some(slot) = self.engine_logs.get_mut(task)
+        {
+            *slot = Some(Arc::new(Logs::of(stdout.clone(), stderr.clone())));
+        }
         replay(self.output, Stream::Out, &prefix, stdout);
         replay(self.output, Stream::Err, &prefix, stderr);
         // Its reports are read from the files that were restored, as after an attempt.
@@ -772,7 +804,15 @@ impl Executor for Processes<'_> {
             current: None,
             stopped: false,
             logs: self.cache.as_mut().and_then(|cache| cache.logs_for(task)),
+            engine_logs: None,
         };
+        if self.engines.get(task).copied().unwrap_or(false) {
+            let logs = Arc::new(Logs::default());
+            if let Some(slot) = self.engine_logs.get_mut(task) {
+                *slot = Some(Arc::clone(&logs));
+            }
+            handle.engine_logs = Some(logs);
+        }
         // Before its first process: a report it writes at once is this attempt's.
         let now = SystemTime::now();
         self.spawn_next(&mut handle)?;

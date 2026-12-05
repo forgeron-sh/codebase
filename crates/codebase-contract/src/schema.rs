@@ -472,6 +472,22 @@ pub struct Task {
     pub interactive: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<bool>,
+    /// The variant a git hook runs on the staged files (MIS-0094, DEC-0067): the task then runs
+    /// once per project with `{files}`, the staged paths that match `glob`, on a snapshot of
+    /// the index. A task with no variant runs whole-project in a hook.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub staged: Option<StagedVariant>,
+}
+
+/// `staged = { glob = "**/*.rs", run = "rustfmt --check {files}" }` of a task (MIS-0094).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StagedVariant {
+    /// The staged files the variant is for, relative to the project: `**/*.rs`.
+    pub glob: String,
+    /// A command line, for Codebase's own parser, with `{files}` as one argument position: it
+    /// is replaced by one argument per matching path, never by a shell string.
+    pub run: String,
 }
 
 /// How long a persistent task has to be ready when `ready_when.timeout` is absent.
@@ -663,6 +679,30 @@ pub struct StepTable {
     /// the instance.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub when: Option<String>,
+    /// A step of a git hook only (MIS-0094): `staged` (a task with a `staged` variant runs once
+    /// per project on the staged files, on a snapshot of the index), `project` (the whole
+    /// project, on the working tree) or `all`. Absent: `project`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "scope_schema")]
+    pub scope: Option<String>,
+    /// A step of a git hook only (MIS-0094): `restage`, the files the step fixed are added to
+    /// the index when they have no unstaged change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(schema_with = "fix_schema")]
+    pub fix: Option<String>,
+}
+
+/// The values of `scope`.
+pub const SCOPES: [&str; 3] = ["staged", "project", "all"];
+/// The values of `fix`.
+pub const FIXES: [&str; 1] = ["restage"];
+
+fn scope_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "string", "enum": ["staged", "project", "all"] })
+}
+
+fn fix_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+    schemars::json_schema!({ "type": "string", "enum": ["restage"] })
 }
 
 /// The JSON Schema of a `matrix`: an object of at most 4 axes.
@@ -1125,17 +1165,25 @@ pub struct Waiver {
     pub owner: Option<String>,
 }
 
-/// Git hooks: each event is a list of built-in steps (DEC-0067, MIS-0090).
+/// Git hooks (DEC-0067, MIS-0090, MIS-0094): each event is a list of steps, or a table with
+/// `steps`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Hooks {
-    /// Steps of the `pre-commit` hook: `codebase:check`. Absent or empty: `codebase:check`.
-    #[serde(default, rename = "pre-commit", skip_serializing_if = "Vec::is_empty")]
-    pub pre_commit: Vec<String>,
-    /// Steps of the `commit-msg` hook: `codebase:commit-msg`, `codebase:check`. Absent or
-    /// empty: `codebase:commit-msg`.
-    #[serde(default, rename = "commit-msg", skip_serializing_if = "Vec::is_empty")]
-    pub commit_msg: Vec<String>,
+    /// Steps of the `pre-commit` hook. Absent or empty: `codebase:check`.
+    #[serde(
+        default,
+        rename = "pre-commit",
+        skip_serializing_if = "HookSpec::is_empty"
+    )]
+    pub pre_commit: HookSpec,
+    /// Steps of the `commit-msg` hook. Absent or empty: `codebase:commit-msg`.
+    #[serde(
+        default,
+        rename = "commit-msg",
+        skip_serializing_if = "HookSpec::is_empty"
+    )]
+    pub commit_msg: HookSpec,
     /// Not read before MIS-0095: the entries are kept as they are written.
     #[serde(default, rename = "pre-push", skip_serializing_if = "Vec::is_empty")]
     pub pre_push: Vec<String>,
@@ -1143,6 +1191,91 @@ pub struct Hooks {
     /// `fail`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub on_missing: Option<OnMissing>,
+}
+
+/// One event of `[hooks]`: the list form of MIS-0090 (`["codebase:check"]`), which is `steps`
+/// with nothing else set, or the table form `{ steps = [...], strict_index = true }`.
+#[derive(Clone, Debug, PartialEq, Serialize, JsonSchema)]
+#[serde(untagged)]
+pub enum HookSpec {
+    /// `["codebase:check", "fmt"]`: strings, each a built-in step or a task or workflow.
+    List(Vec<String>),
+    /// `{ steps = [...] }`.
+    Table(HookTable),
+}
+
+impl Default for HookSpec {
+    fn default() -> Self {
+        Self::List(Vec::new())
+    }
+}
+
+impl HookSpec {
+    /// No step written (the event has its default step).
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        match self {
+            Self::List(list) => list.is_empty(),
+            Self::Table(table) => table.steps.is_empty() && table.strict_index.is_none(),
+        }
+    }
+
+    /// The steps as written, the strings of the list form as text steps.
+    #[must_use]
+    pub fn steps(&self) -> Vec<StepEntry> {
+        match self {
+            Self::List(list) => list.iter().cloned().map(StepEntry::Text).collect(),
+            Self::Table(table) => table.steps.clone(),
+        }
+    }
+
+    /// `strict_index = true`: whole-project steps run on a snapshot of the whole index.
+    #[must_use]
+    pub fn strict_index(&self) -> bool {
+        matches!(
+            self,
+            Self::Table(HookTable {
+                strict_index: Some(true),
+                ..
+            })
+        )
+    }
+}
+
+impl<'de> Deserialize<'de> for HookSpec {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Spec;
+        impl<'de> Visitor<'de> for Spec {
+            type Value = HookSpec;
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list of steps, or a table with `steps`")
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<HookSpec, A::Error> {
+                let mut list = Vec::new();
+                while let Some(entry) = seq.next_element::<String>()? {
+                    list.push(entry);
+                }
+                Ok(HookSpec::List(list))
+            }
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<HookSpec, A::Error> {
+                HookTable::deserialize(MapAccessDeserializer::new(map)).map(HookSpec::Table)
+            }
+        }
+        deserializer.deserialize_any(Spec)
+    }
+}
+
+/// `[hooks.pre-commit] steps = [...]` (MIS-0094).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HookTable {
+    /// The steps of a workflow (strings and tables, `needs`, `matrix`, `when`), plus `scope`
+    /// and `fix`. Empty: the default step of the event.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub steps: Vec<StepEntry>,
+    /// `pre-commit` only: whole-project steps also run on a snapshot of the whole index.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub strict_index: Option<bool>,
 }
 
 /// What a git hook does when `codebase` is not installed.
@@ -1228,9 +1361,9 @@ impl HookStep {
 }
 
 impl Hooks {
-    /// The entries of `event` as written, `pre-push` aside.
+    /// The spec of `event`, `pre-push` aside.
     #[must_use]
-    pub fn entries(&self, event: HookEvent) -> &[String] {
+    pub fn spec(&self, event: HookEvent) -> &HookSpec {
         match event {
             HookEvent::PreCommit => &self.pre_commit,
             HookEvent::CommitMsg => &self.commit_msg,
@@ -1238,17 +1371,53 @@ impl Hooks {
     }
 }
 
-/// The steps of `event`, as the contract says. An event the contract does not list (or lists
-/// empty) has the one step that fits it: `codebase:check` for `pre-commit`,
-/// `codebase:commit-msg` for `commit-msg`. An entry that is no step (a contract error, found
-/// by the validation) is left out.
+/// One step of a hook as it runs: a built-in step, or a step of the workflow of the hook.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum HookEntry {
+    /// `codebase:check` or `codebase:commit-msg`.
+    Builtin(HookStep),
+    /// A task or workflow, as a step of a workflow.
+    Step(StepEntry),
+}
+
+/// The entries of `event`, in the order written. An event the contract does not list (or lists
+/// empty) has the one built-in step that fits it. An entry that is a built-in step that does
+/// not fit the event (a contract error) is left out.
+#[must_use]
+pub fn hook_entries(hooks: Option<&Hooks>, event: HookEvent) -> Vec<HookEntry> {
+    let written: Vec<HookEntry> = hooks
+        .map(|hooks| hooks.spec(event).steps())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|entry| match &entry {
+            StepEntry::Text(text) => match HookStep::of(text) {
+                Some(step) if step.fits(event) => Some(HookEntry::Builtin(step)),
+                Some(_) => None,
+                None => Some(HookEntry::Step(entry)),
+            },
+            StepEntry::Table(_) => Some(HookEntry::Step(entry)),
+        })
+        .collect();
+    if !written.is_empty() {
+        return written;
+    }
+    vec![HookEntry::Builtin(match event {
+        HookEvent::PreCommit => HookStep::Check,
+        HookEvent::CommitMsg => HookStep::CommitMsg,
+    })]
+}
+
+/// The built-in steps of `event`, as the contract says (the other entries are left out). An
+/// event with none has the one step that fits it: `codebase:check` for `pre-commit`,
+/// `codebase:commit-msg` for `commit-msg`.
 #[must_use]
 pub fn hook_steps(hooks: Option<&Hooks>, event: HookEvent) -> Vec<HookStep> {
-    let written: Vec<HookStep> = hooks
-        .map(|hooks| hooks.entries(event))
-        .unwrap_or_default()
-        .iter()
-        .filter_map(|entry| HookStep::of(entry))
+    let written: Vec<HookStep> = hook_entries(hooks, event)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            HookEntry::Builtin(step) => Some(step),
+            HookEntry::Step(_) => None,
+        })
         .collect();
     if !written.is_empty() {
         return written;

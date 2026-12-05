@@ -90,6 +90,8 @@ pub(crate) struct Loaded {
     pub(crate) fragments: Vec<Fragment>,
     /// The capabilities and the engines the layers define.
     pub(crate) model: codebase_contract::CapabilityModel,
+    /// The engine files as the merge left them, by engine name (MIS-0098).
+    pub(crate) engine_sources: BTreeMap<String, crate::engine_tasks::EngineSource>,
 }
 
 /// The contract of `codebase.toml` (`contract`, read from `text`) with the rules of its layers,
@@ -115,11 +117,13 @@ pub(crate) fn load_full(contract: Contract, text: &str) -> Result<Loaded, ExitCo
         .map_err(|diagnostics| fail(CONTRACT_FILE, text, &diagnostics, EXIT_CONTRACT))?;
     merged_workflows(&contract, text, &fragments)?;
     let model = crate::capabilities::check_merged(&contract, text, &files)?;
+    let engine_sources = crate::engine_tasks::engine_sources(&files);
     Ok(Loaded {
         contract,
         own,
         fragments,
         model,
+        engine_sources,
     })
 }
 

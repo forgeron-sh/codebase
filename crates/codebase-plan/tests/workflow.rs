@@ -89,6 +89,7 @@ impl Fixture {
             contract: &self.contract,
             sources: &sources,
             workspace: &self.workspace,
+            engines: &[],
         };
         plan(&repository, targets)
     }

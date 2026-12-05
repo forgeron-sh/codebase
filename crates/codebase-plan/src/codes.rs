@@ -51,6 +51,19 @@ pub const MATRIX_TOO_MANY: &str = "CBK-0705";
 /// targets of the step select.
 pub const MATRIX_NO_INSTANCE: &str = "CBK-0706";
 
+/// The engine of a required capability runs with a tool the toolchain does not hold (MIS-0098,
+/// `docs/capabilities.md`). The codes of the engines are CBK-0660 to CBK-0669 and are described
+/// there, not in `docs/plan.md`: they are not in [`ALL`].
+pub const TOOL_NOT_IN_TOOLCHAIN: &str = "CBK-0660";
+/// The output of an engine could not be read by the parser its adapter names.
+pub const OUTPUT_NOT_PARSED: &str = "CBK-0661";
+/// The pattern of a `regex` adapter is not a regex, or lacks a required group.
+pub const BAD_PATTERN: &str = "CBK-0662";
+/// A command template asks for `{config}`: rendering a config is not done yet (MIS-0100).
+pub const CONFIG_NOT_RENDERED: &str = "CBK-0663";
+/// The code a diagnostic of an engine is printed with, as a finding.
+pub const ENGINE_DIAGNOSTIC: &str = "CBK-0664";
+
 /// The codes of `--affected`, in order.
 pub const AFFECTED: [&str; 4] = [SHALLOW, UNKNOWN_BASE, UNRELATED, CHANGE_UNREADABLE];
 

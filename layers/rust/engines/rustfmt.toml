@@ -1,0 +1,20 @@
+schema = 1
+engine = "rustfmt"
+provides = ["format"]
+# The toolchain entry `rust`: rustfmt is a component of the pinned toolchain
+# (`rust-toolchain.toml`), so there is no tool manifest and nothing to install.
+tool = "rust"
+selects = ["**/*.rs"]
+speed = "fast"
+# The version of rustfmt the unified diff of `cargo fmt --check` was read from (the rustfmt of
+# Rust 1.93.0 is 1.8.0).
+certified = { min = "1.93.0", max = "1.93.0" }
+
+# `cargo fmt` with no `-p` and no `--all` checks the package of the current directory (the
+# project's), not the workspace or its path dependencies, and needs no `cargo metadata`. The PATH
+# of a task holds no `cargo`: the command looks for rustup's directory as the `fmt` task of this
+# layer does, then runs it. Nothing is written.
+[format.check]
+run = "sh -c 'for d in \"$CARGO_HOME/bin\" \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do if [ -x \"$d/cargo\" ]; then PATH=\"$d:$PATH\"; export PATH; exec cargo fmt --check -- --color never; fi; done; echo \"cargo not found in CARGO_HOME, ~/.cargo/bin, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup\" >&2; exit 127'"
+files = "project"
+parse = "unified-diff"

@@ -697,16 +697,50 @@
         }
       ]
     },
-    "Hooks": {
-      "description": "Git hooks: each event is a list of built-in steps (DEC-0067, MIS-0090).",
-      "type": "object",
-      "properties": {
-        "commit-msg": {
-          "description": "Steps of the `commit-msg` hook: `codebase:commit-msg`, `codebase:check`. Absent or\nempty: `codebase:commit-msg`.",
+    "HookSpec": {
+      "description": "One event of `[hooks]`: the list form of MIS-0090 (`[\"codebase:check\"]`), which is `steps`\nwith nothing else set, or the table form `{ steps = [...], strict_index = true }`.",
+      "anyOf": [
+        {
+          "description": "`[\"codebase:check\", \"fmt\"]`: strings, each a built-in step or a task or workflow.",
           "type": "array",
           "items": {
             "type": "string"
           }
+        },
+        {
+          "description": "`{ steps = [...] }`.",
+          "$ref": "#/$defs/HookTable"
+        }
+      ]
+    },
+    "HookTable": {
+      "description": "`[hooks.pre-commit] steps = [...]` (MIS-0094).",
+      "type": "object",
+      "properties": {
+        "steps": {
+          "description": "The steps of a workflow (strings and tables, `needs`, `matrix`, `when`), plus `scope`\nand `fix`. Empty: the default step of the event.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/StepEntry"
+          }
+        },
+        "strict_index": {
+          "description": "`pre-commit` only: whole-project steps also run on a snapshot of the whole index.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "Hooks": {
+      "description": "Git hooks (DEC-0067, MIS-0090, MIS-0094): each event is a list of steps, or a table with\n`steps`.",
+      "type": "object",
+      "properties": {
+        "commit-msg": {
+          "description": "Steps of the `commit-msg` hook. Absent or empty: `codebase:commit-msg`.",
+          "$ref": "#/$defs/HookSpec"
         },
         "on_missing": {
           "description": "What the dispatcher does when it finds no `codebase`: `warn` (pass, the default) or\n`fail`.",
@@ -720,11 +754,8 @@
           ]
         },
         "pre-commit": {
-          "description": "Steps of the `pre-commit` hook: `codebase:check`. Absent or empty: `codebase:check`.",
-          "type": "array",
-          "items": {
-            "type": "string"
-          }
+          "description": "Steps of the `pre-commit` hook. Absent or empty: `codebase:check`.",
+          "$ref": "#/$defs/HookSpec"
         },
         "pre-push": {
           "description": "Not read before MIS-0095: the entries are kept as they are written.",
@@ -1459,6 +1490,25 @@
         "info"
       ]
     },
+    "StagedVariant": {
+      "description": "`staged = { glob = \"**/*.rs\", run = \"rustfmt --check {files}\" }` of a task (MIS-0094).",
+      "type": "object",
+      "properties": {
+        "glob": {
+          "description": "The staged files the variant is for, relative to the project: `**/*.rs`.",
+          "type": "string"
+        },
+        "run": {
+          "description": "A command line, for Codebase's own parser, with `{files}` as one argument position: it\nis replaced by one argument per matching path, never by a shell string.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "glob",
+        "run"
+      ]
+    },
     "StepEntry": {
       "description": "A step of a workflow (DEC-0057): a string, a target of `codebase plan` or a built-in step\n(its id is its text), or a table with an `id`, `targets` and `needs`.",
       "anyOf": [
@@ -1476,6 +1526,13 @@
       "description": "A step written as a table (DEC-0057), with the `matrix` and `when` of DEC-0058.",
       "type": "object",
       "properties": {
+        "fix": {
+          "description": "A step of a git hook only (MIS-0094): `restage`, the files the step fixed are added to\nthe index when they have no unstaged change.",
+          "type": "string",
+          "enum": [
+            "restage"
+          ]
+        },
         "id": {
           "description": "1 to 64 characters: ASCII letters, digits, `-`, `_` and `.`, starting with a letter or\na digit. Unique in the workflow.",
           "type": "string"
@@ -1519,6 +1576,15 @@
           "items": {
             "type": "string"
           }
+        },
+        "scope": {
+          "description": "A step of a git hook only (MIS-0094): `staged` (a task with a `staged` variant runs once\nper project on the staged files, on a snapshot of the index), `project` (the whole\nproject, on the working tree) or `all`. Absent: `project`.",
+          "type": "string",
+          "enum": [
+            "staged",
+            "project",
+            "all"
+          ]
         },
         "targets": {
           "description": "The targets of the step, each read as `codebase plan` reads a target, or a built-in\nstep. Absent means the id; an empty list makes the step a gate.",
@@ -1665,6 +1731,17 @@
           "type": [
             "string",
             "null"
+          ]
+        },
+        "staged": {
+          "description": "The variant a git hook runs on the staged files (MIS-0094, DEC-0067): the task then runs\nonce per project with `{files}`, the staged paths that match `glob`, on a snapshot of\nthe index. A task with no variant runs whole-project in a hook.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StagedVariant"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "timeout": {

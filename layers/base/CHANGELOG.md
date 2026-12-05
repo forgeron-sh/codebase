@@ -1,5 +1,10 @@
 # Changelog of the layer base
 
+## 1.6.0
+
+- The layer defines the official capabilities `format`, `lint` and `test` (`capabilities/<name>.toml`, MIS-0099). A kind that lists one in `requires_capabilities` is checked by the built-in rule `capability-missing` of `codebase check` (CBK-0326): a warning until 2027-03-01, an error from then, unless an engine provides the capability or the project has a waiver. No capability has a `recommended_engine` yet and no kind of the official layers requires one, so a repository that updates to 1.6.0 sees no new finding. `docs/capabilities.md` says how to choose an engine.
+- No migration: new files only.
+
 ## 1.5.0
 
 - Three rules for the files of every project, each a warning that becomes an error on 2027-03-01 like the other rules of the layer, each with a fix text and pass and fail fixtures: `max-file-size` (a file over 500 KiB, 512000 bytes; `*.lock`, `package-lock.json`, `pnpm-lock.yaml`, `Cargo.lock` and `*.snap` are left out), `no-conflict-markers` (a block that starts with a line `<<<<<<< `, has a line that is only `=======` and ends with a line that starts `>>>>>>> `; a lone `=======`, the underline of a Markdown or reStructuredText heading, is not a conflict) and `no-private-key` (the header of an RSA, EC, DSA, OpenSSH, PGP or encrypted private key, or a plain `PRIVATE KEY`). A finding names the file and, for the last two, the line; it never carries the text that matched.
