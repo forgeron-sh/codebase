@@ -478,9 +478,14 @@ fn no_workflow_among_the_targets_posts_nothing_and_says_so() -> Test {
         return Ok(());
     }
     let repo = repo("gh-none", &fx("out:build"), &fx("out:test"))?;
-    for target in ["build", "plain"] {
+    // A workflow of strings is a workflow: its steps are posted since MIS-0060
+    // (`run_string_checks.rs`).
+    for target in ["build", "build test"] {
         let server = accepting()?;
-        let output = run(&repo, &["run", target, "--checks", "github"], &env(&server))?;
+        let mut args = vec!["run"];
+        args.extend(target.split(' '));
+        args.extend(["--checks", "github"]);
+        let output = run(&repo, &args, &env(&server))?;
         assert_eq!(code(&output), 0, "{}", err(&output));
         assert!(server.requests().is_empty());
         let says = err(&output)
@@ -561,5 +566,60 @@ fn a_failing_run_is_posted_with_its_failure_and_the_exit_code_is_the_runs() -> T
     assert_eq!(bodies[1]["output"]["title"], "skipped: blocked by build");
     assert_eq!(bodies[2]["conclusion"], "failure");
     assert_eq!(bodies[2]["output"]["title"], "failing: build failure");
+    Ok(())
+}
+
+/// MIS-0060 J3: a workflow of strings, `lint` failing (`run_string_checks.rs` has the rest).
+fn strings_contract() -> String {
+    format!(
+        "schema = 1\n\n[tasks.fmt]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.lint]\nfor = \"*\"\nrun = '''{}'''\n\n[tasks.test]\nfor = \"*\"\nrun = '''{}'''\n\n[workflows.check]\nsteps = [\"fmt\", \"lint\", \"test\"]\n",
+        fx(&format!("out:{OUTPUT_CANARY}")),
+        fx(&format!("out:{OUTPUT_CANARY},exit:3")),
+        fx("out:test"),
+    )
+}
+
+#[test]
+fn checks_github_posts_one_check_run_per_string_step() -> Test {
+    if !has_git() {
+        return Ok(());
+    }
+    let repo = RunRepo::new("strings-gh", &strings_contract(), &["a"])?;
+    let server = accepting()?;
+    let output = run(
+        &repo,
+        &["run", "check", "--jobs", "1", "--continue", "--checks", "github"],
+        &env(&server),
+    )?;
+    assert_eq!(code(&output), 1, "{}", err(&output));
+    let bodies: Vec<Value> = server
+        .requests()
+        .iter()
+        .map(|r| serde_json::from_str(&r.body))
+        .collect::<Result<_, _>>()?;
+    let seen: Vec<(String, String)> = bodies
+        .iter()
+        .map(|body| {
+            (
+                body["name"].as_str().unwrap_or_default().to_owned(),
+                body["conclusion"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("check / fmt".to_owned(), "success".to_owned()),
+            ("check / lint".to_owned(), "failure".to_owned()),
+            ("check / test".to_owned(), "success".to_owned()),
+        ]
+    );
+    for request in server.requests() {
+        assert_eq!(request.path, PATH);
+        assert!(!request.raw.contains(OUTPUT_CANARY), "a task's output was posted");
+    }
+    assert!(err(&output).contains("3 check runs posted"), "{}", err(&output));
+    assert!(!err(&output).contains("posts nothing"), "{}", err(&output));
+    assert!(!err(&output).contains(CANARY));
     Ok(())
 }

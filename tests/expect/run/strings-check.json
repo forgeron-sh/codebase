@@ -1,0 +1,68 @@
+{
+  "schema": "codebase-run/1",
+  "targets": [
+    "check"
+  ],
+  "exit_code": 1,
+  "interrupted": false,
+  "totals": {
+    "tasks": 3,
+    "ok": 2,
+    "flaky": 0,
+    "failed": 1,
+    "timed_out": 0,
+    "skipped": 0,
+    "interrupted": 0
+  },
+  "tasks": [
+    {
+      "id": "packages/a#fmt",
+      "project": "packages/a",
+      "task": "fmt",
+      "state": "ok",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "ok"
+          }
+        }
+      ],
+      "duration_ms": 0
+    },
+    {
+      "id": "packages/a#lint",
+      "project": "packages/a",
+      "task": "lint",
+      "state": "failed",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "exit",
+            "code": 3
+          }
+        }
+      ],
+      "duration_ms": 0
+    },
+    {
+      "id": "packages/a#test",
+      "project": "packages/a",
+      "task": "test",
+      "state": "ok",
+      "attempts": 1,
+      "ends": [
+        {
+          "attempt": 1,
+          "end": {
+            "kind": "ok"
+          }
+        }
+      ],
+      "duration_ms": 0
+    }
+  ]
+}
