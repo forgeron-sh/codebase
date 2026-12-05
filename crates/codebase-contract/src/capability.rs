@@ -771,3 +771,16 @@ pub fn engine_json_schema() -> String {
     let schema = schemars::schema_for!(EngineFile);
     serde_json::to_string_pretty(&schema).map_or_else(|_| String::new(), |text| text + "\n")
 }
+
+/// The names of capabilities that the contract uses and that no layer defines: the keys of
+/// `[capabilities.*]` (of the repository, of a kind, of a project) and the entries of
+/// `requires_capabilities`. `known` is every capability the layers define; `source` is the text
+/// of the contract, where a problem is placed when the name is written in it.
+#[must_use]
+pub fn capability_name_problems(
+    _source: &str,
+    _contract: &crate::Contract,
+    _known: &[&str],
+) -> Vec<Diagnostic> {
+    Vec::new()
+}

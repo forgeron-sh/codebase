@@ -18,18 +18,20 @@ mod workflow;
 
 pub use capability::{
     CapabilityFile, Certified, ConfigTable, EngineFile, FILE_SCHEMA, FilesMode, Mode, ModeTable,
-    PARSERS, PLACEHOLDERS, ResultKind, Scope, Speed, capability_json_schema, check_engine,
-    engine_json_schema, parse_capability, parse_engine, unknown_capability,
+    PARSERS, PLACEHOLDERS, ResultKind, Scope, Speed, capability_json_schema,
+    capability_name_problems, check_engine, engine_json_schema, parse_capability, parse_engine,
+    unknown_capability,
 };
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
 pub use schema::{
-    Agents, CacheSettings, Ci, Classify, Codeowners, CommitMsg, Contract, Delegate, Deps, DepsRule,
-    Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions, FileContains, FileMatches,
-    Hooks, Kind, LicenceDependencies, LicenceOverride, Licences, Network, OneOrMany, PathCheck,
-    Policy, PolicyTools, Project, RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar,
-    Severity, StepEntry, StepTable, Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
+    Agents, CacheSettings, CapabilityChoice, Ci, Classify, Codeowners, CommitMsg, Contract,
+    Delegate, Deps, DepsRule, Ecosystem, EcosystemProjects, Edge, Env, EnvMode, ExactVersions,
+    FileContains, FileMatches, Hooks, Kind, LicenceDependencies, LicenceOverride, Licences,
+    Network, OneOrMany, PathCheck, Policy, PolicyTools, Prefer, Project, ProjectCapability,
+    RequireMention, Resources, Rule, SUPPORTED_SCHEMAS, Scalar, Severity, StepEntry, StepTable,
+    Task, ToolSpec, Toolchain, ToolchainEntry, Waiver, Workflow,
 };
 pub use validate::ExtraChecks;
 pub use workflow::{

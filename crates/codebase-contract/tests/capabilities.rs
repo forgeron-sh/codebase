@@ -361,3 +361,262 @@ fn an_engine_that_fits_its_capabilities_has_no_problem() -> Test {
     assert!(check_engine(ENGINE, &file, &known()?).is_empty());
     Ok(())
 }
+
+// ---------------------------------------------------------------- J2: the contract
+
+use codebase_contract::{Contract, Date, Prefer, capability_name_problems, check, merge, parse};
+
+const BASE: &str = "schema = 1\n";
+
+fn contract(more: &str) -> Result<Contract, Box<dyn Error>> {
+    parse(&format!("{BASE}{more}")).map_err(|d| format!("{d:#?}").into())
+}
+
+fn problems(more: &str) -> Vec<Diagnostic> {
+    parse(&format!("{BASE}{more}")).err().unwrap_or_default()
+}
+
+fn problems_on(more: &str, today: Date) -> Vec<Diagnostic> {
+    check(&format!("{BASE}{more}"), today)
+        .err()
+        .unwrap_or_default()
+}
+
+fn day(text: &str) -> Result<Date, Box<dyn Error>> {
+    Date::parse(text).ok_or_else(|| format!("{text} is not a date").into())
+}
+
+#[test]
+fn the_capabilities_table_parses() -> Test {
+    let c = contract(
+        "[capabilities.lint]\nengine = \"clippy\"\nprefer = \"fast\"\n\
+         settings = { level = \"strict\", rules = { no-unused = \"error\" } }\n\
+         native = { cap-lints = \"warn\" }\nnative_file = \"tools/clippy.toml\"\n\n\
+         [capabilities.format]\nengine = \"recommended\"\n",
+    )?;
+    let lint = c.capabilities.get("lint").ok_or("no lint")?;
+    assert_eq!(
+        lint.engine.as_ref().map(|e| e.to_vec()),
+        Some(vec!["clippy"])
+    );
+    assert_eq!(lint.prefer, Some(Prefer::Fast));
+    assert_eq!(
+        lint.settings.get("level").and_then(|v| v.as_str()),
+        Some("strict")
+    );
+    assert!(lint.native.contains_key("cap-lints"));
+    assert_eq!(lint.native_file.as_deref(), Some("tools/clippy.toml"));
+    let format = c.capabilities.get("format").ok_or("no format")?;
+    assert_eq!(
+        format.engine.as_ref().map(|e| e.to_vec()),
+        Some(vec!["recommended"])
+    );
+    Ok(())
+}
+
+#[test]
+fn a_kind_requires_capabilities_and_may_choose_engines() -> Test {
+    let c = contract(
+        "[kinds.library]\npaths = [\"crates/*\"]\nrequires_capabilities = [\"format\", \"lint\"]\n\n\
+         [kinds.library.capabilities.lint]\nengine = \"clippy\"\n",
+    )?;
+    let kind = c.kinds.get("library").ok_or("no kind")?;
+    assert_eq!(kind.requires_capabilities, vec!["format", "lint"]);
+    assert!(kind.capabilities.contains_key("lint"));
+    Ok(())
+}
+
+#[test]
+fn a_project_chooses_an_engine_and_waives_a_capability() -> Test {
+    let c = contract(
+        "[project.\"packages/legacy\".capabilities]\n\
+         lint = { waive = \"no linter for this generated tree\", expires = \"2027-02-01\", owner = \"@elydelva\" }\n\
+         format = { engine = \"fmt-b\" }\n",
+    )?;
+    let legacy = c.project.get("packages/legacy").ok_or("no project")?;
+    let lint = legacy.capabilities.get("lint").ok_or("no lint")?;
+    assert_eq!(lint.expires.as_deref(), Some("2027-02-01"));
+    assert_eq!(lint.owner.as_deref(), Some("@elydelva"));
+    Ok(())
+}
+
+#[test]
+fn a_list_of_engines_is_refused_for_now() -> Test {
+    let found = problems("[capabilities.lint]\nengine = [\"clippy\", \"oxlint\"]\n");
+    let problem = one(&found)?;
+    assert_eq!(problem.code, codes::ENGINE_LIST);
+    assert!(problem.why.contains("one engine"), "{}", problem.why);
+    assert_eq!(problem.location.map(|l| l.line), Some(3));
+    Ok(())
+}
+
+#[test]
+fn an_unknown_key_and_a_bad_prefer_are_errors() -> Test {
+    let found = problems("[capabilities.lint]\nengin = \"clippy\"\n");
+    let problem = one(&found)?;
+    assert_eq!(problem.code, codes::UNKNOWN_KEY);
+    assert!(
+        problem.what.contains("did you mean `engine`"),
+        "{}",
+        problem.what
+    );
+    let found = problems("[capabilities.lint]\nprefer = \"cheap\"\n");
+    assert_eq!(one(&found)?.code, codes::INVALID_VALUE);
+    let found = problems("[capabilities.Lint]\nengine = \"clippy\"\n");
+    assert_eq!(one(&found)?.code, codes::INVALID_VALUE);
+    let found = problems(
+        "[kinds.library]\npaths = [\"crates/*\"]\nrequires_capabilities = [\"Format\", \"lint\", \"lint\"]\n",
+    );
+    assert_eq!(found.len(), 2, "{found:#?}");
+    Ok(())
+}
+
+const WAIVED: &str = "[project.\"p\".capabilities]\nlint = { waive = \"generated\", expires = \"2027-02-01\", owner = \"@o\" }\n";
+
+#[test]
+fn a_waiver_of_a_capability_follows_dec_0017() -> Test {
+    let today = day("2027-01-10")?;
+    assert!(problems_on(WAIVED, today).is_empty());
+    // No expiry, no owner: incomplete, one problem naming what is missing.
+    let found = problems(
+        "[project.\"p\".capabilities]\nlint = { waive = \"generated\", owner = \"@o\" }\n",
+    );
+    let problem = one(&found)?;
+    assert_eq!(problem.code, codes::WAIVER_INCOMPLETE);
+    assert!(problem.what.contains("`expires`"), "{}", problem.what);
+    let found = problems(
+        "[project.\"p\".capabilities]\nlint = { waive = \"generated\", expires = \"2027-02-01\" }\n",
+    );
+    let problem = one(&found)?;
+    assert_eq!(problem.code, codes::WAIVER_INCOMPLETE);
+    assert!(problem.what.contains("`owner`"), "{}", problem.what);
+    // An expiry or an owner without a `waive` is just as incomplete.
+    let found = problems("[project.\"p\".capabilities]\nlint = { expires = \"2027-02-01\" }\n");
+    assert_eq!(one(&found)?.code, codes::WAIVER_INCOMPLETE);
+    // Not a date.
+    let found = problems(&WAIVED.replace("2027-02-01", "next week"));
+    assert_eq!(one(&found)?.code, codes::INVALID_DATE);
+    // In the past.
+    let found = problems_on(WAIVED, day("2027-03-01")?);
+    assert_eq!(one(&found)?.code, codes::WAIVER_EXPIRED);
+    // Over the default maximum of 90 days.
+    let found = problems_on(WAIVED, day("2026-10-01")?);
+    let problem = one(&found)?;
+    assert_eq!(problem.code, codes::WAIVER_TOO_LONG);
+    assert!(problem.what.contains("90 days"), "{}", problem.what);
+    // The policy raises or lowers the maximum.
+    let policy = format!("[policy]\nwaiver_max_days = 10\n\n{WAIVED}");
+    assert_eq!(
+        one(&problems_on(&policy, day("2027-01-10")?))?.code,
+        codes::WAIVER_TOO_LONG
+    );
+    let policy = format!("[policy]\nwaiver_max_days = 400\n\n{WAIVED}");
+    assert!(problems_on(&policy, day("2026-10-01")?).is_empty());
+    Ok(())
+}
+
+#[test]
+fn a_capability_that_no_layer_defines_is_an_error_with_a_suggestion() -> Test {
+    let text = format!(
+        "{BASE}[kinds.library]\npaths = [\"crates/*\"]\nrequires_capabilities = [\"format\", \"lnt\"]\n\n\
+         [capabilities.formt]\nengine = \"x\"\n\n[project.\"p\".capabilities]\nlint = {{ engine = \"y\" }}\nsecrets = {{ engine = \"z\" }}\n"
+    );
+    let parsed = parse(&text).map_err(|d| format!("{d:#?}"))?;
+    let found = capability_name_problems(&text, &parsed, &["format", "lint"]);
+    assert_eq!(found.len(), 3, "{found:#?}");
+    assert!(found.iter().all(|d| d.code == codes::CAPABILITY_UNKNOWN));
+    let lnt = found
+        .iter()
+        .find(|d| d.what.contains("`lnt`"))
+        .ok_or("no lnt")?;
+    assert!(lnt.what.contains("did you mean `lint`"), "{}", lnt.what);
+    assert_eq!(lnt.location.map(|l| l.line), Some(4));
+    let formt = found
+        .iter()
+        .find(|d| d.what.contains("`formt`"))
+        .ok_or("no formt")?;
+    assert!(
+        formt.what.contains("did you mean `format`"),
+        "{}",
+        formt.what
+    );
+    let secrets = found
+        .iter()
+        .find(|d| d.what.contains("`secrets`"))
+        .ok_or("no secrets")?;
+    assert!(!secrets.what.contains("did you mean"), "{}", secrets.what);
+    assert_eq!(
+        capability_name_problems(
+            &text,
+            &parsed,
+            &["format", "lint", "lnt", "formt", "secrets"]
+        )
+        .len(),
+        0
+    );
+    Ok(())
+}
+
+#[test]
+fn a_contract_without_capabilities_is_unchanged() -> Test {
+    let c = contract("[kinds.app]\npaths = [\"apps/*\"]\n")?;
+    assert!(c.capabilities.is_empty());
+    let text = serde_json::to_string(&c)?;
+    assert!(
+        !text.contains("capabilit"),
+        "nothing is written for an empty table: {text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn later_layers_override_earlier_ones_by_key() -> Test {
+    let base = contract(
+        "[capabilities.lint]\nengine = \"clippy\"\nprefer = \"fast\"\nsettings = { level = \"strict\" }\n",
+    )?;
+    let over = contract("[capabilities.lint]\nengine = \"oxlint\"\n")?;
+    let merged = merge(&base, &over).map_err(|d| format!("{d:#?}"))?;
+    let lint = merged.capabilities.get("lint").ok_or("no lint")?;
+    assert_eq!(
+        lint.engine.as_ref().map(|e| e.to_vec()),
+        Some(vec!["oxlint"])
+    );
+    assert_eq!(
+        lint.prefer,
+        Some(Prefer::Fast),
+        "keys the overlay does not state are kept"
+    );
+    assert!(lint.settings.contains_key("level"));
+    Ok(())
+}
+
+#[test]
+fn a_locked_capability_cannot_be_overridden_or_waived() -> Test {
+    let base = contract("[capabilities.lint]\nengine = \"clippy\"\nlocked = true\n")?;
+    let over = contract("[capabilities.lint]\nengine = \"oxlint\"\n")?;
+    let errors = merge(&base, &over)
+        .err()
+        .ok_or("the override was accepted")?;
+    assert!(
+        errors
+            .iter()
+            .any(|d| d.code == codes::LOCKED && d.what.contains("lint")),
+        "{errors:#?}"
+    );
+    // The same value is not a change.
+    let same = contract("[capabilities.lint]\nengine = \"clippy\"\n")?;
+    assert!(merge(&base, &same).is_ok());
+    // An unrelated capability stays free.
+    let other = contract("[capabilities.format]\nengine = \"fmt-a\"\n")?;
+    assert!(merge(&base, &other).is_ok());
+    // A waiver of the locked capability is refused as a waiver of a locked rule is.
+    let waiver = contract(WAIVED)?;
+    let errors = merge(&base, &waiver)
+        .err()
+        .ok_or("the waiver was accepted")?;
+    assert!(
+        errors.iter().any(|d| d.code == codes::LOCKED_WAIVER),
+        "{errors:#?}"
+    );
+    Ok(())
+}
