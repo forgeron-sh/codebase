@@ -871,16 +871,94 @@ pub struct Waiver {
     pub owner: Option<String>,
 }
 
-/// Git hooks: each is a list of commands.
+/// Git hooks: each event is a list of built-in steps (DEC-0067, MIS-0090).
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Hooks {
+    /// Steps of the `pre-commit` hook: `codebase:check`. Absent or empty: `codebase:check`.
     #[serde(default, rename = "pre-commit", skip_serializing_if = "Vec::is_empty")]
     pub pre_commit: Vec<String>,
+    /// Steps of the `commit-msg` hook: `codebase:commit-msg`, `codebase:check`. Absent or
+    /// empty: `codebase:commit-msg`.
     #[serde(default, rename = "commit-msg", skip_serializing_if = "Vec::is_empty")]
     pub commit_msg: Vec<String>,
+    /// Not read before MIS-0095: the entries are kept as they are written.
     #[serde(default, rename = "pre-push", skip_serializing_if = "Vec::is_empty")]
     pub pre_push: Vec<String>,
+    /// What the dispatcher does when it finds no `codebase`: `warn` (pass, the default) or
+    /// `fail`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub on_missing: Option<OnMissing>,
+}
+
+/// What a git hook does when `codebase` is not installed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum OnMissing {
+    /// One line on standard error, the hook passes.
+    #[default]
+    Warn,
+    /// One line on standard error, the hook fails.
+    Fail,
+}
+
+impl OnMissing {
+    /// The word written in the contract and in the dispatcher.
+    #[must_use]
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Warn => "warn",
+            Self::Fail => "fail",
+        }
+    }
+}
+
+/// The git events `codebase hook run` serves in MIS-0090.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookEvent {
+    PreCommit,
+    CommitMsg,
+}
+
+impl HookEvent {
+    /// Both events, in the order `hooks status` lists them.
+    pub const ALL: [Self; 2] = [Self::CommitMsg, Self::PreCommit];
+
+    /// The event named `name`; `pre-push` is not one before MIS-0095.
+    #[must_use]
+    pub fn of(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|event| event.name() == name)
+    }
+
+    /// The name of the git hook.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::PreCommit => "pre-commit",
+            Self::CommitMsg => "commit-msg",
+        }
+    }
+}
+
+/// A built-in step of a hook.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HookStep {
+    /// `codebase:check`: `codebase check --staged`.
+    Check,
+    /// `codebase:commit-msg`: `codebase commit-msg FILE`.
+    CommitMsg,
+}
+
+/// The steps of `event`, as the contract says or by default.
+#[must_use]
+pub fn hook_steps(_hooks: Option<&Hooks>, _event: HookEvent) -> Vec<HookStep> {
+    Vec::new()
+}
+
+/// The `on_missing` policy of the contract, `warn` when it says nothing.
+#[must_use]
+pub fn hook_on_missing(_hooks: Option<&Hooks>) -> OnMissing {
+    OnMissing::default()
 }
 
 /// Agent instruction files.

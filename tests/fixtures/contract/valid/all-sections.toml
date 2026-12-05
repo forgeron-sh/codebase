@@ -161,8 +161,8 @@ expires = "2027-04-23"
 owner = "@elydelva"
 
 [hooks]
-pre-commit = ["codebase check --staged"]
-commit-msg = ["codebase commit-msg"]
+pre-commit = ["codebase:check"]
+commit-msg = ["codebase:commit-msg"]
 pre-push = ["codebase run check --affected"]
 
 [agents]
