@@ -23,7 +23,7 @@ codebase/
     codebase-tools/          tool manifests, resolution, download, verification, store install, shims
     codebase-engine/         task graph, keys, scheduler, process supervision, local CAS/AC, resource broker
     codebase-sandbox/        Linux Landlock helper, observe tracer (Linux), write-diff (all)
-    codebase-remote/         REAPI client (tonic): built (MIS-0069, synchronous API, hand-written clients, fails soft); auth (OIDC, tokens) later
+    codebase-remote/         REAPI client (tonic): built (MIS-0069, synchronous API, hand-written clients, fails soft), used by `codebase` alone (MIS-0070: `run/remote.rs`, the second level behind the store of `codebase-cache`); auth (OIDC, tokens) later
     codebase-report/         findings → text, JSON, SARIF, GitHub annotations; status JSON; a workflow run as checks (steps)
     codebase-status/         the status report of one repository, codebase-status/1: model, JSON, JSON Schema, text (pure)
     codebase-mcp/            MCP server over the model and rules

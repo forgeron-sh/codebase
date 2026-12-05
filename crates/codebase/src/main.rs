@@ -614,6 +614,12 @@ fn run_command() -> Command {
                 .help("Do not use the task cache for this run (it is on by default, docs/cache.md), whatever `[cache] enabled` says in $CODEBASE_HOME/config.toml"),
         )
         .arg(
+            Arg::new("no-remote")
+                .long("no-remote")
+                .action(ArgAction::SetTrue)
+                .help("Do not use the remote cache for this run, whatever `[remote]` says in $CODEBASE_HOME/config.toml (docs/remote-cache.md)"),
+        )
+        .arg(
             Arg::new("cache-home")
                 .long("cache-home")
                 .value_name("DIR")
@@ -1005,6 +1011,7 @@ fn main() -> ExitCode {
             } else {
                 None
             },
+            no_remote: run_matches.get_flag("no-remote"),
             summarize: run_matches.get_flag("summarize"),
             cache_home: run_matches
                 .get_one::<std::path::PathBuf>("cache-home")
