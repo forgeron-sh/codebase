@@ -185,14 +185,19 @@ max_size = { bytes = 3, paths = [\"src/**\"] }
 [[rule]]
 id = \"size\"
 for = \"path:apps/web\"
-max_size = { bytes = 3, paths = [\"/src/**\"] }
+max_size = { bytes = 3, paths = [\"/apps/web/src/**\"] }
 ";
     let found = findings(
         contract,
         &[".", "apps/web"],
-        &[("apps/web/src/a.ts", big), ("src/c.ts", big)],
+        &[
+            ("apps/web/src/a.ts", big),
+            ("apps/web/other/b.ts", big),
+            ("src/c.ts", big),
+        ],
     )?;
-    assert_eq!(places(&found), [("src/c.ts", None)]);
+    // The glob is anchored at the root; the files are still the project's own.
+    assert_eq!(places(&found), [("apps/web/src/a.ts", None)]);
     Ok(())
 }
 
@@ -411,5 +416,28 @@ max_size = { bytes = 1 }
     let first = found.first().ok_or("a finding")?;
     assert_eq!(first.severity, Severity::Warning);
     assert!(first.why.contains("2027-03-01"), "{}", first.why);
+    Ok(())
+}
+
+#[test]
+fn a_glob_without_a_slash_stands_for_the_name_at_any_depth() -> Test {
+    let contract = "schema = 1
+[[rule]]
+id = \"c\"
+forbids_content = { regex = 'SECRET', paths = [\"*.pem\"] }
+";
+    let found = findings(
+        contract,
+        &["."],
+        &[
+            ("a.pem", b"SECRET"),
+            ("deep/er/b.pem", b"SECRET"),
+            ("c.txt", b"SECRET"),
+        ],
+    )?;
+    assert_eq!(
+        places(&found),
+        [("a.pem", Some(1)), ("deep/er/b.pem", Some(1))]
+    );
     Ok(())
 }
