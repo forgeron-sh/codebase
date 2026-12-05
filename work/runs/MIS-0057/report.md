@@ -76,3 +76,7 @@ I fixed it inside `touches` (68f8ec8) and reran clean, and did not set the missi
 ## Tests changed after their commit
 
 - 4fe0560: test helpers rewritten to return `Result` instead of calling `unwrap` outside `#[test]` functions, because clippy refused it. No assertion changed.
+
+## After merge (orchestrator)
+
+2026-12-04, orchestrator: J3 done after merge: `workflow_dispatch` run 47443920805 of `corpus.yml` on `main` (5de7a07) green in 29 min 17 s: 15 repositories, 90 commits, 0 false hits, 0 missed affected, 0 errors, 176 hits, 302 misses, 1605.7 s of replay; per repository 25 s (tree-sitter-json) to 225 s (tree-sitter-bash); marked installed on the runner (4 hits). Report artifact `corpus-report` (id 15901342426, kept to 2027-03-04): https://github.com/forgeron-sh/codebase/actions/runs/47443920805. Status `done`.
