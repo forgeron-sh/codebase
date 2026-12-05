@@ -1121,3 +1121,244 @@ fn the_report_job_is_held_to_the_same_rules() {
         "keeps its credential",
     );
 }
+
+// MIS-0058 fix round 1 (review B2): the corpus ran as the runner's own user, so it could append
+// to the runner's file-command files and take over the later steps, the seal included. It now
+// runs as `corpus`, a user made for it with no sudo, after a step that proves it cannot reach
+// the runner; every process of that user is ended before the runner copies and seals the
+// report. And the review's cheap bypasses of the layout check: `|| true`, `continue-on-error`,
+// `if: false`, and `xtask corpus` run in the report job for anything but checking the report.
+
+/// How the replay step starts the harness: as the corpus user, with an empty environment.
+const AS_CORPUS: &str = "sudo -u corpus -H /usr/bin/env -i \\\n            HOME=/home/corpus";
+
+/// Where `needle` is in the committed file, asserting it is there.
+fn position(text: &str, needle: &str) -> usize {
+    let found = text.find(needle);
+    assert!(found.is_some(), "`{needle}` is not in the workflow");
+    found.unwrap_or_default()
+}
+
+#[test]
+fn the_corpus_runs_as_its_own_user_after_a_proof_and_is_sealed_once_its_processes_are_gone() {
+    let text = committed();
+    let proof = position(
+        &text,
+        "      - name: Prove the corpus user cannot reach the runner\n",
+    );
+    let replay = position(&text, AS_CORPUS);
+    let harness = position(&text, "xtask corpus --report");
+    let kill = position(&text, "sudo pkill -KILL -u corpus");
+    let seal = position(&text, "        id: seal\n");
+    let report = position(&text, "\n  report:\n");
+    assert!(proof < replay, "the proof must run before the replay");
+    assert!(replay < harness, "the harness must run as the corpus user");
+    assert!(
+        harness < kill && kill < seal,
+        "the processes must end before the seal"
+    );
+    assert!(seal < report, "the seal is the replay job's");
+    let proof_step = text.get(proof..replay).unwrap_or_default();
+    for wanted in [
+        "sudo -n true",
+        "id -nG corpus",
+        "dirname \"$GITHUB_ENV\"",
+        "\"$GITHUB_ENV\" \"$GITHUB_PATH\"",
+    ] {
+        assert!(proof_step.contains(wanted), "{wanted}: {proof_step}");
+    }
+    assert!(
+        text.contains("pgrep -u corpus"),
+        "the end of the processes is not checked"
+    );
+    assert_eq!(text.matches("xtask corpus --report").count(), 1);
+    assert!(!text.contains("continue-on-error"));
+    assert!(!text.contains("|| true"));
+    // The user is never given sudo or another group.
+    for refused in ["sudoers", "usermod", "gpasswd", "--groups", " -G "] {
+        assert!(!text.contains(refused), "{refused}");
+    }
+    assert!(problems(&text).is_empty(), "{:#?}", problems(&text));
+}
+
+#[test]
+fn a_replay_that_is_not_isolated_from_the_runner_fails() {
+    let text = committed();
+    let edit = |from: &str, to: &str| -> String {
+        assert!(text.contains(from), "{from}");
+        text.replacen(from, to, 1)
+    };
+    // The harness as the runner, or with the runner's environment.
+    let needle = "is not run as the corpus user";
+    fails_with(
+        &edit(AS_CORPUS, "/usr/bin/env \\\n            HOME=/home/corpus"),
+        needle,
+    );
+    fails_with(
+        &edit(
+            AS_CORPUS,
+            "sudo -u corpus -H /usr/bin/env \\\n            HOME=/home/corpus",
+        ),
+        needle,
+    );
+    fails_with(
+        &edit(
+            AS_CORPUS,
+            "sudo -E -u corpus -H /usr/bin/env -i \\\n            HOME=/home/corpus",
+        ),
+        needle,
+    );
+    // A second replay as the runner.
+    fails_with(
+        &edit(
+            "      # Whatever the replay's result",
+            "      - run: target/release/xtask corpus --report \"$RUNNER_TEMP/x.json\"\n\n      # Whatever the replay's result",
+        ),
+        "more than once",
+    );
+    // No proof, a proof after the replay, or a proof that does not try sudo or the file commands.
+    let proof_start = position(&text, "      # Run before the corpus");
+    let proof_end = position(
+        &text,
+        "      - name: Replay the corpus as the corpus user\n",
+    );
+    let proof = text
+        .get(proof_start..proof_end)
+        .unwrap_or_default()
+        .to_owned();
+    let without = text.replacen(&proof, "", 1);
+    let needle = "the proof that the corpus user cannot reach the runner";
+    fails_with(&without, needle);
+    let late = without.replacen(
+        "      # Whatever the replay's result",
+        &format!("{proof}      # Whatever the replay's result"),
+        1,
+    );
+    fails_with(&late, needle);
+    fails_with(&edit("as_corpus sudo -n true", "as_corpus true"), needle);
+    fails_with(
+        &edit("commands=\"$(dirname \"$GITHUB_ENV\")\"", "commands=/tmp"),
+        needle,
+    );
+    fails_with(
+        &edit("\"$GITHUB_ENV\" \"$GITHUB_PATH\" ", "\"$GITHUB_OUTPUT\" "),
+        needle,
+    );
+    // The corpus user's processes are not ended before the seal.
+    let unkilled = text.replace("pkill -KILL -u corpus", "pgrep -u corpus");
+    fails_with(&unkilled, "does not end the corpus user's processes");
+    // The seal taken as the corpus user, or from the corpus user's own file.
+    fails_with(
+        &edit(
+            "$(sha256sum \"$report\"",
+            "$(sudo -u corpus sha256sum \"$report\"",
+        ),
+        "the seal",
+    );
+    fails_with(
+        &edit(
+            "          report=\"$RUNNER_TEMP/corpus-sealed/corpus.json\"",
+            "          report=/home/corpus/out/corpus.json",
+        ),
+        "the seal",
+    );
+    // The user given sudo or a group.
+    fails_with(
+        &edit(
+            "--shell /bin/bash --user-group corpus",
+            "--shell /bin/bash --user-group --groups sudo corpus",
+        ),
+        "gives the corpus user",
+    );
+    fails_with(
+        &edit(
+            "          echo corpus | sudo tee",
+            "          echo 'corpus ALL=(ALL) NOPASSWD: ALL' | sudo tee /etc/sudoers.d/corpus\n          echo corpus | sudo tee",
+        ),
+        "gives the corpus user",
+    );
+}
+
+#[test]
+fn a_step_that_cannot_fail_or_never_runs_fails() {
+    let text = committed();
+    let edit = |from: &str, to: &str| -> String {
+        assert!(text.contains(from), "{from}");
+        text.replacen(from, to, 1)
+    };
+    for ignored in ["|| true", "|| :", "||true"] {
+        fails_with(
+            &edit(
+                "sha256sum --check --strict",
+                &format!("sha256sum --check --strict {ignored}"),
+            ),
+            "cannot fail",
+        );
+    }
+    for (step, anchor) in [
+        (
+            "replay",
+            "      - name: Replay the corpus as the corpus user\n",
+        ),
+        (
+            "proof",
+            "      - name: Prove the corpus user cannot reach the runner\n",
+        ),
+        ("check", "        id: check\n"),
+        ("seal", "        id: seal\n"),
+    ] {
+        fails_with(
+            &edit(
+                anchor,
+                &format!("{anchor}        continue-on-error: true\n"),
+            ),
+            "continue-on-error",
+        );
+        for never in [
+            "false",
+            "${{ false }}",
+            "${{ 0 }}",
+            "github.event_name == 'never'",
+        ] {
+            let edited = if step == "seal" {
+                edit(
+                    "        id: seal\n        if: ${{ always() }}\n",
+                    &format!("        id: seal\n        if: {never}\n"),
+                )
+            } else {
+                edit(anchor, &format!("{anchor}        if: {never}\n"))
+            };
+            fails_with(&edited, "an `if:`");
+        }
+    }
+    // The week said to count whatever the report says.
+    fails_with(
+        &edit("echo \"counts=false\"", "echo \"counts=true\""),
+        "whatever the report says",
+    );
+}
+
+#[test]
+fn the_report_job_runs_the_harness_only_to_check_the_report() {
+    let text = committed();
+    let at = text.find("\n  report:\n").unwrap_or(0);
+    let (head, tail) = text.split_at(at);
+    for extra in [
+        "--only x",
+        "--commits 1",
+        "--work /tmp/w",
+        "--check-manifests",
+    ] {
+        let from = "target/release/xtask corpus --check-report";
+        assert!(tail.contains(from));
+        let edited = format!(
+            "{head}{}",
+            tail.replacen(
+                from,
+                &format!("target/release/xtask corpus {extra}\n          {from}"),
+                1
+            )
+        );
+        fails_with(&edited, "the report job runs the corpus or its tools");
+    }
+}
