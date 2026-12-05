@@ -102,6 +102,25 @@ impl<'a> Ctx<'a> {
         Ok(text)
     }
 
+    /// The files that belong to `project`: those under it that no deeper project of the
+    /// workspace claims, so that a file is looked at once, for its nearest project.
+    pub(crate) fn owned(&self, project: &Project) -> Vec<&String> {
+        let deeper: Vec<&str> = self
+            .input
+            .workspace
+            .projects
+            .iter()
+            .map(|other| other.id.as_str())
+            .filter(|other| {
+                *other != project.id.as_str() && *other != "." && contains_path(&project.id, other)
+            })
+            .collect();
+        self.files
+            .under(&project.id)
+            .filter(|file| !deeper.iter().any(|other| contains_path(other, file)))
+            .collect()
+    }
+
     /// The projects a rule applies to: those the selector picks, among the affected ones.
     pub(crate) fn selected<'p>(&'p self, selector: Option<&crate::Selector>) -> Vec<&'p Project> {
         self.input

@@ -655,6 +655,48 @@
         "pattern"
       ]
     },
+    "ForbidsContent": {
+      "description": "A file must not have a text that matches a regular expression anywhere in it.",
+      "type": "object",
+      "properties": {
+        "paths": {
+          "description": "Which files are read, relative to the project (`/x` is relative to the root of the\nrepository). A glob that starts with `!` leaves out the files it matches. Without a\nglob that does not start with `!`, every file of the project is read.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "per": {
+          "description": "One finding for each file (the only value).",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForbidsPer"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "regex": {
+          "description": "A regular expression (Rust `regex` syntax) that may match anywhere in the file, not\nfrom its first to its last character. `^` and `$` are the ends of the file unless the\nexpression starts with `(?m)`.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "regex"
+      ]
+    },
+    "ForbidsPer": {
+      "description": "What `forbids_content` reports: one finding for each file.",
+      "oneOf": [
+        {
+          "description": "A finding for each file that has a match, at the line of the first one.",
+          "type": "string",
+          "const": "file"
+        }
+      ]
+    },
     "HookSpec": {
       "description": "One event of `[hooks]`: the list form of MIS-0090 (`[\"codebase:check\"]`), which is `steps`\nwith nothing else set, or the table form `{ steps = [...], strict_index = true }`.",
       "anyOf": [
@@ -869,6 +911,29 @@
         }
       },
       "additionalProperties": false
+    },
+    "MaxSize": {
+      "description": "A file must not be over a size.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "description": "The largest size of a file, in bytes: a file of exactly this size is accepted.",
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "paths": {
+          "description": "Which files are measured, relative to the project (`/x` is relative to the root of the\nrepository). A glob that starts with `!` leaves out the files it matches. Without a\nglob that does not start with `!`, every file of the project is measured.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "bytes"
+      ]
     },
     "Network": {
       "description": "Whether a task may use the network.",
@@ -1165,7 +1230,7 @@
       "additionalProperties": false
     },
     "Rule": {
-      "description": "A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,\n`file_contains`, `file_matches`, `json_path`, `toml_path`, `codeowners`, `commit_msg`),\n`expr` and `delegate`.",
+      "description": "A rule: exactly one of the level-1 primitives (`requires`, `forbids`, `require_mention`,\n`file_contains`, `file_matches`, `max_size`, `forbids_content`, `json_path`, `toml_path`,\n`codeowners`, `commit_msg`), `expr` and `delegate`.",
       "type": "object",
       "properties": {
         "becomes_error": {
@@ -1258,6 +1323,17 @@
             "type": "string"
           }
         },
+        "forbids_content": {
+          "description": "Level 1. A file of the selected projects has a text that matches an expression anywhere.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForbidsContent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "id": {
           "type": "string"
         },
@@ -1277,6 +1353,17 @@
           "type": [
             "boolean",
             "null"
+          ]
+        },
+        "max_size": {
+          "description": "Level 1. A file of the selected projects is over a size.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MaxSize"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "message": {

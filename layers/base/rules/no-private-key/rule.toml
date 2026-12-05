@@ -1,0 +1,12 @@
+schema = 1
+
+# The header of a private key (PEM, OpenSSH, PGP). The finding names the file and the line,
+# never the text.
+[[rule]]
+id = "no-private-key"
+for = "*"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A private key must not be committed."
+fix = "Remove the key from the repository and from its history, rotate it (it is exposed), and read it from the environment or a secret store instead."
+forbids_content = { regex = '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----' }
