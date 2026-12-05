@@ -79,6 +79,20 @@ pub struct Contract {
     /// Continuous integration.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ci: Option<Ci>,
+    /// The local task cache, for this repository (DEC-0066): `enabled = false` turns it off;
+    /// nothing here turns it on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cache: Option<CacheSettings>,
+}
+
+/// `[cache]`: a repository may turn the local task cache off, never on (DEC-0066).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct CacheSettings {
+    /// `false` turns the cache off for every run of this repository; `true` is refused
+    /// (CBK-0613): the cache is the machine's, on by default and turned off by its user.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enabled: Option<bool>,
 }
 
 /// A role of project, found by glob.

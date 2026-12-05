@@ -15,6 +15,17 @@
         }
       ]
     },
+    "cache": {
+      "description": "The local task cache, for this repository (DEC-0066): `enabled = false` turns it off;\nnothing here turns it on.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CacheSettings"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
     "ci": {
       "description": "Continuous integration.",
       "anyOf": [
@@ -197,6 +208,20 @@
           "description": "The single source.",
           "type": [
             "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "CacheSettings": {
+      "description": "`[cache]`: a repository may turn the local task cache off, never on (DEC-0066).",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "description": "`false` turns the cache off for every run of this repository; `true` is refused\n(CBK-0613): the cache is the machine's, on by default and turned off by its user.",
+          "type": [
+            "boolean",
             "null"
           ]
         }

@@ -55,6 +55,7 @@ pub(crate) fn validate(
     checker.envs();
     checker.toolchain();
     checker.waivers();
+    checker.cache();
     checker.found
 }
 
@@ -515,6 +516,21 @@ impl Checker<'_, '_, '_> {
                 );
             }
         }
+    }
+
+    /// `[cache] enabled = true`: a repository can turn the cache off, never on (DEC-0066).
+    fn cache(&mut self) {
+        if self.contract.cache.as_ref().and_then(|c| c.enabled) != Some(true) {
+            return;
+        }
+        let at = self.at_value(&[key("cache"), key("enabled")]);
+        self.push(
+            codes::CACHE_ON,
+            "`cache.enabled = true`: a repository cannot turn the task cache on".to_owned(),
+            "the cache is the machine's: on by default and turned off by its user; a repository may only turn it off (DEC-0066)",
+            "remove the key, or write `enabled = false` to turn the cache off for this repository".to_owned(),
+            at,
+        );
     }
 
     fn toolchain(&mut self) {
