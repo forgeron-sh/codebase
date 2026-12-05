@@ -312,3 +312,104 @@ fn update_keeps_a_relative_path_source_relative() -> Test {
     assert_eq!(code(&check), 0, "check: {}\n{}", out(&check), err(&check));
     Ok(())
 }
+
+/// A repository made before MIS-0045 from a `path:` policy: `extends` and the lock name the
+/// policy by its absolute path, as the old binary wrote them (`demo_beside_a_policy`, then both
+/// files rewritten and committed). `check` passes on it.
+fn demo_with_an_absolute_source(scratch: &Scratch) -> Result<(PathBuf, String), Box<dyn Error>> {
+    let dir = demo_beside_a_policy(scratch)?;
+    let policy = fs::canonicalize(scratch.0.join("policy"))?
+        .to_string_lossy()
+        .replace('\\', "/");
+    let absolute = format!("path:{policy}");
+    for file in ["codebase.toml", "codebase.lock"] {
+        let text = fs::read_to_string(dir.join(file))?;
+        assert!(text.contains("path:../../policy"), "{file}: {text}");
+        fs::write(dir.join(file), text.replace("path:../../policy", &absolute))?;
+    }
+    git(
+        &dir,
+        &[
+            "commit",
+            "-q",
+            "-am",
+            "chore: the sources of the old binary",
+        ],
+    )?;
+    let (extends, locked) = sources(&dir)?;
+    let expected = vec![
+        format!("{absolute}/layers/base"),
+        format!("{absolute}/layers/rust"),
+    ];
+    assert_eq!(extends, expected);
+    assert_eq!(locked, expected);
+    let check = codebase(&dir, &["check"])?;
+    assert_eq!(code(&check), 0, "before: {}\n{}", out(&check), err(&check));
+    Ok((dir, absolute))
+}
+
+/// A new version of `base` in the policy directory of `scratch`.
+fn bump_base(scratch: &Scratch) -> Test {
+    let manifest = scratch.0.join("policy/layers/base/layer.toml");
+    let text = fs::read_to_string(&manifest)?;
+    let version = text
+        .lines()
+        .find_map(|line| line.strip_prefix("version = "))
+        .ok_or("layer.toml has no version")?
+        .trim_matches('"')
+        .to_owned();
+    fs::write(
+        &manifest,
+        text.replacen(
+            &format!("version = \"{version}\""),
+            "version = \"99.0.0\"",
+            1,
+        ),
+    )?;
+    Ok(())
+}
+
+/// After an `update` or an `add`, `extends` and the lock still name the same sources, spelled as
+/// `extends` spells them, and `check` passes (MIS-0045 review B1).
+fn assert_same_absolute_sources(dir: &Path, absolute: &str) -> Test {
+    let (extends, locked) = sources(dir)?;
+    assert_eq!(
+        locked, extends,
+        "the lock pins the sources as extends names them"
+    );
+    assert_eq!(
+        locked.first().cloned(),
+        Some(format!("{absolute}/layers/base"))
+    );
+    stage_all(dir)?;
+    let check = codebase(dir, &["check"])?;
+    assert_eq!(code(&check), 0, "check: {}\n{}", out(&check), err(&check));
+    Ok(())
+}
+
+#[test]
+fn update_of_a_repository_with_an_absolute_path_source_keeps_it_as_extends_names_it() -> Test {
+    let scratch = Scratch::new("replay-update-absolute")?;
+    let (dir, absolute) = demo_with_an_absolute_source(&scratch)?;
+    bump_base(&scratch)?;
+    let output = codebase(&dir, &["update", "--defaults", "--today", TODAY])?;
+    assert_eq!(
+        code(&output),
+        0,
+        "update: {}\n{}",
+        out(&output),
+        err(&output)
+    );
+    assert!(out(&output).contains("99.0.0"), "{}", out(&output));
+    assert_same_absolute_sources(&dir, &absolute)
+}
+
+#[test]
+fn add_with_a_moved_absolute_path_source_keeps_it_as_extends_names_it() -> Test {
+    let scratch = Scratch::new("replay-add-absolute")?;
+    let (dir, absolute) = demo_with_an_absolute_source(&scratch)?;
+    bump_base(&scratch)?;
+    let output = codebase(&dir, &["add", "crate", "foo", "--accept-moved-tag"])?;
+    assert_eq!(code(&output), 0, "add: {}\n{}", out(&output), err(&output));
+    assert_same_absolute_sources(&dir, &absolute)
+}
