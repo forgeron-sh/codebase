@@ -282,3 +282,581 @@ fn an_entry_that_is_no_step_is_a_contract_error_for_hook_run() -> Test {
     );
     Ok(())
 }
+
+// ============================================================= J3: install and coexistence
+
+const MARKER: &str = "# codebase-hook v1";
+
+fn installed(dir: &Path, event: &str) -> Result<String, Box<dyn Error>> {
+    Ok(fs::read_to_string(hooks_dir(dir)?.join(event))?.replace("\r\n", "\n"))
+}
+
+fn is_dispatcher(text: &str) -> bool {
+    text.lines().take(4).any(|line| line == MARKER)
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> Result<bool, Box<dyn Error>> {
+    use std::os::unix::fs::PermissionsExt;
+    Ok(fs::metadata(path)?.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(_path: &Path) -> Result<bool, Box<dyn Error>> {
+    Ok(true)
+}
+
+#[test]
+fn install_writes_one_dispatcher_per_event_in_a_normal_repository() -> Test {
+    let repo = repo("")?;
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    let dir = hooks_dir(&repo.0)?;
+    assert!(dir.ends_with("hooks"), "{}", dir.display());
+    for event in ["commit-msg", "pre-commit"] {
+        let text = installed(&repo.0, event)?;
+        assert!(text.starts_with("#!/bin/sh\n"), "{text}");
+        assert!(is_dispatcher(&text), "{text}");
+        assert!(
+            text.contains(&format!("codebase {}", env!("CARGO_PKG_VERSION"))),
+            "the version of Codebase that wrote it: {text}"
+        );
+        assert!(text.contains("hook run"), "{text}");
+        assert!(text.contains(event), "{text}");
+        assert!(text.contains("CODEBASE_HOME"), "{text}");
+        assert!(text.contains("on_missing = warn"), "{text}");
+        assert!(is_executable(&dir.join(event))?, "{event}");
+    }
+    // The steps it will run are printed, and no other hook is written.
+    assert!(
+        out(&output).contains("codebase:commit-msg"),
+        "{}",
+        out(&output)
+    );
+    assert!(out(&output).contains("codebase:check"), "{}", out(&output));
+    assert!(!dir.join("pre-push").exists(), "pre-push is MIS-0095");
+    Ok(())
+}
+
+#[test]
+fn install_bakes_on_missing_into_the_dispatcher() -> Test {
+    let repo = repo("\n[hooks]\non_missing = \"fail\"\n")?;
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    assert!(installed(&repo.0, "pre-commit")?.contains("on_missing = fail"));
+    Ok(())
+}
+
+#[test]
+fn install_in_a_linked_worktree_uses_the_shared_hooks_directory() -> Test {
+    let repo = repo("")?;
+    let other = Scratch::new("worktree")?;
+    let tree = other.0.join("wt");
+    git(
+        &repo.0,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            &tree.to_string_lossy(),
+            "-b",
+            "other",
+        ],
+    )?;
+    let output = codebase_in(&tree, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    // The files are where git of the main repository looks for them.
+    let main = hooks_dir(&repo.0)?;
+    assert!(is_dispatcher(&fs::read_to_string(main.join("pre-commit"))?));
+    assert!(is_dispatcher(&fs::read_to_string(main.join("commit-msg"))?));
+    // Seen from the worktree it is the same directory, and `status` agrees from both.
+    let from_tree = codebase_in(&tree, &["hooks", "status"])?;
+    let from_main = codebase_in(&repo.0, &["hooks", "status"])?;
+    assert_eq!(code(&from_tree), Some(0), "{}", err(&from_tree));
+    assert_eq!(out(&from_tree), out(&from_main));
+    Ok(())
+}
+
+#[test]
+fn install_follows_core_hooks_path_and_never_edits_it() -> Test {
+    let repo = repo("")?;
+    git(&repo.0, &["config", "core.hooksPath", ".githooks"])?;
+    fs::create_dir_all(repo.0.join(".githooks"))?;
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    for event in ["commit-msg", "pre-commit"] {
+        let text = fs::read_to_string(repo.0.join(".githooks").join(event))?;
+        assert!(is_dispatcher(&text), "{event}");
+    }
+    assert!(!repo.0.join(".git/hooks/pre-commit").exists());
+    assert_eq!(
+        git(&repo.0, &["config", "--get", "core.hooksPath"])?.trim(),
+        ".githooks"
+    );
+    // The directory is created when it does not exist yet.
+    let fresh = repo("")?;
+    git(&fresh.0, &["config", "core.hooksPath", "tools/hooks"])?;
+    let output = codebase_in(&fresh.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    assert!(fresh.0.join("tools/hooks/commit-msg").is_file());
+    Ok(())
+}
+
+#[test]
+fn install_outside_a_repository_is_an_environment_problem() -> Test {
+    let scratch = Scratch::new("no-repo")?;
+    write(&scratch.0, "codebase.toml", &contract(""))?;
+    let mut command = Command::new(env!("CARGO_BIN_EXE_codebase"));
+    git_env(&mut command)
+        .args(["hooks", "install"])
+        .current_dir(&scratch.0)
+        .env("GIT_CEILING_DIRECTORIES", &scratch.0);
+    let output = command.output()?;
+    assert_eq!(code(&output), Some(4), "{}{}", out(&output), err(&output));
+    Ok(())
+}
+
+const PRE_COMMIT_HOOK: &str = "#!/usr/bin/env bash\n# File generated by pre-commit: https://pre-commit.com\n# ID: 138fd403232d2ddd5efb44317e38bf03\nINSTALL_PYTHON=/usr/bin/python3\nARGS=(hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit)\nexec \"$INSTALL_PYTHON\" -m pre_commit \"${ARGS[@]}\"\n";
+const LEFTHOOK_HOOK: &str = "#!/bin/sh\n\nif [ \"$LEFTHOOK_VERBOSE\" = \"1\" -o \"$LEFTHOOK_VERBOSE\" = \"true\" ]; then\n  set -x\nfi\n\nif [ \"$LEFTHOOK\" = \"0\" ]; then\n  exit 0\nfi\n\ncall_lefthook()\n{\n  lefthook \"$@\"\n}\n\ncall_lefthook run \"pre-commit\" \"$@\"\n";
+const HUSKY_HOOK: &str = "#!/usr/bin/env sh\n. \"$(dirname \"$0\")/h\"\n";
+const HAND_MADE_HOOK: &str = "#!/bin/sh\necho my own hook\nexit 0\n";
+
+fn put_hook(dir: &Path, event: &str, text: &str) -> Test {
+    let hooks = hooks_dir(dir)?;
+    fs::create_dir_all(&hooks)?;
+    let path = hooks.join(event);
+    fs::write(&path, text)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
+    }
+    Ok(())
+}
+
+#[test]
+fn install_refuses_over_a_hook_that_is_not_codebases() -> Test {
+    let repo = repo("")?;
+    put_hook(&repo.0, "pre-commit", HAND_MADE_HOOK)?;
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(1), "{}{}", out(&output), err(&output));
+    let text = err(&output);
+    assert!(text.contains("pre-commit"), "names the file: {text}");
+    assert!(text.contains("hooks"), "{text}");
+    assert!(text.contains("--mode chain"), "{text}");
+    assert!(text.contains("--force"), "{text}");
+    assert!(
+        text.contains("remove") || text.contains("move"),
+        "the third way out: {text}"
+    );
+    // Nothing was written or moved, the other event included.
+    assert_eq!(installed(&repo.0, "pre-commit")?, HAND_MADE_HOOK);
+    assert!(!hooks_dir(&repo.0)?.join("commit-msg").exists());
+    let entries: Vec<String> = fs::read_dir(hooks_dir(&repo.0)?)?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|name| name.contains("codebase"))
+        .collect();
+    assert!(entries.is_empty(), "{entries:?}");
+    Ok(())
+}
+
+#[test]
+fn a_hook_of_another_tool_is_named_by_its_marker() -> Test {
+    let cases: [(&str, &str, &str); 3] = [
+        (
+            "pre-commit",
+            PRE_COMMIT_HOOK,
+            "pre-commit (https://pre-commit.com)",
+        ),
+        ("pre-commit", LEFTHOOK_HOOK, "lefthook"),
+        ("commit-msg", LEFTHOOK_HOOK, "lefthook"),
+    ];
+    for (event, hook, owner) in cases {
+        let repo = repo("")?;
+        put_hook(&repo.0, event, hook)?;
+        let output = codebase_in(&repo.0, &["hooks", "install"])?;
+        assert_eq!(code(&output), Some(1), "{owner}: {}", err(&output));
+        assert!(err(&output).contains(owner), "{owner}: {}", err(&output));
+        let status = codebase_in(&repo.0, &["hooks", "status", "--json"])?;
+        let json: Value = serde_json::from_slice(&status.stdout)?;
+        let found = json
+            .get("hooks")
+            .and_then(Value::as_array)
+            .and_then(|hooks| {
+                hooks
+                    .iter()
+                    .find(|h| h.get("event").and_then(Value::as_str) == Some(event))
+            })
+            .ok_or("no entry")?;
+        let name = owner.split(' ').next().unwrap_or("");
+        assert_eq!(
+            found.get("owner").and_then(Value::as_str),
+            Some(name),
+            "{json}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn husky_is_recognised_by_core_hooks_path() -> Test {
+    // Husky 9 points core.hooksPath at `.husky/_`, a directory of generated scripts.
+    let repo = repo("")?;
+    fs::create_dir_all(repo.0.join(".husky/_"))?;
+    fs::write(repo.0.join(".husky/_/pre-commit"), HUSKY_HOOK)?;
+    git(&repo.0, &["config", "core.hooksPath", ".husky/_"])?;
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(1), "{}{}", out(&output), err(&output));
+    assert!(err(&output).contains("husky"), "{}", err(&output));
+    assert!(err(&output).contains(".husky/_"), "{}", err(&output));
+    assert_eq!(
+        fs::read_to_string(repo.0.join(".husky/_/pre-commit"))?,
+        HUSKY_HOOK
+    );
+    assert!(!repo.0.join(".husky/_/commit-msg").exists());
+    // Even where husky wrote no file for this event: its directory is regenerated.
+    let empty = repo("")?;
+    fs::create_dir_all(empty.0.join(".husky/_"))?;
+    git(&empty.0, &["config", "core.hooksPath", ".husky/_"])?;
+    let output = codebase_in(&empty.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(1), "{}{}", out(&output), err(&output));
+    assert!(err(&output).contains("husky"), "{}", err(&output));
+    // Never edits core.hooksPath, with `--force` either.
+    let forced = codebase_in(&empty.0, &["hooks", "install", "--force"])?;
+    assert_eq!(code(&forced), Some(0), "{}{}", out(&forced), err(&forced));
+    assert_eq!(
+        git(&empty.0, &["config", "--get", "core.hooksPath"])?.trim(),
+        ".husky/_"
+    );
+    Ok(())
+}
+
+#[test]
+fn chain_moves_the_previous_hook_and_force_keeps_a_backup() -> Test {
+    for (flag, kept) in [
+        (vec!["--mode", "chain"], "pre-commit.codebase-previous"),
+        (vec!["--force"], "pre-commit.codebase-backup"),
+    ] {
+        let repo = repo("")?;
+        put_hook(&repo.0, "pre-commit", HAND_MADE_HOOK)?;
+        let mut args = vec!["hooks", "install"];
+        args.extend(&flag);
+        let output = codebase_in(&repo.0, &args)?;
+        assert_eq!(
+            code(&output),
+            Some(0),
+            "{flag:?}: {}{}",
+            out(&output),
+            err(&output)
+        );
+        let dir = hooks_dir(&repo.0)?;
+        assert_eq!(
+            fs::read_to_string(dir.join(kept))?,
+            HAND_MADE_HOOK,
+            "{flag:?}"
+        );
+        assert!(
+            is_dispatcher(&installed(&repo.0, "pre-commit")?),
+            "{flag:?}"
+        );
+        assert!(
+            is_dispatcher(&installed(&repo.0, "commit-msg")?),
+            "{flag:?}"
+        );
+        assert!(is_executable(&dir.join(kept))?, "{flag:?}");
+        // Uninstall puts it back, byte for byte, and leaves nothing of Codebase's.
+        let output = codebase_in(&repo.0, &["hooks", "uninstall"])?;
+        assert_eq!(
+            code(&output),
+            Some(0),
+            "{flag:?}: {}{}",
+            out(&output),
+            err(&output)
+        );
+        assert_eq!(
+            installed(&repo.0, "pre-commit")?,
+            HAND_MADE_HOOK,
+            "{flag:?}"
+        );
+        assert!(!dir.join("commit-msg").exists(), "{flag:?}");
+        assert!(!dir.join(kept).exists(), "{flag:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn chain_and_force_together_are_a_usage_error_and_so_is_an_unknown_mode() -> Test {
+    let repo = repo("")?;
+    for args in [
+        vec!["hooks", "install", "--mode", "chain", "--force"],
+        vec!["hooks", "install", "--mode", "overwrite"],
+    ] {
+        let output = codebase_in(&repo.0, &args)?;
+        assert_eq!(code(&output), Some(2), "{args:?}: {}", err(&output));
+    }
+    assert!(!hooks_dir(&repo.0)?.join("pre-commit").exists());
+    Ok(())
+}
+
+#[test]
+fn uninstall_removes_only_what_carries_the_marker() -> Test {
+    let repo = repo("")?;
+    let dir = hooks_dir(&repo.0)?;
+    // Nothing installed: a no-op that says so.
+    let output = codebase_in(&repo.0, &["hooks", "uninstall"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    // A dispatcher on one event, a foreign hook on the other.
+    let installed_now = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&installed_now), Some(0));
+    fs::remove_file(dir.join("commit-msg"))?;
+    put_hook(&repo.0, "commit-msg", HAND_MADE_HOOK)?;
+    let output = codebase_in(&repo.0, &["hooks", "uninstall"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    assert!(!dir.join("pre-commit").exists());
+    assert_eq!(installed(&repo.0, "commit-msg")?, HAND_MADE_HOOK);
+    // A second uninstall changes nothing.
+    let again = codebase_in(&repo.0, &["hooks", "uninstall"])?;
+    assert_eq!(code(&again), Some(0));
+    assert_eq!(installed(&repo.0, "commit-msg")?, HAND_MADE_HOOK);
+    Ok(())
+}
+
+#[test]
+fn uninstall_does_not_need_a_valid_contract() -> Test {
+    let repo = repo("")?;
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0));
+    fs::write(
+        repo.0.join("codebase.toml"),
+        "this is not a contract = = =\n",
+    )?;
+    let output = codebase_in(&repo.0, &["hooks", "uninstall"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    assert!(!hooks_dir(&repo.0)?.join("pre-commit").exists());
+    Ok(())
+}
+
+#[test]
+fn install_twice_changes_nothing() -> Test {
+    let repo = repo("")?;
+    let first = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&first), Some(0));
+    let dir = hooks_dir(&repo.0)?;
+    let before: Vec<(String, std::time::SystemTime)> = ["commit-msg", "pre-commit"]
+        .iter()
+        .map(|name| {
+            let text = fs::read_to_string(dir.join(name)).unwrap_or_default();
+            let modified = fs::metadata(dir.join(name))
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (text, modified)
+        })
+        .collect();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let second = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&second), Some(0), "{}{}", out(&second), err(&second));
+    assert!(out(&second).contains("already"), "{}", out(&second));
+    let after: Vec<(String, std::time::SystemTime)> = ["commit-msg", "pre-commit"]
+        .iter()
+        .map(|name| {
+            let text = fs::read_to_string(dir.join(name)).unwrap_or_default();
+            let modified = fs::metadata(dir.join(name))
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::UNIX_EPOCH);
+            (text, modified)
+        })
+        .collect();
+    assert_eq!(before, after, "not rewritten");
+    let names: Vec<String> = fs::read_dir(&dir)?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| !n.ends_with(".sample"))
+        .collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    Ok(())
+}
+
+#[test]
+fn status_says_who_owns_each_hook_its_version_and_whether_it_is_stale() -> Test {
+    let repo = repo("")?;
+    let none = codebase_in(&repo.0, &["hooks", "status"])?;
+    assert_eq!(code(&none), Some(0), "{}", err(&none));
+    for event in ["commit-msg", "pre-commit"] {
+        assert!(out(&none).contains(event), "{}", out(&none));
+    }
+    assert!(out(&none).contains("not installed"), "{}", out(&none));
+
+    codebase_in(&repo.0, &["hooks", "install"])?;
+    put_hook(&repo.0, "commit-msg", HAND_MADE_HOOK)?;
+    let json = codebase_in(&repo.0, &["hooks", "status", "--json"])?;
+    assert_eq!(code(&json), Some(0), "{}", err(&json));
+    let document: Value = serde_json::from_slice(&json.stdout)?;
+    let hooks = document
+        .get("hooks")
+        .and_then(Value::as_array)
+        .ok_or("hooks")?;
+    assert_eq!(hooks.len(), 2, "{document}");
+    let pre_commit = hooks
+        .iter()
+        .find(|h| h.get("event").and_then(Value::as_str) == Some("pre-commit"))
+        .ok_or("pre-commit")?;
+    assert_eq!(
+        pre_commit.get("owner").and_then(Value::as_str),
+        Some("codebase")
+    );
+    assert_eq!(pre_commit.get("version").and_then(Value::as_u64), Some(1));
+    assert_eq!(
+        pre_commit.get("codebase").and_then(Value::as_str),
+        Some(env!("CARGO_PKG_VERSION"))
+    );
+    assert_eq!(
+        pre_commit.get("stale").and_then(Value::as_bool),
+        Some(false)
+    );
+    let commit_msg = hooks
+        .iter()
+        .find(|h| h.get("event").and_then(Value::as_str) == Some("commit-msg"))
+        .ok_or("commit-msg")?;
+    assert_eq!(
+        commit_msg.get("owner").and_then(Value::as_str),
+        Some("other")
+    );
+    assert_eq!(
+        commit_msg.get("stale").and_then(Value::as_bool),
+        Some(false)
+    );
+    // The text form tells the same.
+    let text = codebase_in(&repo.0, &["hooks", "status"])?;
+    assert!(
+        out(&text).contains("pre-commit: codebase"),
+        "{}",
+        out(&text)
+    );
+    assert!(out(&text).contains("current"), "{}", out(&text));
+    Ok(())
+}
+
+#[test]
+fn a_stale_dispatcher_is_reported_and_refreshed() -> Test {
+    let repo = repo("")?;
+    codebase_in(&repo.0, &["hooks", "install"])?;
+    let dir = hooks_dir(&repo.0)?;
+    let original = installed(&repo.0, "pre-commit")?;
+
+    // Written by another version of Codebase.
+    let old = original.replace(
+        &format!("codebase {}", env!("CARGO_PKG_VERSION")),
+        "codebase 0.0.0-old",
+    );
+    assert_ne!(old, original);
+    fs::write(dir.join("pre-commit"), &old)?;
+    let status = codebase_in(&repo.0, &["hooks", "status", "--json"])?;
+    let document: Value = serde_json::from_slice(&status.stdout)?;
+    let stale: Vec<bool> = document
+        .get("hooks")
+        .and_then(Value::as_array)
+        .ok_or("hooks")?
+        .iter()
+        .map(|h| h.get("stale").and_then(Value::as_bool).unwrap_or(false))
+        .collect();
+    assert_eq!(stale.iter().filter(|s| **s).count(), 1, "{document}");
+    let text = codebase_in(&repo.0, &["hooks", "status"])?;
+    assert!(out(&text).contains("stale"), "{}", out(&text));
+
+    // Install refreshes it, and only it.
+    let output = codebase_in(&repo.0, &["hooks", "install"])?;
+    assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+    assert_eq!(installed(&repo.0, "pre-commit")?, original);
+
+    // A baked policy that differs from the contract is stale as well.
+    let changed = contract("\n[hooks]\non_missing = \"fail\"\n");
+    fs::write(repo.0.join("codebase.toml"), changed)?;
+    let status = codebase_in(&repo.0, &["hooks", "status"])?;
+    assert!(out(&status).contains("stale"), "{}", out(&status));
+    codebase_in(&repo.0, &["hooks", "install"])?;
+    assert!(installed(&repo.0, "pre-commit")?.contains("on_missing = fail"));
+    let status = codebase_in(&repo.0, &["hooks", "status"])?;
+    assert!(!out(&status).contains("stale"), "{}", out(&status));
+    Ok(())
+}
+
+#[cfg(unix)]
+mod running {
+    use super::*;
+
+    /// A shell hook that writes its arguments and a word in `LOG`, and exits with `exit`.
+    fn previous_hook(exit: i32) -> String {
+        format!("#!/bin/sh\necho \"previous: $*\" >> \"$LOG\"\nexit {exit}\n")
+    }
+
+    fn run_dispatcher(
+        repo: &Path,
+        event: &str,
+        args: &[&str],
+        log: &Path,
+    ) -> Result<Output, Box<dyn Error>> {
+        let bin = Path::new(env!("CARGO_BIN_EXE_codebase"))
+            .parent()
+            .ok_or("bin dir")?
+            .to_path_buf();
+        let path = format!("{}:{}", bin.display(), std::env::var("PATH")?);
+        let mut command = Command::new("sh");
+        git_env(&mut command)
+            .arg(hooks_dir(repo)?.join(event))
+            .args(args)
+            .current_dir(repo)
+            .env("PATH", path)
+            .env("LOG", log);
+        Ok(command.output()?)
+    }
+
+    #[test]
+    fn chain_runs_the_previous_hook_after_codebase_with_the_same_arguments() -> Test {
+        let repo = repo("")?;
+        let log = repo.0.join("hook.log");
+        put_hook(&repo.0, "commit-msg", &previous_hook(0))?;
+        let output = codebase_in(&repo.0, &["hooks", "install", "--mode", "chain"])?;
+        assert_eq!(code(&output), Some(0), "{}{}", out(&output), err(&output));
+        write(&repo.0, "MSG", "feat: add a thing\n")?;
+        let ran = run_dispatcher(&repo.0, "commit-msg", &["MSG"], &log)?;
+        assert_eq!(code(&ran), Some(0), "{}{}", out(&ran), err(&ran));
+        assert_eq!(fs::read_to_string(&log)?, "previous: MSG\n");
+
+        // Codebase's step fails: the previous one still runs and the failure counts.
+        write(&repo.0, "MSG", "added a thing\n")?;
+        fs::remove_file(&log)?;
+        let ran = run_dispatcher(&repo.0, "commit-msg", &["MSG"], &log)?;
+        assert_eq!(code(&ran), Some(1), "{}{}", out(&ran), err(&ran));
+        assert_eq!(fs::read_to_string(&log)?, "previous: MSG\n");
+        Ok(())
+    }
+
+    #[test]
+    fn a_failing_previous_hook_keeps_its_exit_code() -> Test {
+        let repo = repo("")?;
+        let log = repo.0.join("hook.log");
+        put_hook(&repo.0, "commit-msg", &previous_hook(7))?;
+        codebase_in(&repo.0, &["hooks", "install", "--mode", "chain"])?;
+        write(&repo.0, "MSG", "feat: add a thing\n")?;
+        let ran = run_dispatcher(&repo.0, "commit-msg", &["MSG"], &log)?;
+        assert_eq!(code(&ran), Some(7), "{}{}", out(&ran), err(&ran));
+        Ok(())
+    }
+
+    #[test]
+    fn the_dispatcher_is_short_posix_sh() -> Test {
+        let repo = repo("")?;
+        codebase_in(&repo.0, &["hooks", "install"])?;
+        for event in ["commit-msg", "pre-commit"] {
+            let text = installed(&repo.0, event)?;
+            assert!(text.lines().count() <= 40, "{text}");
+            let syntax = Command::new("sh")
+                .arg("-n")
+                .arg(hooks_dir(&repo.0)?.join(event))
+                .output()?;
+            assert_eq!(code(&syntax), Some(0), "{}", err(&syntax));
+        }
+        Ok(())
+    }
+}
