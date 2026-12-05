@@ -86,6 +86,10 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0068 | architecture | Hook dispatcher | per-tool scripts; one dispatcher | **one `sh` dispatcher, coexists, no network** | H | a GUI ignores sh hooks | 17 §5 |
 | DEC-0069 | architecture | Secrets tool slot | fixed gitleaks; swappable slot; built-in | **swappable slot, gitleaks today, Betterleaks by spike** | H | spike result | 17 §7.2 |
 | DEC-0070 | architecture | Dependency health | build; delegate; delegate and generate SBOM | **delegate audit, SBOM from the model** | H | model lacks transitive data | 18 |
+| DEC-0071 | product | Capabilities and engines | fixed tools; capabilities with engines | **required capabilities, interchangeable pinned engines** | M | two engines cannot share a type | 19 |
+| DEC-0072 | architecture | Engine configuration | files in the repository; rendered at run time | **rendered under `.codebase/`, native escape hatch** | H | native settings are the majority | 19 §5 |
+| DEC-0073 | architecture | Diagnostic type | per-tool output; one type | **one `Diagnostic`, `Finding` is its projection** | H | normalised ids mislead | 19 §6 |
+| DEC-0074 | product | Editor and agent surfaces | LSP first; CLI and MCP first | **CLI, MCP, compat mode, LSP proxy on a measured spike** | H | spike result | 19 §9 |
 
 ## Example files, ready to copy
 

@@ -2,7 +2,7 @@
 id = "DEC-0070"
 title = "Dependency health: delegate the audit, generate the SBOM from the model, state the policy in the contract"
 kind = "architecture"
-status = "proposed"
+status = "accepted"
 supersedes = []
 affects = ["INI-0014", "design/18"]
 +++
@@ -21,4 +21,6 @@ Licences of dependencies live in per-ecosystem configs (`deny.toml`), there is n
 
 A scheduled CI workflow runs the audit because an advisory can fail a repository that did not change. Revisit if the model lacks transitive data an SBOM consumer needs.
 
-Not settled until the owner accepts it; it waits for INI-0014.
+Accepted 2026-12-05 with the recommended option of its open questions (`design/17`, `design/18`, `design/19`), by the owner's explicit delegation in the project chat (2026-12-05, 16:10 to 16:15 UTC). The owner may reopen it.
+
+Amended 2026-12-05 by DEC-0071: the engine slot of point 1 is the capabilities `licence` and `audit` with their engines; the slot mechanism is the engine adapter of DEC-0071.

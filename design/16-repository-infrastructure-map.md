@@ -1,6 +1,6 @@
 # 16. The repository infrastructure map
 
-Written 2026-12-05 at the owner's request: Codebase as a "supertool" that absorbs the infrastructure a repository carries, beyond the hooks that started the question. This file maps the candidates, ranks them by value and effort, says what already exists, and recommends an order. [17](17-git-hooks-and-secrets.md) and [18](18-dependency-health.md) detail the first three. Nothing here is a decision: the choices are the `proposed` DEC-0067 to DEC-0070. Efforts are estimates for one developer working with agents.
+Written 2026-12-05 at the owner's request: Codebase as a "supertool" that absorbs the infrastructure a repository carries, beyond the hooks that started the question. This file maps the candidates, ranks them by value and effort, says what already exists, and recommends an order. [19](19-capabilities-and-engines.md) is the central piece (capabilities and interchangeable engines); [17](17-git-hooks-and-secrets.md) and [18](18-dependency-health.md) are its first consumers. On 2026-12-05 the owner accepted DEC-0067 to DEC-0074, with the recommended answer to each open question, and the order of section 3. Efforts are estimates for one developer working with agents.
 
 ## 1. What "absorb" means here
 
@@ -27,6 +27,7 @@ Value: what the owner's repositories and the first external users gain (H, M, L)
 
 | # | Feature | Today | Gap | Value | Effort | Risk |
 | --- | --- | --- | --- | --- | --- | --- |
+| F0 | **Capabilities and engines**: the contract requires `format`, `lint`, `static-analysis`, `test`, `secrets`... per kind of project, and pinned, swappable engines provide them with no tool config file in the repository, one report and one cache | delegate rules (DEC-0012, DEC-0033), tool manifests and the lock, workflows, the cache, SARIF and check-run reports | the engine adapter, the diagnostic type, requirements, config rendering, the first engines | H | L (6 to 8 weeks) | T1 |
 | F1 | **Git hooks** (pre-commit, commit-msg, pre-push) replacing pre-commit, husky, lefthook | `[hooks]` sketched in `design/02` §3.11; `check --staged`, `commit-msg`, `run --affected`, the cache and the stat cache exist | the dispatcher, install and coexistence, staged-file scope, the workflow as a hook, the speed budget | H | M | T2 (writes in `.git/`) |
 | F2 | **Secret scanning** (gitleaks and its successors) | `no-secrets` rule over `gitleaks dir` (DEC-0033), `no-env-files`, secret masking in logs and cache upload | staged and push-range modes, the tool pinned in the registry, baseline and waivers, a swappable engine | H | S to M | T2 |
 | F3 | **Repository hygiene** (what the `pre-commit-hooks` repository does: large files, conflict markers, private keys, case collisions, symlinks, BOM, executable bit) | L1 primitives `forbids`, `file_matches`, `paths` | three or four new primitives (`max_size`, `forbids_content`) and a base-layer rule set | M | S | T1 |
@@ -45,19 +46,19 @@ Value: what the owner's repositories and the first external users gain (H, M, L)
 
 ## 3. Ranking and recommended order
 
-Ordering principle: first what touches every commit (daily value, and it is where a tool that is slow or wrong is dropped), then what a repository gets wrong silently (secrets, dependencies), then what is periodic (releases, forge settings).
+Ordering principle: first the model that everything else is an instance of (F0), then what touches every commit (daily value, and where a slow or wrong tool is dropped), then what a repository gets wrong silently (secrets, dependencies), then what is periodic (releases, forge settings). The first version of this order (2026-12-05 morning) put the hooks first; the owner's proposal of capabilities and engines, made the same day, changed it, because hooks, secrets and dependency checks are all capabilities with engines.
 
-1. **F1 hooks with F3 hygiene and F8 conventions** (INI-0013, [17](17-git-hooks-and-secrets.md)). Highest daily value, mostly assembly of existing parts, and it is the surface through which every other absorbed tool becomes visible to a developer.
-2. **F2 secrets** (INI-0013, same initiative, missions after the hook core). Small once the hook exists, and the most expensive failure the repository can have. The engine question (gitleaks is in maintenance mode, a successor exists) is the reason for DEC-0069.
-3. **F4 dependency health** (INI-0014, [18](18-dependency-health.md)). The licence half is nearly there; the audit and the SBOM are what a customer asks for (`design/13` E8) and complete the supply-chain story of a tool that downloads toolchains.
-4. **F7 generated freshness and F9 post-checkout setup.** Small, and both ride on the hook machinery; fold into INI-0013's last mission or into a leftovers mission.
-5. **F5 release certify**, then `release plan`. After INI-0006 (CI and remote cache) because it needs the CI shape settled; Forgeron uses release-please, so certify first and delegate.
-6. **F6 forge policy.** Needs the service decisions of INI-0007 to be worth a write path; the read path (`doctor --forge`) can come earlier.
-7. **F11 MCP.** Revisit DEC-0034 when three agents' worth of friction is on record.
-8. F10, F13: opportunistic, one rule each.
-9. **F12: do not build.**
+1. **F0 capabilities and engines** (INI-0015, [19](19-capabilities-and-engines.md)), with the fast engines chosen by benchmark (19 section 12). The hook dispatcher (MIS-0068) and the hygiene rules (MIS-0071) have no dependency on it and run in parallel from the start.
+2. **F1 hooks, F3 hygiene, F8 conventions** (INI-0013, [17](17-git-hooks-and-secrets.md)). Hook steps are capabilities from MIS-0069.
+3. **F2 secrets** (INI-0013): the `secrets` capability, gitleaks first.
+4. **F4 dependency health** (INI-0014, [18](18-dependency-health.md)): `licence` and `audit` are capabilities.
+5. **Editors and agents** (INI-0016): MCP, editor compatibility mode, then a measured spike on an LSP proxy.
+6. **F7 generated freshness and F9 post-checkout setup.** Small, ride on the hook machinery.
+7. **F5 release certify**, then `release plan`. After INI-0006 (CI and remote cache).
+8. **F6 forge policy.** The read path (`doctor --forge`) can come earlier.
+9. F10, F13 opportunistic; **F12 (a dependency-update bot): do not build.**
 
-What would change this order: if the owner's own repositories hurt most from slow pre-push runs rather than from missing checks, F1's pre-push half and the cache budget come before F2.
+What would change this order: if the owner's repositories hurt most from slow pre-push runs rather than from missing checks, the pre-push half of INI-0013 and the cache budget come before F0's second half.
 
 ## 4. What the supertool is not
 
@@ -67,9 +68,13 @@ Not a CI provider, not a replacement for GitHub's own secret scanning or Dependa
 
 | Id | Subject | Status |
 | --- | --- | --- |
-| DEC-0067 | a hook is a workflow with a hook context; hooks are advisory, CI is the gate | proposed |
-| DEC-0068 | one dispatcher, coexistence with other hook managers, never the network, a hook never installs itself in CI | proposed |
-| DEC-0069 | secret scanning behind a swappable `secrets` tool; amends DEC-0033 without superseding it | proposed |
-| DEC-0070 | dependency health: delegate audit, generate the SBOM from the model, policy in the contract | proposed |
+| DEC-0067 | a hook is a workflow with a hook context; hooks are advisory, CI is the gate | accepted 2026-12-05 |
+| DEC-0068 | one dispatcher, coexistence with other hook managers, never the network, a hook never installs itself in CI | accepted 2026-12-05 |
+| DEC-0069 | secret scanning behind a swappable `secrets` tool; amends DEC-0033 without superseding it | accepted 2026-12-05 |
+| DEC-0070 | dependency health: delegate audit, generate the SBOM from the model, policy in the contract | accepted 2026-12-05 |
+| DEC-0071 | capabilities and interchangeable engines | accepted 2026-12-05 |
+| DEC-0072 | engine config rendered at run time, not committed; native escape hatch | accepted 2026-12-05 |
+| DEC-0073 | one diagnostic type for every engine | accepted 2026-12-05 |
+| DEC-0074 | editor and agent surfaces: CLI and MCP, compat mode, LSP proxy on evidence | accepted 2026-12-05 |
 
-Open questions for the owner are at the end of [17](17-git-hooks-and-secrets.md) and [18](18-dependency-health.md); the five that decide the first mission are repeated in the pull request.
+The open questions of 17, 18 and 19 were answered on 2026-12-05 by the owner's delegation with the recommended option each (see the end of each file).

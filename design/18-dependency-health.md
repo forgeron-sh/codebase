@@ -1,6 +1,6 @@
 # 18. Dependency health: licences, audit, SBOM
 
-Written 2026-12-05. Proposal for INI-0014, third in the order of [16](16-repository-infrastructure-map.md) §3. Choice: the `proposed` DEC-0070. It builds on `design/13` E8 (SBOM), `design/01` §1 (osv-scanner and cargo-deny are delegates, both Apache-2.0), DEC-0030 (licences), DEC-0032 (version pinning) and `design/07` §7.
+Written 2026-12-05. Proposal for INI-0014, third in the order of [16](16-repository-infrastructure-map.md) §3. Choice: DEC-0070, accepted 2026-12-05; `licence` and `audit` are capabilities of [19](19-capabilities-and-engines.md). It builds on `design/13` E8 (SBOM), `design/01` §1 (osv-scanner and cargo-deny are delegates, both Apache-2.0), DEC-0030 (licences), DEC-0032 (version pinning) and `design/07` §7.
 
 ## 1. What exists
 
@@ -56,7 +56,7 @@ An `ignore` and an `exception` are waivers (DEC-0017): an id, a reason, an owner
 3. `codebase sbom`, CycloneDX, deterministic output, golden tests on the shop example.
 4. The layers and the generated CI: scheduled audit workflow, SBOM attached to releases (DEC-0042).
 
-## 6. Open questions for the owner
+## 6. Open questions for the owner (answered 2026-12-05: the recommended option of each, by the owner's delegation: licences first, an advisory on an unchanged repository opens an issue, osv-scanner for audit and cargo-deny for Rust licences behind one slot, SBOM from the model)
 
 1. **Q-D1 Scope of the first mission**: licences first (the policy is nearly there and the owner's AGENTS.md already forbids GPL), or the audit first (more visible, more network and noise)?
 2. **Q-D2 A new advisory on an unchanged repository**: a scheduled job that opens an issue (recommended), or a red check on the next pull request?

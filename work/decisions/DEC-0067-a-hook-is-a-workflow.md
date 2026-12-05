@@ -2,7 +2,7 @@
 id = "DEC-0067"
 title = "A git hook is a workflow with a hook context; hooks are feedback, CI is the gate"
 kind = "product"
-status = "proposed"
+status = "accepted"
 supersedes = []
 affects = ["INI-0013", "design/02", "design/17"]
 +++
@@ -22,4 +22,6 @@ affects = ["INI-0013", "design/02", "design/17"]
 
 `design/02` section 3.11 is amended when the first mission merges. A step with a staged variant is part of the task format (DEC-0008). Revisit when the snapshot cost on large repositories exceeds the budget of `design/17` section 10.
 
-Not settled until the owner accepts it; it waits for INI-0013.
+Accepted 2026-12-05 with the recommended option of its open questions (`design/17`, `design/18`, `design/19`), by the owner's explicit delegation in the project chat (2026-12-05, 16:10 to 16:15 UTC). The owner may reopen it.
+
+Amended 2026-12-05 by DEC-0071: a step of a hook may be a capability (`{ capability = "format", scope = "staged" }`), which an engine provides; `capabilities = "fast"` runs every required capability of class `fast`. The rest is unchanged.

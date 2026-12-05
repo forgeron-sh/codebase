@@ -2,7 +2,7 @@
 id = "DEC-0068"
 title = "One dispatcher per hook, coexisting with other hook managers, never the network"
 kind = "architecture"
-status = "proposed"
+status = "accepted"
 supersedes = []
 affects = ["INI-0013", "design/17"]
 +++
@@ -22,4 +22,4 @@ pre-commit chains existing hooks unless told to overwrite and can uninstall; hus
 
 The dispatcher is the only file Codebase puts in `.git/`. Windows relies on the `sh` of Git for Windows, as husky and lefthook do. Revisit if a supported Git GUI ignores `sh` hooks.
 
-Not settled until the owner accepts it; it waits for INI-0013.
+Accepted 2026-12-05 with the recommended option of its open questions (`design/17`, `design/18`, `design/19`), by the owner's explicit delegation in the project chat (2026-12-05, 16:10 to 16:15 UTC). The owner may reopen it.

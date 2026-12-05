@@ -15,7 +15,7 @@ The owner asked on 2026-12-05 for a hook system that replaces pre-commit and abs
 
 ## Entry criteria
 
-INI-0012 done (it is). DEC-0067 and DEC-0068 accepted by the owner before MIS-0068; DEC-0069 before the secrets mission. The cache is on by default (DEC-0066, it is).
+INI-0012 done (it is). DEC-0067 to DEC-0069 accepted (2026-12-05). The cache is on by default (DEC-0066, it is). MIS-0068 and MIS-0071 have no dependency and start at once; MIS-0069 onward use the capabilities of INI-0015 (MIS-0079 and MIS-0080 done) for steps that are capabilities, and the task and workflow steps it needs exist already.
 
 ## Exit criteria
 
@@ -37,10 +37,10 @@ About 5 to 7 weeks (estimate): six missions, each a coder session and one review
 | Mission | What | Depends on | Risk |
 | --- | --- | --- | --- |
 | MIS-0068 | dispatcher, `hooks install/uninstall/status`, coexistence, worktrees, spike S1 (empty hook cost), `commit-msg` and `check --staged` as the first two hooks, dogfood on this repository | none | T2 |
-| MIS-0069 | `[hooks.<event>]` as workflows, hook context (`hook`, `staged` in CEL), `scope`, `{files}` and the task `staged` variant, snapshot of the index, `fix = "restage"` | MIS-0068 | T2 |
+| MIS-0069 | `[hooks.<event>]` as workflows, hook context (`hook`, `staged` in CEL), `scope`, `{files}` and the task `staged` variant, capability steps, snapshot of the index, `fix = "restage"` | MIS-0068, MIS-0080 | T2 |
 | MIS-0070 | pre-push (refs on stdin, `--affected --base`), `budget`, `hooks stats`, `CODEBASE_SKIP` and the hook log, `hooks run --all-files` and `--from --to` | MIS-0069 | T1 |
 | MIS-0071 | hygiene rules and primitives (`max_size`, `forbids_content`), `protect-branch`, `signed-off`, base layer release | MIS-0003 (done) | T1 |
-| MIS-0072 | `secrets` tool slot, gitleaks manifest in `registry/tools`, staged, push and message modes, waivers and baseline, spike on Betterleaks | MIS-0069, MIS-0071 | T2 |
+| MIS-0072 | `secrets` capability, gitleaks engine and manifest in `registry/tools`, staged, push and message modes, waivers and baseline, spike on Betterleaks | MIS-0069, MIS-0071 | T2 |
 | MIS-0073 | `hooks-subset-of-ci`, the layers and generated CI use hooks, `docs/hooks.md`, Forgeron migration notes, `post-checkout` and `post-merge` running `setup` | MIS-0070, MIS-0072 | T1 |
 
 Numbers continue after the last file of `work/missions/` on 2026-12-05 (MIS-0067); check origin before writing a contract, parallel threads have collided on numbers before.
@@ -51,4 +51,5 @@ Server-side hooks, a catalogue of third-party hooks, a daemon (DEC-0021), import
 
 ## Log
 
+- 2026-12-05, design thread: DEC-0067 to DEC-0069 accepted by the owner's delegation; MIS-0068 and MIS-0071 written `ready`. Hook steps become capabilities after INI-0015 (`design/19`).
 - 2026-12-05, design thread: created as `planned` with the design (`design/16`, `design/17`) and DEC-0067 to DEC-0069 `proposed`. Questions for the owner are at the end of `design/17`.

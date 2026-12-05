@@ -1,6 +1,6 @@
 # 17. Git hooks and secret scanning
 
-Written 2026-12-05. Proposal for INI-0013. It builds on `design/02` §3.11 (the `[hooks]` sketch), `design/06` (engine), `design/07` §7 (secrets) and the workflows of INI-0012 (DEC-0056 to DEC-0059). Choices are the `proposed` DEC-0067 to DEC-0069. Facts about other tools were read on 2026-12-05; where a flag could not be confirmed it is marked **verify** and becomes a spike of the first mission that needs it.
+Written 2026-12-05. Proposal for INI-0013. It builds on `design/02` §3.11 (the `[hooks]` sketch), `design/06` (engine), `design/07` §7 (secrets) and the workflows of INI-0012 (DEC-0056 to DEC-0059). Choices are DEC-0067 to DEC-0069, accepted 2026-12-05. **[19](19-capabilities-and-engines.md) amends sections 4 and 7.2**: a hook step may be a capability provided by an engine, and `secrets` is a capability with gitleaks as its first engine. Facts about other tools were read on 2026-12-05; where a flag could not be confirmed it is marked **verify** and becomes a spike of the first mission that needs it.
 
 ## 1. What the existing tools do, and where they hurt
 
@@ -169,11 +169,11 @@ A catalogue of third-party hook repositories (pre-commit's strength): the answer
 | the secrets engine goes unmaintained | the slot, DEC-0069 |
 | a false sense of safety from client hooks | DEC-0067: CI is the gate, `hooks-subset-of-ci` |
 
-### Open questions for the owner
+### Open questions for the owner (answered 2026-12-05: the recommended option of each, by the owner's delegation)
 
-1. **Q-H1 Staged scope**: snapshot of the index for file-wise steps and working tree for whole-project steps (recommended), or the working tree everywhere (simpler, wrong on partial staging), or a pre-commit style stash (exact, invasive).
-2. **Q-H2 Secrets engine**: wrap gitleaks now behind a swappable slot and evaluate Betterleaks in a spike (recommended), or go to Betterleaks directly, or add a small built-in tripwire set only. Needs: Betterleaks licence and staged mode, checked.
-3. **Q-H3 Trust**: run hook steps as soon as installed even when a pull changed them (recommended, same trust as `codebase run`), or re-approve changed hooks with `hooks trust`.
-4. **Q-H4 Install trigger**: `codebase setup` installs the dispatcher on a developer machine (recommended, one command to remember), or only the explicit `hooks install`.
-5. **Q-H5 First consumer**: dogfood on this repository first (it has no hooks today), then Forgeron, which has `lefthook.yml`, `commitlint.config.js` and `scripts/pre-push.sh` to delete (`design/02` §4). Confirm the order.
-6. **Q-H6 Hygiene defaults**: file-size limit 500 KiB and warnings until 2027-03-01 like the other base rules?
+1. **Q-H1 Staged scope** (answered: snapshot for file-wise steps): snapshot of the index for file-wise steps and working tree for whole-project steps (recommended), or the working tree everywhere (simpler, wrong on partial staging), or a pre-commit style stash (exact, invasive).
+2. **Q-H2 Secrets engine** (answered: gitleaks behind the slot, Betterleaks spike): wrap gitleaks now behind a swappable slot and evaluate Betterleaks in a spike (recommended), or go to Betterleaks directly, or add a small built-in tripwire set only. Needs: Betterleaks licence and staged mode, checked.
+3. **Q-H3 Trust** (answered: run changed hooks, with the notice): run hook steps as soon as installed even when a pull changed them (recommended, same trust as `codebase run`), or re-approve changed hooks with `hooks trust`.
+4. **Q-H4 Install trigger** (answered: `codebase setup` installs): `codebase setup` installs the dispatcher on a developer machine (recommended, one command to remember), or only the explicit `hooks install`.
+5. **Q-H5 First consumer** (answered: this repository first): dogfood on this repository first (it has no hooks today), then Forgeron, which has `lefthook.yml`, `commitlint.config.js` and `scripts/pre-push.sh` to delete (`design/02` §4). Confirm the order.
+6. **Q-H6 Hygiene defaults** (answered: yes): file-size limit 500 KiB and warnings until 2027-03-01 like the other base rules?

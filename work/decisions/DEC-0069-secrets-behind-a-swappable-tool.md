@@ -2,7 +2,7 @@
 id = "DEC-0069"
 title = "Secret scanning runs behind a swappable `secrets` tool slot; DEC-0033 stands for the choice of engine today"
 kind = "architecture"
-status = "proposed"
+status = "accepted"
 supersedes = []
 affects = ["DEC-0033", "INI-0013", "design/17"]
 +++
@@ -21,4 +21,6 @@ DEC-0033 delegates to gitleaks (MIT) and refuses trufflehog (AGPL). On 2026-12-0
 
 Changing the engine is a layer release and a lock change. Revisit when the spike result is in.
 
-Not settled until the owner accepts it; it waits for the secrets mission of INI-0013.
+Accepted 2026-12-05 with the recommended option of its open questions (`design/17`, `design/18`, `design/19`), by the owner's explicit delegation in the project chat (2026-12-05, 16:10 to 16:15 UTC). The owner may reopen it.
+
+Amended 2026-12-05 by DEC-0071: the tool slot of point 1 is the capability `secrets` with a gitleaks engine; the slot mechanism is the engine adapter of DEC-0071.
