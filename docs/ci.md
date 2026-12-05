@@ -85,6 +85,73 @@ so that a pull request shows the table in the summary of the job and one check r
 
 Codebase's own `ci` workflow has a job `checks-report` that runs the same command, with the binary built from the commit, on `tests/fixtures/run/checks-report/` (a fan-out of three steps, a `project` matrix over two projects, a step skipped by `when`, a gate; nothing fails), so that a pull request of this repository shows the report and its check runs (`check / fan-a`, `check / per-project (packages/a)`, ...). The job has `contents: read` and `checks: write` only, gives `GITHUB_TOKEN` to the one step that posts, runs beside the `check` job, and is skipped when `scope` says the run is `reduced`. On a pull request whose head is this repository, the job fails when the run's standard error holds CBK-0548 to CBK-0551 (the posting fell back); a pull request from a fork has a read-only token, falls back as expected, and passes.
 
+## The Action
+
+`forgeron-sh/codebase` is one composite action (`action.yml` at the root of this repository, named `setup-codebase`, MIS-0062). A repository that uses it gets `codebase` on the `PATH`, `CODEBASE_HOME` set, the task cache restored and, when asked, a task or a workflow run with its report published:
+
+```yaml
+permissions:
+  contents: read
+  checks: write
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - uses: forgeron-sh/codebase@<40-hex commit of the release> # v0.2.0
+        with:
+          run: check
+```
+
+Pin it by the commit of its tag, as every action of this repository is. The tag that holds `action.yml` is the first release made after MIS-0062; the owner pushes it (`docs/release.md`).
+
+### Inputs and outputs
+
+| Input | Default | What it is |
+| --- | --- | --- |
+| `version` | `v0.1.0` | A release tag of forgeron-sh/codebase. The default is bumped by hand at each release. |
+| `sha256` | empty | The expected SHA-256 of the asset. When given, it is checked against the file instead of the hash the release publishes (the `.sha256` file is then not downloaded). 64 lower-case hexadecimal digits. |
+| `cache` | `true` | Restore the task cache, and save it as below. With `false` nothing is restored or saved and `--no-cache` is not added: the repository and the machine decide that (DEC-0066, `docs/cache.md`). |
+| `run` | empty | The targets of one `codebase run`, for example `check`; a target never starts with a dash. Empty runs nothing. |
+| `report` | `true` | With `run`, adds `--report-md "$GITHUB_STEP_SUMMARY" --checks github` (the table in the step summary, one check run per step: "`codebase run --checks github`" above). The job needs `checks: write`. |
+| `working-directory` | `.` | Where `codebase run` starts. |
+| `token` | `${{ github.token }}` | Given to the step that runs, and to no other, as `GITHUB_TOKEN`. |
+
+| Output | What it is |
+| --- | --- |
+| `version` | The tag that was installed. |
+| `cache-hit` | `true` when the cache was restored from the exact key. |
+| `cache-key` | The key of the cache; empty when `cache` is `false`. |
+| `home` | The absolute path of `CODEBASE_HOME`. |
+
+### The install
+
+The checks are those of the install step of the generated `check.yml` (`docs/release.md`): the tag is checked against `^[A-Za-z0-9][A-Za-z0-9._+-]*$` before any download, the download is over https only, the asset is `codebase-x86_64-unknown-linux-musl` and its `.sha256` is one non-empty line in either spelling of `sha256sum`, and the hash is compared before the binary goes on the `PATH`. On a runner that is not Linux x86_64 the action fails and says so. No input is written inside a script: each reaches it through `env:`. `CODEBASE_HOME` is `~/.codebase` of the runner (not `RUNNER_TEMP`: the path of the cache is part of its version, and must be the same on every run), set through `$GITHUB_ENV`; the binary is in `$CODEBASE_HOME/bin`.
+
+### The cache rule
+
+Only `$CODEBASE_HOME/cache` is cached, never the downloaded tools or the binary. The key is `codebase-<os>-<hash of codebase.lock and tools/**>-<sha>`, restored with the prefixes `codebase-<os>-<hash>-` then `codebase-<os>-`.
+
+The cache is **saved only by a push to the default branch** (`actions/cache/save`, after the `run` step, even when it failed, and not after an exact hit). A pull request, a fork and any other ref only restore, so a pull request cannot write a cache that the default branch or another pull request reads. `xtask/tests/action.rs` holds that condition.
+
+A composite action has no post step: when `run` is empty it cannot save, and says so in a notice. Add the save after your own steps, with the key of the action:
+
+```yaml
+      - uses: forgeron-sh/codebase@<commit> # v0.2.0
+      - run: codebase run check
+      - if: ${{ always() && steps.setup.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ${{ steps.setup.outputs.home }}/cache
+          key: ${{ steps.setup.outputs.cache-key }}
+```
+
+(give the first step `id: setup`.)
+
+### The tag
+
+The action is at a tag only once a tag is pushed from a commit that holds `action.yml`: `git tag vX.Y.Z <commit> && git push origin vX.Y.Z` (`docs/release.md`; the release workflow then builds the binary, and the default `version` is bumped by hand). There is no moving tag (`v0`). Codebase's own `ci` workflow has a job `action` that uses `./` with the default version on the fixture of `checks-report`, made a repository of its own: it fails when the install, `CODEBASE_HOME` or the check runs of the report are wrong. It does not use the binary built from the commit (that is `checks-report`).
+
 ## `codebase check --format sarif`
 
 One run, SARIF 2.1.0 (F5), one result per finding in report order, the rules of the results sorted by id in `tool.driver.rules`, locations relative to `%SRCROOT%`.

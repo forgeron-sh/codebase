@@ -1,3 +1,9 @@
++++
+id = "NB-0084"
+title = "leftovers of the MIS-0043 review"
+status = "open"
++++
+
 # NB-0084: leftovers of the MIS-0043 review
 
 - Fragile package name: `layers/rust/files/codebase.toml.j2` reads the name with `sed` (double quotes only, first `name` line). `name = 'x'` and a `[lib] name` before `[package]` break a crate's tasks. Use `cargo metadata --no-deps --format-version 1` or `cargo pkgid` (MIS-0047).

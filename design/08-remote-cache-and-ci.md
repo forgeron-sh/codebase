@@ -106,15 +106,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - uses: bloomery-sh/codebase-action@v1      # installs the pinned version, caches $CODEBASE_HOME
-        with: { command: "check", sarif: true, annotations: true, status-artifact: true }
+      - uses: forgeron-sh/codebase@<commit>       # setup-codebase: installs the pinned release (SHA-256), restores $CODEBASE_HOME/cache
+        with: { run: "check" }
       - run: codebase run check --affected --base origin/main
 ```
 
 - **Annotations**: the Checks API takes at most 50 annotations per request; more are appended by further updates [X48]. Workflow-command annotations are limited to 10 warnings and 10 errors per step [X48], so the Action uses the Checks API for findings, not `::error::`.
 - **SARIF**: SARIF 2.1.0 only, ≤ 10 MB gzipped, 25,000 results per run (5,000 shown), 20 runs per file [X49]. Code scanning is free on public repositories; private repositories need GitHub Code Security (Team and Enterprise Cloud) [X50]. So SARIF is the right channel for public repos and paid-GitHub orgs; annotations are the universal fallback.
 - **Status artifact**: `codebase status --json > codebase-status.json` uploaded as an artifact and, on `main`, published for the fleet view ([09](09-service-and-fleet.md) §4).
-- **Cache**: `actions/cache` keyed by `codebase.lock` hash for toolchains; the repo cache limit is 10 GB by default, 7-day eviction of unused entries, raisable and billed [X55]. The task cache goes to the REAPI server when configured, not to `actions/cache` (which is per-repo, coarse, and writable by PRs from the same repo).
+- **Cache** (MIS-0062, `docs/ci.md` "The Action"): the Action restores `$CODEBASE_HOME/cache` with `actions/cache/restore` keyed by the hash of `codebase.lock` and `tools/**` and the commit, and saves it with `actions/cache/save` on a push to the default branch only, so a pull request never writes a cache another ref reads. Toolchains: `actions/cache` keyed by `codebase.lock` hash; the repo cache limit is 10 GB by default, 7-day eviction of unused entries, raisable and billed [X55]. The task cache goes to the REAPI server when configured, not to `actions/cache` (which is per-repo, coarse, and writable by PRs from the same repo).
 
 ### 5.2 Sharding and distribution
 
