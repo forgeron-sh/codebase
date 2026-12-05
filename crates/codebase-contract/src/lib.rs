@@ -4,6 +4,7 @@
 //! values or diagnostics; it reads no file, no clock and no environment. Where a date is
 //! needed (a waiver that has expired) the caller passes it in.
 
+mod capability;
 mod date;
 mod diagnostic;
 mod glob;
@@ -15,6 +16,11 @@ mod suggest;
 mod validate;
 mod workflow;
 
+pub use capability::{
+    CapabilityFile, Certified, ConfigTable, EngineFile, FILE_SCHEMA, FilesMode, Mode, ModeTable,
+    PARSERS, PLACEHOLDERS, ResultKind, Scope, Speed, capability_json_schema, check_engine,
+    engine_json_schema, parse_capability, parse_engine,
+};
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
