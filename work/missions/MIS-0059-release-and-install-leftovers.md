@@ -2,7 +2,7 @@
 id = "MIS-0059"
 title = "Release and install leftovers: `publish` runs only an allowlist, the checksum line of `sha256sum -b`, the generated checkout pinned by commit, a clear message for a bad tag"
 initiative = "INI-0011"
-status = "review"
+status = "done"
 depends_on = ["MIS-0045"]
 decided = ["DEC-0030", "DEC-0046", "DEC-0052"]
 touches = [".github/workflows/release.yml", "codebase.lock", "layers/base/", "crates/codebase/tests/", "docs/release.md", "docs/update.md", "xtask/tests/", "examples/", "tests/", "work/notebook/", "work/runs/MIS-0059/"]
@@ -51,3 +51,5 @@ NB-0110, NB-0111; `work/runs/MIS-0045/`; `docs/release.md`.
 
 - 2026-12-05, orchestrator: contract written under the owner's delegation (owner in chat, 2026-12-05: "continue en autonomie et termine"), from NB-0110 and NB-0111. `ready`, runs after MIS-0058 (one branch at a time).
 - 2026-12-05, coder: J1 to J4 done on `claude/project-thread-kbvpjn` (PR 66), report in `work/runs/MIS-0059/report.md`. `review`.
+- 2026-12-05, reviewer (Sonnet): `valid`, no blocking finding, `ci` run 47521481535 green (1985 tests); notebook NB-0113. `docs/ci.md` reverted (outside `touches`). `done`, merged with PR 66.
+
