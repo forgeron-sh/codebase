@@ -44,6 +44,35 @@ severity = "warning"
 becomes_error = "2027-03-01"
 forbids = [".env", ".env.local", ".env.production", ".env.development"]
 
+# Same override for the three hygiene rules (MIS-0091): fixtures and expected outputs hold
+# conflict markers, fake keys and a big file on purpose.
+[[rule]]
+id = "max-file-size"
+for = "!kind:fixture"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A file over 500 KiB does not belong in the repository: every clone carries it forever."
+fix = "Remove the file from the commit, or keep it outside the repository (git LFS, a release asset, a download in a script)."
+max_size = { bytes = 512000, paths = ["!layers/**", "!**/*.lock", "!**/package-lock.json", "!**/pnpm-lock.yaml", "!**/Cargo.lock", "!**/*.snap"] }
+
+[[rule]]
+id = "no-conflict-markers"
+for = "!kind:fixture"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A merge conflict was committed with its markers."
+fix = "Resolve the conflict in the file, remove the lines `<<<<<<<`, `=======` and `>>>>>>>`, and commit again."
+forbids_content = { regex = '(?m)^<<<<<<< [^\n]*\n(?:[^\n]*\n)*?=======\r?\n(?:[^\n]*\n)*?>>>>>>> ', paths = ["!tests/fixtures/**", "!tests/expect/**", "!layers/**"] }
+
+[[rule]]
+id = "no-private-key"
+for = "!kind:fixture"
+severity = "warning"
+becomes_error = "2027-03-01"
+message = "A private key must not be committed."
+fix = "Remove the key from the repository and from its history, rotate it (it is exposed), and read it from the environment or a secret store instead."
+forbids_content = { regex = '-----BEGIN (RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY( BLOCK)?-----', paths = ["!tests/fixtures/**", "!tests/expect/**", "!layers/**"] }
+
 [[rule]]
 id = "cargo-lints-inherited"
 for = "lang:rust & !kind:fixture"
