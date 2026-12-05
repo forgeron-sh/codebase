@@ -597,22 +597,36 @@
       ]
     },
     "Hooks": {
-      "description": "Git hooks: each is a list of commands.",
+      "description": "Git hooks: each event is a list of built-in steps (DEC-0067, MIS-0090).",
       "type": "object",
       "properties": {
         "commit-msg": {
+          "description": "Steps of the `commit-msg` hook: `codebase:commit-msg`, `codebase:check`. Absent or\nempty: `codebase:commit-msg`.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
+        "on_missing": {
+          "description": "What the dispatcher does when it finds no `codebase`: `warn` (pass, the default) or\n`fail`.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnMissing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "pre-commit": {
+          "description": "Steps of the `pre-commit` hook: `codebase:check`. Absent or empty: `codebase:check`.",
           "type": "array",
           "items": {
             "type": "string"
           }
         },
         "pre-push": {
+          "description": "Not read before MIS-0095: the entries are kept as they are written.",
           "type": "array",
           "items": {
             "type": "string"
@@ -758,6 +772,21 @@
       "enum": [
         "none",
         "any"
+      ]
+    },
+    "OnMissing": {
+      "description": "What a git hook does when `codebase` is not installed.",
+      "oneOf": [
+        {
+          "description": "One line on standard error, the hook passes.",
+          "type": "string",
+          "const": "warn"
+        },
+        {
+          "description": "One line on standard error, the hook fails.",
+          "type": "string",
+          "const": "fail"
+        }
       ]
     },
     "OneOrMany": {

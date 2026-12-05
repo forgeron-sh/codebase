@@ -949,16 +949,66 @@ pub enum HookStep {
     CommitMsg,
 }
 
-/// The steps of `event`, as the contract says or by default.
+impl HookStep {
+    /// The built-in steps, as written in the contract.
+    pub const NAMES: [&'static str; 2] = ["codebase:check", "codebase:commit-msg"];
+
+    /// The step written `text`, when it is one.
+    #[must_use]
+    pub fn of(text: &str) -> Option<Self> {
+        match text {
+            "codebase:check" => Some(Self::Check),
+            "codebase:commit-msg" => Some(Self::CommitMsg),
+            _ => None,
+        }
+    }
+
+    /// Whether the step can run in `event`: the commit message exists only in `commit-msg`.
+    #[must_use]
+    pub fn fits(self, event: HookEvent) -> bool {
+        match self {
+            Self::Check => true,
+            Self::CommitMsg => event == HookEvent::CommitMsg,
+        }
+    }
+}
+
+impl Hooks {
+    /// The entries of `event` as written, `pre-push` aside.
+    #[must_use]
+    pub fn entries(&self, event: HookEvent) -> &[String] {
+        match event {
+            HookEvent::PreCommit => &self.pre_commit,
+            HookEvent::CommitMsg => &self.commit_msg,
+        }
+    }
+}
+
+/// The steps of `event`, as the contract says. An event the contract does not list (or lists
+/// empty) has the one step that fits it: `codebase:check` for `pre-commit`,
+/// `codebase:commit-msg` for `commit-msg`. An entry that is no step (a contract error, found
+/// by the validation) is left out.
 #[must_use]
-pub fn hook_steps(_hooks: Option<&Hooks>, _event: HookEvent) -> Vec<HookStep> {
-    Vec::new()
+pub fn hook_steps(hooks: Option<&Hooks>, event: HookEvent) -> Vec<HookStep> {
+    let written: Vec<HookStep> = hooks
+        .map(|hooks| hooks.entries(event))
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|entry| HookStep::of(entry))
+        .collect();
+    if !written.is_empty() {
+        return written;
+    }
+    vec![match event {
+        HookEvent::PreCommit => HookStep::Check,
+        HookEvent::CommitMsg => HookStep::CommitMsg,
+    }]
 }
 
 /// The `on_missing` policy of the contract, `warn` when it says nothing.
 #[must_use]
-pub fn hook_on_missing(_hooks: Option<&Hooks>) -> OnMissing {
-    OnMissing::default()
+pub fn hook_on_missing(hooks: Option<&Hooks>) -> OnMissing {
+    hooks.and_then(|hooks| hooks.on_missing).unwrap_or_default()
 }
 
 /// Agent instruction files.
