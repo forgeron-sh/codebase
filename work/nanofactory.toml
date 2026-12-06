@@ -1,0 +1,6 @@
+# History before the migration to Nanofactory 0.3: exempt from the 0.3-only checks.
+[legacy]
+DEC = 80
+DLV = 17
+MIS = 123
+TSK = 133

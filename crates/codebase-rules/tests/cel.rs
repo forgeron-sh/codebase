@@ -136,7 +136,7 @@ fn violating_edges() -> Vec<Edge> {
 }
 
 /// `(id, selector, expression, projects that must be reported on the violating repository)`:
-/// the ten rules of the spike (work/missions/MIS-0005-cel.md, Log).
+/// the ten rules of the spike (work/missions/MIS-0005-cel/mission.md, Log).
 const RULES: [(&str, &str, &str, &[&str]); 10] = [
     (
         "workspace-lints-inherited",

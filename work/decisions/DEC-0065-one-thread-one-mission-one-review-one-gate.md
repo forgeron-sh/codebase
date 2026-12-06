@@ -2,7 +2,8 @@
 id = "DEC-0065"
 title = "One thread per mission, one fresh review, one targeted fix round, the full gate once in CI; no lanes"
 kind = "process"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0081"
 supersedes = ["DEC-0052"]
 affects = ["work/FLOW.md", "work/README.md", "work/prompts/"]
 +++
