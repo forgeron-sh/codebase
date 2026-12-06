@@ -110,7 +110,7 @@ The `staged.run` of the task is expected to write the files. After the run, for 
 
 ## The cost of an empty hook (S1)
 
-Measured with `work/runs/MIS-0090/s1-empty-hook.sh` on a release build, in this repository (4 cores), 30 runs each, with nothing staged and the message `feat: add a thing`:
+Measured with `work/missions/MIS-0090-hooks-dispatcher-and-install/s1-empty-hook.sh` on a release build, in this repository (4 cores), 30 runs each, with nothing staged and the message `feat: add a thing`:
 
 | Case | Median | 95th percentile |
 | --- | --- | --- |

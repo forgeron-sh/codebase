@@ -91,6 +91,7 @@ Column "Rev." is reversibility: H high (cheap to undo), M medium, L low (expensi
 | DEC-0073 | architecture | Diagnostic type | per-tool output; one type | **one `Diagnostic`, `Finding` is its projection** | H | normalised ids mislead | 19 §6 |
 | DEC-0074 | product | Editor and agent surfaces | LSP first; CLI and MCP first | **CLI, MCP, compat mode, LSP proxy on a measured spike** | H | spike result | 19 §9 |
 | DEC-0080 | product | Long-running tasks | refuse them; run them with no readiness; `persistent` + `ready_when` table | **services wait for ready, never cached, `interactive` owns the terminal** | H | a probe kind is missing | 06 §13 |
+| DEC-0081 | process | Work method | DEC-0065 flow; Nanofactory 0.3 | **Nanofactory 0.3, proposed** | M | a defect on a mission without trigger | work/ |
 
 ## Example files, ready to copy
 

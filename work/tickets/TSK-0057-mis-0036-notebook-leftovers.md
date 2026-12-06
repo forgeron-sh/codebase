@@ -1,0 +1,17 @@
++++
+id = "TSK-0057"
+title = "MIS-0036 leftovers: no `tool check` command, arbitrary_precision was already pinned, the licence check's stated reason, build metadata of GitHub releases"
+status = "triage"
+priority = ""
+source = "NB-0057 (archive/notebook/NB-0057-mis-0036-notebook-leftovers.md)"
+closed_by = ""
++++
+
+From MIS-0036 (the coder, `crates/codebase/src/extends.rs`, `crates/codebase-plan/src/sources.rs`, `crates/codebase-store/src/latest.rs`, `docs/tools.md`).
+
+- The contract names `tool check` among the commands of the tools' loader. There is no `codebase tool check` subcommand (`tool` has `add` and `outdated`); the tool lock is checked by `codebase check`, which already refused a merged workflow problem since MIS-0035. The L1 tests (`crates/codebase/tests/tool_workflow.rs`) cover `tool add`, `tool outdated`, `setup --frozen --offline`, `exec` and `doctor`. A contract should name the commands `main.rs` has. **obsolete**: a remark on a contract; the lint of `work/prompts/contract.md` (DEC-0065) checks that each command a contract names exists.
+- `arbitrary_precision` (NB-0055) was already pinned without anyone knowing: with the feature turned on for `serde_json` in a scratch copy, the existing `an_index_entry_keeps_only_the_string_under_its_key` fails on its `1e400` case (the number is accepted). The new `the_index_reader_needs_serde_json_without_arbitrary_precision` states the dependency. Under the feature, an entry that is a float (`1.5`) is read as an object and `1e400` is accepted; an entry that is an integer (`7`) is still refused, and a number under the key is skipped either way, so those two cases do not detect the feature. **fixed (MIS-0036)**: `the_index_reader_needs_serde_json_without_arbitrary_precision` (`crates/codebase-store/src/latest.rs`).
+- `docs/tools.md`, section Licence, still gives as the reason of the manifest check "as no such dependency is accepted in this repository", while the sentence MIS-0036 added says the rule of `AGENTS.md` covers the dependencies built into Codebase, not the tools. Both hold (the check of a tool's own `licence` is unchanged, the libraries its binary links are not read), but the stated reason of the check now points at a rule that does not reach tools. A later docs pass could give the check its own reason (a policy of the manifests of this repository), or the owner could drop the check. Still open.
+- The build-metadata rule of MIS-0036 L4 is in `candidate` (`crates/codebase-store/src/latest.rs`), which `json-index` and `git-tags` use. `latest` of a `github-releases` source is the release the API names, read through the template by `version_of` (`releases.rs`), which does not apply it: a release tagged `v2.0.0+a+b` is still read as `2.0.0+a+b`. The contract asked for `candidate` only. Still open (a version-source point, out of the scope of MIS-0060).
+- Semantic versioning allows `-` in build metadata (`1.0.0+build-1`); the MIS-0031 rule that a `-` anywhere is a pre-release still makes such a version not a candidate. Unchanged by MIS-0036. Still open (a version-source point).
+- `Sources::steps` replays the merge only when the replayed list equals the merged one, and otherwise keeps MIS-0035's search; the search is still reached by callers that build the merged contract another way (the `merged` helper of `crates/codebase-plan/tests/workflow.rs` extends the workflows instead of merging), never by the command line, whose merge is the replayed one. **obsolete**: a description of the code, nothing to fix.
