@@ -3,7 +3,7 @@ id = "MIS-0101"
 title = "TypeScript has two engines of `format`, oxfmt and a second one, rendered from the same settings, and switching between them changes one line of the contract"
 status = "ready"
 delivery = "DLV-0015"
-decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019", "DEC-0085"]
+decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019", "DEC-0085", "DEC-0092"]
 closes = []
 context = ["design/19-capabilities-and-engines.md", "docs/capabilities.md", "docs/diagnostics.md", "docs/tools.md", "registry/tools/README.md", "registry/tools/node.toml", "work/missions/MIS-0100-engine-config-rendered/mission.md", "work/missions/MIS-0100-engine-config-rendered/report.md", "layers/rust/engines/rustfmt.toml", "layers/ts/layer.toml"]
 touches = ["registry/tools/", "crates/codebase/tests/registry.rs", "crates/codebase/tests/engine_ts_format.rs", "crates/codebase/src/", "crates/codebase-diagnostic/", "layers/ts/", "examples/shop/", "docs/capabilities.md", "docs/diagnostics.md", "docs/tools.md", ".github/workflows/tools-real.yml", "work/missions/MIS-0101-typescript-format-engines/"]
@@ -29,7 +29,7 @@ DLV-0015's exit criterion 3 asks that two engines of one capability (`format`: o
    - a certified range at the pinned version;
    - a renderer (MIS-0100's mechanism) for the format settings of DEC-0085 §1: `line_width`, `indent`, `quotes`, `line_endings`.
 
-   The `ts` layer sets oxfmt as the engine of `format`, with a minor version and its CHANGELOG.
+   The `ts` layer sets oxfmt as the engine of `format`, with its entry under `## Unreleased` in its CHANGELOG and no change of `version` (DEC-0092).
 3. **Swap.** On a fixture TypeScript project with two defects and `settings = { line_width = 80, quotes = "double" }`:
    - both engines report the same paths and the same severity;
    - changing `engine = "oxfmt"` to the second engine's name changes nothing else of the contract;
