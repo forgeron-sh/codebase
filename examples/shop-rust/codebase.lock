@@ -8,9 +8,9 @@ tree = "sha256:196c6e51188c0f8613889050f75cec73d44f2096904991450ef3678eaf3d3c01"
 
 [[layer]]
 name = "rust"
-version = "1.5.0"
+version = "1.6.0"
 source = "path:../../layers/rust"
-tree = "sha256:75eb3c82de06cac07b7fa94558cd1931a6e12cab2c2708caddd95435b405a6ab"
+tree = "sha256:0b23e3dbe80e236d33c253d89b221bf972cc9766ce2b94d18607472df2ba8f6d"
 
 [files.".editorconfig"]
 ownership = "regions"

@@ -18,9 +18,11 @@ paths = ["packages/*"]
 description = "A deployable app. It is never imported by another project."
 paths = ["apps/*"]
 
+# `format` and `lint` are provided by the engines of this layer, rustfmt and clippy (MIS-0103).
 [kinds.crate]
 description = "A Rust crate of the workspace."
 paths = ["crates/*"]
+requires_capabilities = ["format", "lint"]
 
 # Every crate of the workspace is a project; `codebase check` asks for exact versions
 # (`serde = "=1.0.228"`, not `"1"`).

@@ -148,9 +148,9 @@ fn conform(dir: &Path) -> Test {
 }
 
 #[test]
-fn the_tree_releases_rust_1_5_0_and_base_1_7_0_with_their_changelogs() -> Test {
+fn the_tree_releases_rust_1_6_0_and_base_1_7_0_with_their_changelogs() -> Test {
     for (layer, version, says) in [
-        ("rust", "1.5.0", "rustfmt-toml"),
+        ("rust", "1.6.0", "clippy"),
         ("base", "1.7.0", "`.codebase/engines/`"),
     ] {
         let manifest: toml::Table =
@@ -199,7 +199,7 @@ fn a_repository_of_rust_1_2_0_and_base_1_1_0_updates_cleanly_to_the_graph() -> T
     let listing = out(&output);
     assert_eq!(code(&output), 0, "update: {listing}\n{}", err(&output));
     assert!(
-        listing.contains("base 1.1.0 → 1.7.0") && listing.contains("rust 1.2.0 → 1.5.0"),
+        listing.contains("base 1.1.0 → 1.7.0") && listing.contains("rust 1.2.0 → 1.6.0"),
         "{listing}"
     );
     assert!(
@@ -218,14 +218,22 @@ fn a_repository_of_rust_1_2_0_and_base_1_1_0_updates_cleanly_to_the_graph() -> T
     let gate = list.last().and_then(toml::Value::as_table).ok_or("gate")?;
     assert_eq!(gate.get("id").and_then(toml::Value::as_str), Some("checks"));
     assert!(!has_outputs(&after, "clippy") && !has_outputs(&after, "test"));
+    // 1.6.0: the kind `crate` requires `format` and `lint` (MIS-0103).
+    let required: Vec<&str> = after["kinds"]["crate"]["requires_capabilities"]
+        .as_array()
+        .ok_or("requires_capabilities of the kind crate")?
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .collect();
+    assert_eq!(required, ["format", "lint"]);
     let workflow = fs::read_to_string(dir.join(".github/workflows/check.yml"))?;
     let golden = fs::read_to_string(repo_root().join("tests/golden/ci/check-with-rust.yml"))?;
     assert_eq!(workflow.replace("\r\n", "\n"), golden.replace("\r\n", "\n"));
     let lock = fs::read_to_string(dir.join("codebase.lock"))?;
     assert_eq!(
-        lock.matches("version = \"1.5.0\"").count(),
+        lock.matches("version = \"1.6.0\"").count(),
         1,
-        "rust 1.5.0: {lock}"
+        "rust 1.6.0: {lock}"
     );
     assert_eq!(
         lock.matches("version = \"1.7.0\"").count(),

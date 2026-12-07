@@ -1,0 +1,52 @@
+schema = 1
+engine = "clippy"
+provides = ["lint"]
+# The toolchain entry `rust`: clippy is a component of the pinned toolchain
+# (`rust-toolchain.toml`), so there is no tool manifest and nothing to install.
+tool = "rust"
+# What a change must not leave as a false cache hit: the sources of the package (the globs are
+# relative to the project), then, from the root of the repository (a leading `/`), the manifest
+# and the lockfile that decide the dependencies, the two names clippy reads its configuration
+# under, and the toolchain file that pins clippy itself. The same inputs as the task `clippy` of
+# this layer.
+selects = [
+  "src/**",
+  "tests/**",
+  "benches/**",
+  "examples/**",
+  "build.rs",
+  "Cargo.toml",
+  "/Cargo.toml",
+  "/Cargo.lock",
+  "/clippy.toml",
+  "/.clippy.toml",
+  "/rust-toolchain.toml",
+]
+speed = "normal"
+# The version of clippy the JSON messages of `cargo clippy` were read from (the clippy of Rust
+# 1.93.0 is 0.1.93).
+certified = { min = "1.93.0", max = "1.93.0" }
+
+# `cargo clippy` with no `-p` and no `--workspace` checks the package of the current directory
+# (the project's); the other members of the workspace are only dependencies, whose warnings
+# clippy does not report. `--all-targets` reads the tests, the benches and the examples, and
+# `-D warnings` makes a warning fail the run, as the task `clippy` of this layer does. The JSON
+# messages are on the standard output (the progress of the build is on the standard error) and
+# the parser `cargo-json` reads them: one diagnostic per message at its primary span, with the
+# clippy rule (`clippy::needless_return`) as its rule. The PATH of a task holds no `cargo`: the
+# command looks for rustup's directory as the `fmt` task of this layer does. Nothing is written
+# outside `target/`.
+#
+# With `--all-targets`, cargo prints a warning of the code of a library once for the library and
+# once for its tests (its own report merges them, its JSON does not), and the parser reads one
+# diagnostic per message. `awk` keeps the first of the messages that are the same from
+# `"message":` on: what comes before it, the `target`, is what differs. The status of clippy goes
+# through descriptor 3 because a pipe would hide it, and the command exits with it (1 if there is
+# none). The braces are doubled for the template.
+#
+# There is no `[config]`: clippy reads its own `clippy.toml` from the root, which the inputs
+# include. The settings of `lint` in the contract are not rendered yet.
+[lint.check]
+run = '''sh -c 'for d in "$CARGO_HOME/bin" "$HOME/.cargo/bin" /opt/homebrew/bin /usr/local/bin; do if [ -x "$d/cargo" ]; then PATH="$d:$PATH"; export PATH; exec 4>&1; s=$( {{ {{ cargo clippy --message-format=json --all-targets -- -D warnings; echo $? >&3; }} | awk "{{ k = \$0; if (match(\$0, /.message.:[{{]/)) k = substr(\$0, RSTART); if (!seen[k]++) print }}" >&4; }} 3>&1 ); exit "${{s:-1}}"; fi; done; echo "cargo not found in CARGO_HOME, ~/.cargo/bin, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup" >&2; exit 127''''
+files = "project"
+parse = "cargo-json"
