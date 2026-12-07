@@ -139,7 +139,7 @@ CI matrix (GitHub Actions on Blacksmith runners, `blacksmith-4vcpu-ubuntu-2404`,
 - 0.x until the contract schema 1 has been stable for 3 months across ≥ 10 external repos; then 1.0.
 - After 1.0: CLI flags and JSON schemas follow semver; contract schema N-1 supported for at least 12 months after N ships; cache `key_schema` may change in any minor (caches are disposable) and the change is announced.
 - MSRV for the published crates: the workspace's pinned Rust minus two minors.
-- Platforms: Tier 1 (tested, released): darwin-arm64, linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, windows-x64. Tier 2 (built, not fully tested): darwin-x64, linux-arm64-musl, windows-arm64 (DEC-0035).
+- Platforms (superseded by DEC-0093 on 2026-12-07: Linux x64 glibc is the only platform tested and supported for now): Tier 1 (tested, released): darwin-arm64, linux-x64-gnu, linux-x64-musl, linux-arm64-gnu, windows-x64. Tier 2 (built, not fully tested): darwin-x64, linux-arm64-musl, windows-arm64 (DEC-0035).
 
 ## 11. Dogfooding: Codebase certifies itself
 

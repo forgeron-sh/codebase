@@ -2,7 +2,8 @@
 id = "DEC-0035"
 title = "Platform tiers"
 kind = "process"
-status = "accepted"
+status = "superseded"
+superseded_by = "DEC-0093"
 supersedes = []
 affects = []
 +++

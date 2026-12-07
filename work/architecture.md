@@ -24,6 +24,7 @@ How the product is built, as it is now. Optional: fill a section when it starts 
 | CNV-0010 | The CLI with `--json` and the guides under `.codebase/` is the agent interface; no MCP server | One interface for people and agents (DEC-0090) |
 | CNV-0011 | Names of kinds, rules and presets are namespaced by their extension (`ts/app`) | Extensions from different owners do not collide (DEC-0091) |
 | CNV-0012 | Rules work at three levels: project (through a duty, delegated), repository (Codebase, on the graph of projects and the files), fleet (Codebase, on the fleet model, later) | Each rule is checked where its facts live (DEC-0091) |
+| CNV-0013 | Linux (x64, glibc) is the only platform tested and supported; macOS and Windows are out of scope, and portable code already there is kept | Development environments and agents run on Linux (DEC-0093) |
 
 ## Pitfalls
 
