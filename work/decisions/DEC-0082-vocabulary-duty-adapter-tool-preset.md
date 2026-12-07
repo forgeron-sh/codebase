@@ -1,6 +1,6 @@
 +++
 id = "DEC-0082"
-title = "The model is named with seven words: duty, contract, adapter, tool, result, policy and preset"
+title = "The model is named with seven words (duty, contract, adapter, tool, result, policy, preset) and three for structure (repository, project, kind)"
 status = "proposed"
 kind = "product"
 gain = "One word per concept, each one understood outside Codebase; the side that is required (duty) is no longer confused with the side that provides it (adapter and tool)."
@@ -17,6 +17,8 @@ amended_by = []
 
 DEC-0071 named a project's duty a *capability* and the tool behind it an *engine*; DEC-0015 and DEC-0016 name the unit of shared policy a *layer*. The owner asked on 2026-12-07 for the best universal model, starting from Codebase's goal alone (`design/01` §1) rather than from what is built. The survey of RES-0001 (about twenty systems) and RES-0003 found that the systems converge on the same stages but use their words in conflicting senses: *plugin* has three meanings, *backend* two, *check* means typecheck in Pants and any check elsewhere; *preset* (Renovate, Nx) is the most widely understood name for a named bundle that a repository extends; *template* means copied once; *layer* has no precedent.
 
+In the same conversation the owner chose *preset* over *layer* and kept *project* for the parts of a repository, after weighing *component* (rejected: in a TypeScript and React repository it already means a user-interface component, and `packages/ui` is full of them). The same conversation used "project" for a whole repository and for one of its apps, which is the ambiguity the structure words below remove.
+
 This decision amends DEC-0071 (its terms) and the vocabulary of DEC-0015 and DEC-0016; it changes none of their mechanisms.
 
 ## Decision
@@ -32,6 +34,16 @@ Codebase uses seven words, in code, docs, schemas and messages:
 | **result** | the normalised output of a duty, one form per family of duties (DEC-0084) | diagnostic (as the only form) |
 | **policy** | what is done with a result: severity, blocking or not, speed class for hooks, waivers | levels, waivers |
 | **preset** | a named, versioned way of building repositories that a repository extends (DEC-0087) | layer |
+
+Three words name the structure, and they are never swapped:
+
+| Word | Meaning |
+| --- | --- |
+| **repository** | the whole, described by one `codebase.toml`; never called a project |
+| **project** | a part of a repository with a kind, a folder and a manifest: an app, a package, a crate, a worker, a template |
+| **kind** | the sort of a project, declared by a preset (`app`, `package`, `crate`, `worker`…) |
+
+Docs, messages and agent guides write "a Cloudflare repository", never "a Cloudflare project". An export to a catalogue such as Backstage may translate a project into that catalogue's own word (a Backstage *Component*) at the boundary; the model keeps *project*.
 
 Tasks and workflows keep their names: they run what is not a duty (`dev`, `build`, `deploy`, `publish`). The rename keeps the old keys as accepted aliases for one minor release, with a warning naming the new key.
 
@@ -54,3 +66,6 @@ The contract, the schemas (`schema/codebase-capability-1.json`, `schema/codebase
 - `+ TRM-0005` result: the normalised output of a duty, one form per family.
 - `+ TRM-0006` policy: severity, blocking, speed class and waivers applied to results.
 - `+ TRM-0007` preset: a named, versioned way of building repositories that a repository extends.
+- `+ TRM-0008` repository: the whole, described by one `codebase.toml`; never called a project.
+- `+ TRM-0009` project: a part of a repository with a kind, a folder and a manifest.
+- `+ TRM-0010` kind: the sort of a project, declared by a preset.
