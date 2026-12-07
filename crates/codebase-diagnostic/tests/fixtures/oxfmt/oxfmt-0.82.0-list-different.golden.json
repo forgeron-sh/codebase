@@ -1,0 +1,32 @@
+[
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "format",
+    "engine": "oxfmt",
+    "engine_version": "0.82.0",
+    "rule": "format",
+    "severity": "warning",
+    "path": "src/lib/long_line.ts",
+    "range": {
+      "line": 1,
+      "column": 1
+    },
+    "message": "the file is not formatted",
+    "detail": "src/lib/long_line.ts"
+  },
+  {
+    "schema": "codebase-diagnostic/1",
+    "capability": "format",
+    "engine": "oxfmt",
+    "engine_version": "0.82.0",
+    "rule": "format",
+    "severity": "warning",
+    "path": "src/single_quotes.ts",
+    "range": {
+      "line": 1,
+      "column": 1
+    },
+    "message": "the file is not formatted",
+    "detail": "src/single_quotes.ts"
+  }
+]

@@ -1,0 +1,2 @@
+Failed to parse configuration.
+unknown variant `auto`, expected one of `lf`, `crlf`, `cr`

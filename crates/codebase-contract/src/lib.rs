@@ -27,7 +27,9 @@ pub use capability::{
 pub use date::Date;
 pub use diagnostic::{Diagnostic, Location, codes};
 pub use merge::merge;
-pub use render::{Entry, RENDERERS, RenderError, Rendering, Translated, render, tool_files};
+pub use render::{
+    Entry, RENDERERS, RenderError, Rendering, Translated, render, syntax, tool_files,
+};
 pub use resolve::{
     CapabilitiesReport, CapabilityLine, CapabilityModel, Level, Levels, ProjectLine, RECOMMENDED,
     REPORT_SCHEMA, Resolution, Say, Status, WaiverInfo, capabilities_json_schema, resolve,

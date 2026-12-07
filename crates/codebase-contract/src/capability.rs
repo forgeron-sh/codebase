@@ -27,7 +27,7 @@ pub const PLACEHOLDERS: &[&str] = &["files", "project", "config"];
 pub const PARSERS: &[(&str, &[&str], &[&str])] = &[
     ("sarif", &[], &["fallback_path"]),
     ("cargo-json", &[], &[]),
-    ("regex", &["pattern"], &["severity"]),
+    ("regex", &["pattern"], &["severity", "rule", "message"]),
     (
         "json-path",
         &["items", "path", "message"],

@@ -1,0 +1,40 @@
+schema = 1
+engine = "prettier"
+provides = ["format"]
+# The entry of `[toolchain.tools]` that holds Prettier: `registry/tools/prettier.toml` describes
+# its npm tarball (MIS-0101). The script needs `node`, which is an entry of the toolchain too.
+tool = "prettier"
+selects = [
+  "**/*.ts",
+  "**/*.tsx",
+  "**/*.mts",
+  "**/*.cts",
+  "**/*.js",
+  "**/*.jsx",
+  "**/*.mjs",
+  "**/*.cjs",
+]
+speed = "normal"
+# The one version whose `--list-different` output was read (3.10.2,
+# `crates/codebase-diagnostic/tests/fixtures/prettier/`).
+certified = { min = "3.10.2", max = "3.10.2" }
+
+# The settings of `format` are rendered into a `prettierrc.json` under `.codebase/engines/` (the
+# renderer `prettier-json`) and `--config` makes Prettier read that file in place of any
+# `.prettierrc`, `prettier.config.js` or `package.json` key of the tree. Prettier still reads
+# `.editorconfig` for what the file does not say.
+[config]
+render = "prettier-json"
+
+# `--list-different` prints the path of each file that would change, one per line, to the
+# standard output (`--check` prints a banner there and the paths to the standard error), and
+# writes nothing; the exit code is 1 when there is one. The files are the ones this engine
+# selects, as globs Prettier expands itself.
+#
+# `prettier.cjs` starts with `#!/usr/bin/env node`: the command says so when `node` is not on
+# the PATH of the task, instead of the shell's "not found". Not for Windows, as for oxfmt.
+[format.check]
+run = '''sh -c 'if ! command -v node >/dev/null 2>&1; then echo "node not found on the PATH of the task: Prettier needs node; add node to [toolchain.tools] and run codebase setup" >&2; exit 127; fi; exec prettier.cjs "$@"' prettier --config "{config}" --list-different "**/*.{{ts,tsx,mts,cts,js,jsx,mjs,cjs}}"'''
+files = "project"
+parse = "regex"
+parse_options = { pattern = '^(?P<path>[^\s:\[][^:\r\n]*\.(?:[cm]?[jt]s|[jt]sx))$', severity = "warning", rule = "format", message = "the file is not formatted" }

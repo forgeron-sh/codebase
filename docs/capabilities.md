@@ -34,7 +34,7 @@ A layer may carry, at the top of its directory, `capabilities/<name>.toml` and `
 
 A provided capability has at least one mode table, and a mode table names a mode the capability allows and a capability the engine provides (CBK-0653, with the closest name). A mode table has `run` (a command template), `files` (`project`, `staged` or `staged-or-project`: how `{files}` is filled), `parse` and `parse_options`.
 
-The template knows `{files}`, `{project}` and `{config}`; `{{` and `}}` are literal braces. Any other placeholder, or a brace that closes nothing, is CBK-0651 with the closest placeholder. `parse` is one of `sarif`, `cargo-json`, `regex`, `json-path`, `unified-diff`; without it the exit code is the verdict. `regex` needs `pattern` (and may take `severity`); `json-path` needs `items`, `path` and `message` (and may take `line`, `column`, `severity`, `rule`); the others take no option. An unknown parser, a missing option or an option the parser does not read is CBK-0652.
+The template knows `{files}`, `{project}` and `{config}`; `{{` and `}}` are literal braces. Any other placeholder, or a brace that closes nothing, is CBK-0651 with the closest placeholder. `parse` is one of `sarif`, `cargo-json`, `regex`, `json-path`, `unified-diff`; without it the exit code is the verdict. `regex` needs `pattern` (and may take `severity`, `rule` and `message`); `json-path` needs `items`, `path` and `message` (and may take `line`, `column`, `severity`, `rule`); the others take no option. An unknown parser, a missing option or an option the parser does not read is CBK-0652.
 
 ## Sections of the contract
 
@@ -91,23 +91,40 @@ After each attempt of such a task (and after a cache hit, from the replayed log,
 
 `layers/base/capabilities/format.toml` defines `format` (scope `files`, modes `check` and `fix`, speed `fast`, result `diagnostics+edits`, no recommended engine). `layers/rust/engines/rustfmt.toml` provides it with `tool = "rust"`, `selects = ["**/*.rs"]`, and `[config] render = "rustfmt-toml"` and `[format.check]` running `cargo fmt --check -- --config-path "{config}" --color never` in the project's directory (which checks that package only, not the workspace or its path dependencies), looked for in the places rustup and Homebrew use, as the PATH of a task holds no `cargo`; `parse = "unified-diff"`, one diagnostic per hunk. The rust layer sets it as the engine of `format` in a fragment (`rules/rust-toolchain-file/rule.toml`). There is no `fix` table: fixing is MIS-0102. The layers require `format` of no kind (MIS-0099); this repository requires it of `kind:library` and `kind:binary`.
 
+### The engines of TypeScript
+
+`layers/ts/engines/oxfmt.toml` and `prettier.toml` (MIS-0101) both provide `format`: two engines of one capability. The `ts` layer sets `oxfmt` (a fragment, in `rules/versions-exact/rule.toml`: a layer merges only the `rule.toml` of its rules, and a rule needs fixtures); a repository switches to Prettier with `engine = "prettier"` in its own `[capabilities.format]`, the one line that changes in the contract, provided `[toolchain.tools]` holds both tools (and `node`, which Prettier's script needs). The `ts` kinds require `format` of no kind yet: that comes with the lint and test engines, and `examples/shop` stays strict-clean.
+
+| | `oxfmt` | `prettier` |
+| --- | --- | --- |
+| `tool` | `oxfmt` (`registry/tools/oxfmt.toml`, a native binary named with its target triple) | `prettier` (`registry/tools/prettier.toml`, a script that needs `node`) |
+| renderer | `oxfmt-json`, file `oxfmtrc.json`, read with `-c` | `prettier-json`, file `prettierrc.json`, read with `--config` |
+| check | `--list-different` on the globs of `selects` (`ts`, `tsx`, `mts`, `cts`, `js`, `jsx`, `mjs`, `cjs`) | the same |
+| output | the path of each file that would change, one per line | the same |
+| `parse` | `regex`, one diagnostic per path at line 1, column 1 (the tools print no line), rule `format`, severity `warning`, the same message for both | the same |
+| certified | 0.82.0 (oxfmt is below 1.0) | 3.10.2 |
+
+Both `check` commands write nothing, and read the files of the project from its directory. oxfmt's command finds its binary by the `oxfmt-*` prefix on the PATH of the task, and Prettier's checks that `node` is there; neither runs on Windows, which has no `sh`. The tool config of the tree (`.oxfmtrc.json`, `.prettierrc`, `prettier.config.js`...) is not read: `codebase explain engine` lists it as ignored. The output of each tool, captured from the real tool, is in `crates/codebase-diagnostic/tests/fixtures/oxfmt/` and `prettier/`, and `crates/codebase/tests/engine_ts_format.rs` checks that both engines report the same paths and the same severity for the fixture `tests/fixtures/ts-format`, that the two rendered configs are the goldens of `tests/golden/ts-format/`, and that the two contracts differ by one line.
+
 ## Rendering the settings
 
-An engine file may say `[config] render = "<renderer>"`. For a task of that engine, the settings of the capability for the project (the repository's `[capabilities.<name>]`, then the kind's, then the project's, each key replaced by the later table's) are rendered into the engine's own config when the task is made, and `codebase run` writes it under `.codebase/engines/<engine>/<digest>/<file>` before any task starts. `<digest>` is the SHA-256 of the bytes of the file. `{config}` in the template is the path of that file from the project's directory (`../../.codebase/engines/rustfmt/<digest>/rustfmt.toml` for `crates/x`), so the command, and so the key, hold the digest. The directory is ignored by git: this repository's `.gitignore` and the one the layer `base` seeds say `.codebase/engines/`.
+An engine file may say `[config] render = "<renderer>"`, one of `rustfmt-toml`, `oxfmt-json` and `prettier-json`. For a task of that engine, the settings of the capability for the project (the repository's `[capabilities.<name>]`, then the kind's, then the project's, each key replaced by the later table's) are rendered into the engine's own config when the task is made, and `codebase run` writes it under `.codebase/engines/<engine>/<digest>/<file>` before any task starts. `<digest>` is the SHA-256 of the bytes of the file. `{config}` in the template is the path of that file from the project's directory (`../../.codebase/engines/rustfmt/<digest>/rustfmt.toml` for `crates/x`), so the command, and so the key, hold the digest. The directory is ignored by git: this repository's `.gitignore` and the one the layer `base` seeds say `.codebase/engines/`.
 
-The file holds, in this order: the translated `settings`, then `native`, then the keys of `native_file`. A key set by two of them is CBK-0667, never a silent override. `native` is passed through as TOML, in the engine's own keys. `native_file` is a path from the root of the repository: relative, with no `..`, and inside the root once links are followed; the file is read when the task is made, must be UTF-8 text in the syntax of the renderer (TOML for `rustfmt-toml`) and at most 1 MiB. Anything else is CBK-0668. A tool that would find its own config file in the tree reads the rendered one instead: `--config-path` makes `rustfmt` ignore a `rustfmt.toml` or `.rustfmt.toml` of the project or of a parent directory, and `codebase explain engine` lists those files as `ignored`.
+The file holds, in this order: the translated `settings`, then `native`, then the keys of `native_file`. A key set by two of them is CBK-0667, never a silent override. `native` is passed through, in the engine's own keys, as TOML or as JSON by the syntax of the renderer. `native_file` is a path from the root of the repository: relative, with no `..`, and inside the root once links are followed; the file is read when the task is made, must be UTF-8 text in the syntax of the renderer (TOML for `rustfmt-toml`, one JSON object for `oxfmt-json` and `prettier-json`) and at most 1 MiB. Anything else is CBK-0668. A tool that would find its own config file in the tree reads the rendered one instead: `--config-path` makes `rustfmt` ignore a `rustfmt.toml` or `.rustfmt.toml` of the project or of a parent directory, and `codebase explain engine` lists those files as `ignored`.
 
 The vocabulary of `format` is small on purpose (`design/19`, section 5, DEC-0085 level 2):
 
-| Setting | Value | `rustfmt-toml` key |
-| --- | --- | --- |
-| `line_width` | an integer from 1 to 1000 | `max_width` |
-| `indent.style` | `space` or `tab` | `hard_tabs` (`false` or `true`) |
-| `indent.width` | an integer from 1 to 16 | `tab_spaces` |
-| `quotes` | `double` or `single` | none: stable rustfmt cannot say it (CBK-0666) |
-| `line_endings` | `lf`, `crlf` or `auto` | `newline_style` (`Unix`, `Windows`, `Auto`) |
+| Setting | Value | `rustfmt-toml` key | `oxfmt-json` and `prettier-json` key |
+| --- | --- | --- | --- |
+| `line_width` | an integer from 1 to 1000 | `max_width` | `printWidth` |
+| `indent.style` | `space` or `tab` | `hard_tabs` (`false` or `true`) | `useTabs` (`false` or `true`) |
+| `indent.width` | an integer from 1 to 16 | `tab_spaces` | `tabWidth` |
+| `quotes` | `double` or `single` | none: stable rustfmt cannot say it (CBK-0666) | `singleQuote` (`false` or `true`) |
+| `line_endings` | `lf`, `crlf` or `auto` | `newline_style` (`Unix`, `Windows`, `Auto`) | `endOfLine` (`lf`, `crlf`, `auto`); `auto` for `oxfmt-json` is CBK-0666: oxfmt does not support it |
 
 `indent` is a table: `indent = { style = "space", width = 2 }`. The settings are written to the file in this order. The other capabilities have no vocabulary yet: a setting of `lint` or `test` for an engine with a renderer is CBK-0665, and the engine's own settings go in `native`. The edition of the code is not a setting: `cargo fmt` takes it from the package's `Cargo.toml`.
+
+What a setting that is not given becomes is the tool's own default, and the defaults differ: oxfmt's `printWidth` is 100 and Prettier's is 80 (`tabWidth`, `useTabs`, `singleQuote` and `endOfLine` agree: 2, `false`, `false`, `lf`). A swap between the two engines changes the width of a project that sets no `line_width`: set it. Both tools also read `.editorconfig` for what the rendered file does not say.
 
 All of it is found when the task is made, before anything runs, by `codebase plan` and `codebase explain` as well as by `codebase run`: the plan writes nothing.
 
@@ -152,11 +169,11 @@ The base layer (1.5.0) defines the capabilities `format`, `lint` and `test`. Non
 | CBK-0655 | a capability or engine file that is not named after what it defines |
 | CBK-0660 | the `tool` of an engine that `[toolchain]` and `[toolchain.tools]` do not hold; the plan names the engine, the tool and the entries there are |
 | CBK-0661 | the output of an engine task that its parser could not read; names the engine, the parser and the pin of the tool, and changes nothing of the exit code |
-| CBK-0662 | the `pattern` of a `regex` adapter that is not a regex or lacks `path`, `line` or `message`; found when the task is made |
+| CBK-0662 | the `pattern` of a `regex` adapter that is not a regex or lacks `path`, or lacks `message` while the adapter gives no `message` option; found when the task is made |
 | CBK-0663 | a `{config}` in a template of an engine with no `[config] render`; a `[config] render` that names a renderer Codebase does not have (the known ones are listed); the path of the rendered config has a character a shell reads, so it cannot be written into a command |
 | CBK-0664 | the code a diagnostic of an engine is printed with |
 | CBK-0665 | a setting that the vocabulary of its capability does not have (the closest known one is named), or a value the setting does not accept; found when the task is made |
-| CBK-0666 | a setting of the vocabulary that the renderer cannot translate (`quotes` for `rustfmt-toml`); names the renderer and the settings it translates |
+| CBK-0666 | a setting of the vocabulary that the renderer cannot translate (`quotes` for `rustfmt-toml`), or a value of it that the tool has no equivalent of (`line_endings = "auto"` for `oxfmt-json`); names the renderer and the settings it translates, or the values it has |
 | CBK-0667 | a key of the engine's config set by two of the settings, `native` and `native_file`; names both |
 | CBK-0668 | a `native_file` that is missing, unreadable, not UTF-8, not in the syntax of the renderer, larger than 1 MiB, or outside the repository (an absolute path, a `..`, a link that leaves the root) |
 | CBK-0326 | a finding of `check`: a required capability that no engine provides and no waiver excuses |

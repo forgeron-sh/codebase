@@ -1,0 +1,37 @@
+# Prettier (MIS-0101). Written from the npm registry and prettier.io on 2026-12-07, never from
+# memory: the sources and what was read in the real tarball are in registry/tools/README.md.
+# Copy this file to `tools/prettier.toml` of a repository, then
+# `codebase tool add prettier@<version>`. The script starts with `#!/usr/bin/env node`: the
+# repository also needs `node` in `[toolchain.tools]`.
+schema = 1
+name = "prettier"
+homepage = "https://prettier.io/"
+licence = "MIT"
+bins = ["prettier.cjs"]
+
+# The releases are tagged with the bare version (`3.10.2`); the repository also holds old
+# `v1.15.0` tags and a few words (`list`, `remove`), which the template passes over.
+[versions]
+source = "git-tags"
+url = "https://github.com/prettier/prettier.git"
+tag = "{version}"
+
+# The tarball of the npm registry is the same on every platform: pure JavaScript, no
+# dependency. It is a script, which `codebase setup` makes executable on Unix. A `.cjs` file
+# cannot be started on Windows without `node` in front of it, which a manifest cannot say: no
+# Windows platform is listed.
+[[artifact]]
+platforms = [
+  "darwin-arm64",
+  "darwin-x64",
+  "linux-x64-gnu",
+  "linux-x64-musl",
+  "linux-arm64-gnu",
+  "linux-arm64-musl",
+]
+url = "https://registry.npmjs.org/prettier/-/prettier-{version}.tgz"
+archive = "tar.gz"
+bin_path = "package/bin/prettier.cjs"
+
+# The registry publishes the SHA-1 and the SHA-512 of a tarball in its metadata, no
+# `sha256sum` file: no `[verify]`. The lock records the digest of the first download (`tofu`).

@@ -1,7 +1,7 @@
 +++
 id = "MIS-0101"
 title = "TypeScript has two engines of `format`, oxfmt and a second one, rendered from the same settings, and switching between them changes one line of the contract"
-status = "ready"
+status = "done"
 delivery = "DLV-0015"
 decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019", "DEC-0085", "DEC-0092"]
 closes = []

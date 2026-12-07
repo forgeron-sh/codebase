@@ -1,0 +1,17 @@
+# What registry/tools/prettier.toml must give at 3.10.2, written by hand (MIS-0101) from
+# registry/tools/README.md: the tarball of the npm registry, the same bytes on every platform
+# (`package/bin/prettier.cjs`, a script with the shebang `#!/usr/bin/env node`). The registry
+# publishes no SHA-256 file: the digest below is that of the download of 2026-12-07
+# (`sha256sum`), kept to compare with the lock. Windows is `none`: a `.cjs` file cannot be
+# started there without `node` in front of it, which a manifest cannot say. Not generated from
+# the code.
+#
+# platform  archive  url  bin_path  sha256
+darwin-arm64  tar.gz  https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz  package/bin/prettier.cjs  1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb
+darwin-x64  tar.gz  https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz  package/bin/prettier.cjs  1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb
+linux-x64-gnu  tar.gz  https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz  package/bin/prettier.cjs  1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb
+linux-x64-musl  tar.gz  https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz  package/bin/prettier.cjs  1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb
+linux-arm64-gnu  tar.gz  https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz  package/bin/prettier.cjs  1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb
+linux-arm64-musl  tar.gz  https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz  package/bin/prettier.cjs  1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb
+windows-x64  none
+windows-arm64  none

@@ -1,6 +1,6 @@
 # Tool manifests of Codebase
 
-The manifests here are written from the primary sources of each tool, never from memory (DEC-0018, DEC-0019). Each one is checked by `crates/codebase/tests/registry.rs` against a table written by hand from the evidence below, and installed from the real downloads by the network tests of CI (`crates/codebase/tests/node_real.rs`, `bun_real.rs`, `.github/workflows/tools-real.yml`).
+The manifests here are written from the primary sources of each tool, never from memory (DEC-0018, DEC-0019). Each one is checked by `crates/codebase/tests/registry.rs` against a table written by hand from the evidence below, and installed from the real downloads by the network tests of CI (`crates/codebase/tests/node_real.rs`, `bun_real.rs`, `oxfmt_real.rs`, `prettier_real.rs`, `.github/workflows/tools-real.yml`).
 
 How a repository gets a manifest is not settled yet (a copy, a layer, a registry repository of its own). For now, copy the file into `tools/` of the repository and pin a version:
 
@@ -159,3 +159,61 @@ Each line is `<64 lowercase hex>  <name>` (two spaces); the file has no newline 
 - Run from the real downloads by `bun_real` in CI only, on 2026-11-30 at commit 5fd4d25 (`tools-real`, job `bun`): Linux x64 glibc (job 142079203046), macOS arm64 (job 142079202404) and Windows x64 (job 142079202937), 2 of 2 tests passed on each. The tests cover `tool add bun@latest` through `git ls-remote`, `tool add bun@1.4.5` for the eight platforms, `setup`, `exec -- bun --version`, `exec --strict -- bun -e`, a `codebase run` task running `bun -e` under the strict environment, and `setup --frozen --offline`.
 - Not run on the coder's machine: `bun_real` stopped at its first download there (CBK-0460, "invalid peer certificate: UnknownIssuer"), because that environment's proxy re-signs `github.com` and `release-assets.githubusercontent.com` and Codebase trusts the built-in Web PKI roots only (NB-0050). Two things worked locally: `tool add bun@latest` resolved `1.4.5` from the tags through `git ls-remote`, and `bun-linux-x64-baseline/bun --version` was run by hand on the extracted archives of 1.4.5 and 1.3.14. Nothing else is claimed for the local machine.
 - Unverified: that the binaries of `darwin-x64`, `linux-x64-musl`, `linux-arm64-gnu`, `linux-arm64-musl` and `windows-arm64` run (their archives were listed and checked, not run; CI has no runner for them); that the 1.3.14 binaries other than `linux-x64-gnu` run.
+
+## `oxfmt.toml`: oxfmt
+
+Read on 2026-12-07, by the coder of MIS-0101:
+
+- `git ls-remote --tags --refs https://github.com/oxc-project/oxc.git`: the releases of oxfmt are tagged `oxfmt_v<version>` (`oxfmt_v0.80.0`, `oxfmt_v0.81.0`, `oxfmt_v0.82.0`, the newest); the repository also holds the tags of oxlint, of the crates and of the old `v0.1.1`-style releases, which `tag = "oxfmt_v{version}"` passes over. `https://registry.npmjs.org/oxfmt` agrees: `latest` is `0.82.0`, licence `MIT`, `repository` `oxc-project/oxc`.
+- The assets of `oxfmt_v0.82.0`: the GitHub API of the repository could not be read from the coder's session, so each asset was requested by name (`https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/<asset>`, `HEAD`, 200 or 404) and the eight below downloaded to a scratch directory outside the repository (none is committed), then listed (`tar tzf`, `unzip -Z1`) and hashed. `SHASUMS256.txt`, `checksums.txt`, `sha256sums.txt` and `<asset>.sha256` are 404: **the release publishes no checksum file**. A signature or an attestation was not looked for beyond that.
+- `https://raw.githubusercontent.com/oxc-project/oxc/oxfmt_v0.82.0/LICENSE`: "MIT License", VoidZero Inc. and contributors (`licence = "MIT"`).
+- `https://oxc.rs/docs/guide/usage/formatter/cli.html` and `config.html` and `config-file-reference.html`: `oxfmt [-c PATH] [PATH]...`; `--list-different` ("List files that would be changed"); `--check`; `-c` takes `.json`, `.jsonc`, `.ts` and others and "also disables nested config lookup"; the keys `printWidth` (default 100), `tabWidth` (2), `useTabs` (false), `singleQuote` (false), `endOfLine` (`"lf"`, `"crlf"` or `"cr"`, default `"lf"`; "`auto` is not supported"); `.editorconfig` is read for what the config does not say, and the config overrides it. Run with the real binary: `endOfLine = "auto"` prints `Failed to parse configuration.` and `unknown variant `auto`, expected one of `lf`, `crlf`, `cr`` and exits 1 (`crates/codebase-diagnostic/tests/fixtures/oxfmt/oxfmt-0.82.0-bad-config.stderr.txt`).
+- oxfmt is below 1.0: its options and its output can change at any minor version, so the engine is certified at 0.82.0 only.
+
+### Platforms and the binary
+
+| Platform | Asset | Archive | `bin_path` |
+| --- | --- | --- | --- |
+| `darwin-arm64` | `oxfmt-aarch64-apple-darwin.tar.gz` | tar.gz | `oxfmt-aarch64-apple-darwin` |
+| `darwin-x64` | `oxfmt-x86_64-apple-darwin.tar.gz` | tar.gz | `oxfmt-x86_64-apple-darwin` |
+| `linux-x64-gnu` | `oxfmt-x86_64-unknown-linux-gnu.tar.gz` | tar.gz | `oxfmt-x86_64-unknown-linux-gnu` |
+| `linux-x64-musl` | `oxfmt-x86_64-unknown-linux-musl.tar.gz` | tar.gz | `oxfmt-x86_64-unknown-linux-musl` |
+| `linux-arm64-gnu` | `oxfmt-aarch64-unknown-linux-gnu.tar.gz` | tar.gz | `oxfmt-aarch64-unknown-linux-gnu` |
+| `linux-arm64-musl` | `oxfmt-aarch64-unknown-linux-musl.tar.gz` | tar.gz | `oxfmt-aarch64-unknown-linux-musl` |
+| `windows-x64` | `oxfmt-x86_64-pc-windows-msvc.zip` | zip | `oxfmt-x86_64-pc-windows-msvc.exe` |
+| `windows-arm64` | `oxfmt-aarch64-pc-windows-msvc.zip` | zip | `oxfmt-aarch64-pc-windows-msvc.exe` |
+
+Every archive holds one file, at its root, named as the asset without its extension: a native binary (the Linux x64 glibc one is 7.8 MB, mode 755). It has the target triple in its name and a manifest cannot rename it: `bins = ["oxfmt"]` is the name of the tool, and the directory of `bin_path` is what goes on the PATH. The engine of the `ts` layer therefore looks for `oxfmt-*` in the PATH of the task, in a few lines of `sh`. The npm package `oxfmt` is not an option: its `bin/oxfmt` is a script that loads a Node addon (`@oxfmt/binding-*`) and depends on `tinypool`, so one download does not hold it.
+
+### The digests of 2026-12-07
+
+`tests/expect/registry/oxfmt-0.82.0.txt` holds the URL, the archive, the `bin_path` and the SHA-256 (`sha256sum` of the download) of each platform. There is no checksum file to compare them with.
+
+### What is checked, and what is not
+
+- Checked by Codebase: the SHA-256 of the download against the lock on every install. The lock entry says `verified = ["tofu"]`: the first download is trusted. A repository with `[policy.tools] allow_tofu = false` cannot use this manifest.
+- Not checked: any signature or attestation of the release.
+- Run from the real archive (Linux x64 glibc, the coder's machine): `tool add oxfmt@0.82.0`, `setup` and `codebase run format` on `tests/fixtures/ts-format`, through the loopback server of the tests, serving the archive downloaded with `curl`. The real run, `oxfmt_real` with `CODEBASE_NETWORK_TESTS=1`, stopped at its first download there (CBK-0460, "invalid peer certificate: UnknownIssuer": the session's proxy re-signs `github.com` and Codebase trusts the built-in Web PKI roots only, NB-0050); it is run by CI (`tools-real`, job `oxfmt-prettier`).
+- Unverified: that the binaries of every other platform run (their archives were listed and hashed, not run); `latest` through `git ls-remote` (the tags were listed by hand).
+
+## `prettier.toml`: Prettier
+
+Read on 2026-12-07, by the coder of MIS-0101:
+
+- `git ls-remote --tags --refs https://github.com/prettier/prettier.git`: the releases are tagged with the bare version (`3.10.2` is the newest stable; `4.0.0-alpha.9` and the like are pre-releases, which `latest` passes over); the repository also holds `v1.15.0`-style tags and a few words (`list`, `remove`), which `tag = "{version}"` passes over (a `v` before the digits is not an exact version).
+- `https://registry.npmjs.org/prettier`: `dist-tags.latest` is `3.10.2`, `next` `4.0.0-alpha.13`; licence `MIT`; `bin` is `{"prettier": "bin/prettier.cjs"}`; no `dependencies`; `engines.node` `>=14`. The tarball `https://registry.npmjs.org/prettier/-/prettier-3.10.2.tgz` (3.3 MB, 56 entries, listed with `tar tzvf`) holds one folder, `package/`, with `bin/prettier.cjs` (mode 644, starts with `#!/usr/bin/env node`), `index.cjs`, the plugins and a `LICENSE` ("Copyright (c) James Long and contributors", MIT). The registry publishes the SHA-1 and the SHA-512 of the tarball in its metadata, no SHA-256 file.
+- `https://prettier.io/docs/cli`: `--check` prints `Checking formatting...` and then one `[warn] <path>` line per file; "or use the `--list-different` flag instead", which prints the paths alone, one per line, and exits 1 when there are some (the exit codes are 0, 1 for "something wasn't formatted", 2 for "something's wrong with Prettier"); `--config <path>`; `--no-editorconfig`. `https://prettier.io/docs/options`: `printWidth` (default 80), `tabWidth` (2), `useTabs`, `singleQuote`, `endOfLine` (`lf`, `crlf`, `cr`, `auto`; default `lf` since 2.0.0); `.editorconfig` configures width, indent and so on "unless overridden".
+
+### Platforms
+
+One tarball for every platform: no dependency, no native code. `codebase setup` makes `bin_path` executable on Unix, so `prettier.cjs` runs through its shebang when `node` is on the PATH of the task, which is `node` of `[toolchain.tools]`. **Windows is not listed**: a `.cjs` file is not started by Windows without `node` in front of it, and a manifest can say neither "run with node" nor "add a shim". A repository on Windows has no artifact for `prettier` (`tool add` says so). The program on the PATH is called `prettier.cjs`, not `prettier`: a manifest does not rename it either.
+
+### The digest of 2026-12-07
+
+`1b5f00bec9340b1f41217c4a094f418c6a1401f1549b640f15404fab6a1953bb`, the `sha256sum` of the 3.10.2 tarball (`tests/expect/registry/prettier-3.10.2.txt`).
+
+### What is checked, and what is not
+
+- Checked by Codebase: the SHA-256 of the download against the lock on every install, `verified = ["tofu"]` as for oxfmt. The npm `integrity` and `shasum` of the registry are not read.
+- Run from the real tarball (Linux x64 glibc, the coder's machine), with the real Node.js 24.22.3 archive: `tool add node@24.22.3`, `tool add prettier@3.10.2`, `setup` and `codebase run format` on `tests/fixtures/ts-format`, through the loopback server of the tests. The real run, `prettier_real`, stopped at its first download for the reason given for oxfmt (NB-0050); CI runs it.
+- Unverified: macOS and the musl and arm64 platforms (the same file, not run there); `latest` through `git ls-remote`.
