@@ -10,7 +10,7 @@ tree = "sha256:196c6e51188c0f8613889050f75cec73d44f2096904991450ef3678eaf3d3c01"
 name = "ts"
 version = "1.0.0"
 source = "path:../../layers/ts"
-tree = "sha256:38dced99a9c4d6467c7db583d72ae832087f5079f4ac7c9c1e1630a1e8d6b33c"
+tree = "sha256:67c10324235aea8480795f6876e3f9532eb18272549554719340aa1559e9668a"
 
 [[layer]]
 name = "rust"
