@@ -1,7 +1,7 @@
 +++
 id = "DEF-0001"
 title = "Broker tests slots and leftovers fail now and then when the whole workspace runs at once"
-status = "backlog"
+status = "planned"
 priority = "medium"
 source = "MIS-0100"
 closed_by = ""
@@ -18,3 +18,5 @@ In two runs of `cargo test --workspace --no-fail-fast` on this branch, one broke
 ## Triage
 
 Sorted on 2026-12-07 by `nf-plan`: backlog, priority raised to medium, since a test that fails by chance can turn the CI of the next missions red. If it does, a mission that fixes it runs first.
+
+Planned on 2026-12-07 with MIS-0106.
