@@ -284,7 +284,6 @@ fn a_line_without_a_column_group_starts_at_column_one() -> Test {
 #[test]
 fn a_pattern_without_a_required_group_or_not_a_regex_is_an_error() {
     for pattern in [
-        r"^(?P<path>\S+): (?P<message>.+)$",
         r"^(?P<line>\d+) (?P<message>.+)$",
         "(",
         r"(?P<path>.)(?P<line>\d)",
@@ -463,4 +462,97 @@ fn the_old_rustfmt_header_with_at_line_is_read() -> Test {
     assert_eq!((edit.range.line, edit.range.end_line), (5, Some(6)));
     assert_eq!(edit.new_text, "    b();\n");
     Ok(())
+}
+
+// ---- the formatters of TypeScript: one path per line (MIS-0101) ----------------------------
+
+/// The pattern the engine files `oxfmt` and `prettier` give `parse_options`: a line that is a
+/// path of a TypeScript or JavaScript file, nothing else (the tools print no line or column).
+const LISTED: &str = r"^(?P<path>[^\s:\[][^:\r\n]*\.(?:[cm]?[jt]s|[jt]sx))$";
+
+fn listed_options() -> RegexOptions {
+    let mut options = RegexOptions::new(LISTED);
+    options.severity = Severity::Warning;
+    options.rule = "format".to_owned();
+    options.message = Some("the file is not formatted".to_owned());
+    options
+}
+
+#[test]
+fn oxfmt_list_different_gives_one_diagnostic_per_unformatted_file() -> Test {
+    let input = fixture("oxfmt/oxfmt-0.82.0-list-different.txt")?;
+    let parsed = regex_lines::parse(&input, &listed_options())?;
+    let parsed = stamp(parsed, "format", "oxfmt", "0.82.0");
+    assert_eq!(
+        parsed,
+        golden("oxfmt/oxfmt-0.82.0-list-different.golden.json")?
+    );
+    Ok(())
+}
+
+#[test]
+fn prettier_list_different_gives_one_diagnostic_per_unformatted_file() -> Test {
+    let input = fixture("prettier/prettier-3.10.2-list-different.txt")?;
+    let parsed = regex_lines::parse(&input, &listed_options())?;
+    let parsed = stamp(parsed, "format", "prettier", "3.10.2");
+    assert_eq!(
+        parsed,
+        golden("prettier/prettier-3.10.2-list-different.golden.json")?
+    );
+    Ok(())
+}
+
+#[test]
+fn the_two_formatters_say_the_same_thing_of_the_same_files() -> Test {
+    let oxfmt = regex_lines::parse(
+        &fixture("oxfmt/oxfmt-0.82.0-list-different.txt")?,
+        &listed_options(),
+    )?;
+    let prettier = regex_lines::parse(
+        &fixture("prettier/prettier-3.10.2-list-different.txt")?,
+        &listed_options(),
+    )?;
+    assert_eq!(oxfmt, prettier, "a parser leaves the engine to the caller");
+    Ok(())
+}
+
+#[test]
+fn what_oxfmt_prints_when_it_cannot_read_its_config_is_no_diagnostic() -> Test {
+    let input = fixture("oxfmt/oxfmt-0.82.0-bad-config.stderr.txt")?;
+    let parsed = regex_lines::parse_counted(&input, &listed_options(), None)?;
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(parsed.ignored, 2, "both lines are counted as ignored");
+    Ok(())
+}
+
+#[test]
+fn a_pattern_may_leave_out_the_line_and_the_message_group() -> Test {
+    // No `line` group: the finding is about the file, at its first line.
+    let mut options = RegexOptions::new(r"^(?P<path>\S+)$");
+    options.message = Some("the file is not formatted".to_owned());
+    let parsed = regex_lines::parse(b"src/a.ts\n\nsrc/b/c.ts\n", &options)?;
+    let [first, second] = parsed.as_slice() else {
+        return Err("two diagnostics".into());
+    };
+    assert_eq!(first.path, "src/a.ts");
+    assert_eq!((first.range.line, first.range.column), (1, 1));
+    assert_eq!(first.range.end_line, None);
+    assert_eq!(first.message, "the file is not formatted");
+    assert_eq!(second.path, "src/b/c.ts");
+    // A message group wins over the option; a `line` group is still read.
+    let mut options = RegexOptions::new(r"^(?P<path>\S+):(?P<line>\d+) (?P<message>.+)$");
+    options.message = Some("ignored".to_owned());
+    let parsed = regex_lines::parse(b"a.ts:4 too long\n", &options)?;
+    let found = parsed.first().ok_or("no diagnostic")?;
+    assert_eq!((found.range.line, found.message.as_str()), (4, "too long"));
+    Ok(())
+}
+
+#[test]
+fn a_pattern_with_no_message_group_and_no_message_option_is_refused() {
+    let error = regex_lines::parse(b"a.ts\n", &RegexOptions::new(r"^(?P<path>\S+)$"))
+        .err()
+        .unwrap_or_else(|| panic!("a pattern with no message at all must be refused"));
+    assert_eq!(error.at, Position::Input);
+    assert!(error.message.contains("message"), "{error}");
 }

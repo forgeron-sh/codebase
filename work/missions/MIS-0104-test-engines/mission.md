@@ -3,7 +3,7 @@ id = "MIS-0104"
 title = "cargo-nextest and vitest run as the engines of `test`, and the rust and ts kinds require `test`"
 status = "ready"
 delivery = "DLV-0015"
-decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019"]
+decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019", "DEC-0092"]
 closes = []
 context = ["design/19-capabilities-and-engines.md", "docs/capabilities.md", "docs/tools.md", "registry/tools/README.md", "layers/base/capabilities/test.toml", "layers/rust/files/codebase.toml.j2", "work/missions/MIS-0103-clippy-engine-of-lint/report.md", "work/missions/MIS-0105-oxlint-engine-of-lint/report.md"]
 touches = ["registry/tools/", "crates/codebase/tests/registry.rs", "crates/codebase/tests/engine_test.rs", "crates/codebase/tests/rust_layer_update.rs", "layers/rust/", "layers/ts/", "codebase.toml", "codebase.lock", "examples/", "docs/capabilities.md", "docs/tools.md", ".github/workflows/tools-real.yml", "work/missions/MIS-0104-test-engines/"]
@@ -27,7 +27,7 @@ DLV-0015's exit criteria 1 to 3 need `test` as the last capability: cargo-nextes
 2. **vitest.** `layers/ts/engines/vitest.toml` provides `test`, running the vitest that the project's own dependencies pin. It shares the project's Vite config, which is why it was chosen (design/19 §12.2). Isolation stays on.
    - First, spike: can an engine task run a tool installed in the project's `node_modules` without a mechanism engines lack (installing dependencies before the task)?
    - If not, leave vitest out. Write a `QST` ticket in triage saying what is missing and what the options are. The mission is still done with cargo-nextest alone, and the ts kinds then do not require `test`.
-3. **Layers.** The rust layer sets cargo-nextest as the engine of `test`, and its crate kinds require `test`. The ts layer does the same with vitest, if it is in. Each layer moves by a minor version, with its CHANGELOG.
+3. **Layers.** The rust layer sets cargo-nextest as the engine of `test`, and its crate kinds require `test`. The ts layer does the same with vitest, if it is in. Each layer writes its entry under `## Unreleased` in its CHANGELOG and leaves `version` alone (DEC-0092).
 4. **This repository** requires `test` of `kind:library` and `kind:binary`.
 
 ## Out of scope
@@ -47,7 +47,7 @@ DLV-0015's exit criteria 1 to 3 need `test` as the last capability: cargo-nextes
   - the same holds for a fixture TypeScript project, if vitest is in.
 - [ ] Real-tool tests are added to the network tests that `.github/workflows/tools-real.yml` runs. They are run once locally where the network allows, and the report says whether they ran.
 - [ ] `codebase capabilities` on this repository says `test  cargo-nextest` for the libraries and the binaries. `codebase check --strict` exits 0.
-- [ ] `cargo xtask shop` leaves `examples/` committed and strict-clean. `codebase lock` is committed. Tests that name the layers' versions are updated and named in the report.
+- [ ] `cargo xtask shop` leaves `examples/` committed and strict-clean. `codebase lock` is committed. No layer `version` changes (DEC-0092).
 - [ ] `docs/capabilities.md` and `docs/tools.md` say what changed. `cargo test --workspace` and `python3 .nanofactory/check.py` pass.
 
 ## Stop when

@@ -1,0 +1,44 @@
+schema = 1
+engine = "oxfmt"
+provides = ["format"]
+# The entry of `[toolchain.tools]` that holds oxfmt: `registry/tools/oxfmt.toml` describes the
+# standalone binary of the release (MIS-0101).
+tool = "oxfmt"
+selects = [
+  "**/*.ts",
+  "**/*.tsx",
+  "**/*.mts",
+  "**/*.cts",
+  "**/*.js",
+  "**/*.jsx",
+  "**/*.mjs",
+  "**/*.cjs",
+]
+speed = "fast"
+# oxfmt is below 1.0, so its options and its output can change at any minor version: the range
+# is the one version whose `--list-different` output was read (0.82.0, `crates/codebase-diagnostic/
+# tests/fixtures/oxfmt/`).
+certified = { min = "0.82.0", max = "0.82.0" }
+
+# The settings of `format` are rendered into an `oxfmtrc.json` under `.codebase/engines/` (the
+# renderer `oxfmt-json`) and `-c` makes oxfmt read that file in place of the `.oxfmtrc.json` or
+# `oxfmt.config.ts` it would find in the tree. oxfmt still reads `.editorconfig` for what the
+# file does not say, and the keys the file says win over it.
+[config]
+render = "oxfmt-json"
+
+# `--list-different` prints the path of each file that would change, one per line, and writes
+# nothing; the exit code is 1 when there is one. Only the source files this engine selects are
+# given to it, as globs it expands itself: without them it would also read JSON, Markdown, YAML
+# and the other languages it knows.
+#
+# The release of oxfmt is one binary per platform, named with its target triple
+# (`oxfmt-x86_64-unknown-linux-gnu`), and a manifest cannot rename it: the command looks for
+# that name in the PATH of the task. Not for Windows, which has no `sh`: a ticket, not a
+# mechanism of this mission.
+[format.check]
+run = '''sh -c 'IFS=:; for d in $PATH; do for f in "$d"/oxfmt-*; do if [ -x "$f" ]; then IFS=; exec "$f" "$@"; fi; done; done; echo "oxfmt not found on the PATH of the task: add oxfmt to [toolchain.tools] and run codebase setup" >&2; exit 127' oxfmt -c "{config}" --list-different "**/*.{{ts,tsx,mts,cts,js,jsx,mjs,cjs}}"'''
+files = "project"
+parse = "regex"
+# One diagnostic per file the tool lists. It prints no line, so the finding is at line 1.
+parse_options = { pattern = '^(?P<path>[^\s:\[][^:\r\n]*\.(?:[cm]?[jt]s|[jt]sx))$', severity = "warning", rule = "format", message = "the file is not formatted" }

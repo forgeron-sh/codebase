@@ -2,3 +2,11 @@ schema = 1
 
 [ecosystems.npm]
 exact_versions = "all"
+
+# The engine of the capability `format` for the repositories of this layer (MIS-0101): a fragment
+# may carry any table of the contract, and rules/ is the only folder of a layer that is merged.
+# The layer requires `format` of no kind (that comes with the lint and test engines); the
+# `[capabilities.format]` of a repository wins over this one, so the switch to `prettier` is
+# that one line.
+[capabilities.format]
+engine = "oxfmt"
