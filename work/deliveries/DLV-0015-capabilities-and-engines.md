@@ -24,7 +24,7 @@ INI-0012 done (it is); the cache on by default (it is). DEC-0071 to DEC-0073 acc
 3. TypeScript runs on `oxlint`, `oxfmt` and `vitest`; two engines of one capability (`format`: `oxfmt` and one other) produce the same diagnostic fields from the same fixture defects, and switching one for the other changes one line of the contract (oxfmt and the second engine MIS-0101; vitest MIS-0104; oxlint MIS-0105).
 4. The settings of a capability render to the engine's own config under `.codebase/engines/`, are part of the cache key, and a native escape hatch is visible in `codebase explain engine` (MIS-0100).
 5. `codebase fix` applies the edits of engines that give them; `codebase engine switch` reformats in one commit and writes `.git-blame-ignore-revs` (MIS-0102).
-6. Every adapter has fixtures run against the real pinned tool in CI on the three systems (MIS-0092 on).
+6. Every adapter has fixtures run against the real pinned tool in CI on Linux (MIS-0092 on; DEC-0093 replaced "the three systems").
 
 ## Effort
 
@@ -53,6 +53,7 @@ A plugin ABI for adapters (INI-0008), the editor and AI surfaces (INI-0016), the
 
 ## Log
 
+- 2026-12-07, nf-plan: DEC-0093 accepted, Linux the only tested platform; exit criterion 6 now reads "on Linux". MIS-0100, MIS-0101 and MIS-0103 done (PRs 94, 98, 99); MIS-0105 and MIS-0106 running.
 - 2026-12-07, nf-plan: MIS-0098 done (PR 82 merged). MIS-0100 is split by size: it keeps config rendering and `explain engine`; clippy goes to MIS-0103, cargo-nextest and vitest to MIS-0104, oxlint to MIS-0105 (numbers given by the orchestrator; MIS-0104 and MIS-0105 are not written yet). The vocabulary of DEC-0082 and the catalogue of DEC-0083 come after this delivery, in DLV-0018; `engine switch` here becomes `duty switch` with rules and suppressions in DLV-0020.
 - 2026-12-05, MIS-0092 coder: the crate `codebase-diagnostic` (diagnostic type, schema `codebase-diagnostic-1.json`, five parsers, `docs/diagnostics.md`) is built and set `review`; fixtures captured from the real pinned tools; NB-0123.
 - 2026-12-05, design thread: DEC-0071 to DEC-0073 accepted by the owner's delegation; MIS-0092 and MIS-0093 written `ready`. TypeScript engines set by the benchmark.

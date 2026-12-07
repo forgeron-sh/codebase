@@ -1,7 +1,7 @@
 +++
 id = "DEC-0093"
 title = "Linux is the only platform Codebase tests and supports for now; macOS and Windows are out of scope until the owner reopens them"
-status = "proposed"
+status = "accepted"
 kind = "product"
 gain = "Missions are judged on one platform, the one development environments and agents run on. No mission spends time on a Windows form of a command, a macOS runner or a cross-platform acceptance line, and the exit criteria that ask for three systems stop being unreachable."
 risk = "Code that is portable today drifts: a `sh` command, a path or a signal that only Linux handles goes in unnoticed, and macOS or Windows support later costs more than it would now. A user on a Mac meets bugs nobody saw."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 DEC-0035 (accepted 2026-11-23, from the design study) made `check`, `new` and `update` tier 1 on macOS, Linux and Windows from day one, with engines and tools tier 2 on Windows; design/11 §10 lists the tier 1 targets as darwin-arm64, linux-x64-gnu, linux-x64-musl, linux-arm64-gnu and windows-x64.
 
