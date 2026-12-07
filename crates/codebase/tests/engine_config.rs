@@ -79,7 +79,11 @@ fn the_settings_are_rendered_and_rustfmt_reads_them() -> Test {
     // At 80, the line of 90 columns is reported; at 100 it is accepted.
     let narrow = run(&repo.0, &home.0, "crates/a#format")?;
     assert_eq!(code(&narrow), 1, "{}", both(&narrow));
-    assert!(both(&narrow).contains("crates/a/src/lib.rs"), "{}", both(&narrow));
+    assert!(
+        both(&narrow).contains("crates/a/src/lib.rs"),
+        "{}",
+        both(&narrow)
+    );
     let wide = run(&repo.0, &home.0, "crates/b#format")?;
     assert_eq!(code(&wide), 0, "{}", both(&wide));
     let files = rendered(&repo.0)?;
@@ -88,8 +92,16 @@ fn the_settings_are_rendered_and_rustfmt_reads_them() -> Test {
         .iter()
         .find(|(_, text)| text.contains("max_width = 80\n"))
         .ok_or("no file with max_width = 80")?;
-    assert!(narrow_file.1.contains("tab_spaces = 2\n"), "{}", narrow_file.1);
-    assert!(narrow_file.1.contains("hard_tabs = false\n"), "{}", narrow_file.1);
+    assert!(
+        narrow_file.1.contains("tab_spaces = 2\n"),
+        "{}",
+        narrow_file.1
+    );
+    assert!(
+        narrow_file.1.contains("hard_tabs = false\n"),
+        "{}",
+        narrow_file.1
+    );
     // The directory is the SHA-256 of the bytes of the file.
     for (digest, text) in &files {
         assert_eq!(*digest, sha256(text.as_bytes()), "{text}");
@@ -224,7 +236,10 @@ fn a_native_file_that_cannot_be_used_is_cbk_0668() -> Test {
     let text = plan_error("native_file = \"tools\"", &[("tools/x.toml", "a = 1\n")])?;
     assert!(text.contains("CBK-0668"), "{text}");
     // Not in the syntax of the renderer (TOML).
-    let text = plan_error("native_file = \"fmt.toml\"", &[("fmt.toml", "{ \"json\": 1 }\n")])?;
+    let text = plan_error(
+        "native_file = \"fmt.toml\"",
+        &[("fmt.toml", "{ \"json\": 1 }\n")],
+    )?;
     assert!(text.contains("CBK-0668"), "{text}");
     assert!(text.contains("TOML") || text.contains("toml"), "{text}");
     // Outside the repository: a parent, an absolute path.
@@ -294,21 +309,28 @@ fn two_runs_at_once_leave_one_file_per_digest_and_no_temporary_file() -> Test {
         &[],
     )?;
     let home = Scratch::new("engine-config-home")?;
-    let outputs: Vec<_> = std::thread::scope(|scope| {
+    let outputs: Vec<(i32, String)> = std::thread::scope(|scope| {
         let runs: Vec<_> = (0..4)
-            .map(|_| scope.spawn(|| run(&repo.0, &home.0, "crates/a#format")))
+            .map(|_| {
+                scope.spawn(|| {
+                    run(&repo.0, &home.0, "crates/a#format")
+                        .map(|output| (code(&output), both(&output)))
+                        .map_err(|error| error.to_string())
+                })
+            })
             .collect();
-        runs.into_iter().map(std::thread::JoinHandle::join).collect()
-    });
-    for output in outputs {
-        let output = output.map_err(|_| "a run panicked")??;
-        assert_eq!(code(&output), 0, "{}", both(&output));
+        runs.into_iter()
+            .map(|run| run.join().map_err(|_| "a run panicked".to_owned())?)
+            .collect::<Result<Vec<_>, String>>()
+    })?;
+    for (status, text) in outputs {
+        assert_eq!(status, 0, "{text}");
     }
     let files = engines_files(&repo.0)?;
     assert_eq!(files.len(), 1, "{files:?}");
     let name = files[0].to_string_lossy().into_owned();
     assert!(name.ends_with("/rustfmt.toml"), "{name}");
-    assert!(!name.contains("tmp"), "{name}");
+    assert!(!name.contains(".tmp"), "{name}");
     // It is at `.codebase/engines/rustfmt/<digest>/rustfmt.toml`, the digest of its bytes.
     let digest = files[0]
         .parent()
@@ -336,10 +358,17 @@ fn a_file_with_the_same_digest_is_not_rewritten() -> Test {
     let files = engines_files(&repo.0)?;
     let file = files.first().ok_or("no rendered file")?;
     let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(86_400);
-    fs::OpenOptions::new().write(true).open(file)?.set_modified(old)?;
+    fs::OpenOptions::new()
+        .write(true)
+        .open(file)?
+        .set_modified(old)?;
     let second = run(&repo.0, &home.0, "crates/a#format")?;
     assert_eq!(code(&second), 0, "{}", both(&second));
-    assert_eq!(fs::metadata(file)?.modified()?, old, "the file was rewritten");
+    assert_eq!(
+        fs::metadata(file)?.modified()?,
+        old,
+        "the file was rewritten"
+    );
     Ok(())
 }
 
@@ -368,8 +397,7 @@ fn a_file_with_the_digest_of_another_content_is_replaced_not_trusted() -> Test {
 
 #[cfg(unix)]
 #[test]
-fn a_link_in_place_of_the_engines_directory_is_refused_and_nothing_is_written_through_it()
--> Test {
+fn a_link_in_place_of_the_engines_directory_is_refused_and_nothing_is_written_through_it() -> Test {
     let repo = repository(
         &["a"],
         &project(
@@ -384,7 +412,11 @@ fn a_link_in_place_of_the_engines_directory_is_refused_and_nothing_is_written_th
     let home = Scratch::new("engine-config-home")?;
     let output = run(&repo.0, &home.0, "crates/a#format")?;
     assert_ne!(code(&output), 0, "{}", both(&output));
-    assert_eq!(fs::read_dir(&outside.0)?.count(), 0, "written through a link");
+    assert_eq!(
+        fs::read_dir(&outside.0)?.count(),
+        0,
+        "written through a link"
+    );
     Ok(())
 }
 
@@ -399,7 +431,9 @@ fn the_engines_directory_is_ignored_by_git() -> Test {
     assert!(ignored.success(), "this repository's .gitignore");
     let seeded = fs::read_to_string(repo_root().join("layers/base/files/.gitignore"))?;
     assert!(
-        seeded.lines().any(|line| line.trim() == ".codebase/engines/"),
+        seeded
+            .lines()
+            .any(|line| line.trim() == ".codebase/engines/"),
         "{seeded}"
     );
     Ok(())

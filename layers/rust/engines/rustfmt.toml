@@ -10,11 +10,18 @@ speed = "fast"
 # Rust 1.93.0 is 1.8.0).
 certified = { min = "1.93.0", max = "1.93.0" }
 
+# The settings of `format` are rendered into a `rustfmt.toml` under `.codebase/engines/` (the
+# renderer `rustfmt-toml`, MIS-0100) and `--config-path` makes rustfmt read that file in place of
+# any `rustfmt.toml` or `.rustfmt.toml` it would find in the tree. The edition still comes from
+# the package's `Cargo.toml`.
+[config]
+render = "rustfmt-toml"
+
 # `cargo fmt` with no `-p` and no `--all` checks the package of the current directory (the
 # project's), not the workspace or its path dependencies, and needs no `cargo metadata`. The PATH
 # of a task holds no `cargo`: the command looks for rustup's directory as the `fmt` task of this
 # layer does, then runs it. Nothing is written.
 [format.check]
-run = "sh -c 'for d in \"$CARGO_HOME/bin\" \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do if [ -x \"$d/cargo\" ]; then PATH=\"$d:$PATH\"; export PATH; exec cargo fmt --check -- --color never; fi; done; echo \"cargo not found in CARGO_HOME, ~/.cargo/bin, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup\" >&2; exit 127'"
+run = "sh -c 'for d in \"$CARGO_HOME/bin\" \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do if [ -x \"$d/cargo\" ]; then PATH=\"$d:$PATH\"; export PATH; exec cargo fmt --check -- --config-path \"{config}\" --color never; fi; done; echo \"cargo not found in CARGO_HOME, ~/.cargo/bin, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup\" >&2; exit 127'"
 files = "project"
 parse = "unified-diff"

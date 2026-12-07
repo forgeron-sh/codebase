@@ -169,6 +169,8 @@ The exit code is the run's, whatever the reporting does.
 
 A task an engine made (`docs/capabilities.md`, "An engine as a task") has its output read after each attempt, and after a hit from the replayed log. The diagnostics are printed after the summary, grouped by task, as `codebase check` prints a finding, and written in the run JSON. A parse error is CBK-0661; the task is still what its exit code says, so the report never turns a pass into a fail or the reverse.
 
+Before any task starts, `codebase run` writes the config each engine task renders (`docs/capabilities.md`, "Rendering the settings") under `.codebase/engines/<engine>/<digest>/`, each file whole, by a rename, and not at all when a regular file with the same bytes is already there. A directory of that path that is a link, or a file that cannot be written, stops the run before any task with exit 4.
+
 ## The run as JSON
 
 With `--json <file>`, the run is also written to `<file>` as a `codebase-run/1` document (`schema/codebase-run-1.json`, generated from the types of `codebase_run::document` by `cargo run -p codebase-run --example generate-run-schema`). It is written once the run has started, whatever its end (a failed task, a timeout, a Ctrl-C), after the last task has ended and before the summary is printed, atomically: to a temporary file next to it, then renamed over it (`docs/store.md`). On a plan or contract error, or any error before a task can start, nothing is written and an existing file is left as it is. A file that cannot be written is said on standard error (CBK-0565) and changes neither the summary nor the exit code. The text output, the summary and the exit codes are the same with and without `--json`.

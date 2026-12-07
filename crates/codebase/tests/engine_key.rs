@@ -229,8 +229,8 @@ mod rendered {
 
     fn summary(dir: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
         let task = explain(dir, "crates/a#format")?;
-        task["components"]
-            .as_array()
+        task.get("components")
+            .and_then(serde_json::Value::as_array)
             .and_then(|cs| cs.iter().find(|c| c["name"] == "engine"))
             .and_then(|c| c["summary"].as_str().map(str::to_owned))
             .ok_or_else(|| "no engine component".into())

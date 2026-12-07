@@ -12,6 +12,12 @@ projects = "members"
 # exact versions pinned). The manifests of the fixtures are test data and are not pinned.
 exact_versions = "apps-only"
 
+# The settings of `format` are the ones the `rustfmt.toml` of this repository held: the engine
+# renders them under `.codebase/engines/` when `codebase run format` starts (MIS-0100). The edition
+# is the one of each `Cargo.toml`.
+[capabilities.format]
+settings = { line_width = 100 }
+
 [kinds.repository]
 description = "The repository itself: the files at its root."
 paths = ["."]

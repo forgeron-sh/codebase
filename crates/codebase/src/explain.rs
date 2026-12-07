@@ -336,10 +336,14 @@ fn summary(name: &str, count: Option<usize>, c: &Components) -> String {
             c.options.protected.len()
         ),
         "engine" => c.engine.as_ref().map_or_else(String::new, |engine| {
-            format!(
+            let head = format!(
                 "{} by {} ({})",
                 engine.capability, engine.engine, engine.mode
-            )
+            );
+            match &engine.config {
+                Some(config) => format!("{head}, config sha256:{}", config.hex()),
+                None => head,
+            }
         }),
         _ => String::new(),
     }

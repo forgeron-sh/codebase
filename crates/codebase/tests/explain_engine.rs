@@ -62,19 +62,26 @@ fn the_text_shows_every_item_of_the_goal() -> Test {
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     let text = out(&output);
     assert!(text.contains("crates/a"), "{text}");
-    assert!(!text.contains("crates/b"), "only the project asked for: {text}");
+    assert!(
+        !text.contains("crates/b"),
+        "only the project asked for: {text}"
+    );
     // The engine and the pin of its tool.
     assert!(text.contains("rustfmt"), "{text}");
     assert!(text.contains("1.93.0"), "{text}");
     // The command, with {config} filled: the path relative to the project's directory.
     assert!(text.contains("--config-path"), "{text}");
-    assert!(
-        text.contains("../../.codebase/engines/rustfmt/"),
-        "{text}"
-    );
+    assert!(text.contains("../../.codebase/engines/rustfmt/"), "{text}");
     assert!(!text.contains("{config}"), "{text}");
     // Each translated setting and the engine key it became.
-    for line in ["line_width", "max_width", "indent.width", "tab_spaces", "indent.style", "hard_tabs"] {
+    for line in [
+        "line_width",
+        "max_width",
+        "indent.width",
+        "tab_spaces",
+        "indent.style",
+        "hard_tabs",
+    ] {
         assert!(text.contains(line), "{line} in {text}");
     }
     // The native settings and the native file.
@@ -89,7 +96,10 @@ fn the_text_shows_every_item_of_the_goal() -> Test {
         .map(|rest| rest.chars().take(64).collect::<String>())
         .ok_or("no digest")?;
     assert_eq!(digest.len(), 64, "{text}");
-    assert!(text.contains(&format!("rustfmt/{digest}/rustfmt.toml")), "{text}");
+    assert!(
+        text.contains(&format!("rustfmt/{digest}/rustfmt.toml")),
+        "{text}"
+    );
     // The rustfmt.toml of the root is ignored by the tool.
     assert!(text.contains("ignored"), "{text}");
     assert!(text.contains("rustfmt.toml"), "{text}");
@@ -105,7 +115,10 @@ fn every_project_is_explained_when_none_is_named() -> Test {
     let output = explain(&repo, &["format"])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     let text = out(&output);
-    assert!(text.contains("crates/a") && text.contains("crates/b"), "{text}");
+    assert!(
+        text.contains("crates/a") && text.contains("crates/b"),
+        "{text}"
+    );
     Ok(())
 }
 
@@ -166,7 +179,11 @@ fn the_json_of_the_fixture_is_the_golden() -> Test {
         fs::create_dir_all(golden.parent().ok_or("no parent")?)?;
         fs::write(&golden, &found)?;
     }
-    assert_eq!(found, fs::read_to_string(&golden)?, "bless with CODEBASE_BLESS=1");
+    assert_eq!(
+        found,
+        fs::read_to_string(&golden)?,
+        "bless with CODEBASE_BLESS=1"
+    );
     Ok(())
 }
 
@@ -196,7 +213,11 @@ fn the_key_of_the_task_holds_the_digest_of_the_rendered_bytes() -> Test {
 
 #[test]
 fn a_root_file_the_tool_would_read_is_listed_only_when_there_is_one() -> Test {
-    let repo = repository(&["a"], &project("a", "settings = { line_width = 100 }"), &[])?;
+    let repo = repository(
+        &["a"],
+        &project("a", "settings = { line_width = 100 }"),
+        &[],
+    )?;
     let output = explain(&repo, &["format", "--format", "json"])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     let document: Value = serde_json::from_str(&out(&output))?;
@@ -223,7 +244,11 @@ fn an_unknown_capability_is_cbk_0650() -> Test {
     let output = explain(&repo, &["formt"])?;
     assert_eq!(code(&output), 2, "{}{}", out(&output), err(&output));
     assert!(err(&output).contains("CBK-0650"), "{}", err(&output));
-    assert!(err(&output).contains("did you mean `format`"), "{}", err(&output));
+    assert!(
+        err(&output).contains("did you mean `format`"),
+        "{}",
+        err(&output)
+    );
     Ok(())
 }
 
@@ -238,9 +263,25 @@ fn a_project_that_does_not_exist_is_an_error() -> Test {
 
 #[test]
 fn a_setting_that_cannot_be_rendered_is_reported_with_its_code() -> Test {
-    let repo = repository(&["a"], &project("a", "settings = { quotes = \"double\" }"), &[])?;
+    let repo = repository(
+        &["a"],
+        &project("a", "settings = { quotes = \"double\" }"),
+        &[],
+    )?;
     let output = explain(&repo, &["format"])?;
     assert_eq!(code(&output), 1, "{}{}", out(&output), err(&output));
     assert!(err(&output).contains("CBK-0666"), "{}", err(&output));
+    Ok(())
+}
+
+#[test]
+fn the_committed_schema_is_the_generated_one() -> Test {
+    let committed = fs::read_to_string(repo_root().join("schema/codebase-explain-engine-1.json"))?;
+    assert_eq!(
+        committed,
+        codebase_plan::explain_engine_json_schema(),
+        "schema/codebase-explain-engine-1.json is out of date: regenerate it with \
+         `cargo run -p codebase-plan --example generate-explain-engine-schema > schema/codebase-explain-engine-1.json`"
+    );
     Ok(())
 }

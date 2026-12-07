@@ -1,5 +1,11 @@
 # Changelog of the layer rust
 
+## 1.5.0
+
+- The engine `rustfmt` renders the settings of `format` (MIS-0100): it names the renderer `rustfmt-toml` (`[config] render`) and runs `cargo fmt --check -- --config-path "{config}" --color never`. `codebase run` writes a `rustfmt.toml` under `.codebase/engines/rustfmt/<digest>/` from `[capabilities.format] settings` (`line_width` becomes `max_width`, `indent` becomes `hard_tabs` and `tab_spaces`, `line_endings` becomes `newline_style`), then `native`, then `native_file`, and rustfmt reads that file in place of any `rustfmt.toml` of the tree. The digest of the file is part of the key of the task. A repository whose `format` task ran with its own `rustfmt.toml` must move its settings into `[capabilities.format]` (or `native_file`): the file is no longer read by this task, and `codebase explain engine format` lists it as ignored. The edition still comes from `Cargo.toml`.
+- The task `fmt` of the kind `crate` is not changed: it still reads `rustfmt.toml` from the tree.
+- No migration. `codebase update` from 1.4.0 changes the engine file.
+
 ## 1.4.0
 
 - The engine `rustfmt` (`engines/rustfmt.toml`) provides the capability `format` of `base` 1.6.0: `cargo fmt --check` in the directory of the project, which checks that package only and writes nothing; its output (a unified diff) is read into one diagnostic per hunk. The layer sets it as the engine of `format` (a fragment of the layer), so a kind that requires `format` gets `<project>#format` as a task (`codebase run format`) and `codebase capabilities` says `rustfmt`.

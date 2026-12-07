@@ -5,6 +5,7 @@
 .env.production
 .env.development
 .codebase/update/
+.codebase/engines/
 # <<< codebase:base
 
 # >>> codebase:ts

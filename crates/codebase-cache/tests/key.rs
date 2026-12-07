@@ -545,8 +545,11 @@ fn the_rendered_config_digest_is_written_only_when_there_is_one() {
             engine.config = Some(Sum([3; 32]));
         }
         let (p, w) = (preimage(&plain), preimage(&with));
-        assert!(w.starts_with(&p), "the digest is written after the settings");
-        assert_eq!(w.len(), p.len() + 32);
+        assert!(
+            w.starts_with(&p),
+            "the digest is written after the settings"
+        );
+        assert_eq!(w.len(), p.len() + 8 + 32, "a length, then the digest");
         assert_eq!(codebase_cache::key::decode(&p), Some(plain.normalised()));
         assert_eq!(codebase_cache::key::decode(&w), Some(with.normalised()));
         let mut other = with.clone();

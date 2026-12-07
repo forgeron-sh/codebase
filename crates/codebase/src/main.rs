@@ -10,6 +10,7 @@ mod doctor;
 mod engine_tasks;
 mod exec;
 mod explain;
+mod explain_engine;
 mod extends;
 mod hooks;
 mod identity;
@@ -531,7 +532,7 @@ fn command() -> Command {
         )
         .subcommand(
             Command::new("explain")
-                .about("Explain what Codebase decides: `explain hash` prints the key of each task")
+                .about("Explain what Codebase decides: `explain hash` prints the key of each task, `explain engine` the engine and config of a capability")
                 .subcommand_required(true)
                 .subcommand(
                     Command::new("hash")
@@ -560,6 +561,31 @@ fn command() -> Command {
                                 .help("The platform the keys are made for, instead of the machine's"),
                         )
                         .args(affected_args()),
+                )
+                .subcommand(
+                    Command::new("engine")
+                        .about("Print, for each project that requires the capability, the engine and the pin of its tool, the command, the settings translated and the native ones, and the rendered config with its digest; runs nothing, writes nothing")
+                        .after_help("The settings of the capability are rendered into the engine's own config under `.codebase/engines/<engine>/<digest>/` when `codebase run` starts (docs/capabilities.md); this command renders them in memory and says what they became. A tool config file of the tree that the rendered config makes the tool ignore is listed as `ignored`. `--format json` is codebase-explain-engine/1.\nExit codes: 0 printed; 1 a project that does not exist, or settings that cannot be rendered (CBK-0663, CBK-0665 to CBK-0668); 2 codebase.toml is invalid or the capability is defined by no layer (CBK-0650); 4 no git repository or no clock.")
+                        .arg(
+                            Arg::new("capability")
+                                .value_name("CAPABILITY")
+                                .required(true)
+                                .help("The capability, as a layer defines it: `format`"),
+                        )
+                        .arg(
+                            Arg::new("projects")
+                                .value_name("PROJECT")
+                                .num_args(0..)
+                                .help("Only these projects (their paths, `.` for the root); every project that requires the capability when none is given"),
+                        )
+                        .arg(
+                            Arg::new("format")
+                                .long("format")
+                                .value_name("FORMAT")
+                                .value_parser(["text", "json"])
+                                .default_value("text")
+                                .help("text or json (codebase-explain-engine/1)"),
+                        ),
                 ),
         )
         .subcommand(run_command())
@@ -1212,6 +1238,30 @@ fn main() -> ExitCode {
                         Some(_) | None => plan::Format::Text,
                     },
                 })
+            }
+            Some(("engine", engine_matches)) => {
+                let projects: Vec<&str> = engine_matches
+                    .get_many::<String>("projects")
+                    .into_iter()
+                    .flatten()
+                    .map(String::as_str)
+                    .collect();
+                explain_engine::run(
+                    &explain_engine::Options {
+                        capability: engine_matches
+                            .get_one::<String>("capability")
+                            .map_or("", String::as_str),
+                        projects: &projects,
+                        format: match engine_matches
+                            .get_one::<String>("format")
+                            .map(String::as_str)
+                        {
+                            Some("json") => plan::Format::Json,
+                            Some(_) | None => plan::Format::Text,
+                        },
+                    },
+                    None,
+                )
             }
             Some(_) | None => ExitCode::from(2),
         },

@@ -105,7 +105,7 @@
       "type": "object",
       "properties": {
         "render": {
-          "description": "The name of a config renderer (MIS-0100 fills them).",
+          "description": "The name of a config renderer (`rustfmt-toml`): it renders the settings of the capability\ninto the engine's own config, which `{config}` stands for (MIS-0100).",
           "type": "string"
         }
       },

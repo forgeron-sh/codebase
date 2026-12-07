@@ -1,5 +1,10 @@
 # Changelog of the layer base
 
+## 1.7.0
+
+- `.gitignore` ignores `.codebase/engines/`, where `codebase run` writes the config it renders for an engine from the settings of a capability (MIS-0100): content-addressed, never committed. The line is added to the seeded file for a new repository; a repository that already has a `.gitignore` adds it by hand (the file is seeded, so `codebase update` does not touch it).
+- No migration.
+
 ## 1.6.0
 
 - The layer defines the official capabilities `format`, `lint` and `test` (`capabilities/<name>.toml`, MIS-0099). A kind that lists one in `requires_capabilities` is checked by the built-in rule `capability-missing` of `codebase check` (CBK-0326): a warning until 2027-03-01, an error from then, unless an engine provides the capability or the project has a waiver. No capability has a `recommended_engine` yet and no kind of the official layers requires one, so a repository that updates to 1.6.0 sees no new finding. `docs/capabilities.md` says how to choose an engine.

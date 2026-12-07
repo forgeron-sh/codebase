@@ -29,7 +29,7 @@ pub(super) struct Reported {
 
 /// The pin of `tool` in the toolchain of the contract: its exact version, or what the native
 /// file it is read from holds; `unknown` when neither is written.
-fn pin(contract: &Contract, root: &Path, tool: &str) -> String {
+pub(crate) fn pin(contract: &Contract, root: &Path, tool: &str) -> String {
     let Some(toolchain) = &contract.toolchain else {
         return "unknown".to_owned();
     };
@@ -55,6 +55,75 @@ fn pin(contract: &Contract, root: &Path, tool: &str) -> String {
             .unwrap_or_else(|| "unknown".to_owned()),
         None => "unknown".to_owned(),
     }
+}
+
+/// Writes the config each engine task of the plan holds (MIS-0100) under `.codebase/engines/`,
+/// before any task starts. The path is content-addressed (`<engine>/<digest>/<file>`), so a file
+/// that is already there with the bytes asked for is left alone, and anything else is written to
+/// a temporary file in its directory and renamed onto it: two runs at once leave one file, and
+/// a reader never sees half of one. No directory of the path may be a link, so that nothing is
+/// written outside the repository through one.
+pub(super) fn write_configs(plan: &Plan, root: &Path) -> Result<(), String> {
+    let mut done: Vec<&str> = Vec::new();
+    for task in &plan.tasks {
+        let Some(config) = task
+            .engine
+            .as_ref()
+            .and_then(|engine| engine.config.as_ref())
+        else {
+            continue;
+        };
+        if done.contains(&config.path.as_str()) {
+            continue;
+        }
+        done.push(&config.path);
+        write_config(root, &config.path, &config.bytes)
+            .map_err(|problem| format!("cannot write the config `{}`: {problem}", config.path))?;
+    }
+    Ok(())
+}
+
+fn write_config(root: &Path, path: &str, bytes: &[u8]) -> Result<(), String> {
+    let target = root.join(path);
+    let mut at = root.to_path_buf();
+    let parts: Vec<&str> = path.split('/').collect();
+    let Some((_, directories)) = parts.split_last() else {
+        return Err("the path is empty".to_owned());
+    };
+    for part in directories {
+        at.push(part);
+        match std::fs::symlink_metadata(&at) {
+            Ok(found) if found.is_dir() => {}
+            Ok(found) if found.file_type().is_symlink() => {
+                return Err(format!(
+                    "`{}` is a link: a config is never written through one",
+                    at.display()
+                ));
+            }
+            Ok(_) => return Err(format!("`{}` is not a directory", at.display())),
+            Err(_) => match std::fs::create_dir(&at) {
+                Ok(()) => {}
+                // Another run made it between the look and the creation: look again.
+                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                    let found = std::fs::symlink_metadata(&at)
+                        .map_err(|error| format!("`{}`: {error}", at.display()))?;
+                    if !found.is_dir() {
+                        return Err(format!("`{}` is not a directory", at.display()));
+                    }
+                }
+                Err(error) => return Err(format!("`{}`: {error}", at.display())),
+            },
+        }
+    }
+    // A regular file with these bytes is the config already; a link or another content is
+    // replaced, whole, by the rename.
+    if let Ok(found) = std::fs::symlink_metadata(&target)
+        && found.is_file()
+        && std::fs::read(&target).is_ok_and(|have| have == bytes)
+    {
+        return Ok(());
+    }
+    codebase_template::write_atomic(&target, bytes).map_err(|error| error.to_string())
 }
 
 /// The text a log is read from: the standard output, or the standard error when the standard

@@ -74,4 +74,3 @@ pub fn repository(
 pub fn project(name: &str, body: &str) -> String {
     format!("[project.\"crates/{name}\".capabilities.format]\n{body}\n")
 }
-

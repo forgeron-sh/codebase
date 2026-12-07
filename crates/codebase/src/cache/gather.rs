@@ -707,5 +707,9 @@ fn engine_key(info: &codebase_plan::EngineInfo) -> Option<codebase_cache::key::E
         mode: info.mode.clone(),
         file: Sum::from_hex(&info.file_digest)?,
         settings: Sum::from_hex(&info.settings_digest)?,
+        config: match &info.config {
+            Some(config) => Some(Sum::from_hex(&config.digest)?),
+            None => None,
+        },
     })
 }

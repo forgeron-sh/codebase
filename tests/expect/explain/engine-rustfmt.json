@@ -1,0 +1,78 @@
+{
+  "schema": "codebase-explain-engine/1",
+  "capability": "format",
+  "projects": [
+    {
+      "project": "crates/a",
+      "engine": "rustfmt",
+      "tool": "rust",
+      "pin": "1.93.0",
+      "command": "sh -c 'for d in \"$CARGO_HOME/bin\" \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do if [ -x \"$d/cargo\" ]; then PATH=\"$d:$PATH\"; export PATH; exec cargo fmt --check -- --config-path \"../../.codebase/engines/rustfmt/a46c65bf57a0bc921e0a1afb9f9cf1b38c4b82cd11fb827e7d668750ef717342/rustfmt.toml\" --color never; fi; done; echo \"cargo not found in CARGO_HOME, ~/.cargo/bin, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup\" >&2; exit 127'",
+      "settings": [
+        {
+          "setting": "line_width",
+          "value": "80",
+          "key": "max_width",
+          "rendered": "80"
+        },
+        {
+          "setting": "indent.style",
+          "value": "\"space\"",
+          "key": "hard_tabs",
+          "rendered": "false"
+        },
+        {
+          "setting": "indent.width",
+          "value": "2",
+          "key": "tab_spaces",
+          "rendered": "2"
+        }
+      ],
+      "native": [
+        {
+          "key": "use_small_heuristics",
+          "value": "\"Max\"",
+          "source": "native"
+        },
+        {
+          "key": "reorder_imports",
+          "value": "false",
+          "source": "native_file"
+        }
+      ],
+      "native_file": "tools/fmt.toml",
+      "config": {
+        "renderer": "rustfmt-toml",
+        "path": ".codebase/engines/rustfmt/a46c65bf57a0bc921e0a1afb9f9cf1b38c4b82cd11fb827e7d668750ef717342/rustfmt.toml",
+        "digest": "a46c65bf57a0bc921e0a1afb9f9cf1b38c4b82cd11fb827e7d668750ef717342"
+      },
+      "ignored": [
+        "rustfmt.toml"
+      ]
+    },
+    {
+      "project": "crates/b",
+      "engine": "rustfmt",
+      "tool": "rust",
+      "pin": "1.93.0",
+      "command": "sh -c 'for d in \"$CARGO_HOME/bin\" \"$HOME/.cargo/bin\" /opt/homebrew/bin /usr/local/bin; do if [ -x \"$d/cargo\" ]; then PATH=\"$d:$PATH\"; export PATH; exec cargo fmt --check -- --config-path \"../../.codebase/engines/rustfmt/73ccef71c144683ac3774b350e4a8aa80a2b58f74f1a1de82089927fb4a08b35/rustfmt.toml\" --color never; fi; done; echo \"cargo not found in CARGO_HOME, ~/.cargo/bin, /opt/homebrew/bin or /usr/local/bin: install Rust with rustup\" >&2; exit 127'",
+      "settings": [
+        {
+          "setting": "line_width",
+          "value": "100",
+          "key": "max_width",
+          "rendered": "100"
+        }
+      ],
+      "native": [],
+      "config": {
+        "renderer": "rustfmt-toml",
+        "path": ".codebase/engines/rustfmt/73ccef71c144683ac3774b350e4a8aa80a2b58f74f1a1de82089927fb4a08b35/rustfmt.toml",
+        "digest": "73ccef71c144683ac3774b350e4a8aa80a2b58f74f1a1de82089927fb4a08b35"
+      },
+      "ignored": [
+        "rustfmt.toml"
+      ]
+    }
+  ]
+}

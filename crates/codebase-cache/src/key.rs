@@ -165,8 +165,11 @@ pub struct Options {
 
 /// The component `engine` of the key of a task an engine made (MIS-0098): the capability, the
 /// engine, the mode, the digest of the engine file as the merge of the layers left it and the
-/// digest of the settings of the capability for the project. It is written after `options` and
-/// only when there is one, so that the key of a task with no engine is the key it always was.
+/// digest of the settings of the capability for the project, and, for an engine whose adapter
+/// names a config renderer (MIS-0100), the SHA-256 of the bytes it rendered. It is written after
+/// `options` and only when there is one, so that the key of a task with no engine is the key it
+/// always was; the digest of the config follows the settings only when there is one, so that the
+/// key of a task whose engine has no renderer is the key it was before MIS-0100.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct EngineKey {
     pub capability: String,
@@ -174,6 +177,9 @@ pub struct EngineKey {
     pub mode: String,
     pub file: Sum,
     pub settings: Sum,
+    /// The SHA-256 of the rendered config; `None` when the engine has no renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<Sum>,
 }
 
 /// The components of a task key, in the order of DEC-0060 4. Lists are given in any order: the
@@ -389,6 +395,11 @@ impl Reader<'_> {
                 mode: self.text()?,
                 file: self.sum()?,
                 settings: self.sum()?,
+                config: if self.bytes.is_empty() {
+                    None
+                } else {
+                    Some(self.sum()?)
+                },
             });
         }
         Some(components)
@@ -620,6 +631,9 @@ impl Writer {
             self.text(&engine.mode);
             self.sum(&engine.file);
             self.sum(&engine.settings);
+            if let Some(config) = &engine.config {
+                self.sum(config);
+            }
         }
     }
 }

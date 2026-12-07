@@ -187,6 +187,17 @@ fn engine(old: Option<&EngineKey>, new: Option<&EngineKey>) -> Option<String> {
                 new.capability,
                 changed(&old.settings, &new.settings)
             )
+        } else if old.config != new.config {
+            format!(
+                "rendered config of {} changed {}",
+                new.capability,
+                match (&old.config, &new.config) {
+                    (Some(old), Some(new)) => changed(old, new),
+                    (Some(_), None) => "(no longer rendered)".to_owned(),
+                    (None, Some(_)) => "(now rendered)".to_owned(),
+                    (None, None) => String::new(),
+                }
+            )
         } else {
             format!(
                 "engine mode of {} changed ({} → {})",
