@@ -6,7 +6,7 @@ delivery = "DLV-0015"
 decided = ["DEC-0071", "DEC-0072", "DEC-0073"]
 closes = []
 context = ["design/19-capabilities-and-engines.md", "docs/capabilities.md", "docs/diagnostics.md", "work/missions/MIS-0098-an-engine-runs/report.md", "work/missions/MIS-0100-engine-config-rendered/mission.md", "layers/rust/engines/rustfmt.toml", "layers/rust/rules/rust-toolchain-file/rule.toml", "layers/rust/files/codebase.toml.j2", "crates/codebase-diagnostic/tests/fixtures/"]
-touches = ["layers/rust/engines/clippy.toml", "layers/rust/layer.toml", "layers/rust/rules/rust-toolchain-file/rule.toml", "layers/rust/CHANGELOG.md", "layers/rust/kinds/", "codebase.toml", "codebase.lock", "examples/shop-rust/", "crates/codebase/tests/engine_clippy.rs", "crates/codebase/tests/rust_layer_update.rs", "work/missions/MIS-0103-clippy-engine-of-lint/"]
+touches = ["layers/rust/engines/clippy.toml", "layers/rust/layer.toml", "layers/rust/rules/rust-toolchain-file/rule.toml", "layers/rust/CHANGELOG.md", "layers/rust/kinds/", "codebase.toml", "codebase.lock", "examples/shop-rust/", "examples/shop/", "crates/codebase/tests/engine_clippy.rs", "crates/codebase/tests/rust_layer_update.rs", "work/missions/MIS-0103-clippy-engine-of-lint/"]
 mode = "afk"
 review = []
 depends_on = ["MIS-0100"]
@@ -43,7 +43,7 @@ This repository requires `lint` of `kind:library` and `kind:binary`, as it alrea
   - a second run with the cache is a hit with the same diagnostics;
   - changing the root `clippy.toml` is a miss.
 - [ ] `codebase capabilities` on this repository says `lint  clippy` for the libraries and the binaries. `codebase run lint` passes on this repository, and `codebase check --strict` exits 0.
-- [ ] `cargo xtask shop` regenerates `examples/shop-rust/`, which stays strict-clean. `codebase lock` is committed.
+- [ ] `cargo xtask shop` regenerates `examples/shop-rust/` and `examples/shop/` (it extends the rust layer too), which stay strict-clean. `codebase lock` is committed.
 - [ ] The rust layer's minor version and its CHANGELOG move. Tests that name the version (for example `crates/codebase/tests/rust_layer_update.rs`) are updated and named in the report.
 - [ ] `cargo test --workspace` and `python3 .nanofactory/check.py` pass.
 
