@@ -1,7 +1,7 @@
 +++
 id = "MIS-0103"
 title = "clippy runs as the engine of `lint` for Rust, and the rust layer requires `format` and `lint` of its crates"
-status = "ready"
+status = "running"
 delivery = "DLV-0015"
 decided = ["DEC-0071", "DEC-0072", "DEC-0073"]
 closes = []
