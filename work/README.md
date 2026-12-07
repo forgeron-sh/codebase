@@ -18,7 +18,7 @@ Learnt from MIS-0100 (2026-12-07: about 55 minutes from launch to merge, of whic
 - **Reports.** A sub-agent may be refused the Write tool for `report.md` and `review.md`. It writes them with a shell heredoc, or returns their text and the orchestrator commits it.
 - **Review.** The orchestrator launches the review as soon as the pull request is open, while CI runs.
 - **Known flaky tests**: DEF-0001 (broker `slots` and `leftovers` under load), until MIS-0106 closes it.
-- **Serial by nature.** Every mission that adds an engine bumps a layer's version and regenerates `examples/` and the lock, so their `touches` overlap. DEC-0092 (proposed) would lift that.
+- **Generated files and layer versions (DEC-0092).** `examples/`, `codebase.lock` and the locks under `examples/` are left out when the orchestrator compares `touches`. After a merge, each running branch merges `main` and runs `cargo xtask shop` and `codebase lock` again; a conflict in a generated file is resolved by regenerating, never by hand. A mission that changes a layer writes its entry under `## Unreleased` in the layer's CHANGELOG and leaves `version` alone. When a delivery ends, `nf-plan` moves each changed layer to its next minor version, turns `Unreleased` into that version and regenerates.
 
 ## What the migration of 2026-12 did
 

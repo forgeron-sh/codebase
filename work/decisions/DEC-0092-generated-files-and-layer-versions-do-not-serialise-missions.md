@@ -1,7 +1,7 @@
 +++
 id = "DEC-0092"
 title = "Generated files do not count when deciding whether two missions overlap, and a layer's version moves once per delivery, not once per mission"
-status = "proposed"
+status = "accepted"
 kind = "process"
 gain = "Missions that add engines to different layers can run in parallel. Today every one of them bumps a layer, regenerates `examples/` and the lock, and so overlaps every other."
 risk = "A branch merged after another must regenerate `examples/` and `codebase.lock` and may meet a conflict there. Between two releases, a layer's content changes under the same version, so `codebase update` cannot tell two states of it apart."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 The owner asked on 2026-12-07 how missions could be resolved faster. MIS-0100 took about 55 minutes from launch to merge. Two facts limit the next missions of DLV-0015:
 

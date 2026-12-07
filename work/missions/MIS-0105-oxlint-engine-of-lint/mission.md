@@ -3,7 +3,7 @@ id = "MIS-0105"
 title = "oxlint runs as the engine of `lint` for TypeScript, and the ts kinds require `format` and `lint`"
 status = "ready"
 delivery = "DLV-0015"
-decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019"]
+decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0018", "DEC-0019", "DEC-0092"]
 closes = []
 context = ["design/19-capabilities-and-engines.md", "docs/capabilities.md", "docs/diagnostics.md", "docs/tools.md", "registry/tools/README.md", "crates/codebase-diagnostic/tests/fixtures/oxlint/", "work/missions/MIS-0101-typescript-format-engines/mission.md", "work/missions/MIS-0101-typescript-format-engines/report.md", "work/missions/MIS-0103-clippy-engine-of-lint/report.md"]
 touches = ["registry/tools/", "crates/codebase/tests/registry.rs", "crates/codebase/tests/engine_oxlint.rs", "layers/ts/", "examples/shop/", "docs/capabilities.md", "docs/tools.md", ".github/workflows/tools-real.yml", "work/missions/MIS-0105-oxlint-engine-of-lint/"]
@@ -24,7 +24,7 @@ DLV-0015's exit criterion 3 says that TypeScript runs on oxlint, oxfmt and vites
    - a `[lint.check]` table whose output is read by an existing parser, checked against the real output already captured in `crates/codebase-diagnostic/tests/fixtures/oxlint/`;
    - the project's sources as inputs;
    - a certified range at the pinned version.
-3. The `ts` layer sets oxlint as the engine of `lint`. Its `package` and `app` kinds require `format` and `lint`. It moves by a minor version, with its CHANGELOG.
+3. The `ts` layer sets oxlint as the engine of `lint`. Its `package` and `app` kinds require `format` and `lint`. It writes its entry under `## Unreleased` in its CHANGELOG and leaves `version` alone (DEC-0092).
 4. On a fixture TypeScript project with one lint defect, `codebase run lint` exits 1 and prints one diagnostic with path, line and the oxlint rule. On a clean project it exits 0.
 
 ## Out of scope
