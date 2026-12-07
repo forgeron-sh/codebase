@@ -1,7 +1,7 @@
 +++
 id = "DEC-0088"
 title = "Codebase plans and prepares releases from its model, through a release adapter (release-please first, a first-party one later); publishing stays a task"
-status = "proposed"
+status = "accepted"
 kind = "product"
 gain = "Releases computed from the graph of projects and their kinds, with changelogs that can name deliveries and missions; one ecosystem from contract to tag, without rewriting release-please up front."
 risk = "Reverses a non-goal of `design/01`; the first-party adapter, if built, has to match years of release-please edge cases."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 `design/01` §3 lists "a release tool" as a non-goal (release-please, changesets, cargo-release, `nx release` instead; a rule checks that a release config exists per publishable kind). `design/13` §E6 says Codebase should "certify and never release"; `design/16` F5 already foresees a `codebase release plan` but never the publish step. The owner asked on 2026-12-07 whether Codebase could handle releases and the GitHub side (tags, releases) to build an ecosystem, and whether release-please should be rewritten or used as an engine.
 

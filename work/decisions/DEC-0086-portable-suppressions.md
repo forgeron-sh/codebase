@@ -1,7 +1,7 @@
 +++
 id = "DEC-0086"
 title = "Inline suppressions keep the incumbent's syntax where the new tool honours it; lasting waivers live in Codebase with a fingerprint, a reason, an owner and an expiry; a switch rewrites what the new tool cannot read"
-status = "proposed"
+status = "accepted"
 kind = "product"
 gain = "Suppressions survive a change of tool; long-lived exceptions become visible, owned and dated across the fleet instead of scattered in comments."
 risk = "Codebase-held waivers depend on fingerprints that must stay stable across edits; rewriting comments touches many files in one commit."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 RES-0002: every tool has its own inline syntax (`eslint-disable`, `biome-ignore`, `oxlint-disable`, `noqa`, `#[allow]`, `//nolint`, `gitleaks:allow`). The tools that win migrations honour the incumbent's comments: Oxlint reads `eslint-disable*`, Ruff reads `# flake8: noqa`, oxfmt reads `prettier-ignore`; Biome's and golangci-lint's are read by no other tool. SARIF models the result of a suppression (`kind`, `status`, `justification`) but not its syntax. A baseline made of a tool's own fingerprints does not survive a change of tool. DEC-0017 already gives waivers an owner and an expiry at the level of the contract.
 

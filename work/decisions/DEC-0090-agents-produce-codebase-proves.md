@@ -1,7 +1,7 @@
 +++
 id = "DEC-0090"
 title = "Agents produce, Codebase proves: every finding and every migration is a work order with its proof, served through the CLI"
-status = "proposed"
+status = "accepted"
 kind = "product"
 gain = "Work that was too costly to do by hand (adapters, rule maps, migrations, fleet fixes, presets extracted from a repository) becomes cheap, while every verdict stays reproducible, offline and immune to instructions hidden in repository content."
 risk = "Briefs that are vague or proofs that are weak make agents produce work that passes without being right; the CLI's JSON becomes an interface to keep stable."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 The owner asked on 2026-12-07 whether, since agents cost little, Codebase should hand as much as possible to them, and stated that agents use Codebase through its CLI, not through MCP. DEC-0034 (proposed, not accepted) planned an MCP surface for agents, and `design/19` §9 ranks MCP second after the CLI. DEC-0044 (accepted) already sets that Codebase never calls a model and hands work to the user's agent through files.
 

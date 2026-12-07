@@ -1,7 +1,7 @@
 +++
 id = "DEC-0084"
 title = "Each family of duties has one result form, exchanged in an open standard: SARIF, JUnit or CTRF, lcov, OSV and CycloneDX"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 gain = "Results stay the same when a tool changes; licences, audit, secrets and tests no longer have to be squeezed into the shape of a linter's diagnostic."
 risk = "Five result types instead of one; each needs a parser, a renderer for the existing outputs (terminal, report, annotations) and fixtures."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 DEC-0073 makes every engine report through one diagnostic type, `codebase-diagnostic/1`. That fits format, lint and typecheck, but not tests (counts, durations, failures), coverage (lines), the bill of materials or vulnerabilities. RES-0001 found that every system surveyed forces licences, audit and secrets into the linter shape, and RES-0002 lists the open standards each family already has: SARIF 2.1.0 (emitted natively by Biome, Oxlint, Ruff, golangci-lint, Gitleaks and osv-scanner), JUnit XML, TAP and CTRF for tests, lcov and Cobertura for coverage, CycloneDX and SPDX for SBOMs, the OSV schema for vulnerabilities.
 

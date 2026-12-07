@@ -1,7 +1,7 @@
 +++
 id = "DEC-0087"
 title = "A preset declares the presets it requires; presets resolve into one order, merge key by key, refuse unordered conflicts, and reach repositories by reference, generation, three-way merge or migration, in that order of preference"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 gain = "A way of building repositories (a TypeScript monorepo on Cloudflare, for example) can grow and carry its foundations with it, without each repository listing and ordering every layer by hand."
 risk = "Dependency resolution between presets adds versions to reconcile and a new class of errors (two presets requiring incompatible versions of a third)."
@@ -10,10 +10,12 @@ size_means = "`requires` with resolution into the lock, key-by-key merge rules, 
 review_if = "Repositories need `ignore` often, or resolution conflicts appear between presets of the same organisation."
 from = "human"
 superseded_by = ""
-amended_by = []
+amended_by = ["DEC-0091"]
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 Today a layer cannot include another: composition happens only in a repository's `extends` list (DEC-0016), so a repository must know and order every layer a way of building needs. The owner (2026-12-07) wants a preset to be "a way of doing common to several projects" that grows over time and carries many things with it: an architecture of folders, a core package, imposed dependencies. RES-0003 compared three composition models: single inheritance (Maven's parent POM, which had to add BOM import because a project has one parent), an ordered list where the last wins (Renovate presets, TypeScript `extends`, with per-option merging and `ignorePresets`), and a dependency graph with hard and soft ordering (devcontainer Features: `dependsOn`, `installsAfter`, cycles are errors). For updates, it found that referencing a shared config needs no merge, that generated files are kept honest by failing CI on manual edits (projen), that three-way merge from recorded answers works for files that must live in the repository (copier, cruft), and that structural changes need versioned migrations (Nx). It found no precedent for marked regions inside a file.
 

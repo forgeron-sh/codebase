@@ -1,7 +1,7 @@
 +++
 id = "DEC-0091"
 title = "Extensions provide building blocks, presets apply them to a repository or to a project, and rules work at three levels: project, repository and fleet"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 gain = "An organisation publishes its kinds, rules, adapters and presets without depending on Codebase's releases; a project combines a language and a platform (`ts/app` and `cloudflare/worker`) without a kind for every pair."
 risk = "One more notion (extension) and namespaced kinds; third-party adapters widen what Codebase must certify; per-project presets add a resolution step per project."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 The owner proposed on 2026-12-07 that Codebase import a number of extensions, each bringing its rules and presets; that presets and rules be usable on a project; and that other rules work on the repository, either for every repository or between projects (for example, no import of an app by an app, or by a package).
 

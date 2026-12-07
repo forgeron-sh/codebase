@@ -2,9 +2,10 @@
 id = "DEC-0034"
 title = "Agent interface"
 kind = "architecture"
-status = "proposed"
+status = "superseded"
 supersedes = []
 affects = []
+superseded_by = "DEC-0090"
 +++
 
 ## Question

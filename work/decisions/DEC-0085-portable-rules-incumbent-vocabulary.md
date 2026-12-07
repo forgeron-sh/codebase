@@ -1,7 +1,7 @@
 +++
 id = "DEC-0085"
 title = "Portability is measured in five levels; rules are named in the vocabulary of the tool a family replaces, and a switch reports what it keeps and loses before it acts"
-status = "proposed"
+status = "accepted"
 kind = "product"
 gain = "Changing the tool of a duty becomes a one-line change with a known cost, shown before anything is touched; no system surveyed offers it."
 risk = "Rule maps are work to build and keep current per adapter; a rule marked exact can still behave differently in an edge case."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 `design/19` §6 calls normalised rule identifiers "a convenience, never a promise". The owner's goal (2026-12-07) is portability: replace one tool with another cheaply, carrying the configuration and, where possible, the rules. RES-0002 found that no aggregator (Trunk, qlty, MegaLinter, treefmt, dprint, golangci-lint) translates rules between tools: rule translation exists only in the migration commands of tools that replace an incumbent (`biome migrate eslint`, `@oxlint/migrate`, `oxfmt --migrate=prettier`, Ruff's reuse of flake8 codes). Those tools all align on the incumbent's vocabulary: Oxlint keeps ESLint rule names, Ruff keeps flake8 codes under prefixes, each Biome rule page names its source ("Same as no-debugger"). SARIF 2.1.0 has the fields to carry equivalences (`taxonomies`, `relationships`) but no tool publishes them. Security rules already share CWE.
 

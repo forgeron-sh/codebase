@@ -1,7 +1,7 @@
 +++
 id = "DEC-0082"
 title = "The model is named with seven words (duty, contract, adapter, tool, result, policy, preset) and three for structure (repository, project, kind)"
-status = "proposed"
+status = "accepted"
 kind = "product"
 gain = "One word per concept, each one understood outside Codebase; the side that is required (duty) is no longer confused with the side that provides it (adapter and tool)."
 risk = "Renaming accepted terms (capability, engine, layer) costs documentation, schema and code changes, and readers of older decisions meet two vocabularies."
@@ -10,10 +10,12 @@ size_means = "A rename across docs, schemas, error messages and the layer files,
 review_if = "Users or agents keep using the old words after a release, or a new concept appears that none of the seven covers."
 from = "human"
 superseded_by = ""
-amended_by = []
+amended_by = ["DEC-0091"]
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 DEC-0071 named a project's duty a *capability* and the tool behind it an *engine*; DEC-0015 and DEC-0016 name the unit of shared policy a *layer*. The owner asked on 2026-12-07 for the best universal model, starting from Codebase's goal alone (`design/01` §1) rather than from what is built. The survey of RES-0001 (about twenty systems) and RES-0003 found that the systems converge on the same stages but use their words in conflicting senses: *plugin* has three meanings, *backend* two, *check* means typecheck in Pants and any check elsewhere; *preset* (Renovate, Nx) is the most widely understood name for a named bundle that a repository extends; *template* means copied once; *layer* has no precedent.
 

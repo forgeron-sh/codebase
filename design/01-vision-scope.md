@@ -26,7 +26,7 @@ The last row is the most interesting product insight of this study: Forgeron's r
 | An import-graph linter inside a package | dependency-cruiser, cargo-deny wrappers, clippy `disallowed-*`, import-linter (Python) exist; Forgeron's 30 folder rules are its domain [I1] | `delegate` rules + self-test certification |
 | A secret scanner | detection quality is a full-time job; gitleaks is MIT [X69] | gitleaks as a pinned tool, rule `no-secrets` delegates to it |
 | A dependency updater | Renovate, Dependabot | rule: an update config exists and extends the org preset |
-| A release tool | release-please, changesets, cargo-release, `nx release` | rule: a release config exists per publishable kind |
+| A publishing tool (amended by DEC-0088: Codebase plans and prepares releases through a release adapter, release-please first) | registries' own tools: `npm publish`, `cargo publish`, `wrangler deploy` | tasks of a `publish` workflow triggered by the release |
 | A vulnerability or licence scanner of dependencies | osv-scanner (Apache-2.0), cargo-deny (Apache-2.0) [X69] | delegate |
 | Remote execution | Bazel/Buck2 territory, many person-years [RA1] | REAPI cache only |
 | A macOS sandbox | `sandbox-exec` is deprecated [X41]; Endpoint Security needs a restricted entitlement [X41] | honest "no sandbox" + Linux observe mode in CI |

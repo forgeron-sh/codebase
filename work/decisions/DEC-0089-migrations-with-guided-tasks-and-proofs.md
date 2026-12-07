@@ -1,7 +1,7 @@
 +++
 id = "DEC-0089"
 title = "A preset migration combines mechanical steps, guided tasks for an agent each with a proof Codebase checks, and human sign-offs; the lock moves only when every proof holds"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 gain = "Changes that no data migration can express (a library replaced, a folder renamed with its imports, a new architecture) reach every repository with instructions an agent can follow and a definition of done that Codebase verifies."
 risk = "A proof that is too weak lets an unfinished migration pass; repositories can stay half-migrated for a long time."
@@ -14,6 +14,8 @@ amended_by = []
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 `docs/migrations.md` describes migrations as data (move a file, set a key, rename a project); a migration never runs a command (CBK-0425). DEC-0044 (accepted) hands a conflicted update to an agent: `codebase update --handoff` writes `.codebase/update/GUIDE.md`, the agent edits with its own tools, `--continue` re-runs `check` and refuses leftover markers and edits outside the listed files; Codebase never calls a model.
 

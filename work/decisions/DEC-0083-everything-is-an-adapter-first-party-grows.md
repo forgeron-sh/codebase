@@ -1,7 +1,7 @@
 +++
 id = "DEC-0083"
 title = "Every duty runs through an adapter of a catalogue certified by Codebase; Codebase's own implementations are first-party adapters, written one by one when they beat the tool"
-status = "proposed"
+status = "accepted"
 kind = "architecture"
 gain = "One mechanism for every duty, whether Codebase or a third-party tool does the work; a first-party implementation replaces a tool by passing the same contract tests, never by a rewrite of the model."
 risk = "Codebase owns the upkeep of a catalogue of adapters across tool versions; a first-party adapter can be started for the pride of it rather than because it is better."
@@ -10,10 +10,12 @@ size_means = "The catalogue, its certification by fixtures and the move of the e
 review_if = "An adapter breaks on a tool release more than once a quarter, or a first-party adapter is proposed without a measured gain over the tool."
 from = "human"
 superseded_by = ""
-amended_by = []
+amended_by = ["DEC-0091"]
 +++
 
 ## Context
+
+The owner accepted this decision on 2026-12-07.
 
 DEC-0071 puts engines in layers (`layers/rust/engines/rustfmt.toml`), so each layer author writes and certifies its own. The owner asked on 2026-12-07 whether Codebase should rewrite tools (release-please first), use them as engines, or treat everything as an engine and grow its own implementations over time. RES-0001 found that the systems which describe tools as data (Trunk, qlty, MegaLinter) keep one central catalogue, and that their pinned versions drift apart (the same linter pinned at three versions by three catalogues on one day), so the repository must own its pins. RES-0004 found that the part of release-please a Forgeron repository uses is about 8,800 lines and its tests 31,500: a rewrite is possible, but its value is in the edge cases, not in the code.
 
