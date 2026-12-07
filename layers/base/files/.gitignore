@@ -4,3 +4,4 @@
 .env.production
 .env.development
 .codebase/update/
+.codebase/engines/

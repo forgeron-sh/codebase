@@ -147,7 +147,8 @@ pub struct ModeTable {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ConfigTable {
-    /// The name of a config renderer (MIS-0100 fills them).
+    /// The name of a config renderer (`rustfmt-toml`): it renders the settings of the capability
+    /// into the engine's own config, which `{config}` stands for (MIS-0100).
     pub render: String,
 }
 

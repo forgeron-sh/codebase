@@ -175,6 +175,37 @@ pub struct EngineInfo {
     /// nothing at all when it has none.
     #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
     pub settings_digest: String,
+    /// The config the engine's renderer made from the settings (MIS-0100); absent when the
+    /// engine names no renderer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub config: Option<EngineConfig>,
+}
+
+/// The config rendered for an engine task: where it is written, whose digest the key holds, and
+/// what `codebase explain engine` says of it. The bytes are what the run writes; nothing is
+/// written by the plan.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[schemars(deny_unknown_fields)]
+pub struct EngineConfig {
+    /// The renderer: `rustfmt-toml`.
+    pub renderer: String,
+    /// From the root of the repository, with `/`: `.codebase/engines/<engine>/<digest>/<file>`.
+    pub path: String,
+    /// SHA-256 of the bytes of the file, 64 lower-case hex digits: the directory it is in.
+    #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
+    pub digest: String,
+    /// The bytes of the file.
+    #[serde(skip)]
+    pub bytes: Vec<u8>,
+    /// What the settings became.
+    #[serde(skip)]
+    pub translated: Vec<codebase_model::contract::Translated>,
+    /// The keys of `native`.
+    #[serde(skip)]
+    pub native: Vec<codebase_model::contract::Entry>,
+    /// The `native_file` and the keys it gave.
+    #[serde(skip)]
+    pub native_file: Option<(String, Vec<codebase_model::contract::Entry>)>,
 }
 
 /// What the binary reads of the capabilities and engines for the plan to turn into a task

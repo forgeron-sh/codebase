@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "EngineExplanation",
+  "description": "`codebase explain engine <capability>`.",
+  "type": "object",
+  "properties": {
+    "capability": {
+      "type": "string"
+    },
+    "projects": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/ExplainedProject"
+      }
+    },
+    "schema": {
+      "description": "`codebase-explain-engine/1`.",
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "capability",
+    "projects"
+  ],
+  "$defs": {
+    "ConfigLine": {
+      "description": "The config that was rendered.",
+      "type": "object",
+      "properties": {
+        "digest": {
+          "description": "SHA-256 of the bytes of the file, 64 lower-case hex digits.",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "path": {
+          "description": "From the root of the repository.",
+          "type": "string"
+        },
+        "renderer": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "renderer",
+        "path",
+        "digest"
+      ]
+    },
+    "ExplainedProject": {
+      "description": "One project.",
+      "type": "object",
+      "properties": {
+        "command": {
+          "description": "The command of the task, `{config}` and `{project}` filled.",
+          "type": "string"
+        },
+        "config": {
+          "description": "The rendered config; absent when the engine names no renderer.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfigLine"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "engine": {
+          "type": "string"
+        },
+        "ignored": {
+          "description": "The tool config files of the tree that the rendered config makes the tool ignore, from the\nroot, sorted.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "native": {
+          "description": "The keys that passed through untouched, `native` first, then the `native_file`.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeLine"
+          }
+        },
+        "native_file": {
+          "description": "The `native_file` of the settings, from the root; absent when there is none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pin": {
+          "description": "The pin of that entry: its version, or `unknown`.",
+          "type": "string"
+        },
+        "project": {
+          "description": "The path of the project from the root, `.` for the root.",
+          "type": "string"
+        },
+        "settings": {
+          "description": "The settings that were translated, in the order of the vocabulary.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SettingLine"
+          }
+        },
+        "tool": {
+          "description": "The entry of the toolchain the engine runs with.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "project",
+        "engine",
+        "tool",
+        "pin",
+        "command",
+        "settings",
+        "native",
+        "ignored"
+      ]
+    },
+    "NativeLine": {
+      "description": "A key of the engine's own config that passed through untouched.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string"
+        },
+        "source": {
+          "description": "`native` (written in the contract) or `native_file` (read from the file).",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value, as TOML.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "value",
+        "source"
+      ]
+    },
+    "SettingLine": {
+      "description": "A setting that was translated into a key of the engine's own config.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "description": "The key it became in the engine's config.",
+          "type": "string"
+        },
+        "rendered": {
+          "description": "The value in the engine's config, as TOML.",
+          "type": "string"
+        },
+        "setting": {
+          "description": "The setting as the vocabulary of the capability names it: `indent.width`.",
+          "type": "string"
+        },
+        "value": {
+          "description": "The value as the contract wrote it, as TOML.",
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "setting",
+        "value",
+        "key",
+        "rendered"
+      ]
+    }
+  }
+}

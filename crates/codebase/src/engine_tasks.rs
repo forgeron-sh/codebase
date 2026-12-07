@@ -9,11 +9,11 @@ use std::path::Path;
 
 use codebase_cache::key::Sum;
 use codebase_contract::{
-    CapabilityChoice, CapabilityModel, Contract, Date, EngineFile, FilesMode, Levels, Mode, Status,
-    resolve,
+    CapabilityChoice, CapabilityModel, Contract, Date, EngineFile, FilesMode, Levels, Mode,
+    RENDERERS, RenderError, Status, resolve,
 };
 use codebase_model::Workspace;
-use codebase_plan::{EngineInfo, EngineSpec, EngineTask, Error, Origin, codes};
+use codebase_plan::{EngineConfig, EngineInfo, EngineSpec, EngineTask, Error, Origin, codes};
 use serde_json::{Map, Value};
 
 use crate::extends::LayerFile;
@@ -84,8 +84,9 @@ fn asks_for_config(template: &str) -> bool {
     template.replace("{{", "").contains("{config}")
 }
 
-/// The template with `{project}` and `{files}` filled and the doubled braces made single.
-fn render(template: &str, project: &str, files: &str) -> String {
+/// The template with `{project}`, `{files}` and `{config}` filled and the doubled braces made
+/// single. A `{config}` with no path to give is left as it is.
+fn render(template: &str, project: &str, files: &str, config: Option<&str>) -> String {
     let mut out = String::new();
     let mut chars = template.chars().peekable();
     while let Some(c) = chars.next() {
@@ -109,6 +110,7 @@ fn render(template: &str, project: &str, files: &str) -> String {
                 match name.as_str() {
                     "project" => out.push_str(project),
                     "files" => out.push_str(files),
+                    "config" if config.is_some() => out.push_str(config.unwrap_or_default()),
                     other => {
                         out.push('{');
                         out.push_str(other);
@@ -304,12 +306,44 @@ fn one(
             Some(origin(source, "tool")),
         ));
     }
-    if asks_for_config(&table.run) {
+    let config = match engine.config.as_ref() {
+        Some(table_config) => Some(rendered_config(
+            project,
+            capability,
+            engine,
+            source,
+            &table_config.render,
+            settings,
+            root,
+        )?),
+        None => None,
+    };
+    if config.is_none() && asks_for_config(&table.run) {
         return Err(Error::new(
             codes::CONFIG_NOT_RENDERED,
             format!("the engine `{name}` runs `{capability}` with `{{config}}`"),
-            "rendering the settings into a config file is not done yet (MIS-0100)",
-            "choose an engine whose command needs no `{config}`",
+            "the adapter names no `[config] render`, so no config is rendered for it",
+            format!(
+                "add `[config] render` to the engine file (the renderers are {}), or take `{{config}}` out of the command",
+                RENDERERS.join(", ")
+            ),
+            Some(origin(source, "run")),
+        ));
+    }
+    let config_arg = config
+        .as_ref()
+        .map(|config| relative_to_project(project, &config.path));
+    if let Some(argument) = &config_arg
+        && let Some(bad) = argument.chars().find(|c| !shell_safe(*c))
+    {
+        return Err(Error::new(
+            codes::CONFIG_NOT_RENDERED,
+            format!(
+                "the path of the config of `{capability}` for `{project}`, `{argument}`, has the character `{}`",
+                bad.escape_default()
+            ),
+            "the path is written into a command that a shell reads",
+            "rename the directory of the project to letters, digits and `._-+@=,:~%`",
             Some(origin(source, "run")),
         ));
     }
@@ -332,7 +366,7 @@ fn one(
             Some(origin(source, "parse_options")),
         ));
     }
-    let run = render(&table.run, project, ".");
+    let run = render(&table.run, project, ".", config_arg.as_deref());
     let pass = if engine.tool == "rust" {
         vec!["CARGO_HOME".to_owned(), "RUSTUP_HOME".to_owned()]
     } else {
@@ -352,6 +386,196 @@ fn one(
             parse_options: table.parse_options.clone(),
             file_digest: Sum::of(source.text.as_bytes()).hex(),
             settings_digest: settings.digest(root).hex(),
+            config,
         },
+    })
+}
+
+/// The characters a path may have to be written into a command: the ones no shell reads.
+fn shell_safe(c: char) -> bool {
+    c.is_alphanumeric() || "._-+@=,:~%/ ".contains(c)
+}
+
+/// The path from the directory of the project to a path from the root of the repository.
+fn relative_to_project(project: &str, path: &str) -> String {
+    let depth = project
+        .split('/')
+        .filter(|part| !part.is_empty() && *part != ".")
+        .count();
+    format!("{}{path}", "../".repeat(depth))
+}
+
+/// The most a `native_file` may hold: a config of a tool is a few lines.
+const NATIVE_FILE_LIMIT: u64 = 1 << 20;
+
+/// The text of the `native_file` `path`, a path from the root of the repository: relative, with
+/// no `..`, and, once the links are followed, still inside the root. A problem is a sentence for
+/// CBK-0668.
+fn read_native_file(root: &Path, path: &str) -> Result<String, String> {
+    let relative = Path::new(path);
+    if path.is_empty() {
+        return Err("is empty".to_owned());
+    }
+    if relative.is_absolute() || path.starts_with('/') || path.starts_with('\\') {
+        return Err("is an absolute path, and a native file is inside the repository".to_owned());
+    }
+    if relative.components().any(|part| {
+        !matches!(
+            part,
+            std::path::Component::Normal(_) | std::path::Component::CurDir
+        )
+    }) {
+        return Err("leaves the repository (a `..`, a drive or a root in the path)".to_owned());
+    }
+    let inside = root.canonicalize().map_err(|error| {
+        format!("cannot be placed: the root of the repository is unreadable ({error})")
+    })?;
+    let found = root.join(relative).canonicalize().map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            "does not exist".to_owned()
+        } else {
+            format!("cannot be read: {error}")
+        }
+    })?;
+    if !found.starts_with(&inside) {
+        return Err("is a link that leaves the repository".to_owned());
+    }
+    let metadata = std::fs::metadata(&found).map_err(|error| format!("cannot be read: {error}"))?;
+    if !metadata.is_file() {
+        return Err("cannot be read: it is not a file".to_owned());
+    }
+    if metadata.len() > NATIVE_FILE_LIMIT {
+        return Err(format!(
+            "is larger than {NATIVE_FILE_LIMIT} bytes, which no config of a tool is"
+        ));
+    }
+    let bytes = std::fs::read(&found).map_err(|error| format!("cannot be read: {error}"))?;
+    String::from_utf8(bytes).map_err(|_| "is not UTF-8 text".to_owned())
+}
+
+/// The config of `capability` for `project`, rendered by `renderer`; every problem of the
+/// settings is found here, when the task is made.
+#[expect(
+    clippy::result_large_err,
+    reason = "the plan's own error type is what `EngineSpec` holds"
+)]
+fn rendered_config(
+    project: &str,
+    capability: &str,
+    engine: &EngineFile,
+    source: &EngineSource,
+    renderer: &str,
+    settings: &Settings,
+    root: &Path,
+) -> Result<EngineConfig, Error> {
+    let name = &engine.engine;
+    let file_error = |problem: String| {
+        let path = settings.native_file.as_deref().unwrap_or_default();
+        Error::new(
+            codes::NATIVE_FILE,
+            format!("the `native_file` `{path}` of `{capability}` for `{project}` {problem}"),
+            "a native file is read when the task is made: a file inside the repository, in the syntax of the config of the engine",
+            "write a path from the root of the repository, to a file of the syntax of the engine's own config",
+            None,
+        )
+    };
+    let text = match settings.native_file.as_deref() {
+        Some(path) => Some((path, read_native_file(root, path).map_err(&file_error)?)),
+        None => None,
+    };
+    let rendering = codebase_contract::render(
+        renderer,
+        capability,
+        &settings.settings,
+        &settings.native,
+        text.as_ref().map(|(path, text)| (*path, text.as_str())),
+    )
+    .map_err(|error| match error {
+        RenderError::UnknownRenderer { name: wanted } => Error::new(
+            codes::CONFIG_NOT_RENDERED,
+            format!("the engine `{name}` names the renderer `{wanted}`"),
+            format!("Codebase has the renderers {}", RENDERERS.join(", ")),
+            "write one of them in `[config] render` of the engine file",
+            Some(origin(source, "config")),
+        ),
+        RenderError::UnknownSetting {
+            capability: of,
+            setting,
+            closest,
+            known,
+        } => Error::new(
+            codes::SETTING_UNKNOWN,
+            format!("the setting `{setting}` is not in the vocabulary of `{of}` (project `{project}`)"),
+            if known.is_empty() {
+                format!("`{of}` has no common settings yet")
+            } else {
+                format!("the settings of `{of}` are {}", known.join(", "))
+            },
+            match closest {
+                Some(near) => format!(
+                    "write `{near}`, or put the engine's own setting in `native`"
+                ),
+                None => "remove it, or put the engine's own setting in `native`".to_owned(),
+            },
+            None,
+        ),
+        RenderError::BadValue {
+            setting,
+            expected,
+            found,
+        } => Error::new(
+            codes::SETTING_UNKNOWN,
+            format!("the setting `{setting}` of `{capability}` is {found} (project `{project}`)"),
+            format!("it must be {expected}"),
+            "write a value it accepts, or put the engine's own setting in `native`",
+            None,
+        ),
+        RenderError::Untranslatable {
+            renderer: by,
+            setting,
+            translated,
+        } => Error::new(
+            codes::SETTING_NOT_TRANSLATED,
+            format!(
+                "the renderer `{by}` of the engine `{name}` cannot translate the setting `{setting}` of `{capability}` (project `{project}`)"
+            ),
+            format!("`{by}` translates {}", translated.join(", ")),
+            format!(
+                "remove `{setting}`, choose an engine that has it, or put the engine's own setting in `native`"
+            ),
+            None,
+        ),
+        RenderError::Twice { key, first, second } => Error::new(
+            codes::SETTING_TWICE,
+            format!(
+                "the key `{key}` of the config of `{name}` is set twice for `{capability}` (project `{project}`)"
+            ),
+            format!("it is set by {first} and by {second}"),
+            "set it in one place",
+            None,
+        ),
+        RenderError::NativeValue { key } => Error::new(
+            codes::SETTING_UNKNOWN,
+            format!("the value of `native.{key}` of `{capability}` cannot be written as TOML (project `{project}`)"),
+            "a native value is passed to the engine as TOML",
+            "write a string, a number, a boolean, an array or a table",
+            None,
+        ),
+        RenderError::NativeFileSyntax { path: _, problem } => file_error(format!(
+            "is not in the syntax of the config of `{name}` (TOML): {problem}"
+        )),
+    })?;
+    let digest = Sum::of(&rendering.bytes).hex();
+    Ok(EngineConfig {
+        renderer: renderer.to_owned(),
+        path: format!(".codebase/engines/{name}/{digest}/{}", rendering.file_name),
+        digest,
+        bytes: rendering.bytes,
+        translated: rendering.translated,
+        native: rendering.native,
+        native_file: settings
+            .native_file
+            .clone()
+            .map(|path| (path, rendering.native_file)),
     })
 }

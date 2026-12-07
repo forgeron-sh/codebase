@@ -372,6 +372,7 @@ fn an_engine_that_changed_is_said_in_one_sentence() {
             mode: "check".to_owned(),
             file: sum(file),
             settings: sum(settings),
+            config: None,
         })
     };
     let mut old = base();
@@ -386,4 +387,27 @@ fn an_engine_that_changed_is_said_in_one_sentence() {
     assert!(said.contains("settings of format changed"), "{said}");
     let said = first_difference(&base(), &old).unwrap_or_default();
     assert!(said.contains("is now run by the engine rustfmt"), "{said}");
+}
+
+#[test]
+fn a_rendered_config_that_changed_is_said_in_one_sentence() {
+    let engine = |config: Option<u8>| {
+        Some(codebase_cache::key::EngineKey {
+            capability: "format".to_owned(),
+            engine: "rustfmt".to_owned(),
+            mode: "check".to_owned(),
+            file: sum(1),
+            settings: sum(2),
+            config: config.map(sum),
+        })
+    };
+    let mut old = base();
+    old.engine = engine(Some(5));
+    let mut moved = base();
+    moved.engine = engine(Some(6));
+    let said = first_difference(&old, &moved).unwrap_or_default();
+    assert!(said.contains("rendered config of format changed"), "{said}");
+    moved.engine = engine(None);
+    let said = first_difference(&old, &moved).unwrap_or_default();
+    assert!(said.contains("rendered config of format changed"), "{said}");
 }

@@ -11,6 +11,7 @@
 mod affected;
 mod checks;
 pub mod codes;
+mod explain;
 mod graph;
 mod reference;
 mod resolve;
@@ -27,11 +28,15 @@ pub use affected::{
 };
 pub use checks::when_problems;
 pub use codebase_rules::when::WhenValues;
+pub use explain::{
+    ConfigLine, EXPLAIN_ENGINE_SCHEMA, EngineExplanation, ExplainedProject, NativeLine,
+    SettingLine, explain_engine_json_schema,
+};
 pub use graph::string_steps;
 pub use types::{
-    Affected, Builtin, Command, CycleStep, Edge, EngineInfo, EngineSpec, EngineTask, Error, Origin,
-    Plan, PlanStep, Reason, ReasonKind, SCHEMA, SkipReason, Task, WhenInputs, WorkflowStep,
-    json_schema,
+    Affected, Builtin, Command, CycleStep, Edge, EngineConfig, EngineInfo, EngineSpec, EngineTask,
+    Error, Origin, Plan, PlanStep, Reason, ReasonKind, SCHEMA, SkipReason, Task, WhenInputs,
+    WorkflowStep, json_schema,
 };
 
 /// One text the contract was merged from.

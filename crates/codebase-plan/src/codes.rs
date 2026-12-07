@@ -59,10 +59,23 @@ pub const TOOL_NOT_IN_TOOLCHAIN: &str = "CBK-0660";
 pub const OUTPUT_NOT_PARSED: &str = "CBK-0661";
 /// The pattern of a `regex` adapter is not a regex, or lacks a required group.
 pub const BAD_PATTERN: &str = "CBK-0662";
-/// A command template asks for `{config}`: rendering a config is not done yet (MIS-0100).
+/// A command template asks for `{config}` of an engine that renders none (no `[config] render`,
+/// or a renderer Codebase does not have), or the path of the rendered file cannot be written into
+/// a command safely (MIS-0100).
 pub const CONFIG_NOT_RENDERED: &str = "CBK-0663";
 /// The code a diagnostic of an engine is printed with, as a finding.
 pub const ENGINE_DIAGNOSTIC: &str = "CBK-0664";
+/// A setting outside the vocabulary of its capability, or with a value it does not accept
+/// (MIS-0100).
+pub const SETTING_UNKNOWN: &str = "CBK-0665";
+/// A setting of the vocabulary that the renderer of the engine cannot translate (MIS-0100).
+pub const SETTING_NOT_TRANSLATED: &str = "CBK-0666";
+/// A key of the engine's own config set by two of the settings, `native` and `native_file`
+/// (MIS-0100).
+pub const SETTING_TWICE: &str = "CBK-0667";
+/// A `native_file` that is missing, unreadable, not in the syntax of the engine's config, or
+/// outside the repository (MIS-0100).
+pub const NATIVE_FILE: &str = "CBK-0668";
 
 /// The codes of `--affected`, in order.
 pub const AFFECTED: [&str; 4] = [SHALLOW, UNKNOWN_BASE, UNRELATED, CHANGE_UNREADABLE];

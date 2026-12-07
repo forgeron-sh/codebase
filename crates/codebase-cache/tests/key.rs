@@ -485,6 +485,7 @@ fn engine_key(file: u8, settings: u8) -> EngineKey {
         mode: "check".to_owned(),
         file: Sum([file; 32]),
         settings: Sum([settings; 32]),
+        config: None,
     }
 }
 
@@ -529,4 +530,32 @@ fn every_field_of_the_engine_changes_the_preimage() {
     change(&|e| e.mode = "fix".to_owned());
     change(&|e| e.file = Sum([9; 32]));
     change(&|e| e.settings = Sum([9; 32]));
+}
+
+// ---- MIS-0100: the digest of the rendered config ----------------------------------------------
+
+#[test]
+fn the_rendered_config_digest_is_written_only_when_there_is_one() {
+    let mut rng = Rng(77);
+    for _ in 0..100 {
+        let mut plain = random(&mut rng);
+        plain.engine = Some(engine_key(1, 2));
+        let mut with = plain.clone();
+        if let Some(engine) = with.engine.as_mut() {
+            engine.config = Some(Sum([3; 32]));
+        }
+        let (p, w) = (preimage(&plain), preimage(&with));
+        assert!(
+            w.starts_with(&p),
+            "the digest is written after the settings"
+        );
+        assert_eq!(w.len(), p.len() + 8 + 32, "a length, then the digest");
+        assert_eq!(codebase_cache::key::decode(&p), Some(plain.normalised()));
+        assert_eq!(codebase_cache::key::decode(&w), Some(with.normalised()));
+        let mut other = with.clone();
+        if let Some(engine) = other.engine.as_mut() {
+            engine.config = Some(Sum([4; 32]));
+        }
+        assert_ne!(preimage(&other), w);
+    }
 }

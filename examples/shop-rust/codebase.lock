@@ -2,15 +2,15 @@ version = 1
 
 [[layer]]
 name = "base"
-version = "1.6.0"
+version = "1.7.0"
 source = "path:../../layers/base"
-tree = "sha256:316187dc92171467215fbacf5011a84d5863baefc98865bf1b8aa87ff241859d"
+tree = "sha256:196c6e51188c0f8613889050f75cec73d44f2096904991450ef3678eaf3d3c01"
 
 [[layer]]
 name = "rust"
-version = "1.4.0"
+version = "1.5.0"
 source = "path:../../layers/rust"
-tree = "sha256:74ef2acb4b4abafde04b2155767acd27bcd6d282d33ae8fd750f49fd750d1bb8"
+tree = "sha256:75eb3c82de06cac07b7fa94558cd1931a6e12cab2c2708caddd95435b405a6ab"
 
 [files.".editorconfig"]
 ownership = "regions"

@@ -21,7 +21,7 @@
 
 mod cache;
 mod checks;
-mod engine;
+pub(crate) mod engine;
 mod observe;
 mod output;
 mod prepare;
@@ -170,6 +170,14 @@ fn go(options: &Options) -> Result<ExitCode, ExitCode> {
     let (plan, contract, workspace) =
         crate::plan::build_with_workspace(&targets, options.base.as_deref(), options.platform)?;
     let ready = prepare::prepare(&plan, &contract, options.platform)?;
+    // The config of each engine task (MIS-0100), written before any task starts.
+    if let Err(problem) = engine::write_configs(&plan, &ready.root) {
+        crate::print::stderr(&format!(
+            "error: {}\n",
+            codebase_store::escape_control(&problem)
+        ));
+        return Err(ExitCode::from(EXIT_ENVIRONMENT));
+    }
     // The built-in steps first, in the order of `prepare`: they have no project and no
     // `needs`, and nothing needs them; the positions of the tasks follow them.
     let offset = plan.builtins.len();

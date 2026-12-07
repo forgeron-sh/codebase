@@ -5,6 +5,7 @@
 
 pub mod engines;
 pub mod pending;
+pub mod rustfmt;
 pub mod shop;
 pub mod shop_update;
 pub mod toolcli;

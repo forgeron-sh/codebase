@@ -218,3 +218,89 @@ fn the_other_components_are_what_they_were() -> Test {
     );
     Ok(())
 }
+
+// ---- MIS-0100: the digest of the rendered config ----------------------------------------------
+
+mod rendered {
+    use super::{Test, code, codebase, err, explain, key, out};
+    use crate::support::engines::{change, codebase_in_home};
+    use crate::support::rustfmt::{project, repository};
+    use crate::support::{Scratch, sha256};
+
+    fn summary(dir: &std::path::Path) -> Result<String, Box<dyn std::error::Error>> {
+        let task = explain(dir, "crates/a#format")?;
+        task.get("components")
+            .and_then(serde_json::Value::as_array)
+            .and_then(|cs| cs.iter().find(|c| c["name"] == "engine"))
+            .and_then(|c| c["summary"].as_str().map(str::to_owned))
+            .ok_or_else(|| "no engine component".into())
+    }
+
+    #[test]
+    fn the_engine_component_holds_the_sha_256_of_the_rendered_bytes() -> Test {
+        let repo = repository(&["a"], &project("a", "settings = { line_width = 80 }"), &[])?;
+        let home = Scratch::new("engine-key-home")?;
+        let ran = codebase_in_home(&repo.0, &home.0, &["run", "crates/a#format", "--no-cache"])?;
+        assert!(code(&ran) <= 1, "{}{}", out(&ran), err(&ran));
+        let dir = repo.0.join(".codebase/engines/rustfmt");
+        let mut digests = Vec::new();
+        for entry in std::fs::read_dir(&dir)? {
+            digests.push(sha256(&std::fs::read(entry?.path().join("rustfmt.toml"))?));
+        }
+        assert_eq!(digests.len(), 1, "{digests:?}");
+        let text = summary(&repo.0)?;
+        assert!(text.contains(&digests[0]), "{text} lacks {}", digests[0]);
+        // The text form of `explain hash` shows it as well.
+        let shown = codebase(&repo.0, &["explain", "hash", "crates/a#format"])?;
+        assert_eq!(code(&shown), 0, "{}", err(&shown));
+        assert!(out(&shown).contains(&digests[0]), "{}", out(&shown));
+        Ok(())
+    }
+
+    #[test]
+    fn a_setting_native_or_the_bytes_of_native_file_change_the_key() -> Test {
+        let mut seen: Vec<(String, String)> = Vec::new();
+        for body in [
+            "settings = { line_width = 80 }",
+            "settings = { line_width = 90 }",
+            "settings = { line_width = 80, indent = { style = \"tab\" } }",
+            "native = { use_small_heuristics = \"Max\" }",
+            "native = { use_small_heuristics = \"Off\" }",
+            "native_file = \"fmt.toml\"",
+        ] {
+            let repo = repository(
+                &["a"],
+                &project("a", body),
+                &[("fmt.toml", "reorder_imports = false\n")],
+            )?;
+            let pair = (summary(&repo.0)?, key(&repo.0, "crates/a#format")?);
+            assert!(
+                !seen.iter().any(|(s, k)| *s == pair.0 || *k == pair.1),
+                "{body} did not change the key"
+            );
+            seen.push(pair);
+        }
+        // The bytes of the native file, not only its name.
+        let repo = repository(
+            &["a"],
+            &project("a", "native_file = \"fmt.toml\""),
+            &[("fmt.toml", "reorder_imports = false\n")],
+        )?;
+        let first = key(&repo.0, "crates/a#format")?;
+        change(&repo.0, "fmt.toml", "reorder_imports = true\n")?;
+        assert_ne!(first, key(&repo.0, "crates/a#format")?);
+        Ok(())
+    }
+
+    #[test]
+    fn the_same_settings_give_the_same_key_in_two_checkouts() -> Test {
+        let body = "settings = { line_width = 80 }";
+        let one = repository(&["a"], &project("a", body), &[])?;
+        let two = repository(&["a"], &project("a", body), &[])?;
+        assert_eq!(
+            key(&one.0, "crates/a#format")?,
+            key(&two.0, "crates/a#format")?
+        );
+        Ok(())
+    }
+}
