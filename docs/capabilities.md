@@ -93,7 +93,7 @@ After each attempt of such a task (and after a cache hit, from the replayed log,
 
 ### The engines of TypeScript
 
-`layers/ts/engines/oxfmt.toml` and `prettier.toml` (MIS-0101) both provide `format`: two engines of one capability. The `ts` layer sets `oxfmt` (a fragment, `rules/format-engine/rule.toml`); a repository switches to Prettier with `engine = "prettier"` in its own `[capabilities.format]`, the one line that changes in the contract, provided `[toolchain.tools]` holds both tools (and `node`, which Prettier's script needs). The `ts` kinds require `format` of no kind yet: that comes with the lint and test engines, and `examples/shop` stays strict-clean.
+`layers/ts/engines/oxfmt.toml` and `prettier.toml` (MIS-0101) both provide `format`: two engines of one capability. The `ts` layer sets `oxfmt` (a fragment, in `rules/versions-exact/rule.toml`: a layer merges only the `rule.toml` of its rules, and a rule needs fixtures); a repository switches to Prettier with `engine = "prettier"` in its own `[capabilities.format]`, the one line that changes in the contract, provided `[toolchain.tools]` holds both tools (and `node`, which Prettier's script needs). The `ts` kinds require `format` of no kind yet: that comes with the lint and test engines, and `examples/shop` stays strict-clean.
 
 | | `oxfmt` | `prettier` |
 | --- | --- | --- |

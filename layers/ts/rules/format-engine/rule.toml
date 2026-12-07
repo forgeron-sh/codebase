@@ -1,9 +1,0 @@
-schema = 1
-
-# The engine of the capability `format` for the repositories of this layer (MIS-0101): a fragment
-# of a layer may carry any table of the contract. The layer requires `format` of no kind (the
-# requirement comes with the lint and test engines); a repository does, for the kinds it
-# chooses. The engine of a repository's own `[capabilities.format]` wins over this one: the
-# switch to `prettier` is that one line.
-[capabilities.format]
-engine = "oxfmt"
