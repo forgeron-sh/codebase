@@ -9,6 +9,17 @@ Work is planned and recorded here with the Nanofactory method: `.nanofactory/MET
 - **Decisions**: the files before DEC-0081 keep their own front matter (`withdrawn`, `kind = "tech"`, `supersedes`, `affects`); `design/14-decisions-log.md` is the readable table, kept in step with the files.
 - **Missions before the migration** keep their own fields (`risk`, `needs_owner`) and their reports without front matter; the former run files (`review.md`, `review-2.md`, `fix-round-1.md`...) are in each mission's folder.
 
+## How agents run missions here
+
+Learnt from MIS-0100 (2026-12-07: about 55 minutes from launch to merge, of which 33 between the test commit and the code commit, mostly builds and full test runs).
+
+- **One build directory.** Agents in a worktree set `CARGO_TARGET_DIR` to the main checkout's `target/`. A fresh worktree otherwise compiles the workspace from cold and holds about 12 GB, and the session's disk allowance runs out. Cargo locks the directory, so two agents build one after the other; missions that can run in parallel are rare here (below).
+- **Tests.** `cargo nextest run` (installed by the environment's setup script, 0.9.152) on the crates touched while working. The whole workspace runs once, before the last push. nextest runs no doctests: `cargo test --doc` covers them where a crate has some.
+- **Reports.** A sub-agent may be refused the Write tool for `report.md` and `review.md`. It writes them with a shell heredoc, or returns their text and the orchestrator commits it.
+- **Review.** The orchestrator launches the review as soon as the pull request is open, while CI runs.
+- **Known flaky tests**: DEF-0001 (broker `slots` and `leftovers` under load), until MIS-0106 closes it.
+- **Serial by nature.** Every mission that adds an engine bumps a layer's version and regenerates `examples/` and the lock, so their `touches` overlap. DEC-0092 (proposed) would lift that.
+
 ## What the migration of 2026-12 did
 
 - `work/missions/MIS-nnnn-slug.md` and `work/runs/MIS-nnnn/` → `work/missions/MIS-nnnn-slug/` (`mission.md` and the run files).
