@@ -1,8 +1,7 @@
 +++
-id = ""
-type = "DBT"
+id = "DBT-0001"
 title = "The task fmt of the layer rust still reads rustfmt.toml while the engine of format reads the rendered config"
-status = "triage"
+status = "backlog"
 priority = "medium"
 source = "MIS-0100"
 closed_by = ""
@@ -15,3 +14,7 @@ A repository on the layer `rust` has two ways to check formatting: the task `fmt
 ## Where
 
 `layers/rust/files/codebase.toml.j2` (`[tasks.fmt]`), `layers/rust/engines/rustfmt.toml`, `layers/rust/CHANGELOG.md` 1.5.0.
+
+## Triage
+
+Sorted on 2026-12-07 by `nf-plan`: backlog, to be closed by MIS-0102 (which replaces the layer's `fmt`, `clippy` and `test` tasks); MIS-0102 will list it in `closes` when its contract is written.
