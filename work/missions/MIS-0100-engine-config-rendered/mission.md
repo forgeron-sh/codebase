@@ -1,7 +1,7 @@
 +++
 id = "MIS-0100"
 title = "The settings of a capability are rendered into the engine's own config under `.codebase/engines/`, keyed, and shown by `codebase explain engine`, with rustfmt as the first renderer"
-status = "review"
+status = "done"
 delivery = "DLV-0015"
 decided = ["DEC-0072", "DEC-0071", "DEC-0060", "DEC-0085"]
 closes = []
