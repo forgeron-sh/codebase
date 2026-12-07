@@ -1,7 +1,11 @@
 +++
+id = ""
 title = "A layer can only carry a contract fragment inside a rule directory, which needs fixtures"
 type = "TSK"
+status = "triage"
+priority = ""
 source = "MIS-0101"
+closed_by = ""
 +++
 
 ## What
