@@ -1,10 +1,20 @@
 schema = 1
 
-# The engine of the capability `format` for the repositories of this layer (MIS-0098): a fragment
-# of a layer may carry any table of the contract. The layer requires `format` of no kind; a
-# repository does, for the kinds it chooses.
+# The engines of the capabilities `format` (MIS-0098) and `lint` (MIS-0103) for the repositories of
+# this layer: a fragment of a layer may carry any table of the contract. The kind `crate` of this
+# layer requires both (`files/codebase.toml.j2`); a repository that names its own kinds
+# requires them for the kinds it chooses.
 [capabilities.format]
 engine = "rustfmt"
+
+[capabilities.lint]
+engine = "clippy"
+
+# Both engines run with the tool `rust` (CBK-0660), which is the toolchain `rust-toolchain.toml`
+# pins; this layer ships that file, so a repository that took the layer needs no entry of its
+# own. A `rust` of the repository's `[toolchain]` replaces this one.
+[toolchain]
+rust = { from = "rust-toolchain.toml" }
 
 [[rule]]
 id = "rust-toolchain-file"

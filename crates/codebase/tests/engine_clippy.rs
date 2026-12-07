@@ -148,7 +148,7 @@ fn the_engine_file_says_what_the_mission_says() -> Test {
         .as_array()
         .ok_or("selects")?
         .iter()
-        .filter_map(Value::as_str)
+        .filter_map(toml::Value::as_str)
         .collect();
     for input in [
         "src/**",
@@ -161,10 +161,9 @@ fn the_engine_file_says_what_the_mission_says() -> Test {
         assert!(selects.contains(&input), "{input} in {selects:?}");
     }
     // The setting of the engine of `lint` is the layer's, in the same fragment as `format`.
-    let fragment: toml::Table = fs::read_to_string(
-        repo_root().join("layers/rust/rules/rust-toolchain-file/rule.toml"),
-    )?
-    .parse()?;
+    let fragment: toml::Table =
+        fs::read_to_string(repo_root().join("layers/rust/rules/rust-toolchain-file/rule.toml"))?
+            .parse()?;
     assert_eq!(
         fragment["capabilities"]["lint"]["engine"].as_str(),
         Some("clippy")
@@ -194,7 +193,10 @@ fn a_crate_with_a_warning_fails_with_one_diagnostic_at_its_path_line_and_rule() 
     assert_eq!(found[0]["engine"], "clippy");
     assert_eq!(found[0]["engine_version"], "1.93.0");
     // It checks and writes nothing in the sources.
-    assert_eq!(fs::read_to_string(repo.0.join("crates/x/src/lib.rs"))?, WARNING);
+    assert_eq!(
+        fs::read_to_string(repo.0.join("crates/x/src/lib.rs"))?,
+        WARNING
+    );
     Ok(())
 }
 
@@ -211,26 +213,44 @@ fn a_clean_crate_exits_0_with_no_diagnostic() -> Test {
 
 #[test]
 fn a_second_run_is_a_hit_with_the_same_diagnostics_and_a_new_clippy_toml_is_a_miss() -> Test {
+    let repo = repository(CLEAN)?;
+    let home = Scratch::new("clippy-home")?;
+    let (first, one) = lint(&repo.0, &home.0, "one.json")?;
+    assert_eq!(code(&first), 0, "{}", both(&first));
+    let (second, two) = lint(&repo.0, &home.0, "two.json")?;
+    assert_eq!(code(&second), 0, "{}", both(&second));
+    assert_eq!(task(&one, "crates/x#lint")?["cache"]["status"], "miss");
+    assert_eq!(task(&two, "crates/x#lint")?["cache"]["status"], "hit");
+    assert_eq!(diagnostics(&one)?, diagnostics(&two)?);
+
+    // The root `clippy.toml` is an input: a hit would hide what the new setting says.
+    write(
+        &repo.0,
+        "clippy.toml",
+        "cognitive-complexity-threshold = 30\n",
+    )?;
+    let (third, three) = lint(&repo.0, &home.0, "three.json")?;
+    assert_eq!(code(&third), 0, "{}", both(&third));
+    assert_eq!(task(&three, "crates/x#lint")?["cache"]["status"], "miss");
+    // And with nothing changed after it, it is a hit again.
+    let (_, four) = lint(&repo.0, &home.0, "four.json")?;
+    assert_eq!(task(&four, "crates/x#lint")?["cache"]["status"], "hit");
+    Ok(())
+}
+
+/// A failed task is never cached (`docs/cache.md`): a crate with a warning is run again, and
+/// prints the same diagnostic.
+#[test]
+fn a_crate_with_a_warning_is_run_again_and_reports_the_same_diagnostic() -> Test {
     let repo = repository(WARNING)?;
     let home = Scratch::new("clippy-home")?;
     let (first, one) = lint(&repo.0, &home.0, "one.json")?;
-    assert_eq!(code(&first), 1, "{}", both(&first));
     let (second, two) = lint(&repo.0, &home.0, "two.json")?;
+    assert_eq!(code(&first), 1, "{}", both(&first));
     assert_eq!(code(&second), 1, "{}", both(&second));
-    assert_eq!(task(&one, "crates/x#lint")?["cache"]["status"], "miss");
-    assert_eq!(task(&two, "crates/x#lint")?["cache"]["status"], "hit");
-    let before = diagnostics(&one)?;
-    assert_eq!(before.len(), 1, "{one}");
-    assert_eq!(before, diagnostics(&two)?);
-
-    // The root `clippy.toml` is an input: a hit would hide what the new setting says.
-    write(&repo.0, "clippy.toml", "cognitive-complexity-threshold = 30\n")?;
-    let (third, three) = lint(&repo.0, &home.0, "three.json")?;
-    assert_eq!(code(&third), 1, "{}", both(&third));
-    assert_eq!(task(&three, "crates/x#lint")?["cache"]["status"], "miss");
-    // And the new key is a hit again when nothing changes after it.
-    let (_, four) = lint(&repo.0, &home.0, "four.json")?;
-    assert_eq!(task(&four, "crates/x#lint")?["cache"]["status"], "hit");
+    assert_eq!(task(&two, "crates/x#lint")?["cache"]["status"], "miss");
+    assert_eq!(diagnostics(&one)?.len(), 1, "{one}");
+    assert_eq!(diagnostics(&one)?, diagnostics(&two)?);
     Ok(())
 }
 
