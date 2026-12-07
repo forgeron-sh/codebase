@@ -26,6 +26,11 @@ const SUMS_URL: &str = "https://nodejs.org/dist/v24.22.3/SHASUMS256.txt";
 const NODE_TABLE: &str = "node-24.22.3.txt";
 const NODE_SUMS: &str = "node-v24.22.3-SHASUMS256.txt";
 
+const OXFMT_VERSION: &str = "0.82.0";
+const OXFMT_TABLE: &str = "oxfmt-0.82.0.txt";
+const PRETTIER_VERSION: &str = "3.10.2";
+const PRETTIER_TABLE: &str = "prettier-3.10.2.txt";
+
 const BUN_VERSION: &str = "1.4.5";
 const BUN_SUMS_URL: &str =
     "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/SHASUMS256.txt";
@@ -115,7 +120,7 @@ fn file_name(url: &str) -> &str {
 #[test]
 fn every_manifest_of_the_registry_parses() -> Test {
     let files = manifest_files()?;
-    for tool in ["node.toml", "bun.toml"] {
+    for tool in ["node.toml", "bun.toml", "oxfmt.toml", "prettier.toml"] {
         assert!(files.iter().any(|file| file.ends_with(tool)), "{files:?}");
     }
     for file in &files {
@@ -262,6 +267,100 @@ fn bun_lists_its_versions_from_its_bun_v_tags_and_verifies_with_shasums256() -> 
     assert_eq!(checksums.format, ChecksumFormat::Sha256sum);
     // SHASUMS256.txt.asc is not checked (NB-0018): no provenance declared.
     assert_eq!(verify.provenance, None);
+    Ok(())
+}
+
+/// MIS-0101: oxfmt is a release asset per platform, named by the triple of the platform; the
+/// binary inside has the triple in its name too. No platform is left out.
+#[test]
+fn oxfmt_gives_the_hand_written_url_archive_and_bin_path_of_each_platform() -> Test {
+    let manifest = manifest("oxfmt")?;
+    let table = table(OXFMT_TABLE)?;
+    assert!(
+        table.values().all(Option::is_some),
+        "oxfmt publishes an archive for every concrete platform"
+    );
+    gives_the_table(&manifest, OXFMT_VERSION, &table)?;
+    for artifact in &manifest.artifact {
+        assert!(matches!(artifact.archive.id(), "tar.gz" | "zip"), "{artifact:?}");
+    }
+    assert_eq!(manifest.bins, vec!["oxfmt".to_owned()]);
+    Ok(())
+}
+
+/// MIS-0101: Prettier is one npm tarball for every platform, whose script needs `node`; a
+/// `.cjs` file cannot be started on Windows, so the two Windows platforms have no artifact.
+#[test]
+fn prettier_gives_the_hand_written_url_archive_and_bin_path_of_each_platform() -> Test {
+    let manifest = manifest("prettier")?;
+    let table = table(PRETTIER_TABLE)?;
+    for platform in ["windows-x64", "windows-arm64"] {
+        let platform = Platform::from_id(platform).ok_or("not a platform")?;
+        assert!(matches!(table.get(&platform), Some(None)), "{platform:?}");
+    }
+    gives_the_table(&manifest, PRETTIER_VERSION, &table)?;
+    for artifact in &manifest.artifact {
+        assert_eq!(artifact.archive.id(), "tar.gz", "{artifact:?}");
+    }
+    assert_eq!(manifest.bins, vec!["prettier.cjs".to_owned()]);
+    Ok(())
+}
+
+/// MIS-0101: the versions of oxfmt are the tags `oxfmt_v<version>` of the repository of oxc,
+/// which also holds the tags of oxlint and of the crates; neither tool publishes a SHA-256
+/// file, so nothing is declared under `[verify]` and the lock says `tofu`.
+#[test]
+fn oxfmt_and_prettier_list_their_versions_from_git_tags_and_declare_no_checksum_file() -> Test {
+    for (tool, url, tag, licence) in [
+        (
+            "oxfmt",
+            "https://github.com/oxc-project/oxc.git",
+            "oxfmt_v{version}",
+            "MIT",
+        ),
+        (
+            "prettier",
+            "https://github.com/prettier/prettier.git",
+            "{version}",
+            "MIT",
+        ),
+    ] {
+        let manifest = manifest(tool)?;
+        assert_eq!(manifest.name, tool);
+        assert_eq!(manifest.licence, licence);
+        assert_eq!(
+            serde_json::to_value(&manifest.versions)?,
+            serde_json::json!({ "source": "git-tags", "url": url, "tag": tag }),
+            "{tool}"
+        );
+        assert!(manifest.verify.is_none(), "{tool} has no checksum file to read");
+    }
+    Ok(())
+}
+
+/// The digests of the tables are `sha256sum` digests: 64 lowercase hex digits, the same for the
+/// rows that share a download.
+#[test]
+fn the_digests_of_the_tables_of_oxfmt_and_prettier_are_sha256_digests() -> Test {
+    for name in [OXFMT_TABLE, PRETTIER_TABLE] {
+        for row in table(name)?.values().flatten() {
+            assert_eq!(row.sha256.len(), 64, "{name}");
+            assert!(
+                row.sha256
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                "{name}: {}",
+                row.sha256
+            );
+        }
+    }
+    let prettier = table(PRETTIER_TABLE)?;
+    let digests: std::collections::BTreeSet<&str> = prettier
+        .values()
+        .flatten()
+        .map(|row| row.sha256.as_str())
+        .collect();
+    assert_eq!(digests.len(), 1, "one tarball for every platform");
     Ok(())
 }
 

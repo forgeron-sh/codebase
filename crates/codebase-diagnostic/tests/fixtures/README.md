@@ -11,5 +11,8 @@ Each file was captured by running the real tool, in a scratch directory outside 
 | `biome/biome-2.6.10.json` | `npx @biomejs/biome@2.6.10 lint --reporter=json src` (recommended rules) | none |
 | `eslint/eslint-10.16.0.json` | `npx eslint@10.16.0 -f json src` (four rules, flat config) | the absolute path of the sample is written `/work/sample/` |
 | `sarif/codebase-check-0.0.0.sarif` | `codebase check --format sarif` on this repository | none |
+| `oxfmt/oxfmt-0.82.0-list-different.txt` | `npx oxfmt@0.82.0 -c oxfmtrc.json --list-different "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"` in `tests/fixtures/ts-format` (`oxfmtrc.json`: `printWidth` 80, `singleQuote` false) | none |
+| `oxfmt/oxfmt-0.82.0-bad-config.stderr.txt` | the same command with `endOfLine` set to `auto` in the config, standard error | none |
+| `prettier/prettier-3.10.2-list-different.txt` | `npx prettier@3.10.2 --config prettierrc.json --list-different "**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"` in `tests/fixtures/ts-format` (same settings) | none |
 
 The goldens were derived from the fixtures by a script written independently of the parsers, then read by hand.

@@ -738,5 +738,174 @@ mod tests {
             let rendering = render(name, "format", &BTreeMap::new(), &BTreeMap::new(), None);
             assert!(rendering.is_ok(), "{name}: {rendering:?}");
         }
+        assert_eq!(RENDERERS, ["rustfmt-toml", "oxfmt-json", "prettier-json"]);
+    }
+
+    // ---- the JSON renderers of the TypeScript formatters (MIS-0101) ------------------------
+
+    fn every_setting() -> BTreeMap<String, Value> {
+        map(&[
+            ("line_width", Value::from(80)),
+            ("indent", serde_json::json!({ "style": "space", "width": 2 })),
+            ("quotes", Value::from("double")),
+            ("line_endings", Value::from("lf")),
+        ])
+    }
+
+    /// What both formatters read the settings as: Prettier's option names, which oxfmt shares.
+    const THE_SAME_CONFIG: &str = "{\n  \"printWidth\": 80,\n  \"useTabs\": false,\n  \"tabWidth\": 2,\n  \"singleQuote\": false,\n  \"endOfLine\": \"lf\"\n}\n";
+
+    #[test]
+    fn oxfmt_and_prettier_get_the_same_keys_and_values_for_the_same_settings() {
+        for (renderer, file) in [
+            ("oxfmt-json", "oxfmtrc.json"),
+            ("prettier-json", "prettierrc.json"),
+        ] {
+            let rendering = render(renderer, "format", &every_setting(), &BTreeMap::new(), None);
+            let Ok(rendering) = rendering else {
+                panic!("{renderer}: {rendering:?}");
+            };
+            assert_eq!(text(&rendering), THE_SAME_CONFIG, "{renderer}");
+            assert_eq!(rendering.file_name, file);
+            let keys: Vec<&str> = rendering
+                .translated
+                .iter()
+                .map(|t| t.key.as_str())
+                .collect();
+            assert_eq!(
+                keys,
+                ["printWidth", "useTabs", "tabWidth", "singleQuote", "endOfLine"],
+                "{renderer}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_json_renderers_translate_each_value_of_the_vocabulary() {
+        let settings = map(&[
+            ("indent", serde_json::json!({ "style": "tab", "width": 4 })),
+            ("quotes", Value::from("single")),
+            ("line_endings", Value::from("crlf")),
+        ]);
+        for renderer in ["oxfmt-json", "prettier-json"] {
+            let rendering = render(renderer, "format", &settings, &BTreeMap::new(), None);
+            let Ok(rendering) = rendering else {
+                panic!("{renderer}: {rendering:?}");
+            };
+            assert_eq!(
+                text(&rendering),
+                "{\n  \"useTabs\": true,\n  \"tabWidth\": 4,\n  \"singleQuote\": true,\n  \"endOfLine\": \"crlf\"\n}\n",
+                "{renderer}"
+            );
+        }
+    }
+
+    #[test]
+    fn no_setting_is_an_empty_object_and_the_same_input_the_same_bytes() {
+        for renderer in ["oxfmt-json", "prettier-json"] {
+            let one = render(renderer, "format", &BTreeMap::new(), &BTreeMap::new(), None);
+            let two = render(renderer, "format", &BTreeMap::new(), &BTreeMap::new(), None);
+            assert_eq!(one, two);
+            let Ok(rendering) = one else {
+                panic!("{renderer}: {one:?}");
+            };
+            assert_eq!(text(&rendering), "{}\n", "{renderer}");
+        }
+    }
+
+    #[test]
+    fn auto_line_endings_are_prettiers_and_not_oxfmts() {
+        let settings = map(&[("line_endings", Value::from("auto"))]);
+        let rendering = render("prettier-json", "format", &settings, &BTreeMap::new(), None);
+        let Ok(rendering) = rendering else {
+            panic!("{rendering:?}");
+        };
+        assert!(text(&rendering).contains("\"endOfLine\": \"auto\""));
+        // oxfmt reads `endOfLine` as `lf`, `crlf` or `cr`, and `auto` is a configuration error.
+        let error = render("oxfmt-json", "format", &settings, &BTreeMap::new(), None);
+        let Err(RenderError::UntranslatableValue {
+            renderer,
+            setting,
+            value,
+            accepted,
+        }) = error
+        else {
+            panic!("{error:?}");
+        };
+        assert_eq!(renderer, "oxfmt-json");
+        assert_eq!(setting, "line_endings");
+        assert_eq!(value, "\"auto\"");
+        assert_eq!(accepted, ["lf", "crlf"]);
+    }
+
+    #[test]
+    fn native_and_the_native_file_follow_the_settings_as_json() {
+        let rendering = render(
+            "prettier-json",
+            "format",
+            &map(&[("line_width", Value::from(90))]),
+            &map(&[
+                ("semi", Value::from(false)),
+                ("overrides", serde_json::json!([{ "files": "*.md", "options": {} }])),
+            ]),
+            Some(("fmt.json", "{ \"trailingComma\": \"none\" }")),
+        );
+        let Ok(rendering) = rendering else {
+            panic!("{rendering:?}");
+        };
+        assert_eq!(
+            text(&rendering),
+            "{\n  \"printWidth\": 90,\n  \"overrides\": [{\"files\":\"*.md\",\"options\":{}}],\n  \"semi\": false,\n  \"trailingComma\": \"none\"\n}\n"
+        );
+        assert_eq!(rendering.native.len(), 2);
+        assert_eq!(rendering.native_file.len(), 1);
+        // What was written parses back.
+        let parsed: Result<Value, _> = serde_json::from_str(&text(&rendering));
+        assert!(parsed.is_ok(), "{parsed:?}");
+    }
+
+    #[test]
+    fn a_key_set_twice_is_refused_in_json_too() {
+        let error = render(
+            "oxfmt-json",
+            "format",
+            &map(&[("line_width", Value::from(80))]),
+            &map(&[("printWidth", Value::from(90))]),
+            None,
+        );
+        let Err(RenderError::Twice { key, first, second }) = error else {
+            panic!("{error:?}");
+        };
+        assert_eq!(key, "printWidth");
+        assert!(first.contains("line_width"), "{first}");
+        assert!(second.contains("native"), "{second}");
+    }
+
+    #[test]
+    fn a_native_file_that_is_not_a_json_object_is_refused() {
+        for body in ["printWidth = 80\n", "[1, 2]", "{ \"a\": 1,, }", ""] {
+            let error = render(
+                "oxfmt-json",
+                "format",
+                &BTreeMap::new(),
+                &BTreeMap::new(),
+                Some(("fmt.toml", body)),
+            );
+            assert!(
+                matches!(&error, Err(RenderError::NativeFileSyntax { path, .. }) if path == "fmt.toml"),
+                "{body:?}: {error:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_syntax_and_the_ignored_files_of_each_renderer_are_known() {
+        assert_eq!(syntax("rustfmt-toml"), "TOML");
+        assert_eq!(syntax("oxfmt-json"), "JSON");
+        assert_eq!(syntax("prettier-json"), "JSON");
+        let oxfmt = tool_files("oxfmt-json");
+        assert!(oxfmt.contains(&".oxfmtrc.json") && oxfmt.contains(&"oxfmt.config.ts"));
+        let prettier = tool_files("prettier-json");
+        assert!(prettier.contains(&".prettierrc") && prettier.contains(&"prettier.config.js"));
     }
 }

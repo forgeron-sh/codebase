@@ -1,0 +1,15 @@
+# What registry/tools/oxfmt.toml must give at 0.82.0, written by hand (MIS-0101) from
+# registry/tools/README.md: the asset names of the release `oxfmt_v0.82.0` of oxc-project/oxc
+# and the paths read in the real archives. The release has no checksum file: the digests below
+# are those of the downloads of 2026-12-07 (`sha256sum`), kept here to compare with the lock.
+# Not generated from the code. The binary has the triple in its name; it is not renamed.
+#
+# platform  archive  url  bin_path  sha256
+darwin-arm64  tar.gz  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-aarch64-apple-darwin.tar.gz  oxfmt-aarch64-apple-darwin  cf2e332a6b53b981ca48e568c9f3891dc607d6dec1e60cb1b7a5404f68b89866
+darwin-x64  tar.gz  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-x86_64-apple-darwin.tar.gz  oxfmt-x86_64-apple-darwin  f024ea7e6137012938af8253cca16e0ae6bc7cac710c018d6b48c67f263881cb
+linux-x64-gnu  tar.gz  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-x86_64-unknown-linux-gnu.tar.gz  oxfmt-x86_64-unknown-linux-gnu  5986c149588d6d2023a735767d8acf0d518112b7c5e5de3e14dba32453b2e609
+linux-x64-musl  tar.gz  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-x86_64-unknown-linux-musl.tar.gz  oxfmt-x86_64-unknown-linux-musl  78f20c52eb6ba580fe856c7aef8a8f4778971137a315c6338e9b271e437d9579
+linux-arm64-gnu  tar.gz  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-aarch64-unknown-linux-gnu.tar.gz  oxfmt-aarch64-unknown-linux-gnu  3ada548274de095b8edb54741166f0aebc91561e7a1f5ed84299b872d64fe229
+linux-arm64-musl  tar.gz  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-aarch64-unknown-linux-musl.tar.gz  oxfmt-aarch64-unknown-linux-musl  f0f95c0c93e498eda6455ac73a96266b6db5d54d05f2e1e4010736f8b7537b24
+windows-x64  zip  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-x86_64-pc-windows-msvc.zip  oxfmt-x86_64-pc-windows-msvc.exe  526ed71867d29e5cc6548872a19576fa7d37b65e2c181628a923ad36d75a4b62
+windows-arm64  zip  https://github.com/oxc-project/oxc/releases/download/oxfmt_v0.82.0/oxfmt-aarch64-pc-windows-msvc.zip  oxfmt-aarch64-pc-windows-msvc.exe  42ab816284cd3a748c96eb11d2d786f64dd6ee2ebcf4a598e165a84d78f50870
