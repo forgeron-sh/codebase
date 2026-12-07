@@ -2,7 +2,7 @@
 id = "MIS-0098"
 title = "An engine runs: a required capability becomes a task of the graph, keyed by its engine and settings, its output normalised and reported, with rustfmt as the first engine of `format`"
 delivery = "DLV-0015"
-status = "review"
+status = "done"
 depends_on = ["MIS-0092", "MIS-0093"]
 decided = ["DEC-0071", "DEC-0072", "DEC-0073", "DEC-0060", "DEC-0016", "DEC-0065", "DEC-0066"]
 touches = ["Cargo.toml", "Cargo.lock", "codebase.toml", "codebase.lock", "crates/codebase/", "crates/codebase-plan/", "crates/codebase-cache/", "crates/codebase-run/", "crates/codebase-diagnostic/", "crates/codebase-contract/", "crates/codebase-store/", "layers/base/", "layers/rust/", "xtask/", "examples/", "schema/", "tests/", "docs/capabilities.md", "docs/diagnostics.md", "docs/plan.md", "docs/run.md", "docs/cache.md", "docs/cli.md", "design/19-capabilities-and-engines.md", "work/initiatives/INI-0015-capabilities-and-engines.md", "work/notebook/", "work/runs/MIS-0098/", "work/flow-log.md"]
@@ -67,3 +67,4 @@ S1, first, recorded in the Log with the real commands and outputs, with rustfmt 
   - (c) exit 0 on a clean crate, 1 on a diff, as `rustfmt --check` and `cargo fmt --check` document.
   - One finding the contract did not foresee: the PATH of a task holds no `cargo` (`docs/run.md`, "PATH": the tools' directories, then `/usr/bin` and `/bin`), so a bare `cargo fmt` is CBK-0533 before it starts, which is why the existing `fmt` task is a `script` that looks for rustup's directory. Not a stop: the invocation exists, only its lookup of `cargo` is left. Decision (in room the mission leaves): the `run` of `[format.check]` is `sh -c '<look for rustup's cargo, then exec cargo fmt --check -- --color never>'` (`sh` is in `/usr/bin`), and a task made from an engine whose `tool` is the `rust` entry passes `CARGO_HOME` and `RUSTUP_HOME` as the existing task does. No change to the PATH of `exec` or of the run.
 - 2026-12-05, coder (second session, the first was cut off by an API limit): K1 and K2 were done; K3 and K4 are in. The report reads the standard output of the task, or its standard error when the standard output is empty (NB-0128 N2). A layer says `engine = "rustfmt"` in a fragment (`rules/rust-toolchain-file/rule.toml`, NB-0128 N4). `base` moves to 1.6.0, so the `shop-v2` change set of the update tests moves to 1.7.0, and `rust` to 1.4.0. Set `review`.
+- 2026-12-07, nf-next: the owner merged PR 82 (`b0c0f4b` on `main`) after fix round 1; status `done`, so that MIS-0100 can depend on it.
