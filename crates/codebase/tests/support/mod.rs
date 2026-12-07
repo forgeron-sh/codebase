@@ -9,6 +9,7 @@ pub mod rustfmt;
 pub mod shop;
 pub mod shop_update;
 pub mod toolcli;
+pub mod ts_format;
 pub mod update;
 
 use std::collections::BTreeMap;

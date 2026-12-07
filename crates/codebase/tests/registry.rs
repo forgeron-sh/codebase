@@ -282,7 +282,10 @@ fn oxfmt_gives_the_hand_written_url_archive_and_bin_path_of_each_platform() -> T
     );
     gives_the_table(&manifest, OXFMT_VERSION, &table)?;
     for artifact in &manifest.artifact {
-        assert!(matches!(artifact.archive.id(), "tar.gz" | "zip"), "{artifact:?}");
+        assert!(
+            matches!(artifact.archive.id(), "tar.gz" | "zip"),
+            "{artifact:?}"
+        );
     }
     assert_eq!(manifest.bins, vec!["oxfmt".to_owned()]);
     Ok(())
@@ -333,7 +336,10 @@ fn oxfmt_and_prettier_list_their_versions_from_git_tags_and_declare_no_checksum_
             serde_json::json!({ "source": "git-tags", "url": url, "tag": tag }),
             "{tool}"
         );
-        assert!(manifest.verify.is_none(), "{tool} has no checksum file to read");
+        assert!(
+            manifest.verify.is_none(),
+            "{tool} has no checksum file to read"
+        );
     }
     Ok(())
 }

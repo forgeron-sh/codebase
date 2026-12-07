@@ -981,7 +981,10 @@ mod tests {
     fn every_setting() -> BTreeMap<String, Value> {
         map(&[
             ("line_width", Value::from(80)),
-            ("indent", serde_json::json!({ "style": "space", "width": 2 })),
+            (
+                "indent",
+                serde_json::json!({ "style": "space", "width": 2 }),
+            ),
             ("quotes", Value::from("double")),
             ("line_endings", Value::from("lf")),
         ])
@@ -1009,7 +1012,13 @@ mod tests {
                 .collect();
             assert_eq!(
                 keys,
-                ["printWidth", "useTabs", "tabWidth", "singleQuote", "endOfLine"],
+                [
+                    "printWidth",
+                    "useTabs",
+                    "tabWidth",
+                    "singleQuote",
+                    "endOfLine"
+                ],
                 "{renderer}"
             );
         }
@@ -1081,7 +1090,10 @@ mod tests {
             &map(&[("line_width", Value::from(90))]),
             &map(&[
                 ("semi", Value::from(false)),
-                ("overrides", serde_json::json!([{ "files": "*.md", "options": {} }])),
+                (
+                    "overrides",
+                    serde_json::json!([{ "files": "*.md", "options": {} }]),
+                ),
             ]),
             Some(("fmt.json", "{ \"trailingComma\": \"none\" }")),
         );

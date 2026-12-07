@@ -11,7 +11,7 @@ mod support;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::fs;
-use std::path::PathBuf;
+use std::path::Path;
 
 use codebase_contract::{EngineFile, Mode, parse_engine};
 use codebase_diagnostic::named::{self, Context};
@@ -43,7 +43,11 @@ fn diagnostic_fixture(path: &str) -> Result<Vec<u8>, Box<dyn Error>> {
 
 /// What the engine `name` makes of `output`, by the parser and the options of its engine file,
 /// stamped as the runner stamps it.
-fn diagnostics(name: &str, version: &str, output: &[u8]) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
+fn diagnostics(
+    name: &str,
+    version: &str,
+    output: &[u8],
+) -> Result<Vec<Diagnostic>, Box<dyn Error>> {
     let engine = engine_file(name)?;
     let table = engine
         .tables
@@ -76,7 +80,11 @@ fn repository(engine_line: &str, settings: &str, extra: &str) -> Result<Scratch,
         "packages/web/package.json",
         "{ \"name\": \"@swap/web\", \"version\": \"1.0.0\" }\n",
     )?;
-    write(dir, "codebase.toml", &contract(engine_line, settings, extra))?;
+    write(
+        dir,
+        "codebase.toml",
+        &contract(engine_line, settings, extra),
+    )?;
     git(dir, &["init", "-q"])?;
     let locked = codebase(dir, &["lock"])?;
     assert_eq!(code(&locked), 0, "{}", err(&locked));
@@ -114,7 +122,7 @@ fn swap_repository(engine: &str) -> Result<Scratch, Box<dyn Error>> {
     repository(&format!("engine = \"{engine}\""), SETTINGS, "")
 }
 
-fn explain(dir: &PathBuf) -> Result<Value, Box<dyn Error>> {
+fn explain(dir: &Path) -> Result<Value, Box<dyn Error>> {
     let output = codebase(dir, &["explain", "engine", "format", "--format", "json"])?;
     assert_eq!(code(&output), 0, "{}{}", out(&output), err(&output));
     Ok(serde_json::from_str(&out(&output))?)
@@ -126,9 +134,15 @@ fn each_engine_file_is_valid_and_certified_at_one_version() -> Test {
         let engine = engine_file(name)?;
         assert_eq!(engine.engine, name);
         assert_eq!(engine.provides, ["format"]);
-        assert_eq!(engine.tool, name, "the tool of the engine is the one of its manifest");
+        assert_eq!(
+            engine.tool, name,
+            "the tool of the engine is the one of its manifest"
+        );
         let certified = engine.certified.ok_or("no certified range")?;
-        assert_eq!((certified.min.as_str(), certified.max.as_str()), (version, version));
+        assert_eq!(
+            (certified.min.as_str(), certified.max.as_str()),
+            (version, version)
+        );
         // `format.check` writes nothing: no flag that fixes.
         let table = engine
             .tables
@@ -139,7 +153,12 @@ fn each_engine_file_is_valid_and_certified_at_one_version() -> Test {
         assert!(!table.run.contains("--write"), "{}", table.run);
         assert!(table.run.contains("{config}"), "{}", table.run);
         assert!(engine.config.is_some(), "a renderer is named");
-        assert!(!engine.tables.get("format").is_some_and(|m| m.contains_key(&Mode::Fix)));
+        assert!(
+            !engine
+                .tables
+                .get("format")
+                .is_some_and(|m| m.contains_key(&Mode::Fix))
+        );
     }
     Ok(())
 }
@@ -150,7 +169,10 @@ fn the_ts_layer_sets_oxfmt_as_the_engine_of_format() -> Test {
     let output = codebase(&repo.0, &["capabilities"])?;
     assert_eq!(code(&output), 0, "{}", err(&output));
     let text = out(&output);
-    assert!(text.contains("packages/web") && text.contains("oxfmt"), "{text}");
+    assert!(
+        text.contains("packages/web") && text.contains("oxfmt"),
+        "{text}"
+    );
     assert!(text.contains("layer"), "decided by a layer: {text}");
     Ok(())
 }
@@ -165,7 +187,11 @@ fn the_captured_output_of_each_tool_gives_one_diagnostic_per_unformatted_file() 
         ))?)?;
         assert_eq!(found, golden, "{name}");
         assert_eq!(found.len(), 2, "{name}");
-        assert!(found.iter().all(|d| d.engine == name && d.engine_version == version));
+        assert!(
+            found
+                .iter()
+                .all(|d| d.engine == name && d.engine_version == version)
+        );
     }
     // What oxfmt prints for a config it cannot read is no diagnostic: the exit code says it.
     let bad = diagnostic_fixture("oxfmt/oxfmt-0.82.0-bad-config.stderr.txt")?;
@@ -201,7 +227,10 @@ fn both_engines_report_the_same_paths_and_the_same_severity() -> Test {
         .collect();
     assert_eq!(paths, expected);
     // Everything but the name and the version of the engine is the same, field by field.
-    let (oxfmt, prettier) = (all.first().ok_or("no oxfmt")?, all.get(1).ok_or("no prettier")?);
+    let (oxfmt, prettier) = (
+        all.first().ok_or("no oxfmt")?,
+        all.get(1).ok_or("no prettier")?,
+    );
     for (a, b) in oxfmt.iter().zip(prettier) {
         let mut b = b.clone();
         b.engine.clone_from(&a.engine);
@@ -281,7 +310,14 @@ fn switching_the_engine_changes_one_line_of_the_contract_and_nothing_else() -> T
     for (engine, project) in &seen {
         assert_eq!(project["project"], "packages/web");
         assert_eq!(project["engine"], *engine);
-        assert_eq!(project["pin"], if *engine == "oxfmt" { "0.82.0" } else { "3.10.2" });
+        assert_eq!(
+            project["pin"],
+            if *engine == "oxfmt" {
+                "0.82.0"
+            } else {
+                "3.10.2"
+            }
+        );
         let command = project["command"].as_str().ok_or("no command")?;
         assert!(command.contains("--list-different"), "{command}");
         assert!(command.contains(".codebase/engines/"), "{command}");
@@ -290,7 +326,11 @@ fn switching_the_engine_changes_one_line_of_the_contract_and_nothing_else() -> T
     let keys = |engine: usize| -> Vec<(Value, Value)> {
         seen.get(engine)
             .and_then(|(_, p)| p["settings"].as_array())
-            .map(|list| list.iter().map(|s| (s["key"].clone(), s["rendered"].clone())).collect())
+            .map(|list| {
+                list.iter()
+                    .map(|s| (s["key"].clone(), s["rendered"].clone()))
+                    .collect()
+            })
             .unwrap_or_default()
     };
     assert_eq!(keys(0), keys(1));
@@ -309,7 +349,10 @@ fn auto_line_endings_are_refused_for_oxfmt_and_accepted_for_prettier() -> Test {
     for word in ["oxfmt-json", "line_endings", "auto"] {
         assert!(text.contains(word), "{word} in {text}");
     }
-    assert!(!repo.0.join(".codebase/engines").exists(), "a plan writes nothing");
+    assert!(
+        !repo.0.join(".codebase/engines").exists(),
+        "a plan writes nothing"
+    );
     // The same settings, the one line changed: prettier reads `auto`.
     let repo = repository("engine = \"prettier\"", settings, "")?;
     let output = codebase(&repo.0, &["plan", "format"])?;
@@ -328,7 +371,11 @@ fn a_setting_outside_the_vocabulary_and_a_key_set_twice_are_refused_for_both() -
         let output = codebase(&repo.0, &["plan", "format"])?;
         assert_eq!(code(&output), 1, "{engine}: {}", err(&output));
         assert!(err(&output).contains("CBK-0665"), "{}", err(&output));
-        assert!(err(&output).contains("line_width"), "the closest: {}", err(&output));
+        assert!(
+            err(&output).contains("line_width"),
+            "the closest: {}",
+            err(&output)
+        );
         let repo = repository(
             &format!("engine = \"{engine}\""),
             "settings = { line_width = 80 }\nnative = { printWidth = 90 }",
@@ -353,7 +400,11 @@ fn native_and_a_native_file_are_carried_in_json_and_a_toml_file_is_refused() -> 
     let output = codebase(&repo.0, &["plan", "format"])?;
     assert_eq!(code(&output), 1, "{}", err(&output));
     assert!(err(&output).contains("CBK-0668"), "{}", err(&output));
-    write(&repo.0, "tools/format.json", "{ \"trailingComma\": \"none\" }\n")?;
+    write(
+        &repo.0,
+        "tools/format.json",
+        "{ \"trailingComma\": \"none\" }\n",
+    )?;
     let json = explain(&repo.0)?;
     let native = json
         .pointer("/projects/0/native")
@@ -363,13 +414,20 @@ fn native_and_a_native_file_are_carried_in_json_and_a_toml_file_is_refused() -> 
         .iter()
         .filter_map(|n| Some((n["key"].as_str()?, n["source"].as_str()?)))
         .collect();
-    assert_eq!(found, [("semi", "native"), ("trailingComma", "native_file")]);
+    assert_eq!(
+        found,
+        [("semi", "native"), ("trailingComma", "native_file")]
+    );
     // A file in the syntax of another tool's config is not read.
     write(&repo.0, "tools/format.json", "printWidth = 90\n")?;
     let output = codebase(&repo.0, &["plan", "format"])?;
     assert_eq!(code(&output), 1, "{}", err(&output));
     assert!(err(&output).contains("CBK-0668"), "{}", err(&output));
-    assert!(err(&output).contains("JSON"), "the syntax is named: {}", err(&output));
+    assert!(
+        err(&output).contains("JSON"),
+        "the syntax is named: {}",
+        err(&output)
+    );
     Ok(())
 }
 
@@ -386,7 +444,10 @@ fn explain_lists_the_config_files_each_tool_would_have_read() -> Test {
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        assert!(ignored.iter().any(|f| f.ends_with(file)), "{engine}: {ignored:?}");
+        assert!(
+            ignored.iter().any(|f| f.ends_with(file)),
+            "{engine}: {ignored:?}"
+        );
     }
     Ok(())
 }

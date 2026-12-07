@@ -101,10 +101,8 @@ pub fn check_options(parser: &str, options: &BTreeMap<String, String>) -> Option
         let pattern = options.get("pattern")?;
         return match regex::Regex::new(pattern) {
             Err(error) => Some(format!("the pattern is not a regex: {error}")),
-            Ok(regex) => {
-                crate::regex_lines::missing_group(&regex, options.contains_key("message"))
-                    .map(|group| format!("the pattern has no group named `{group}`"))
-            }
+            Ok(regex) => crate::regex_lines::missing_group(&regex, options.contains_key("message"))
+                .map(|group| format!("the pattern has no group named `{group}`")),
         };
     }
     None
