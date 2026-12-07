@@ -14,7 +14,7 @@ use toml::Value as Toml;
 use crate::suggest::closest;
 
 /// The renderers there are, by the name an engine file gives `[config] render`.
-pub const RENDERERS: &[&str] = &["rustfmt-toml"];
+pub const RENDERERS: &[&str] = &["rustfmt-toml", "oxfmt-json", "prettier-json"];
 
 /// The names of the config files of the tool that the tool would read from the tree: the ones a
 /// rendered config, given by path, makes it ignore. Empty for a renderer there is not.
@@ -22,7 +22,39 @@ pub const RENDERERS: &[&str] = &["rustfmt-toml"];
 pub fn tool_files(renderer: &str) -> &'static [&'static str] {
     match renderer {
         RustfmtToml::NAME => &["rustfmt.toml", ".rustfmt.toml"],
+        OxfmtJson::NAME => &[
+            ".oxfmtrc.json",
+            ".oxfmtrc.jsonc",
+            "oxfmt.config.ts",
+            "oxfmt.config.mts",
+        ],
+        PrettierJson::NAME => &[
+            ".prettierrc",
+            ".prettierrc.json",
+            ".prettierrc.yml",
+            ".prettierrc.yaml",
+            ".prettierrc.json5",
+            ".prettierrc.toml",
+            ".prettierrc.js",
+            ".prettierrc.cjs",
+            ".prettierrc.mjs",
+            ".prettierrc.ts",
+            "prettier.config.js",
+            "prettier.config.cjs",
+            "prettier.config.mjs",
+            "prettier.config.ts",
+        ],
         _ => &[],
+    }
+}
+
+/// The syntax of the config a renderer writes, for the messages (`TOML`, `JSON`).
+#[must_use]
+pub fn syntax(renderer: &str) -> &'static str {
+    match renderer {
+        OxfmtJson::NAME => OxfmtJson::SYNTAX,
+        PrettierJson::NAME => PrettierJson::SYNTAX,
+        _ => RustfmtToml::SYNTAX,
     }
 }
 
@@ -82,11 +114,11 @@ pub struct Translated {
     pub value: String,
     /// The key of the tool's config: `max_width`.
     pub key: String,
-    /// The value as the tool's config holds it, as TOML.
+    /// The value as the tool's config holds it, in the syntax of its config.
     pub rendered: String,
 }
 
-/// A key of the engine's own syntax that passed through, with its value as TOML.
+/// A key of the engine's own syntax that passed through, with its value in that syntax.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub key: String,
@@ -129,15 +161,23 @@ pub enum RenderError {
         setting: String,
         translated: Vec<String>,
     },
+    /// A value of the vocabulary the renderer has no equivalent of (`auto` line endings for
+    /// oxfmt): the setting itself is translated, `accepted` are the words it has.
+    UntranslatableValue {
+        renderer: String,
+        setting: String,
+        value: String,
+        accepted: Vec<String>,
+    },
     /// A key of the tool's config set by two sources.
     Twice {
         key: String,
         first: String,
         second: String,
     },
-    /// A `native` value that TOML cannot hold.
+    /// A `native` value that the syntax of the config cannot hold.
     NativeValue { key: String },
-    /// A `native_file` that is not in the syntax of the tool's config.
+    /// A `native_file` that is not in the syntax of the tool's config (TOML or JSON).
     NativeFileSyntax { path: String, problem: String },
 }
 
@@ -145,10 +185,22 @@ pub enum RenderError {
 trait Renderer {
     const NAME: &'static str;
     const FILE: &'static str;
+    /// The syntax of the config, for the messages.
+    const SYNTAX: &'static str;
+    /// A value of the config in the syntax of the tool.
+    type Item;
     /// The key a setting (`indent.width`) becomes, `None` when this tool cannot say it.
     fn key(setting: &str) -> Option<&'static str>;
-    /// The value for the key.
-    fn value(setting: &str, value: &Value) -> Option<Toml>;
+    /// The value for the key; `None` when the tool has no equivalent of this value.
+    fn value(setting: &str, value: &Value) -> Option<Self::Item>;
+    /// A `native` value as a value of the config; `None` when the syntax cannot hold it.
+    fn native(value: &Value) -> Option<Self::Item>;
+    /// A value as the text a message shows.
+    fn text(item: &Self::Item) -> String;
+    /// The top-level keys of a `native_file`, in the syntax of the tool.
+    fn parse_file(text: &str) -> Result<Vec<(String, Self::Item)>, String>;
+    /// The file: what the settings, `native` and the `native_file` gave, in this order.
+    fn write(capability: &str, body: &[(String, Self::Item)]) -> String;
 }
 
 struct RustfmtToml;
@@ -156,6 +208,8 @@ struct RustfmtToml;
 impl Renderer for RustfmtToml {
     const NAME: &'static str = "rustfmt-toml";
     const FILE: &'static str = "rustfmt.toml";
+    const SYNTAX: &'static str = "TOML";
+    type Item = Toml;
 
     fn key(setting: &str) -> Option<&'static str> {
         match setting {
@@ -184,6 +238,164 @@ impl Renderer for RustfmtToml {
             },
             _ => None,
         }
+    }
+
+    fn native(value: &Value) -> Option<Toml> {
+        to_toml(value)
+    }
+
+    fn text(item: &Toml) -> String {
+        toml_text(item)
+    }
+
+    fn parse_file(text: &str) -> Result<Vec<(String, Toml)>, String> {
+        let table: toml::Table = text
+            .parse()
+            .map_err(|error: toml::de::Error| error.message().to_owned())?;
+        Ok(table.into_iter().collect())
+    }
+
+    fn write(capability: &str, body: &[(String, Toml)]) -> String {
+        let mut text = format!(
+            "# Rendered by codebase (renderer {}) from the settings of `{capability}`.\n\
+             # Do not edit: change `[capabilities.{capability}]` in codebase.toml.\n",
+            Self::NAME
+        );
+        for (key, value) in body {
+            write_key(&mut text, key);
+            text.push_str(" = ");
+            write_value(&mut text, value);
+            text.push('\n');
+        }
+        text
+    }
+}
+
+/// The keys of Prettier's options, which oxfmt reads as they are (its configuration file is
+/// Prettier's, with a few more keys): `auto` for `endOfLine` is Prettier's alone.
+fn prettier_key(setting: &str) -> Option<&'static str> {
+    match setting {
+        "line_width" => Some("printWidth"),
+        "indent.style" => Some("useTabs"),
+        "indent.width" => Some("tabWidth"),
+        "quotes" => Some("singleQuote"),
+        "line_endings" => Some("endOfLine"),
+        _ => None,
+    }
+}
+
+fn prettier_value(setting: &str, value: &Value, auto: bool) -> Option<Value> {
+    match setting {
+        "line_width" | "indent.width" => value.as_i64().map(Value::from),
+        "indent.style" => match value.as_str()? {
+            "tab" => Some(Value::Bool(true)),
+            "space" => Some(Value::Bool(false)),
+            _ => None,
+        },
+        "quotes" => match value.as_str()? {
+            "single" => Some(Value::Bool(true)),
+            "double" => Some(Value::Bool(false)),
+            _ => None,
+        },
+        "line_endings" => match value.as_str()? {
+            "lf" => Some(Value::from("lf")),
+            "crlf" => Some(Value::from("crlf")),
+            "auto" if auto => Some(Value::from("auto")),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// The top-level keys of a JSON object, for a `native_file`.
+fn json_file(text: &str) -> Result<Vec<(String, Value)>, String> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(Value::Object(map)) => Ok(map.into_iter().collect()),
+        Ok(_) => Err("is not a JSON object".to_owned()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
+/// A JSON object, a key to a line. An empty one is `{}`.
+fn json_text(body: &[(String, Value)]) -> String {
+    if body.is_empty() {
+        return "{}\n".to_owned();
+    }
+    let lines: Vec<String> = body
+        .iter()
+        .map(|(key, value)| {
+            let key = serde_json::to_string(key).unwrap_or_default();
+            format!("  {key}: {value}")
+        })
+        .collect();
+    format!("{{\n{}\n}}\n", lines.join(",\n"))
+}
+
+struct OxfmtJson;
+
+impl Renderer for OxfmtJson {
+    const NAME: &'static str = "oxfmt-json";
+    const FILE: &'static str = "oxfmtrc.json";
+    const SYNTAX: &'static str = "JSON";
+    type Item = Value;
+
+    fn key(setting: &str) -> Option<&'static str> {
+        prettier_key(setting)
+    }
+
+    // oxfmt reads `endOfLine` as `lf`, `crlf` or `cr`; `auto` is "not supported" and a
+    // configuration error (its documentation, and the message it prints for it).
+    fn value(setting: &str, value: &Value) -> Option<Value> {
+        prettier_value(setting, value, false)
+    }
+
+    fn native(value: &Value) -> Option<Value> {
+        Some(value.clone())
+    }
+
+    fn text(item: &Value) -> String {
+        item.to_string()
+    }
+
+    fn parse_file(text: &str) -> Result<Vec<(String, Value)>, String> {
+        json_file(text)
+    }
+
+    fn write(_capability: &str, body: &[(String, Value)]) -> String {
+        json_text(body)
+    }
+}
+
+struct PrettierJson;
+
+impl Renderer for PrettierJson {
+    const NAME: &'static str = "prettier-json";
+    const FILE: &'static str = "prettierrc.json";
+    const SYNTAX: &'static str = "JSON";
+    type Item = Value;
+
+    fn key(setting: &str) -> Option<&'static str> {
+        prettier_key(setting)
+    }
+
+    fn value(setting: &str, value: &Value) -> Option<Value> {
+        prettier_value(setting, value, true)
+    }
+
+    fn native(value: &Value) -> Option<Value> {
+        Some(value.clone())
+    }
+
+    fn text(item: &Value) -> String {
+        item.to_string()
+    }
+
+    fn parse_file(text: &str) -> Result<Vec<(String, Value)>, String> {
+        json_file(text)
+    }
+
+    fn write(_capability: &str, body: &[(String, Value)]) -> String {
+        json_text(body)
     }
 }
 
@@ -382,8 +594,9 @@ fn toml_text(value: &Toml) -> String {
 /// # Errors
 ///
 /// A [`RenderError`] for the first problem: a renderer that does not exist, a setting outside
-/// the vocabulary or with a value it does not accept, a setting the renderer cannot translate,
-/// a key set by two sources, a `native` value TOML cannot hold, a `native_file` that is not TOML.
+/// the vocabulary or with a value it does not accept, a setting or a value the renderer cannot
+/// translate, a key set by two sources, a `native` value its syntax cannot hold, a `native_file`
+/// that is not in its syntax.
 pub fn render(
     name: &str,
     capability: &str,
@@ -393,9 +606,36 @@ pub fn render(
 ) -> Result<Rendering, RenderError> {
     match name {
         RustfmtToml::NAME => render_with::<RustfmtToml>(capability, settings, native, native_file),
+        OxfmtJson::NAME => render_with::<OxfmtJson>(capability, settings, native, native_file),
+        PrettierJson::NAME => {
+            render_with::<PrettierJson>(capability, settings, native, native_file)
+        }
         other => Err(RenderError::UnknownRenderer {
             name: other.to_owned(),
         }),
+    }
+}
+
+/// The words of a `Choice` setting that the renderer has a value for.
+fn accepted<R: Renderer>(capability: &str, setting: &str) -> Vec<String> {
+    let top = setting.split('.').next().unwrap_or(setting);
+    let Some((_, kind)) = vocabulary(capability).iter().find(|(word, _)| *word == top) else {
+        return Vec::new();
+    };
+    let kind = match kind {
+        Kind::Table(inner) => inner
+            .iter()
+            .find(|(sub, _)| format!("{top}.{sub}") == setting)
+            .map(|(_, kind)| kind),
+        Kind::Integer { .. } | Kind::Choice(_) => Some(kind),
+    };
+    match kind {
+        Some(Kind::Choice(words)) => words
+            .iter()
+            .filter(|word| R::value(setting, &Value::from(**word)).is_some())
+            .map(|word| (*word).to_owned())
+            .collect(),
+        Some(Kind::Integer { .. } | Kind::Table(_)) | None => Vec::new(),
     }
 }
 
@@ -421,9 +661,9 @@ fn render_with<R: Renderer>(
         }
     };
     let mut translated = Vec::new();
-    let mut body: Vec<(String, Toml)> = Vec::new();
+    let mut body: Vec<(String, R::Item)> = Vec::new();
     for (setting, value) in &leaves {
-        let (Some(key), Some(rendered)) = (R::key(setting), R::value(setting, value)) else {
+        let Some(key) = R::key(setting) else {
             let mut possible: Vec<String> = Vec::new();
             for known in names(vocabulary(capability)) {
                 let top = known.split('.').next().unwrap_or(&known).to_owned();
@@ -437,58 +677,53 @@ fn render_with<R: Renderer>(
                 translated: possible,
             });
         };
+        let Some(rendered) = R::value(setting, value) else {
+            return Err(RenderError::UntranslatableValue {
+                renderer: R::NAME.to_owned(),
+                setting: setting.clone(),
+                value: shown(value),
+                accepted: accepted::<R>(capability, setting),
+            });
+        };
         claim(key, format!("the setting `{setting}`"))?;
         translated.push(Translated {
             setting: setting.clone(),
             value: shown(value),
             key: key.to_owned(),
-            rendered: toml_text(&rendered),
+            rendered: R::text(&rendered),
         });
         body.push((key.to_owned(), rendered));
     }
     let mut native_entries = Vec::new();
     for (key, value) in native {
-        let Some(converted) = to_toml(value) else {
+        let Some(converted) = R::native(value) else {
             return Err(RenderError::NativeValue { key: key.clone() });
         };
         claim(key, format!("`native.{key}`"))?;
         native_entries.push(Entry {
             key: key.clone(),
-            value: toml_text(&converted),
+            value: R::text(&converted),
         });
         body.push((key.clone(), converted));
     }
     let mut file_entries = Vec::new();
     if let Some((path, text)) = native_file {
-        let table: toml::Table =
-            text.parse()
-                .map_err(|error: toml::de::Error| RenderError::NativeFileSyntax {
-                    path: path.to_owned(),
-                    problem: error.message().to_owned(),
-                })?;
-        for (key, value) in table {
+        let entries = R::parse_file(text).map_err(|problem| RenderError::NativeFileSyntax {
+            path: path.to_owned(),
+            problem,
+        })?;
+        for (key, value) in entries {
             claim(&key, format!("the `native_file` `{path}`"))?;
             file_entries.push(Entry {
                 key: key.clone(),
-                value: toml_text(&value),
+                value: R::text(&value),
             });
             body.push((key, value));
         }
     }
-    let mut text = format!(
-        "# Rendered by codebase (renderer {}) from the settings of `{capability}`.\n\
-         # Do not edit: change `[capabilities.{capability}]` in codebase.toml.\n",
-        R::NAME
-    );
-    for (key, value) in &body {
-        write_key(&mut text, key);
-        text.push_str(" = ");
-        write_value(&mut text, value);
-        text.push('\n');
-    }
     Ok(Rendering {
         file_name: R::FILE,
-        bytes: text.into_bytes(),
+        bytes: R::write(capability, &body).into_bytes(),
         translated,
         native: native_entries,
         native_file: file_entries,

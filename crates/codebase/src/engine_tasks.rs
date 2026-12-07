@@ -10,7 +10,7 @@ use std::path::Path;
 use codebase_cache::key::Sum;
 use codebase_contract::{
     CapabilityChoice, CapabilityModel, Contract, Date, EngineFile, FilesMode, Levels, Mode,
-    RENDERERS, RenderError, Status, resolve,
+    RENDERERS, RenderError, Status, resolve, syntax,
 };
 use codebase_model::Workspace;
 use codebase_plan::{EngineConfig, EngineInfo, EngineSpec, EngineTask, Error, Origin, codes};
@@ -362,7 +362,7 @@ fn one(
                 "the engine `{name}` reads the output of `{capability}` with the pattern `{pattern}`: {problem}"
             ),
             "the pattern of a `regex` adapter is compiled when the task is made, not when it runs",
-            "write a valid regex with the named groups `path`, `line` and `message`",
+            "write a valid regex with the named group `path` and a group `message` (or the option `message`)",
             Some(origin(source, "parse_options")),
         ));
     }
@@ -545,6 +545,29 @@ fn rendered_config(
             ),
             None,
         ),
+        RenderError::UntranslatableValue {
+            renderer: by,
+            setting,
+            value,
+            accepted,
+        } => Error::new(
+            codes::SETTING_NOT_TRANSLATED,
+            format!(
+                "the renderer `{by}` of the engine `{name}` cannot translate the value {value} of the setting `{setting}` of `{capability}` (project `{project}`)"
+            ),
+            format!(
+                "`{by}` translates `{setting}` only as {}",
+                accepted
+                    .iter()
+                    .map(|word| format!("\"{word}\""))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            format!(
+                "write one of those values, choose an engine that has {value} for `{setting}`, or put the engine's own setting in `native`"
+            ),
+            None,
+        ),
         RenderError::Twice { key, first, second } => Error::new(
             codes::SETTING_TWICE,
             format!(
@@ -556,13 +579,14 @@ fn rendered_config(
         ),
         RenderError::NativeValue { key } => Error::new(
             codes::SETTING_UNKNOWN,
-            format!("the value of `native.{key}` of `{capability}` cannot be written as TOML (project `{project}`)"),
-            "a native value is passed to the engine as TOML",
+            format!("the value of `native.{key}` of `{capability}` cannot be written as {} (project `{project}`)", syntax(renderer)),
+            format!("a native value is passed to the engine as {}", syntax(renderer)),
             "write a string, a number, a boolean, an array or a table",
             None,
         ),
         RenderError::NativeFileSyntax { path: _, problem } => file_error(format!(
-            "is not in the syntax of the config of `{name}` (TOML): {problem}"
+            "is not in the syntax of the config of `{name}` ({}): {problem}",
+            syntax(renderer)
         )),
     })?;
     let digest = Sum::of(&rendering.bytes).hex();

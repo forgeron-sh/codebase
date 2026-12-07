@@ -15,8 +15,9 @@ const PARSER: &str = "regex";
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Options {
-    /// The regex, matched against each line. Named groups: `path`, `line` and `message` are
-    /// required; `column`, `end_line`, `end_column`, `severity` and `rule` are optional.
+    /// The regex, matched against each line. Named groups: `path` is required, and so is
+    /// `message` unless the `message` option is given; `line`, `column`, `end_line`,
+    /// `end_column`, `severity` and `rule` are optional.
     pub pattern: String,
     /// The severity when there is no `severity` group.
     #[serde(default = "default_severity")]
@@ -24,6 +25,10 @@ pub struct Options {
     /// The rule when there is no `rule` group.
     #[serde(default = "default_rule")]
     pub rule: String,
+    /// The message when there is no `message` group: for a tool that prints only the path of
+    /// each file it objects to.
+    #[serde(default)]
+    pub message: Option<String>,
     /// The prefix to strip from an absolute path.
     #[serde(default)]
     pub root: Option<String>,
@@ -48,6 +53,7 @@ impl Options {
             pattern: pattern.into(),
             severity: default_severity(),
             rule: default_rule(),
+            message: None,
             root: None,
             column_unit: ColumnUnit::Scalar,
         }
@@ -85,12 +91,10 @@ pub fn parse_counted(
     let option_error = |message: String| ParseError::new(PARSER, Position::Input, message);
     let regex = Regex::new(&options.pattern)
         .map_err(|error| option_error(format!("the pattern is not a regex: {error}")))?;
-    for group in ["path", "line", "message"] {
-        if !regex.capture_names().flatten().any(|name| name == group) {
-            return Err(option_error(format!(
-                "the pattern has no group named `{group}`"
-            )));
-        }
+    if let Some(missing) = missing_group(&regex, options.message.is_some()) {
+        return Err(option_error(format!(
+            "the pattern has no group named `{missing}`"
+        )));
     }
     let converter = Converter {
         unit: options.column_unit,
@@ -116,6 +120,18 @@ pub fn parse_counted(
     Ok(parsed)
 }
 
+/// The required group the pattern lacks: `path`, and `message` unless the options give one.
+pub(crate) fn missing_group(regex: &Regex, has_message: bool) -> Option<&'static str> {
+    let has = |group: &str| regex.capture_names().flatten().any(|name| name == group);
+    if !has("path") {
+        Some("path")
+    } else if !has("message") && !has_message {
+        Some("message")
+    } else {
+        None
+    }
+}
+
 fn number(captures: &Captures<'_>, group: &str) -> Result<Option<u32>, String> {
     let Some(found) = captures.name(group) else {
         return Ok(None);
@@ -135,7 +151,12 @@ fn read(
 ) -> Result<Diagnostic, String> {
     let group = |name: &str| captures.name(name).map(|found| found.as_str());
     let path = crate::paths::relative(group("path").unwrap_or_default(), options.root.as_deref())?;
-    let line = number(captures, "line")?.ok_or("the line group did not match")?;
+    // No `line` group: the finding is about the file, and starts at its first line.
+    let line = if captures.name("line").is_some() {
+        number(captures, "line")?.ok_or("the line group did not match")?
+    } else {
+        1
+    };
     let column = number(captures, "column")?.unwrap_or(1);
     let severity = match group("severity") {
         Some(word) => severity_word(word).ok_or_else(|| {
@@ -154,7 +175,10 @@ fn read(
             .transpose()?;
     }
     let rule = group("rule").unwrap_or(&options.rule);
-    let message = group("message").unwrap_or_default().trim();
+    let message = group("message")
+        .or(options.message.as_deref())
+        .unwrap_or_default()
+        .trim();
     let mut diagnostic = Diagnostic::new(rule, severity, path, range, message);
     diagnostic.detail = Some(raw.to_owned());
     Ok(diagnostic)
