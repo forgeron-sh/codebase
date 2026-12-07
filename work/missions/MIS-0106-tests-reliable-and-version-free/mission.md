@@ -1,7 +1,7 @@
 +++
 id = "MIS-0106"
 title = "The broker tests pass under load, and no test writes a layer's version by hand"
-status = "ready"
+status = "running"
 delivery = "DLV-0015"
 decided = []
 closes = ["DEF-0001", "TSK-0135"]

@@ -1,7 +1,7 @@
 +++
 id = "TSK-0135"
 title = "Tests write the layers' versions by hand, so every bump of a layer edits several tests and fixtures"
-status = "planned"
+status = "in_progress"
 priority = "medium"
 source = "MIS-0098 review (B1) and MIS-0100 report"
 closed_by = ""

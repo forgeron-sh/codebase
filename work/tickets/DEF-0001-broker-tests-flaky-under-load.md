@@ -1,7 +1,7 @@
 +++
 id = "DEF-0001"
 title = "Broker tests slots and leftovers fail now and then when the whole workspace runs at once"
-status = "planned"
+status = "in_progress"
 priority = "medium"
 source = "MIS-0100"
 closed_by = ""
