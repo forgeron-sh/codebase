@@ -5,6 +5,7 @@ kind = "product"
 status = "accepted"
 supersedes = []
 affects = ["INI-0015", "DEC-0012", "DEC-0033", "design/19"]
+amended_by = ["DEC-0082", "DEC-0083", "DEC-0091"]
 +++
 
 ## Context

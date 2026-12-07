@@ -170,6 +170,8 @@ The type, its JSON Schema and the five parsers are built (MIS-0092, crate `codeb
 
 ## 9. Editors and AI
 
+> Amended by DEC-0090 (2026-12-07): the CLI with `--json` and the guides under `.codebase/` is the agent interface; there is no MCP server, so item 2 below is dropped. DEC-0082 renamed capability to duty and engine to adapter and tool; DEC-0083, DEC-0084 and DEC-0091 changed where adapters live and what a result is. This file keeps its original words.
+
 The owner's priorities: everything through Codebase; an AI-first workflow where nobody opens an editor, with a compatibility mode for those who still do; ideally a language server. Four surfaces, in the order recommended:
 
 1. **The CLI and the hooks, with `--json`** (exists, improved by this plan). An agent that runs `codebase run check --json` or commits gets normalised diagnostics, edits and fix text. This serves the AI-first case without any new protocol.

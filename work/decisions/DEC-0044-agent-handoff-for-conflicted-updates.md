@@ -5,6 +5,7 @@ kind = "architecture"
 status = "accepted"
 supersedes = []
 affects = ["DEC-0014", "DEC-0034"]
+amended_by = ["DEC-0089"]
 +++
 
 ## Question
